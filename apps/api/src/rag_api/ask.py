@@ -222,9 +222,8 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                 except Exception:
                     # Whatever escaped the service, the visitor's stream still ends with `done`.
                     log.exception("stream_failed")
-                    end_with_error(
-                        sink, trace_uuid, state.domain.contact
-                    )  # every sink, so a stored trace ends too
+                    # Every sink, so a stored trace ends too.
+                    end_with_error(sink, trace_uuid, state.domain.contact)
             finally:
                 # However the run ended (a visitor who left included), LangSmith's root run is ended. A
                 # task of the app's own, so a visitor who leaves doesn't cancel it and shutdown drains it;

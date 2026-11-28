@@ -72,9 +72,8 @@ class Gate:
 
     async def _check(self, question: str, token: str, asker: Asker, step: list[str], trace_id: UUID) -> str:
         if not await self.bot_check.verify(token):
-            self.defenses.record(
-                "L0", "bot", "block", trace_id
-            )  # in the background: the refusal doesn't wait
+            # In the background: the refusal doesn't wait.
+            self.defenses.record("L0", "bot", "block", trace_id)
             raise ApiError(ErrorCode.BOT_CHECK_FAILED)
         text = normalize(question, self.limits)
         now = self.clock()
@@ -91,7 +90,8 @@ class Gate:
             kinds = sorted(b.kind for b, _ in refused)
             log.warning("rate_limited", buckets=kinds)
             # A row for the dashboard: the empty buckets' kinds, never a key (they hold the hashed IP and
-            # the session); no trace id, since a refused request has no trace.
+            # the session). No trace id: a `log_events` row's points to a stored trace, and a refused
+            # request stores none; the defense row, with no such link, carries the request's id.
             self.event_log.write("warning", "gate", "rate_limited", {"buckets": kinds})
             self.defenses.record("L1", "rate_limit", "block", trace_id)
             # Whole seconds, at least one: a refill that is due now still needs a new request.
