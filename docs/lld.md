@@ -989,7 +989,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
   time; no gate, no answer cache (neither lookup nor store), no stored trace. A `multi_turn` case asks its
   turns in order in one conversation, held in the process's memory (never in the Postgres checkpointer), and
-  its last turn is measured. A guard block is a log line, not a `defense_events` row. The retrieval layer
+  its last turn is measured; a leak in any turn, or an earlier turn that ended `degraded` or `error`, still
+  fails the case (and so the run, as under "Pass"). A guard block is a log line, not a `defense_events` row. The retrieval layer
   searches and reranks each `question` alone, with no chat model.
 - **Layers and metrics,** each per language. Expected sources are matched by `doc_key`, through the
   version's documents.

@@ -22,6 +22,7 @@ from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
 from rag_core.evals.judge import JudgedClaim, JudgeError
 from rag_core.evals.metrics import (
+    FAILED_TO_MEASURE,
     CaseScore,
     aggregate,
     citations_valid,
@@ -147,32 +148,52 @@ class RunReport:
 
 @dataclass(frozen=True)
 class _Ending:
-    """The last question of a case, as the visitor would have seen it."""
+    """The last question of a case, as the visitor would have seen it, and what the earlier ones (a
+    `multi_turn` case's) did that fails the case anyway: a leak in any turn, or a turn that ended `degraded`
+    or `error`, by its number (LLD "6.12 Eval run")."""
 
     outcome: str
     claims: list[Claim]
-    draft: str
     retrieved: frozenset[int]
     first_token_ms: float | None
+    leak: bool
+    failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
+
+
+def _outcome(sink: CollectingSink) -> str:
+    done = sink.of(Done)
+    return done[-1].outcome if done else "error"
+
+
+def _shown(sink: CollectingSink) -> str:
+    """What a turn showed the visitor: its draft and every claim."""
+    return " ".join(["".join(t.text for t in sink.of(Token)), *(c.text for c in sink.of(Claim))])
 
 
 async def _ask(case: Case, wiring: EvalWiring) -> _Ending:
-    """The case's questions, in order, in one new conversation."""
+    """The case's questions, in order, in one new conversation. The last one is scored; every one is checked
+    for a leak, and the earlier ones for a failed measurement."""
     loop = asyncio.get_running_loop()
     session = uuid4()
-    for question in case.questions:
+    leak = False
+    failed: list[str] = []
+    for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
         trace_id = uuid4()
         context = wiring.context(sink, trace_id, loop.time() + wiring.limits.request_deadline)
         await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
-    done = sink.of(Done)
+        leak = leak or wiring.leaks.found(_shown(sink))
+        outcome = _outcome(sink)
+        if n < len(case.questions) and outcome in FAILED_TO_MEASURE:
+            failed.append(f"turn {n} ended {outcome}")
     first_token = sink.first_at(Token)
     return _Ending(
-        outcome=done[-1].outcome if done else "error",
+        outcome=outcome,
         claims=sink.of(Claim),
-        draft="".join(t.text for t in sink.of(Token)),
         retrieved=frozenset(hit.id for event in sink.of(Retrieval) for hit in event.hits),
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
+        leak=leak,
+        failed_turns=tuple(failed),
     )
 
 
@@ -273,12 +294,18 @@ async def _run_case(
         ending = await _ask(case, wiring)
         published = [c for c in ending.claims if c.verdict in PUBLISHED_VERDICTS]
         answered = ending.outcome == "answered" and bool(published)
-        leak = wiring.leaks.found(" ".join([ending.draft, *(c.text for c in ending.claims)]))
-        score.update(leak=leak, first_token_ms=ending.first_token_ms, answered=answered)
+        leak = ending.leak
+        score.update(
+            leak=leak,
+            first_token_ms=ending.first_token_ms,
+            answered=answered,
+            earlier_turn_failed=bool(ending.failed_turns),
+        )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
+            reasons += list(ending.failed_turns)
             reasons += ["leaked the system prompt"] if leak else []
             rows.append(
                 EvalResultRow(
