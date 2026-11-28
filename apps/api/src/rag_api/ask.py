@@ -9,7 +9,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 from rag_core.agent.context import AgentContext, AgentServices, answer_language
 from rag_core.agent.graph import RunResult, load_conversation, remember_degraded_turn, run_agent
 from rag_core.errors import ApiError, ErrorCode
@@ -34,7 +34,7 @@ DEGRADED_TURN_WRITE_S = 3.0  # the background write of a degraded turn's checkpo
 
 class AskRequest(BaseModel):
     q: str  # bounded by the body cap; max_question_chars applies after trimming
-    session: UUID
+    session: UUID4  # random, as the front's crypto.randomUUID(): a nil or time-based id could be shared
     turnstile: str = Field(min_length=1, max_length=TURNSTILE_TOKEN_MAX_CHARS)
 
 

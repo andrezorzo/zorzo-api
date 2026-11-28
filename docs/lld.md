@@ -465,7 +465,7 @@ Data rules that the schema doesn't show live in section 6 (states, retention) an
 Conventions:
 
 - Prefix `/api/v1/…`, except `/api/healthz`. A breaking change means `/api/v2/` (HLD "API style").
-- Anonymous: requests carry a Turnstile token and an anonymous session id (a UUID the front generates).
+- Anonymous: requests carry a Turnstile token and an anonymous session id (a random UUID, version 4, the front generates).
 - JSON fields in snake_case; error body and catalog in section 3 "Errors".
 - HTTP shapes live here while `contracts/openapi.json` is planned; stream event payloads live in
   `contracts/sse-v1.schema.json`.
@@ -474,7 +474,7 @@ Conventions:
 
 | Method and path | Status | Input | Output | Behavior |
 | --- | --- | --- | --- | --- |
-| `POST /api/v1/ask` | existing | `q` (1 to `MAX_QUESTION_CHARS` characters after trimming), `session` (UUID), `turnstile` (non-empty; verified by the gate) | `200 text/event-stream`; errors per section 3, with `503 unavailable` also when there is no active corpus version or its `embed_model_tag` differs from the API's embedder | The gate runs before the stream opens; after it passes, the events below |
+| `POST /api/v1/ask` | existing | `q` (1 to `MAX_QUESTION_CHARS` characters after trimming), `session` (UUID version 4; nil and other versions are `422 invalid_input`), `turnstile` (non-empty; verified by the gate) | `200 text/event-stream`; errors per section 3, with `503 unavailable` also when there is no active corpus version or its `embed_model_tag` differs from the API's embedder | The gate runs before the stream opens; after it passes, the events below |
 | `GET /api/healthz` | existing | — | `200 {status: ok, mode: normal \| degraded, db: ok}`, with `degraded` when the gateway's mode is a degraded reason (section 2, ModelGateway `mode`); `503 {status: down, mode: unknown, db: down}` when the database can't be reached | Never cached (`Cache-Control: no-store`; CloudFront caches no error responses for `/api/*`), no gate. Used by the front, the deploy smoke test and UptimeRobot |
 
 JSON read routes for traces, evals, defenses, status and sources are not part of the API: the dashboard
@@ -1045,8 +1045,9 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 - **Health:** on load, `GET /api/healthz` sets the state: `online`; `degraded` (search-only banner); `offline`
   (query box disabled, with a notice). While offline it checks again every `HEALTH_POLL_INTERVAL` and when
   the tab regains focus, and returns to `online` by itself.
-- **Session:** a UUID created on the first question and kept in `sessionStorage`, so it lasts while the tab is
-  open and survives a reload. A "new conversation" button creates a new UUID and clears the answer panel;
+- **Session:** a random UUID (version 4) created on the first question and kept in `sessionStorage`, so it
+  lasts while the tab is open and survives a reload. A "new conversation" button creates a new UUID and
+  clears the answer panel;
   after `SESSION_TTL` idle, counted from the last question sent (kept in `sessionStorage` too), the next
   question creates a new UUID and shows a "new conversation" notice. The API reads a conversation idle that
   long as empty anyway (section 6.3).

@@ -102,6 +102,8 @@ def test_sends_pings_while_idle(client: TestClient) -> None:
         {**QUESTION, "q": "   "},
         {**QUESTION, "q": "x" * 501},
         {**QUESTION, "session": "not-a-uuid"},
+        {**QUESTION, "session": "00000000-0000-0000-0000-000000000000"},  # nil: a thread every client shares
+        {**QUESTION, "session": "c232ab00-9414-11ec-b3c8-9f6bdeced846"},  # version 1, not a random id
         {**QUESTION, "turnstile": ""},
     ],
 )
