@@ -165,10 +165,10 @@ def test_a_stuck_post_gets_its_wait_and_the_client_its_floor_within_the_timeout(
     finishing.join(TIMEOUT_S)
     assert spy.closed_at - started >= INFLIGHT_WAIT_MIN_S  # the post got its wait
     # The split, without the wall clock: the client's floor comes out of the timeout, not on top of it, and
-    # the wait used all of its share, so the client gets exactly its floor.
+    # the wait used all of its share, so the client gets its floor.
     assert waits == [pytest.approx(INFLIGHT_WAIT_MIN_S)]
-    # `wait_for` never returns before its deadline, so what is left is at most the floor (approx: a coarse
-    # clock can put the two reads in one tick).
+    # `wait_for` never returns before its deadline, so what is left is at most the floor and `close` gives the
+    # floor itself (approx: float rounding of the wait's deadline can end it a hair early, leaving a hair over).
     assert spy.timeout == pytest.approx(CLIENT_CLOSE_FLOOR_S)
     [timed_out] = [e for e in logs if e["event"] == "langsmith_close_timed_out"]
     assert timed_out["active"] == 1 and timed_out["waited_s"] >= INFLIGHT_WAIT_MIN_S
@@ -193,5 +193,6 @@ def test_a_timeout_under_the_minimum_is_raised_to_it(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(tracer._shutdown, "close", waits.append)
     tracer.close(0)
     assert waits == [pytest.approx(INFLIGHT_WAIT_MIN_S)]  # the in-flight wait still gets its minimum
-    # With the wait stubbed out, the client gets about the raised timeout.
-    assert spy.timeout == pytest.approx(CLOSE_MIN_S, abs=CLIENT_CLOSE_FLOOR_S / 2)
+    # With the wait stubbed out, the client gets about the raised timeout; the tolerance leaves out its floor
+    # alone, which a short timeout raised for the wait only would give it.
+    assert spy.timeout == pytest.approx(CLOSE_MIN_S, abs=CLIENT_CLOSE_FLOOR_S / 4)
