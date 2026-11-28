@@ -362,6 +362,8 @@ def test_a_stored_claim_with_the_canary_is_a_miss(
     stream = ask_and_wait(client)
     assert TEST_CANARY not in str([e.data for e in stream.events])
     assert stream.only("done")[0].data["cached"] is False
+    [row] = rows(corpus_database)  # the refused row is gone; the new run stored a servable one
+    assert TEST_CANARY not in json.dumps(row["answer"])
 
 
 def test_degraded_mode_does_not_serve_a_claim_linking_outside_the_allowlist(
