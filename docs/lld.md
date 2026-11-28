@@ -41,7 +41,8 @@ zorzo-api/
                         state, verification, eval harness, Postgres/Ollama/rerank/gitleaks/
                         publisher/LiteLLM/Telegram adapters)
   apps/api/             FastAPI: HTTP routes, SSE, gate; wires core + domain at startup      (existing: healthz, ask)
-  apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema)
+  apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema,
+                                                                                              retention command)
   apps/ingest/          one-shot job: runs the core ingest pipeline for a domain              (existing)
   apps/evals/           one-shot job: runs the core eval harness on a corpus version          (existing)
   domains/zorzo/        domain parts (ADR 0011), inside the `domain_zorzo` package: corpus/,
@@ -53,7 +54,8 @@ zorzo-api/
   config/               models.yaml, models.local.yaml, limits.yaml, evals.yaml               (existing)
   contracts/            sse-v1.schema.json, openapi.json snapshot                             (existing: sse-v1)
   infra/                terraform/, compose files, Caddyfiles, systemd units and timers       (existing: compose,
-                        Dockerfile)
+                                                                                              Dockerfile, retention
+                                                                                              units)
   tests/fakes/          fake OpenRouter server, fake tools                                    (existing: OpenRouter,
                                                                                               Turnstile, alerter)
   docs/                 HLD, LLD, ADRs, PRDs, specs, tasks, code map (planned)                 (existing)
@@ -1027,7 +1029,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | --- | --- | --- | --- | --- |
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` → Django command | LangSmith stats and experiments plus UptimeRobot uptime into `external_snapshots`; a repeat only adds a newer point | `log_event`; pages show the last snapshot with its time | planned |
-| Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | planned |
+| Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Nightly eval | Nightly systemd timer → eval container | Small subset on the real `:free` models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
