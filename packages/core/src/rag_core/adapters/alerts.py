@@ -83,3 +83,17 @@ class LogAlerter:
 
     async def close(self) -> None:
         pass
+
+
+class LogAlertStore:
+    """The AlertStore port as log lines: an eval run's incidents open no `alert_states` row, so nothing is
+    ever sent."""
+
+    async def open(
+        self, kind: AlertKind, now: datetime, remind_before: datetime
+    ) -> Literal["opened", "remind"] | None:
+        log.warning("eval_alert_not_raised", kind=kind)
+        return None
+
+    async def close(self, kind: AlertKind, now: datetime) -> bool:
+        return False

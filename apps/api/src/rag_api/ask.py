@@ -10,7 +10,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
-from rag_core.agent.context import AgentContext, answer_language
+from rag_core.agent.context import AgentContext, AgentServices, answer_language
 from rag_core.agent.graph import RunResult, load_conversation, remember_degraded_turn, run_agent
 from rag_core.errors import ApiError, ErrorCode
 from rag_core.events import Claim, Done, StreamEvent
@@ -19,7 +19,6 @@ from rag_core.services import corpus as corpus_service
 from rag_core.services.client_ip import VIEWER_HEADER
 from rag_core.services.conversation import Conversation
 from rag_core.services.gate import Asker
-from rag_core.services.gateway import RequestSpend
 from rag_core.services.redact import Redactor
 from rag_core.services.search_only import run_degraded
 from rag_core.services.stream import end_with_error
@@ -30,6 +29,7 @@ log = structlog.get_logger()
 router = APIRouter()
 
 TURNSTILE_TOKEN_MAX_CHARS = 2048  # Cloudflare's maximum token length
+DEGRADED_TURN_WRITE_S = 3.0  # the background write of a degraded turn's checkpoint, after the ending
 
 
 class AskRequest(BaseModel):
@@ -52,7 +52,7 @@ def _agent_context(
     state: Any, sink: TraceSink, corpus_version: int, deadline_at: float, trace_id: UUID
 ) -> AgentContext:
     """The graph's services and this request's limits, from what the app wired at startup."""
-    return AgentContext(
+    services = AgentServices(
         gateway=state.gateway,
         embedder=state.embedder,
         store=state.vector_store,
@@ -61,21 +61,16 @@ def _agent_context(
         prompts=state.prompts,
         intents=state.intents,
         languages=tuple(state.domain.languages),
-        sink=sink,
-        corpus_version=corpus_version,
-        deadline_at=deadline_at,
-        spend=RequestSpend(state.limits.request_cost_cap_usd),
         classifier=state.classifier,
         defenses=state.defenses,
         suggestions=state.suggestions,
         cache=state.answer_cache,
         canary=state.canary_watch,
-        trace_id=trace_id,
+        redactor=state.redactor,
         contact=state.domain.contact,
         link_hosts=state.domain.link_hosts,
-        now=state.clock(),
-        redactor=state.redactor,
     )
+    return services.context(sink, corpus_version, deadline_at, trace_id, now=state.clock())
 
 
 async def _load(state: Any, session: UUID, deadline_at: float) -> Conversation | None:
@@ -96,7 +91,7 @@ async def _remember_degraded(
     """Best effort, after the ending was sent: a failure or a timeout is logged with the error type only and
     never changes what the visitor got."""
     try:
-        async with asyncio.timeout(state.limits.timeout_route):
+        async with asyncio.timeout(DEGRADED_TURN_WRITE_S):
             await remember_degraded_turn(
                 state.agent,
                 session,
@@ -222,9 +217,8 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                 except Exception:
                     # Whatever escaped the service, the visitor's stream still ends with `done`.
                     log.exception("stream_failed")
-                    end_with_error(
-                        sink, trace_uuid, state.domain.contact
-                    )  # every sink, so a stored trace ends too
+                    # Every sink, so a stored trace ends too.
+                    end_with_error(sink, trace_uuid, state.domain.contact)
             finally:
                 # However the run ended (a visitor who left included), LangSmith's root run is ended. A
                 # task of the app's own, so a visitor who leaves doesn't cancel it and shutdown drains it;

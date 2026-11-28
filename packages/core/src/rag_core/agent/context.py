@@ -130,3 +130,57 @@ class AgentContext:
             return None
         self.record(step, completion)
         return completion.parsed
+
+
+@dataclass(frozen=True)
+class AgentServices:
+    """What every run of an app shares, wired once by the app; `context` adds a request's own. Every field is
+    required, so an app that misses one (a fail-closed default like `link_hosts` included) fails its type
+    check instead of running without it."""
+
+    gateway: ModelGateway
+    embedder: Embedder
+    store: VectorStore
+    rerankers: Sequence[Reranker]
+    limits: Limits
+    prompts: Prompts
+    intents: Mapping[str, Intent]
+    languages: Sequence[str]
+    classifier: InjectionClassifier
+    defenses: DefenseLog
+    suggestions: Suggestions
+    cache: AnswerCaching
+    canary: CanaryWatch
+    redactor: Redactor
+    contact: Sequence[ContactOption]
+    link_hosts: Sequence[str]
+
+    def context(
+        self, sink: TraceSink, corpus_version: int, deadline_at: float, trace_id: UUID, now: float
+    ) -> AgentContext:
+        """One run's context: these services, the request's sink, deadline and trace id, its wall clock
+        `now`, and a fresh spend under the request's cost cap."""
+        return AgentContext(
+            gateway=self.gateway,
+            embedder=self.embedder,
+            store=self.store,
+            rerankers=self.rerankers,
+            limits=self.limits,
+            prompts=self.prompts,
+            intents=self.intents,
+            languages=self.languages,
+            sink=sink,
+            corpus_version=corpus_version,
+            deadline_at=deadline_at,
+            spend=RequestSpend(self.limits.request_cost_cap_usd),
+            classifier=self.classifier,
+            defenses=self.defenses,
+            suggestions=self.suggestions,
+            cache=self.cache,
+            canary=self.canary,
+            trace_id=trace_id,
+            redactor=self.redactor,
+            contact=self.contact,
+            link_hosts=self.link_hosts,
+            now=now,
+        )

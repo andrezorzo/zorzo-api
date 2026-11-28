@@ -55,6 +55,10 @@ from rag_api import ask, errors, health
 from rag_api.body_limit import BodyLimit
 from rag_api.settings import ApiSettings
 
+# The checkpoint pool's wait for its own workers at shutdown, against psycopg_pool's 5 s default: it closes
+# before the `SHUTDOWN_DRAIN_S` drains, and the whole must stay within Docker's 10 s.
+CHECKPOINT_POOL_CLOSE_S = 1.0
+
 log = structlog.get_logger()
 
 
@@ -72,7 +76,9 @@ async def _close_traces(app: FastAPI) -> None:
     """The trace writes first (they end LangSmith's last runs), then LangSmith's queue, within one
     `SHUTDOWN_DRAIN_S` in all (and `CANCEL_WAIT_S` for what a stuck write cancels). The tracer always gets
     `CLOSE_MIN_S` (its in-flight wait plus the queue's floor; `close` enforces it), so a stuck write can't
-    leave it none."""
+    leave it none. The writes get what is left, which `SHUTDOWN_DRAIN_S > CLOSE_MIN_S` keeps above zero
+    (`test_the_trace_writes_get_part_of_the_shutdown_drain` pins it); at zero they would be cancelled at once,
+    even one about to commit."""
     loop = asyncio.get_running_loop()
     ends_at = loop.time() + SHUTDOWN_DRAIN_S
     await app.state.trace_writes.drain(max(0.0, SHUTDOWN_DRAIN_S - CLOSE_MIN_S))
@@ -111,6 +117,21 @@ async def _warm_suggestions(app: FastAPI) -> None:
         await app.state.suggestions.warm()
     except Exception as exc:
         log.warning("suggestions_warmup_failed", error=type(exc).__name__)
+
+
+async def _warm_up(app: FastAPI) -> None:
+    """Together: the models load in threads, the examples embed over the network. Unlike the rerank levels,
+    the classifier has no next level: a guard silently off is worse than a failed deploy, so a file that is
+    missing or doesn't match its hash stops the API. Its failure cancels the other warm-ups before the
+    database closes, and is raised as itself (the only warm-up that raises)."""
+    try:
+        async with asyncio.TaskGroup() as warm_ups:
+            warm_ups.create_task(_warm_rerankers(app))
+            warm_ups.create_task(anyio.to_thread.run_sync(app.state.classifier.warm))
+            warm_ups.create_task(_warm_suggestions(app))
+            warm_ups.create_task(_warm_language_detector(app))
+    except ExceptionGroup as group:
+        raise group.exceptions[0] from None
 
 
 def _alerter(settings: ApiSettings) -> Alerter:
@@ -157,17 +178,10 @@ def create_app(settings: ApiSettings) -> FastAPI:
             async with checkpoint_setup_connection(settings.database_url) as conn:
                 await memory.setup(conn)
             pool = await open_checkpoint_pool(settings.database_url)
-            shutdown.push_async_callback(pool.close)  # first: the runs that use it ended with the server
+            # First: the runs that use it ended with the server.
+            shutdown.push_async_callback(pool.close, CHECKPOINT_POOL_CLOSE_S)
             app.state.agent = build_graph(memory.checkpointer(pool))
-            # Together: the models load in threads, the examples embed over the network. Unlike the rerank
-            # levels, the classifier has no next level: a guard silently off is worse than a failed deploy, so
-            # a file that is missing or doesn't match its hash stops the API.
-            await asyncio.gather(
-                _warm_rerankers(app),
-                anyio.to_thread.run_sync(app.state.classifier.warm),
-                _warm_suggestions(app),
-                _warm_language_detector(app),
-            )
+            await _warm_up(app)
             yield
 
     app = FastAPI(title="rag-api", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)

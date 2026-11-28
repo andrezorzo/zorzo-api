@@ -45,6 +45,7 @@ PROBE_TIMEOUT_S = 2.0
 # A short statement (a budget row, an alert row, a log row) that takes seconds is stuck: Postgres ends a
 # statement or lock wait past this. No client-side timeout: one could cut a COMMIT the server already did.
 SHORT_STATEMENT_S = 2.0
+SHORT_STATEMENT_MS = int(SHORT_STATEMENT_S * MS_PER_S)  # as Postgres' timeout settings take it
 
 # The LangGraph checkpointer's schema, outside Django's; its pool's size.
 CHECKPOINT_SCHEMA = "langgraph"
@@ -94,7 +95,7 @@ class Database:
         included) is `StoreUnavailableError`."""
         try:
             async with self.engine.begin() as conn:
-                await conn.execute(BOUNDS, {"ms": str(int(SHORT_STATEMENT_S * MS_PER_S))})
+                await conn.execute(BOUNDS, {"ms": str(SHORT_STATEMENT_MS)})
                 yield conn
         except (OSError, SQLAlchemyError) as exc:
             raise StoreUnavailableError(type(exc).__name__) from exc
@@ -124,8 +125,10 @@ def _checkpoint_kwargs(options: str) -> dict[str, Any]:
 async def open_checkpoint_pool(url: str) -> AsyncConnectionPool[psycopg.AsyncConnection[DictRow]]:
     """The request-time connections of the checkpointer, in its schema: a statement or lock wait past
     `SHORT_STATEMENT_S` is ended by Postgres, and waiting for a connection is bounded by `POOL_WAIT_S`."""
-    ms = int(SHORT_STATEMENT_S * MS_PER_S)
-    options = f"-c search_path={CHECKPOINT_SCHEMA} -c statement_timeout={ms} -c lock_timeout={ms}"
+    options = (
+        f"-c search_path={CHECKPOINT_SCHEMA} -c statement_timeout={SHORT_STATEMENT_MS}"
+        f" -c lock_timeout={SHORT_STATEMENT_MS}"
+    )
     pool: AsyncConnectionPool[psycopg.AsyncConnection[DictRow]] = AsyncConnectionPool(
         _checkpoint_conninfo(url),
         connection_class=psycopg.AsyncConnection[DictRow],

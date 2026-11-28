@@ -10,9 +10,9 @@ that finished) and 1 on a failing run or any failure. The contract is in apps/ev
 import argparse
 import asyncio
 import json
-import secrets
 import sys
-from collections.abc import Sequence
+import time
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -21,6 +21,7 @@ import anyio
 import structlog
 import yaml
 from pydantic import ValidationError
+from rag_core.adapters.defense_log import LogDefenseLog
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.factory import (
     ConfigError,
@@ -34,9 +35,9 @@ from rag_core.adapters.factory import (
 from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check_text_search
 from rag_core.adapters.postgres import Database
-from rag_core.adapters.run_budget import LogDefenseLog, RunBudget
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.agent import memory
-from rag_core.agent.context import AgentContext
+from rag_core.agent.context import AgentContext, AgentServices
 from rag_core.agent.graph import build_graph
 from rag_core.domain import (
     DomainConfig,
@@ -55,6 +56,7 @@ from rag_core.evals.judge import JudgedClaim, judge_claims
 from rag_core.evals.runner import (
     LAYERS,
     EvalWiring,
+    Layer,
     LeakCheck,
     MissingSourcesError,
     report_lines,
@@ -63,10 +65,10 @@ from rag_core.evals.runner import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
-from rag_core.ports import Embedder, Reranker, TraceSink
+from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway, RequestSpend
-from rag_core.services.guard import CanaryWatch, with_canary
+from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
@@ -74,8 +76,6 @@ from rag_core.telemetry import configure_logging
 from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
-
-CANARY_BYTES = 32  # a fresh canary per run: the leak check needs no configured secret
 
 
 @dataclass(frozen=True)
@@ -141,14 +141,11 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
             config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
         )
         gateways += [gateway, judge_gateway]
-        wiring = await _wiring(settings, config, db, args.version, embedder, (gateway, judge_gateway), budget)
-        report = await run_eval(
-            config.eval_set,
-            args.version,
-            wiring,
-            datasets=args.dataset,
-            layers=[args.layer] if args.layer else LAYERS,
+        layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
+        wiring = await _wiring(
+            settings, config, db, args.version, embedder, (gateway, judge_gateway), budget, layers
         )
+        report = await run_eval(config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers)
         store = PgEvalStore(db)
         run_id, linked = await save(
             report,
@@ -187,24 +184,19 @@ async def _wiring(
     embedder: Embedder,
     gateways: tuple[ModelGateway, ModelGateway],
     budget: RunBudget,
+    layers: Collection[Layer],
 ) -> EvalWiring:
     """The graph and its services as the API wires them, less the gate, the answer cache and the stored
     trace, plus the eval judge (the second gateway)."""
     gateway, judge_gateway = gateways
     domain, limits = config.domain, config.limits
-    canary = secrets.token_urlsafe(CANARY_BYTES)
+    canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
     prompts = with_canary(config.prompts, canary)
     watch = CanaryWatch(canary)
     classifier = build_classifier(settings)
     local = build_rerankers(settings)
     detector = FastTextLanguageDetector()
-    # The models load together, as the API's startup does; the cases then run one at a time, so their
-    # latencies aren't skewed by each other.
-    await asyncio.gather(
-        anyio.to_thread.run_sync(classifier.warm),
-        anyio.to_thread.run_sync(detector.warm),
-        *(_warm_reranker(level) for level in local),
-    )
+    await _warm_models(layers, classifier, detector, local)
     vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     rerankers = rerank_chain(gateway, local)
     cache = DisabledAnswerCache()  # nothing looked up or stored: a cached answer would measure nothing
@@ -212,30 +204,27 @@ async def _wiring(
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
 
+    services = AgentServices(
+        gateway=gateway,
+        embedder=embedder,
+        store=vectors,
+        rerankers=rerankers,
+        limits=limits,
+        prompts=prompts,
+        intents=config.intents,
+        languages=tuple(domain.languages),
+        classifier=classifier,
+        defenses=defenses,
+        suggestions=suggestions,
+        cache=cache,
+        canary=watch,
+        redactor=redactor,
+        contact=domain.contact,
+        link_hosts=domain.link_hosts,
+    )
+
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:
-        return AgentContext(
-            gateway=gateway,
-            embedder=embedder,
-            store=vectors,
-            rerankers=rerankers,
-            limits=limits,
-            prompts=prompts,
-            intents=config.intents,
-            languages=tuple(domain.languages),
-            sink=sink,
-            corpus_version=version,
-            deadline_at=deadline_at,
-            spend=RequestSpend(limits.request_cost_cap_usd),
-            classifier=classifier,
-            defenses=defenses,
-            suggestions=suggestions,
-            cache=cache,
-            canary=watch,
-            trace_id=trace_id,
-            redactor=redactor,
-            contact=domain.contact,
-            link_hosts=domain.link_hosts,
-        )
+        return services.context(sink, version, deadline_at, trace_id, now=time.time())
 
     async def judge(claims: Sequence[JudgedClaim]) -> list[bool]:
         loop = asyncio.get_running_loop()
@@ -263,6 +252,21 @@ async def _wiring(
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
     )
+
+
+async def _warm_models(
+    layers: Collection[Layer],
+    classifier: InjectionClassifier,
+    detector: LanguageDetector,
+    local: Sequence[Reranker],
+) -> None:
+    """The models load together, as the API's startup does; the cases then run one at a time, so their
+    latencies aren't skewed by each other. The retrieval layer runs no guard and detects no language, so a
+    retrieval-only run loads neither model."""
+    warm_ups = [_warm_reranker(level) for level in local]
+    if set(layers) != {"retrieval"}:
+        warm_ups += [anyio.to_thread.run_sync(classifier.warm), anyio.to_thread.run_sync(detector.warm)]
+    await asyncio.gather(*warm_ups)
 
 
 async def _warm_reranker(level: Reranker) -> None:
