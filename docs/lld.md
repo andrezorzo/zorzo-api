@@ -982,7 +982,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   language the domain doesn't declare, a duplicate id or a missing dataset stops the harness; an expected
   `doc_key` absent from the version evaluated stops the run; both before any model call. So does a dataset
   without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
-  `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files.
+  `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
+  and of the eval judge's prompt (`prompts/faithfulness.md`): a changed ruler is a new eval set, so runs
+  measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
   time; no gate, no answer cache (neither lookup nor store), no stored trace. A `multi_turn` case asks its
