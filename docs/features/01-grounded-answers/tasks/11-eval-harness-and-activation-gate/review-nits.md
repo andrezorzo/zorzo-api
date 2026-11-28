@@ -45,3 +45,9 @@ none of them changes behaviour today. A later cleanup task picks them up.
 
 - `packages/core/src/rag_core/adapters/eval_store.py` `link`: no direct test that it refuses a failing run, a
   run of another version or an active version; the harness tests reach it only through a passing run.
+
+## From review round 2
+
+- `apps/dashboard/data/migrations/0006_eval_harness.py`: edited in place before merge (adds `app_env`); a local database that applied the earlier 0006 lacks the column. Recreate local databases.
+- `infra/compose.yaml` / `apps/ingest/AGENTS.md`: a production ingest must get the same `MODELS_FILE` as the API, or the live `model_config_version` differs and every activation is refused (fails closed). Say so in the ingest `AGENTS.md`.
+- `packages/core/src/rag_core/adapters/pgvector_store.py` (newer-run rule): any later stored run overrides the linked one, including a later passing run that did not link; safe because the gate refuses, but worth a direct test.
