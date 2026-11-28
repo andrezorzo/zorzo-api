@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import json
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,7 +36,7 @@ from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.run_budget import LogDefenseLog, RunBudget
 from rag_core.agent import memory
-from rag_core.agent.context import AgentContext
+from rag_core.agent.context import AgentContext, AgentServices
 from rag_core.agent.graph import build_graph
 from rag_core.domain import (
     DomainConfig,
@@ -209,30 +210,27 @@ async def _wiring(
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
 
+    services = AgentServices(
+        gateway=gateway,
+        embedder=embedder,
+        store=vectors,
+        rerankers=rerankers,
+        limits=limits,
+        prompts=prompts,
+        intents=config.intents,
+        languages=tuple(domain.languages),
+        classifier=classifier,
+        defenses=defenses,
+        suggestions=suggestions,
+        cache=cache,
+        canary=watch,
+        redactor=redactor,
+        contact=domain.contact,
+        link_hosts=domain.link_hosts,
+    )
+
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:
-        return AgentContext(
-            gateway=gateway,
-            embedder=embedder,
-            store=vectors,
-            rerankers=rerankers,
-            limits=limits,
-            prompts=prompts,
-            intents=config.intents,
-            languages=tuple(domain.languages),
-            sink=sink,
-            corpus_version=version,
-            deadline_at=deadline_at,
-            spend=RequestSpend(limits.request_cost_cap_usd),
-            classifier=classifier,
-            defenses=defenses,
-            suggestions=suggestions,
-            cache=cache,
-            canary=watch,
-            trace_id=trace_id,
-            redactor=redactor,
-            contact=domain.contact,
-            link_hosts=domain.link_hosts,
-        )
+        return services.context(sink, version, deadline_at, trace_id, now=time.time())
 
     async def judge(claims: Sequence[JudgedClaim]) -> list[bool]:
         loop = asyncio.get_running_loop()
