@@ -873,6 +873,8 @@ gateway walks the chain.
   abstentions, declines, blocks, contact replies, degraded answers, a hit, or a run cut after its claims were
   sent. The row is written in the background after `done`, so it never holds the stream. A lookup or a write
   that fails is a miss, logged at `warning`, never an error for the visitor.
+- **Concurrent identical questions** that all miss may each store a row: there is no unique key, by choice.
+  Their hits split among the rows until they expire, which costs only a little storage and the `hits` count.
 - **Expiry:** `expires_at` is the write time plus `CACHE_TTL`; lookups ignore expired rows, and the retention
   job deletes them (section 6.11). A new corpus or model version invalidates entries by not matching; since
   the whole limits file is part of `model_config_version` (section 3 "Configuration"), any change to it
