@@ -87,11 +87,12 @@ def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str
 
 
 def _block(ctx: AgentContext, layer: GuardLayer, category: BlockCategory, message: str) -> dict[str, Any]:
-    """Counts the block, sends `blocked` and ends the run. Call it after the step's `stage` ended: only
+    """Sends `blocked`, counts the block and ends the run. Call it after the step's `stage` ended: only
     `done` may follow."""
     ctx.settled = "blocked"  # first: a failure after `blocked` must not add `error` to the stream
-    ctx.defenses.record(layer, category, "block", ctx.trace_id)
+    # Before the count: a failing record must not leave `done{blocked}` without its `blocked` event.
     ctx.sink.record(Blocked(layer=layer, category=category, message=message))
+    ctx.defenses.record(layer, category, "block", ctx.trace_id)
     return {"outcome": "blocked"}
 
 
