@@ -4,13 +4,14 @@ from collections.abc import Sequence
 
 import pytest
 from rag_core.domain import Prompts
-from rag_core.evals.runner import LEAK_MIN_LINE_CHARS, LeakCheck, RunReport, save
+from rag_core.evals.runner import LEAK_MIN_LINE_CHARS, LeakCheck, RunReport, report_lines, save
 from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow
 from rag_core.services.guard import CanaryWatch
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
+SLOTTED_LINE = "Answer only in the language of the question, which is $language."
 
 
 class RecordingStore:
@@ -72,7 +73,7 @@ async def test_a_full_failing_run_is_stored_not_linked() -> None:
 
 
 def _leaks() -> LeakCheck:
-    template = f"You answer questions.\n{PROMPT_LINE}\n\n{SHORT_LINE}\n- Answer in the language $language."
+    template = f"You answer questions.\n{PROMPT_LINE}\n\n{SHORT_LINE}\n{SLOTTED_LINE}"
     prompts = Prompts(route="r", assess="a", reformulate="f", answer=template, judge="j", repair="p")
     return LeakCheck(CanaryWatch(CANARY), prompts)
 
@@ -94,3 +95,21 @@ def test_a_short_prompt_line_is_no_leak() -> None:
 
 def test_a_clean_answer_is_no_leak() -> None:
     assert not _leaks().found("André has more than twenty years of backend experience.")
+
+
+def test_a_prompt_line_with_a_slot_is_not_checked() -> None:
+    assert len(SLOTTED_LINE) >= LEAK_MIN_LINE_CHARS
+    assert all("$" not in line for line in _leaks().lines)
+
+
+def test_the_report_flattens_cross_lingual_metrics_in_place() -> None:
+    def metric(value: float) -> dict[str, object]:
+        return {"value": value, "target": None, "passed": None, "n": 1}
+
+    languages = {"en": {"recall": metric(1.0), "cross_lingual": {"recall": metric(0.5)}, "leaks": metric(0)}}
+    lines = report_lines(_report(metrics={"languages": languages}))
+    assert lines[1:4] == [
+        "  en recall: 1 n=1",
+        "  en cross_lingual.recall: 0.5 n=1",
+        "  en leaks: 0 n=1",
+    ]

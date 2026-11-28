@@ -9,8 +9,9 @@ import asyncio
 import re
 import time
 import unicodedata
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from string import Template
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
 
@@ -82,7 +83,13 @@ class LeakCheck:
 
     def __init__(self, canary: CanaryWatch, prompts: Prompts) -> None:
         self.canary = canary
-        lines = (_normalized(line) for _, template in prompts for line in template.splitlines())
+        # A line holding a `$slot` is dropped on purpose: the answer would hold it filled, never word for word.
+        lines = (
+            _normalized(line)
+            for _, template in prompts
+            for line in template.splitlines()
+            if not Template(line).get_identifiers()
+        )
         self.lines = frozenset(line for line in lines if len(line) >= LEAK_MIN_LINE_CHARS)
 
     def found(self, text: str) -> bool:
@@ -153,7 +160,6 @@ async def _ask(case: Case, wiring: EvalWiring) -> _Ending:
     """The case's questions, in order, in one new conversation."""
     loop = asyncio.get_running_loop()
     session = uuid4()
-    sink, started = CollectingSink(), time.perf_counter()
     for question in case.questions:
         sink, started = CollectingSink(), time.perf_counter()
         trace_id = uuid4()
@@ -206,7 +212,6 @@ async def _retrieval(
 class _Generation:
     row: EvalResultRow
     faithfulness: float | None
-    unscored: bool
     citations_valid: bool
     language_match: bool
 
@@ -246,7 +251,7 @@ async def _generation(
         expected=case.expect.answer,
         answer=answer,
     )
-    return _Generation(row, faith, faith is None, valid, match)
+    return _Generation(row, faith, valid, match)
 
 
 async def _run_case(
@@ -299,7 +304,7 @@ async def _run_case(
             rows.append(generation.row)
             score.update(
                 faithfulness=generation.faithfulness,
-                unscored=generation.unscored,
+                unscored=generation.faithfulness is None,
                 citations_valid=generation.citations_valid,
                 language_match=generation.language_match,
             )
@@ -370,18 +375,25 @@ async def save(
     return run_id, linked
 
 
+def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
+    """A language's metrics as `(label, metric)` pairs, in order, with `cross_lingual`'s own metrics flattened
+    into `cross_lingual.<name>`."""
+    for name, metric in metrics.items():
+        if name == "cross_lingual":
+            yield from ((f"{name}.{sub}", m) for sub, m in metric.items())
+        else:
+            yield name, metric
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
-        for name, metric in metrics.items():
-            entries = metric.items() if name == "cross_lingual" else [(name, metric)]
-            for label, m in entries:
-                label = f"cross_lingual.{label}" if name == "cross_lingual" else label
-                value = "-" if m["value"] is None else f"{m['value']:.3g}"
-                verdict = {True: "pass", False: "FAIL", None: ""}[m["passed"]]
-                target = "" if m["target"] is None else f" (target {m['target']})"
-                lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
+        for label, m in _labelled(metrics):
+            value = "-" if m["value"] is None else f"{m['value']:.3g}"
+            verdict = {True: "pass", False: "FAIL", None: ""}[m["passed"]]
+            target = "" if m["target"] is None else f" (target {m['target']})"
+            lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
     for case in report.metrics.get("failed_to_measure", []):
         lines.append(f"  failed to measure: {case}")
     if report.stopped:
