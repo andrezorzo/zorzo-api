@@ -853,10 +853,10 @@ gateway walks the chain.
 - **Lookup:** after `guard` and `route` (it uses the standalone question and its language), before `retrieve`,
   as the `cache` step, which sends its `stage` on every lookup, hit or miss. The key is the standalone
   question's embedding by the pinned embedder; a miss keeps that vector for the row it may store, and
-  retrieval and the suggestion reuse it. A question
-  whose language isn't one of the domain's is neither looked up nor stored, so its answer keeps the note of
-  section 6.3 "Edge questions". Nor is a standalone question in which the ingest's PII pass (section 6.1,
-  with the domain's `pii_allowlist`) finds personal data: every stored question then has nothing to scrub.
+  retrieval and the suggestion reuse it. A question whose language isn't one of the domain's is neither
+  looked up nor stored, so its answer keeps the note of section 6.3 "Edge questions". Nor is a standalone
+  question in which the ingest's PII pass (section 6.1, with the domain's `pii_allowlist`) finds personal
+  data: every stored question then has nothing to scrub.
 - **Hit:** similarity ≥ `CACHE_SIMILARITY` (cosine), same language, same `corpus_version` and
   `model_config_version`, not expired; the nearest such entry is served, and its `hits` count goes up by one.
 - **A hit passes the publish checks:** before anything is sent, the stored claims are held to the link
@@ -870,9 +870,8 @@ gateway walks the chain.
   `judge` call (section 5 "Stream events").
 - **Stored:** only a run that ended as `answered` after verification, with the claims it sent; never
   abstentions, declines, blocks, contact replies, degraded answers, a hit, or a run cut after its claims were
-  sent. The row is
-  written in the background after `done`, so it never holds the stream. A lookup or a write that fails is a
-  miss, logged at `warning`, never an error for the visitor.
+  sent. The row is written in the background after `done`, so it never holds the stream. A lookup or a write
+  that fails is a miss, logged at `warning`, never an error for the visitor.
 - **Expiry:** `expires_at` is the write time plus `CACHE_TTL`; lookups ignore expired rows, and the retention
   job deletes them (section 6.11). A new corpus or model version invalidates entries by not matching; since
   the whole limits file is part of `model_config_version` (section 3 "Configuration"), any change to it
@@ -880,12 +879,11 @@ gateway walks the chain.
 - **In degraded mode:** the first question of a conversation (no earlier turn in its conversation state; one
   idle past `SESSION_TTL` starts over, and a state that can't be read counts as a follow-up) is looked up with
   the raw question and a local language detector (section 1, language detection), without `route`; a language
-  that isn't one of the domain's, or personal data in the question, is a miss. A hit streams as above with
-  cost 0 and no `degraded` event; a miss goes on to search-only, reusing the lookup's
-  vector. Follow-ups go straight to search-only. Either way the run records its turn (section 6.3), so the next
-  question of the session is a follow-up.
-  Serving a hit without the model-based guard is safe: the stored answer was verified and the question can't
-  change it.
+  that isn't one of the domain's, or personal data in the question, is a miss.
+- **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
+  search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
+  its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
+  model-based guard is safe: the stored answer was verified and the question can't change it.
 
 ### 6.10 Alerts
 
