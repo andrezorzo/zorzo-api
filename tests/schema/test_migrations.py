@@ -86,6 +86,8 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "dataset",
         "metrics",
         "passed",
+        "judge_model",  # F01-T11
+        "app_env",
     },
     "eval_results": {
         "id",
@@ -98,6 +100,8 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "reason",
         "expected",
         "answer",
+        "dataset",  # F01-T11
+        "scores",
     },
     "external_snapshots": {"id", "taken_at", "source", "kind", "payload"},
     "alert_states": {"kind", "open_since", "last_sent_at", "closed_at"},
@@ -163,6 +167,39 @@ def test_kinds_and_languages_have_no_check_in_the_database(database_url: str) ->
         ).fetchall()
         conn.rollback()
     assert [(table, check) for table, check in checks if "kind" in check or "lang" in check] == []
+
+
+def test_one_eval_result_per_case_and_layer(database_url: str) -> None:
+    """F01-T11: `eval_results_run_case_layer` refuses a second row for the same case and layer."""
+    with psycopg.connect(database_url) as conn:
+        run = _one(
+            conn.execute(
+                "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
+                " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+                " 'production')"
+                " RETURNING id"
+            )
+        )
+        insert = (
+            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed)"
+            " VALUES (%s, 'golden', 'g1', 'en', %s, true)"
+        )
+        conn.execute(insert, (run, "retrieval"))
+        conn.execute(insert, (run, "generation"))  # another layer of the same case
+        scores = _one(conn.execute("SELECT scores FROM eval_results WHERE layer = 'generation'"))
+        assert scores == {}
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            conn.execute(insert, (run, "retrieval"))
+        conn.rollback()
+
+
+def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
+    """F01-T11: `eval_runs.app_env` is `local` or `production`, so activation can refuse a local run."""
+    with psycopg.connect(database_url) as conn, pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+            " judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@a', '{}', true, 'p/m', 'staging')"
+        )
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

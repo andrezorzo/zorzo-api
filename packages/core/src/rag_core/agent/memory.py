@@ -5,6 +5,7 @@ The serializer is limited to plain types: LangGraph's default rebuilds any impor
 names, and the conversation is plain dicts, lists, strings and a float.
 """
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver, Conn
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 
@@ -17,3 +18,9 @@ def checkpointer(conn: Conn) -> AsyncPostgresSaver:
 async def setup(conn: Conn) -> None:
     """The library's own versioned migrations; idempotent."""
     await checkpointer(conn).setup()
+
+
+def in_memory() -> InMemorySaver:
+    """A saver in the process's memory, for an eval run: its conversations never reach Postgres and end with
+    the run (LLD "6.12 Eval run")."""
+    return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=None))

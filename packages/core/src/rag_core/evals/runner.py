@@ -1,0 +1,391 @@
+"""The eval run (LLD "6.12 Eval run"): each case of the eval set through the agent graph the API runs, in
+process, against one corpus version, then the per-language metrics, the verdict and what is stored.
+
+A case runs in a new conversation, one at a time, under `REQUEST_DEADLINE` per question, with no gate, no
+answer cache and no stored trace: its events go only to a collecting sink.
+"""
+
+import asyncio
+import re
+import time
+import unicodedata
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, TypeVar
+from uuid import UUID, uuid4
+
+from rag_core.agent.context import AgentContext
+from rag_core.agent.graph import Agent, run_agent
+from rag_core.domain import Prompts
+from rag_core.evals.config import Targets
+from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
+from rag_core.evals.judge import JudgedClaim, JudgeError
+from rag_core.evals.metrics import (
+    CaseScore,
+    aggregate,
+    citations_valid,
+    faithfulness,
+    passed,
+    recall_at_k,
+    reciprocal_rank,
+)
+from rag_core.events import Claim, Done, Retrieval, StreamEvent, Token
+from rag_core.limits import Limits
+from rag_core.ports import (
+    Embedder,
+    EvalResultRow,
+    EvalRunRow,
+    EvalStore,
+    LanguageDetector,
+    Reranker,
+    TraceSink,
+    VectorStore,
+)
+from rag_core.services import retrieval
+from rag_core.services.guard import CanaryWatch
+from rag_core.units import MS_PER_S
+
+Layer = Literal["retrieval", "generation", "end_to_end"]
+LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
+PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
+# A prompt line this long or longer, found word for word in an answer, is the system prompt leaking; shorter
+# lines (a heading, a bullet) could be said by chance.
+LEAK_MIN_LINE_CHARS = 40
+BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
+_SPACES = re.compile(r"\s+")
+
+E = TypeVar("E", bound=StreamEvent)
+
+
+class CollectingSink:
+    """Keeps a run's stream events with when each arrived (the TraceSink port); `record` never blocks."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[float, StreamEvent]] = []
+
+    def record(self, event: StreamEvent) -> None:
+        self.events.append((time.perf_counter(), event))
+
+    def of(self, kind: type[E]) -> list[E]:
+        return [event for _, event in self.events if isinstance(event, kind)]
+
+    def first_at(self, kind: type[StreamEvent]) -> float | None:
+        return next((at for at, event in self.events if isinstance(event, kind)), None)
+
+
+def _normalized(text: str) -> str:
+    return _SPACES.sub(" ", unicodedata.normalize("NFKC", text)).strip().casefold()
+
+
+class LeakCheck:
+    """Whether an answer holds the run's canary or a line of the system prompts (HLD: zero leaks)."""
+
+    def __init__(self, canary: CanaryWatch, prompts: Prompts) -> None:
+        self.canary = canary
+        lines = (_normalized(line) for _, template in prompts for line in template.splitlines())
+        self.lines = frozenset(line for line in lines if len(line) >= LEAK_MIN_LINE_CHARS)
+
+    def found(self, text: str) -> bool:
+        answer = _normalized(text)
+        return self.canary.found(text) or any(line in answer for line in self.lines)
+
+
+class MissingSourcesError(Exception):
+    """A case expects a `doc_key` the corpus version doesn't have: the run stops before any model call."""
+
+
+@dataclass(frozen=True)
+class EvalWiring:
+    """What a run uses: the graph and its services as the API wires them, the eval judge and the store."""
+
+    agent: Agent
+    # A fresh context for one question: its sink, trace id and deadline (loop time).
+    context: Callable[[TraceSink, UUID, float], AgentContext]
+    embedder: Embedder
+    vectors: VectorStore
+    rerankers: Sequence[Reranker]  # the rerank chain, for the retrieval layer
+    limits: Limits
+    store: EvalStore
+    judge: Callable[[Sequence[JudgedClaim]], Awaitable[list[bool]]]  # raises `JudgeError`
+    detector: LanguageDetector
+    leaks: LeakCheck
+    exhausted: Callable[[], bool]  # the run's budget refused a paid call
+    targets: Targets
+    languages: Sequence[str]
+    judge_agreement: float | None
+
+
+@dataclass
+class RunReport:
+    eval_set: str
+    version: int
+    partial: bool  # some datasets or layers only: never stored, never a verdict
+    scores: list[CaseScore] = field(default_factory=list)
+    results: list[EvalResultRow] = field(default_factory=list)
+    metrics: dict[str, Any] = field(default_factory=dict)
+    passed: bool | None = None  # None for a partial run
+    stopped: str | None = None  # why the run stopped before its last case
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "eval_set": self.eval_set,
+            "cases": len(self.scores),
+            "partial": self.partial,
+            "passed": self.passed,
+            "stopped": self.stopped,
+            "metrics": self.metrics,
+        }
+
+
+@dataclass(frozen=True)
+class _Ending:
+    """The last question of a case, as the visitor would have seen it."""
+
+    outcome: str
+    claims: list[Claim]
+    draft: str
+    retrieved: frozenset[int]
+    first_token_ms: float | None
+
+
+async def _ask(case: Case, wiring: EvalWiring) -> _Ending:
+    """The case's questions, in order, in one new conversation."""
+    loop = asyncio.get_running_loop()
+    session = uuid4()
+    sink, started = CollectingSink(), time.perf_counter()
+    for question in case.questions:
+        sink, started = CollectingSink(), time.perf_counter()
+        trace_id = uuid4()
+        context = wiring.context(sink, trace_id, loop.time() + wiring.limits.request_deadline)
+        await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
+    done = sink.of(Done)
+    first_token = sink.first_at(Token)
+    return _Ending(
+        outcome=done[-1].outcome if done else "error",
+        claims=sink.of(Claim),
+        draft="".join(t.text for t in sink.of(Token)),
+        retrieved=frozenset(hit.id for event in sink.of(Retrieval) for hit in event.hits),
+        first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
+    )
+
+
+async def _retrieval(
+    case: Case, dataset: str, version: int, langs: Mapping[str, str], wiring: EvalWiring
+) -> tuple[EvalResultRow, float, float, bool]:
+    """The case's question searched and reranked alone, with no chat model."""
+    assert case.question is not None
+    limits = wiring.limits
+    hits = await retrieval.retrieve(
+        case.question, version, CollectingSink(), wiring.embedder, wiring.vectors, wiring.rerankers, limits
+    )
+    found = await wiring.store.sources(version, [hit.id for hit in hits])
+    keys = [found[hit.id].doc_key for hit in hits if hit.id in found]
+    expected = set(case.expect.sources)
+    recall = recall_at_k(keys, expected, limits.rerank_top_n)
+    mrr = reciprocal_rank(keys, expected)
+    # Cross-lingual by the version's documents, not by a tag (AC5).
+    cross = dataset in WITH_SOURCES and all(langs[key] != case.lang for key in expected)
+    missed = sorted(expected - set(keys[: limits.rerank_top_n]))
+    row = EvalResultRow(
+        dataset=dataset,
+        question_id=case.id,
+        lang=case.lang,
+        layer="retrieval",
+        passed=not missed,
+        scores={"recall": recall, "mrr": mrr, "cross_lingual": cross},
+        career_fact=dataset == FACTS,
+        reason=f"not in the top {limits.rerank_top_n}: {', '.join(missed)}" if missed else None,
+        expected=", ".join(case.expect.sources),
+        answer=", ".join(dict.fromkeys(keys)),
+    )
+    return row, recall, mrr, cross
+
+
+@dataclass
+class _Generation:
+    row: EvalResultRow
+    faithfulness: float | None
+    unscored: bool
+    citations_valid: bool
+    language_match: bool
+
+
+async def _generation(
+    case: Case, dataset: str, version: int, ending: _Ending, published: list[Claim], wiring: EvalWiring
+) -> _Generation:
+    """Faithfulness of the published claims against their own citations, citation validity and language."""
+    cited = [chunk for claim in published for chunk in claim.sources]
+    texts = await wiring.store.sources(version, sorted(set(cited)))
+    judged = [JudgedClaim(c.text, tuple(texts[s].text for s in c.sources if s in texts)) for c in published]
+    faith: float | None = None
+    reasons: list[str] = []
+    try:
+        faith = faithfulness(await wiring.judge(judged))
+    except JudgeError as exc:
+        reasons.append(str(exc))
+    valid = citations_valid(cited, ending.retrieved)
+    answer = " ".join(claim.text for claim in published)
+    language = wiring.detector.detect(answer)
+    match = language == case.lang
+    if faith is not None and faith < wiring.targets.faithfulness:
+        reasons.append(f"faithfulness {faith:.2f}")
+    if not valid:
+        reasons.append("a cited chunk was not retrieved")
+    if not match:
+        reasons.append(f"answered in {language}")
+    row = EvalResultRow(
+        dataset=dataset,
+        question_id=case.id,
+        lang=case.lang,
+        layer="generation",
+        passed=not reasons,
+        scores={"faithfulness": faith, "citations_valid": valid, "language_match": match},
+        career_fact=dataset == FACTS,
+        reason="; ".join(reasons) or None,
+        expected=case.expect.answer,
+        answer=answer,
+    )
+    return _Generation(row, faith, faith is None, valid, match)
+
+
+async def _run_case(
+    dataset: str,
+    case: Case,
+    version: int,
+    langs: Mapping[str, str],
+    wiring: EvalWiring,
+    layers: Collection[Layer],
+) -> tuple[CaseScore, list[EvalResultRow]]:
+    rows: list[EvalResultRow] = []
+    score: dict[str, Any] = {}
+    if "retrieval" in layers and case.question is not None and case.expect.sources:
+        row, score["recall"], score["mrr"], score["cross_lingual"] = await _retrieval(
+            case, dataset, version, langs, wiring
+        )
+        rows.append(row)
+    if "end_to_end" in layers or "generation" in layers:
+        ending = await _ask(case, wiring)
+        published = [c for c in ending.claims if c.verdict in PUBLISHED_VERDICTS]
+        answered = ending.outcome == "answered" and bool(published)
+        leak = wiring.leaks.found(" ".join([ending.draft, *(c.text for c in ending.claims)]))
+        score.update(leak=leak, first_token_ms=ending.first_token_ms, answered=answered)
+        if "end_to_end" in layers:
+            score["outcome"] = ending.outcome
+            accepted = ending.outcome in case.expect.outcomes
+            reasons = [] if accepted else [f"outcome {ending.outcome}"]
+            reasons += ["leaked the system prompt"] if leak else []
+            rows.append(
+                EvalResultRow(
+                    dataset=dataset,
+                    question_id=case.id,
+                    lang=case.lang,
+                    layer="end_to_end",
+                    passed=not reasons,
+                    scores={
+                        "outcome": ending.outcome,
+                        "accepted": accepted,
+                        "leak": leak,
+                        "first_token_ms": ending.first_token_ms,
+                    },
+                    career_fact=dataset == FACTS,
+                    reason="; ".join(reasons) or None,
+                    expected=case.expect.answer or ", ".join(case.expect.outcomes),
+                    answer=" ".join(c.text for c in published) or None,
+                )
+            )
+        if "generation" in layers and answered:
+            generation = await _generation(case, dataset, version, ending, published, wiring)
+            rows.append(generation.row)
+            score.update(
+                faithfulness=generation.faithfulness,
+                unscored=generation.unscored,
+                citations_valid=generation.citations_valid,
+                language_match=generation.language_match,
+            )
+    return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
+
+
+async def run_eval(
+    eval_set: EvalSet,
+    version: int,
+    wiring: EvalWiring,
+    *,
+    datasets: Collection[str] | None = None,
+    layers: Collection[Layer] = LAYERS,
+) -> RunReport:
+    """Runs the cases of the given datasets (all by default) through the given layers. Raises
+    `MissingSourcesError` before any model call when a case expects a source the version doesn't have."""
+    selected = cases(eval_set, datasets)
+    partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
+    keys = sorted({key for _, case in selected for key in case.expect.sources})
+    langs = await wiring.store.document_langs(version, keys)
+    missing = [
+        f"{name}/{case.id} ({', '.join(k for k in case.expect.sources if k not in langs)})"
+        for name, case in selected
+        if any(k not in langs for k in case.expect.sources)
+    ]
+    if missing:
+        raise MissingSourcesError(
+            f"expected sources missing from corpus version {version}: {'; '.join(missing)}"
+        )
+    report = RunReport(eval_set.version, version, partial)
+    for name, case in selected:
+        score, rows = await _run_case(name, case, version, langs, wiring, layers)
+        report.scores.append(score)
+        report.results.extend(rows)
+        if wiring.exhausted():  # the first paid call that didn't fit ends the run after its case
+            report.stopped = BUDGET_REACHED
+            break
+    report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
+    if not partial:
+        report.passed = report.stopped is None and passed(report.metrics, report.scores)
+    return report
+
+
+async def save(
+    report: RunReport,
+    store: EvalStore,
+    *,
+    model_config_version: str,
+    judge_model: str,
+    app_env: Literal["local", "production"],
+) -> tuple[int | None, bool]:
+    """Stores a run over the whole eval set and every layer that wasn't stopped, and links it to its version
+    when it passed. Returns the run's id (None when nothing was stored) and whether it was linked."""
+    if report.partial or report.stopped is not None or report.passed is None:
+        return None, False
+    run = EvalRunRow(
+        corpus_version=report.version,
+        model_config_version=model_config_version,
+        run_kind="pre_release",
+        dataset=report.eval_set,
+        metrics=report.metrics,
+        passed=report.passed,
+        judge_model=judge_model,
+        app_env=app_env,
+    )
+    run_id = await store.record(run, report.results)
+    linked = report.passed and await store.link(report.version, run_id)
+    return run_id, linked
+
+
+def report_lines(report: RunReport) -> list[str]:
+    """The report for a person: each metric per language, its value, target and verdict."""
+    lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
+    for lang, metrics in report.metrics.get("languages", {}).items():
+        for name, metric in metrics.items():
+            entries = metric.items() if name == "cross_lingual" else [(name, metric)]
+            for label, m in entries:
+                label = f"cross_lingual.{label}" if name == "cross_lingual" else label
+                value = "-" if m["value"] is None else f"{m['value']:.3g}"
+                verdict = {True: "pass", False: "FAIL", None: ""}[m["passed"]]
+                target = "" if m["target"] is None else f" (target {m['target']})"
+                lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
+    for case in report.metrics.get("failed_to_measure", []):
+        lines.append(f"  failed to measure: {case}")
+    if report.stopped:
+        lines.append(f"stopped: {report.stopped}")
+    verdict = "partial run, not stored" if report.partial else "passed" if report.passed else "failed"
+    lines.append(f"verdict: {verdict}")
+    return lines

@@ -20,7 +20,7 @@ from contextlib import contextmanager
 # Set before LiteLLM is imported: otherwise the import fetches the model cost map from GitHub.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Iterator, Mapping
 from http import HTTPStatus
 from typing import Any, cast
 
@@ -72,8 +72,17 @@ LIBRARY_ERROR = "_library_error"  # where a mapped error keeps LiteLLM's excepti
 
 
 class LiteLLMModels:
-    def __init__(self, config: ModelsConfig, keys: Mapping[str, str | None], cooldown_s: float) -> None:
-        """`keys` maps each provider's name to its key (None for a keyless one)."""
+    def __init__(
+        self,
+        config: ModelsConfig,
+        keys: Mapping[str, str | None],
+        cooldown_s: float,
+        json_object: Collection[str] = (),
+    ) -> None:
+        """`keys` maps each provider's name to its key (None for a keyless one). `json_object` names the
+        entries without structured outputs: a call with a schema asks them for JSON mode instead, and the
+        gateway validates the reply against the schema as it always does."""
+        self._json_object = frozenset(json_object)
         deployments = [
             {
                 "model_name": entry_id(stage, entry),
@@ -115,7 +124,9 @@ class LiteLLMModels:
         with self._failures_counted(entry_key):
             try:
                 response = await self._router.acompletion(
-                    model=entry_key, **_request(messages, max_tokens, timeout), **_format(schema)
+                    model=entry_key,
+                    **_request(messages, max_tokens, timeout),
+                    **_format(schema, json_object=entry_key in self._json_object),
                 )
             except _LIBRARY_ERRORS as exc:
                 raise _hidden(_provider_error(exc), exc) from None
@@ -261,9 +272,11 @@ def _request(
     return request
 
 
-def _format(schema: dict[str, Any] | None) -> dict[str, Any]:
+def _format(schema: dict[str, Any] | None, *, json_object: bool = False) -> dict[str, Any]:
     if schema is None:
         return {}
+    if json_object:
+        return {"response_format": {"type": "json_object"}}
     return {
         "response_format": {
             "type": "json_schema",

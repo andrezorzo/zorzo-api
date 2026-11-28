@@ -8,6 +8,7 @@ members = [
     "rag-api",
     "rag-core",
     "rag-dashboard",
+    "rag-evals",
     "rag-ingest",
     "zorzo-api",
 ]
@@ -1762,6 +1763,17 @@ requires-dist = [
 ]
 
 [[package]]
+name = "rag-evals"
+version = "0.1.0"
+source = { editable = "apps/evals" }
+dependencies = [
+    { name = "rag-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rag-core", editable = "packages/core" }]
+
+[[package]]
 name = "rag-ingest"
 version = "0.1.0"
 source = { editable = "apps/ingest" }
@@ -2357,6 +2369,7 @@ dependencies = [
     { name = "rag-api" },
     { name = "rag-core" },
     { name = "rag-dashboard" },
+    { name = "rag-evals" },
     { name = "rag-ingest" },
 ]
 
@@ -2381,6 +2394,7 @@ requires-dist = [
     { name = "rag-api", editable = "apps/api" },
     { name = "rag-core", editable = "packages/core" },
     { name = "rag-dashboard", editable = "apps/dashboard" },
+    { name = "rag-evals", editable = "apps/evals" },
     { name = "rag-ingest", editable = "apps/ingest" },
 ]
 

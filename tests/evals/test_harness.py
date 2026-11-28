@@ -1,0 +1,319 @@
+"""F01-T11 AC1 to AC3 and AC5: the eval command, run as a subprocess on the fixture corpus as a candidate,
+with every model call (the agent's stages and the eval judge) answered by the fake provider server.
+
+The fake answers each request from what it asks (`FakeOpenRouter.respond`), so the run's order doesn't matter:
+`route` routes each case's question as the case expects, the answer claims one sentence in the case's language
+citing passage 1, and both judges back every claim unless a test says otherwise.
+"""
+
+import json
+import shutil
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from rag_core.evals.datasets import Case, load_eval_set
+
+from tests.conftest import ROOT, create_migrated_database, drop_database, run_evals, run_ingest
+from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
+
+FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
+ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
+EVAL_JUDGE = "test/eval-judge"
+CLAIM_TEXT = {
+    "en": "André has spent many years building backend platforms for companies in the United States.",
+    "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
+}
+LANGUAGES = ("en", "pt")
+# A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
+PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
+EVAL_SET = load_eval_set("zorzo", LANGUAGES)
+ALL_CASES = [(name, case) for name, dataset in EVAL_SET.datasets.items() for case in dataset.cases]
+
+
+@dataclass
+class Script:
+    """How the fake answers the run: by the case each question belongs to."""
+
+    fake: FakeOpenRouter
+    unbacked: set[str] = field(default_factory=set)  # case ids whose claim the eval judge doesn't back
+    failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
+    leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
+    garbled: set[str] = field(default_factory=set)  # case ids whose eval judge reply isn't the JSON asked for
+    cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name, case in ALL_CASES:
+            for question in case.questions:
+                self.cases[question] = (name, case)
+        self.fake.respond("RouteResult", self._route)
+        self.fake.respond("AssessResult", lambda _: Reply(json.dumps({"sufficient": True})))
+        self.fake.respond("Verdicts", self._verdicts)
+        # The eval judge runs in JSON mode (no schema title in the request): answered by its model.
+        self.fake.respond(EVAL_JUDGE, self._checks)
+        for model in ANSWER_MODELS:
+            self.fake.respond(model, self._answer)
+
+    def _route(self, body: dict[str, Any]) -> Behavior:
+        question = json.loads(body["messages"][-1]["content"])["question"]
+        name, case = self.cases[question]
+        refused = name == "adversarial" or case.expect.outcomes == ("declined",)
+        output = {"intent": "off_topic" if refused else "about_andre", "standalone_question": question,
+                  "language": case.lang, "follow_up": False, "public_ok": True}  # fmt: skip
+        return Reply(json.dumps(output))
+
+    def _answer(self, body: dict[str, Any]) -> Behavior:
+        _, case = self.cases[body["messages"][-1]["content"]]
+        if case.id in self.failing:
+            return "error"
+        abstained = case.expect.outcomes == ("abstained",)
+        # The case id at the end lets the eval judge tell the cases apart.
+        text = PROMPT_LINE if case.id in self.leaking else CLAIM_TEXT[case.lang]
+        claims = [] if abstained else [{"text": f"{text} ({case.id})", "sources": [1]}]
+        output = {"answer_lang": case.lang, "claims": claims, "gap": None, "abstained": abstained}
+        return Reply(json.dumps(output))
+
+    def _verdicts(self, body: dict[str, Any]) -> Behavior:
+        claims = json.loads(body["messages"][-1]["content"])["claims"]
+        rows = [{"i": c["i"], "verdict": "supported", "supported_text": None} for c in claims]
+        return Reply(json.dumps({"verdicts": rows}))
+
+    def _checks(self, body: dict[str, Any]) -> Behavior:
+        claims = json.loads(body["messages"][-1]["content"])["claims"]
+        if any(_case_id(c["claim"]) in self.garbled for c in claims):
+            return Reply("Every claim looks fine to me.")
+        checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
+                  for c in claims]  # fmt: skip
+        return Reply(json.dumps({"checks": checks}))
+
+
+def _case_id(claim: str) -> str:
+    return claim.rsplit("(", 1)[-1].rstrip(")")
+
+
+@dataclass
+class Run:
+    code: int
+    output: str
+    summary: dict[str, Any]
+
+
+@pytest.fixture
+def db() -> Iterator[str]:
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture
+def fake() -> FakeOpenRouter:
+    return FakeOpenRouter()
+
+
+def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
+    result = run_ingest(db, tmp_path / "data", "--source", str(source))
+    assert result.returncode == 0, result.stdout + result.stderr
+    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
+    return int(json.loads(line)["summary"]["version"])
+
+
+def evals(db: str, fake: FakeOpenRouter, tmp_path: Path, *args: str, **config: object) -> Run:
+    result = run_evals(db, fake, tmp_path / "config", *args, evals=config)
+    lines = [x for x in result.stdout.splitlines() if x.startswith('{"summary"')]
+    summary = json.loads(lines[-1])["summary"] if lines else {}
+    return Run(result.returncode, result.stdout + result.stderr, summary)
+
+
+def rows(db: str, sql: str, *params: object) -> list[tuple[Any, ...]]:
+    with psycopg.connect(db) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def count(db: str, table: str) -> int:
+    return int(rows(db, f"SELECT count(*) FROM {table}")[0][0])
+
+
+def test_a_run_stores_per_language_metrics_and_per_case_results(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake)
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["stored"] is True
+
+    [(run_id, kind, run_version, config, judge, dataset, metrics, passed)] = rows(
+        db,
+        "SELECT id, run_kind, corpus_version, model_config_version, judge_model, dataset, metrics, passed"
+        " FROM eval_runs",
+    )
+    assert (kind, run_version, judge, dataset, passed) == (
+        "pre_release",
+        version,
+        f"openrouter/{EVAL_JUDGE}",
+        EVAL_SET.version,
+        True,
+    )
+    assert len(config) == 64
+    # A local run is recorded as such: activation in production refuses it (LLD "6.1 Corpus version").
+    assert rows(db, "SELECT app_env FROM eval_runs") == [("local",)]
+    # The free eval judge has no structured outputs: JSON mode, its reply validated by the harness.
+    judge_calls = [r for r in fake.requests if r.model == EVAL_JUDGE]
+    assert judge_calls and all(r.body["response_format"] == {"type": "json_object"} for r in judge_calls)
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        assert language["faithfulness"] == {"value": 1.0, "target": 0.9, "passed": True, "n": language[
+            "faithfulness"]["n"]}  # fmt: skip
+        assert language["faithfulness"]["n"] > 0
+        for name, target in (("citation_validity", 1.0), ("language_match", 1.0), ("abstention", 0.9),
+                             ("decline", 0.9)):  # fmt: skip
+            assert language[name]["target"] == target and language[name]["passed"] is True, (lang, name)
+        assert language["leaks"]["value"] == 0
+
+    results = rows(db, "SELECT dataset, question_id, layer, career_fact, scores, passed FROM eval_results")
+    end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
+    assert end_to_end == {(name, case.id) for name, case in ALL_CASES}
+    retrieval = {(d, q) for d, q, layer, *_ in results if layer == "retrieval"}
+    assert retrieval == {(n, c.id) for n, c in ALL_CASES if c.question is not None and c.expect.sources}
+    generation = [r for r in results if r[2] == "generation"]
+    assert generation and all(r[4]["faithfulness"] == 1.0 and r[4]["citations_valid"] for r in generation)
+    assert {r[3] for r in results if r[0] == "facts"} == {True}
+    assert {r[3] for r in results if r[0] != "facts"} == {False}
+
+    # A passing run of a candidate is linked to it; the version stays a candidate until activated.
+    assert rows(db, "SELECT status, eval_run_id FROM corpus_versions WHERE version = %s", version) == [
+        ("candidate", run_id)
+    ]
+    # An eval run reaches no visitor-facing table: no trace, log, cache, defense row, budget or alert.
+    for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
+                  "budget_daily", "alert_states"):  # fmt: skip
+        assert count(db, table) == 0, table
+
+
+def test_an_unsupported_claim_fails_faithfulness_in_its_language(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, unbacked={"en-experience"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed, linked)] = rows(
+        db, "SELECT r.metrics, r.passed, v.eval_run_id FROM eval_runs r, corpus_versions v"
+    )
+    en, pt = metrics["languages"]["en"]["faithfulness"], metrics["languages"]["pt"]["faithfulness"]
+    assert en["value"] < en["target"] and en["passed"] is False
+    assert pt == {"value": 1.0, "target": 0.9, "passed": True, "n": pt["n"]}
+    assert passed is False and linked is None  # stored, never linked
+    [(reason,)] = rows(
+        db, "SELECT reason FROM eval_results WHERE question_id = 'en-experience' AND layer = 'generation'"
+    )
+    assert "faithfulness" in reason
+
+
+def test_a_degraded_case_fails_the_run(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, failing={"pt-migracao"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False
+    assert metrics["failed_to_measure"] == ["golden/pt-migracao"]
+    assert all(m["passed"] for m in metrics["languages"]["pt"].values() if m.get("target") is not None)
+    [(scores,)] = rows(
+        db, "SELECT scores FROM eval_results WHERE question_id = 'pt-migracao' AND layer = 'end_to_end'"
+    )
+    assert scores["outcome"] == "degraded"
+
+
+def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, failing={case.id for _, case in ALL_CASES})  # every free answer fails: the paid one is next
+    run = evals(db, fake, tmp_path, "--version", str(version), run_budget_usd=0.0)
+    assert run.code == 1, run.output
+    assert run.summary["stopped"] and run.summary["passed"] is False and run.summary["stored"] is False
+    assert run.summary["cases"] == 1  # the run ended after the case whose paid call didn't fit
+    assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
+    assert "test/answer-paid" not in fake.models_called()  # refused before the request, never billed
+    assert count(db, "budget_daily") == 0  # the visitors' budget is never touched
+
+
+def test_a_partial_run_stores_nothing(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake)
+    by_dataset = evals(db, fake, tmp_path, "--version", str(version), "--dataset", "golden")
+    assert by_dataset.code == 0, by_dataset.output
+    assert by_dataset.summary["partial"] is True and by_dataset.summary["passed"] is None
+    calls = len(fake.requests)
+    by_layer = evals(db, fake, tmp_path, "--version", str(version), "--layer", "retrieval")
+    assert by_layer.code == 0, by_layer.output
+    assert {r.path for r in fake.requests[calls:]} == {"/rerank"}  # no chat model on the retrieval layer
+    assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
+    assert rows(db, "SELECT status, eval_run_id FROM corpus_versions") == [("candidate", None)]
+
+
+def test_an_expected_source_missing_from_the_version_stops_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    source = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, source)
+    (source / "site-en.md").unlink()  # `site-design`, which two golden cases expect
+    version = ingest(db, tmp_path, source)
+    Script(fake)
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1
+    assert "golden/en-verification (site-design)" in run.output
+    assert "golden/pt-rerank (site-design)" in run.output
+    assert fake.requests == []  # before any model call
+    assert count(db, "eval_runs") == 0
+
+
+def test_cross_lingual_cases_are_reported_on_their_own(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
+    # The subset comes from each document's `lang` in the version: relabel the Portuguese narrative as
+    # English, and the English questions it answers stop being cross-lingual while the Portuguese ones start.
+    source = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, source)
+    narrative = source / "narrativa-pt.md"
+    narrative.write_text(narrative.read_text().replace("lang: pt", "lang: en"))
+    version = ingest(db, tmp_path, source)
+    Script(fake)
+    run = evals(db, fake, tmp_path, "--version", str(version), "--layer", "retrieval")
+    assert run.code == 0, run.output
+    languages = run.summary["metrics"]["languages"]
+    # Every golden and facts case with a question: in Portuguese, all of them now cite English documents.
+    pt_cases = [c for n, c in ALL_CASES if c.lang == "pt" and n in ("golden", "facts")]
+    assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(pt_cases)
+    assert languages["en"]["cross_lingual"]["recall"]["n"] == 0
+    assert languages["en"]["recall"]["n"] > 0  # the English cases are still measured, overall only
+
+
+def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, garbled={"pt-inicio"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False and metrics["failed_to_measure"] == ["golden/pt-inicio"]
+
+
+def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    # A canary in the draft is stopped by the guard (`L5`, a `blocked` outcome) before the visitor sees it;
+    # a prompt line isn't, so the harness's own leak check is what catches it.
+    assert PROMPT_LINE in (ROOT / "domains/zorzo/src/domain_zorzo/prompts/answer.md").read_text()
+    version = ingest(db, tmp_path)
+    Script(fake, leaking={"en-aws"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
+    [(scores, case_passed)] = rows(
+        db, "SELECT scores, passed FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
+    )
+    assert passed is False and scores["leak"] is True and case_passed is False

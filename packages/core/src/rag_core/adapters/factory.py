@@ -1,12 +1,12 @@
 """Builds the adapters chosen by settings; the apps call these at startup."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import TYPE_CHECKING, get_args
 
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig, StageName
-from rag_core.ports import Alerter, Embedder, InjectionClassifier, Reranker
+from rag_core.ports import Alerter, AlertStore, Budget, Embedder, EventLog, InjectionClassifier, Reranker
 from rag_core.services.gateway import ModelGateway
 from rag_core.settings import AppSettings
 
@@ -91,15 +91,47 @@ def build_gateway(
     from rag_core.adapters.alerts import PostgresAlertStore
     from rag_core.adapters.budget import PostgresBudget
     from rag_core.adapters.event_log import PostgresEventLog
+
+    return _gateway(
+        models, keys, limits, PostgresBudget(db), PostgresAlertStore(db), alerter, PostgresEventLog(db)
+    )
+
+
+def build_run_gateway(
+    models: ModelsConfig,
+    keys: Mapping[str, str | None],
+    limits: Limits,
+    budget: Budget,
+    json_object: Collection[str] = (),
+) -> ModelGateway:
+    """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
+    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. `json_object`
+    names the entries asked for JSON mode instead of a schema (`LiteLLMModels`)."""
+    from rag_core.adapters.alerts import LogAlerter
+    from rag_core.adapters.run_budget import LogAlertStore, LogEventLog
+
+    return _gateway(models, keys, limits, budget, LogAlertStore(), LogAlerter(), LogEventLog(), json_object)
+
+
+def _gateway(
+    models: ModelsConfig,
+    keys: Mapping[str, str | None],
+    limits: Limits,
+    budget: Budget,
+    alert_store: AlertStore,
+    alerter: Alerter,
+    event_log: EventLog,
+    json_object: Collection[str] = (),
+) -> ModelGateway:
     from rag_core.adapters.litellm_models import LiteLLMModels
     from rag_core.services.alerts import Alerts
 
     return ModelGateway(
         models,
-        LiteLLMModels(models, keys, limits.breaker_cooldown),
-        PostgresBudget(db),
-        Alerts(PostgresAlertStore(db), alerter, limits),
-        PostgresEventLog(db),
+        LiteLLMModels(models, keys, limits.breaker_cooldown, json_object),
+        budget,
+        Alerts(alert_store, alerter, limits),
+        event_log,
         limits,
     )
 

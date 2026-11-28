@@ -1,4 +1,5 @@
-"""AC1, AC2, AC3, AC8: the ingest command, run as a subprocess against a fresh migrated database."""
+"""AC1, AC2, AC3, AC8: the ingest command, run as a subprocess against a fresh migrated database. F01-T11 AC3
+and AC4: the activation gate on a linked eval run."""
 
 import json
 import os
@@ -15,6 +16,9 @@ from typing import Any
 import psycopg
 import pytest
 import yaml
+from rag_core.domain import load_domain, load_intents, load_prompts
+from rag_core.limits import load_limits
+from rag_core.models_config import config_version, load_models
 from rag_core.ports import EMBEDDING_DIM
 
 from tests.conftest import ROOT, DomainFactory, create_migrated_database, drop_database, run_ingest
@@ -221,6 +225,157 @@ def test_copies_unchanged_chunks_into_the_new_version(db: str, source: Path, tmp
     assert same == second.summary["copied"]
 
 
+JUDGE_1, JUDGE_2 = "openrouter/judge-one", "openrouter/judge-two"
+AGREEMENT_MIN = 0.90  # JUDGE_AGREEMENT_MIN in config/evals.yaml
+OLD_CONFIG = "a" * 64  # a models config that is no longer the live one
+
+
+def live_config() -> str:
+    """The `model_config_version` the API would serve in production: config/models.yaml, the limits, and the
+    zorzo prompts and intents."""
+    intents = load_intents("zorzo", load_domain("zorzo").document_kinds)
+    models = load_models(ROOT / "config" / "models.yaml")
+    return config_version(
+        models, load_limits(ROOT / "config" / "limits.yaml"), load_prompts("zorzo", intents), intents
+    )
+
+
+LIVE_CONFIG = live_config()
+
+
+def seed_run(
+    db: str,
+    version: int,
+    *,
+    of_version: int | None = None,
+    passed: bool = True,
+    judge: str = JUDGE_1,
+    config: str = LIVE_CONFIG,
+    agreement: float | None = None,
+    app_env: str = "production",
+    link: bool = True,
+) -> int:
+    """A stored eval run of `of_version` (the version by default), linked to `version` as it stands in the
+    database (unless `link` is false), whatever the eval command would have linked."""
+    metrics = json.dumps({"languages": {}, "judge_agreement": agreement})
+    with psycopg.connect(db) as conn:
+        row = conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+            " judge_model, app_env) VALUES (%s, %s, 'pre_release', 'zorzo@abc', %s, %s, %s, %s) RETURNING id",
+            (of_version or version, config, metrics, passed, judge, app_env),
+        ).fetchone()
+        assert row is not None
+        if link:
+            conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (row[0], version))
+    return int(row[0])
+
+
+def candidate(db: str, source: Path, tmp_path: Path) -> int:
+    return int(ingest(db, tmp_path / "data", "--source", str(source)).summary["version"])
+
+
+def activate_in_production(db: str, version: int, tmp_path: Path) -> Run:
+    return ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
+
+
+def active_with_run(db: str, source: Path, tmp_path: Path, judge: str, config: str) -> int:
+    """The active version, made live with a run of the judge and models config of its time."""
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, judge=judge, config=config)
+    rows(db, "UPDATE corpus_versions SET status = 'active' WHERE version = %s RETURNING version", version)
+    return version
+
+
+def test_refuses_a_candidate_without_a_passing_run_of_its_own_version(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    other = candidate(db, source, tmp_path)
+    version = candidate(db, source, tmp_path)
+    no_run = activate_in_production(db, version, tmp_path)
+    assert no_run.code == 1 and "no linked eval run" in no_run.output
+    seed_run(db, version, passed=False)
+    failed = activate_in_production(db, version, tmp_path)
+    assert failed.code == 1 and "did not pass" in failed.output
+    seed_run(db, version, of_version=other)
+    foreign = activate_in_production(db, version, tmp_path)
+    assert foreign.code == 1 and f"of corpus version {other}" in foreign.output
+    assert status(db, version) == "candidate"
+
+
+def test_refuses_a_pass_a_newer_run_of_the_version_overrides(db: str, source: Path, tmp_path: Path) -> None:
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version)
+    seed_run(db, version, passed=False, link=False)  # a later full run failed: the old pass no longer holds
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1 and "newer eval run" in run.output
+    assert status(db, version) == "candidate"
+
+
+def test_refuses_a_run_of_another_models_config_than_the_live_one(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, config=OLD_CONFIG)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1 and "live models config" in run.output
+    assert status(db, version) == "candidate"
+
+
+def test_refuses_a_run_made_locally(db: str, source: Path, tmp_path: Path) -> None:
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, app_env="local")
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1 and "APP_ENV=local" in run.output
+    assert status(db, version) == "candidate"
+
+
+def test_activates_a_candidate_with_its_passing_run(db: str, source: Path, tmp_path: Path) -> None:
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 0, run.output
+    assert status(db, version) == "active"
+
+
+def test_refuses_a_judge_change_together_with_a_models_change(db: str, source: Path, tmp_path: Path) -> None:
+    active = active_with_run(db, source, tmp_path, JUDGE_1, OLD_CONFIG)
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, judge=JUDGE_2, agreement=1.0)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1 and "judge and the models config" in run.output
+    assert (status(db, version), status(db, active)) == ("candidate", "active")
+
+
+def test_refuses_a_judge_change_without_its_agreement(db: str, source: Path, tmp_path: Path) -> None:
+    active_with_run(db, source, tmp_path, JUDGE_1, LIVE_CONFIG)
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, judge=JUDGE_2, agreement=AGREEMENT_MIN - 0.01)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1 and "agreement" in run.output
+    assert status(db, version) == "candidate"
+    seed_run(db, version, judge=JUDGE_2, agreement=AGREEMENT_MIN)
+    assert activate_in_production(db, version, tmp_path).code == 0
+    assert status(db, version) == "active"
+
+
+def test_accepts_a_models_change_with_the_same_judge(db: str, source: Path, tmp_path: Path) -> None:
+    active_with_run(db, source, tmp_path, JUDGE_1, OLD_CONFIG)
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, judge=JUDGE_1)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 0, run.output
+    assert status(db, version) == "active"
+
+
+def test_accepts_any_judge_on_the_first_gated_activation(db: str, source: Path, tmp_path: Path) -> None:
+    first = ingest(db, tmp_path / "data", "--source", str(source), "--activate")  # local: no linked run
+    version = candidate(db, source, tmp_path)
+    seed_run(db, version, judge=JUDGE_2)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 0, run.output
+    assert (status(db, first.summary["version"]), status(db, version)) == ("retired", "active")
+
+
 def test_activates_without_an_eval_run_only_when_local(db: str, source: Path, tmp_path: Path) -> None:
     candidate = ingest(db, tmp_path / "data", "--source", str(source))
     version = candidate.summary["version"]
@@ -228,6 +383,10 @@ def test_activates_without_an_eval_run_only_when_local(db: str, source: Path, tm
     refused = ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
     assert refused.code == 1
     assert "eval run" in refused.output
+    assert status(db, version) == "candidate"
+    # In production the linked run must be a passing run of that version (F01-T11).
+    seed_run(db, version, passed=False)
+    assert activate_in_production(db, version, tmp_path).code == 1
     assert status(db, version) == "candidate"
 
     accepted = ingest(db, tmp_path / "data", "--activate-version", str(version))

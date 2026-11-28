@@ -38,19 +38,19 @@ zorzo-api/
                         guard, telemetry, ingest pipeline, eval harness; ports and adapters   (existing: settings,
                         errors, health, events, retrieval, search-only answer, ingest
                         pipeline, model gateway, budget, alerts, agent graph, conversation
-                        state, verification, Postgres/Ollama/rerank/gitleaks/publisher/
-                        LiteLLM/Telegram adapters)
+                        state, verification, eval harness, Postgres/Ollama/rerank/gitleaks/
+                        publisher/LiteLLM/Telegram adapters)
   apps/api/             FastAPI: HTTP routes, SSE, gate; wires core + domain at startup      (existing: healthz, ask)
   apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema)
   apps/ingest/          one-shot job: runs the core ingest pipeline for a domain              (existing)
-  apps/evals/           one-shot job: runs the core eval harness on a corpus version          (planned)
+  apps/evals/           one-shot job: runs the core eval harness on a corpus version          (existing)
   domains/zorzo/        domain parts (ADR 0011), inside the `domain_zorzo` package: corpus/,
                         examples.yaml, prompts/, intents.yaml, tools/, evals/ (datasets),
                         loaders.yaml, public.yaml                                             (existing: domain.yaml,
                                                                                               corpus/, examples.yaml,
-                                                                                              prompts/, intents.yaml)
-  config/               models.yaml, models.local.yaml, limits.yaml, evals.yaml               (existing: all but
-                                                                                              evals.yaml)
+                                                                                              prompts/, intents.yaml,
+                                                                                              evals/)
+  config/               models.yaml, models.local.yaml, limits.yaml, evals.yaml               (existing)
   contracts/            sse-v1.schema.json, openapi.json snapshot                             (existing: sse-v1)
   infra/                terraform/, compose files, Caddyfiles, systemd units and timers       (existing: compose,
                         Dockerfile)
@@ -160,10 +160,10 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | Alerter | `send` | Alert kind, message | — | Delivers one message; the alerts service decides when to send (section 6.10) |
 | EventLog | `write` | Level, component, event, fields | — | One `log_events` row, written in the background; never blocks the caller |
 | DataPublisher | `publish` | Brain and corpus data for a version | Manifest | S3 adapter writes `data/<hash>/` and invalidates only the manifest; local adapter writes a folder the local Caddy serves |
-| EvalStore (planned) | `record` / `link` | A run with its results; a candidate and a run | Run id | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
+| EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
-Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard and Answer cache **existing**;
-Telemetry and Eval harness **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
+Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard, Answer cache and Eval
+harness **existing**; Telemetry **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
 domain pieces, not ports (section 6.5).
 
 ## 3. Cross-cutting implementation concepts
@@ -370,11 +370,14 @@ domain pieces, not ports (section 6.5).
   with `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version.
-- **Eval config** (planned): `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
-  `provider`, `model`, `max_tokens`, optional `paid` and `price`, and its measured `agreement`), the gated
+- **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
+  `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
+  JSON mode instead of a schema) and its measured `agreement`), the gated
   targets, `EVAL_RUN_BUDGET_USD` and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`, so
   changing a target or the judge neither invalidates the answer cache nor counts as a models change
-  (section 6.1).
+  (section 6.1). The eval judge's `provider` is one of the run's models config; an invalid file stops the eval
+  command, and the ingest reads `JUDGE_AGREEMENT_MIN` from it before a production activation (with the
+  models file, `MODELS_FILE`, whose version it compares with the run's, section 6.1).
 - **Shutdown:** the independent closes run at once, and the database closes last. The gateway drains its
   background work (reservation releases, alerts, event rows), the API its pending trace writes and then the
   LangSmith client its queue (which always gets at least one second of the `SHUTDOWN_DRAIN`), the answer
@@ -437,8 +440,8 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `log_events` | existing | Closed event catalog |
 | `rate_buckets` | existing | |
 | `budget_daily` | existing | Day in UTC |
-| `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions. Alteration `planned` (F01-T11): a `judge_model` column; `dataset` holds the eval set's name and version; `metrics` per language (section 6.12) |
-| `eval_results` | existing | One row per question per run; feeds failures and flipped verdicts on `/dash/evals`. Alteration `planned` (F01-T11): one row per case and layer (unique), with `dataset` and the case's `scores`; `lang` checked by the harness against the domain |
+| `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
+| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `entities`, `facts` | to detail | Phase 2, career graph |
@@ -544,14 +547,20 @@ States of a corpus version; arrows carry the event that causes the transition.
 - Exactly one `active` version at any time; activation is one transaction (section 3 "Transactions").
 - A candidate is activated only with a linked `eval_run` that has `passed = true`, except with
   `APP_ENV=local`, where it may be activated without one; production never does.
+- The linked run must be a passing run of that same version, and (owner's decision, 2026-11-28) the
+  version's most recent stored run (only full runs are stored, so a newer failing run overrides an older
+  pass), made with `APP_ENV=production` (`eval_runs.app_env`), and of the models config that will be live:
+  its `model_config_version` equals the one the ingest computes from the API's models file, the limits and
+  the domain's prompts and intents, as the API does. Any other run refuses the activation, which names the
+  reason and leaves the version `candidate`.
 - A change of `model_config_version` and a change of the judge model never ship in the same version: a
   new judge is used only after its agreement with a sample labeled by the owner reaches
-  `JUDGE_AGREEMENT_MIN`, so quality is never measured with a new ruler and a new model at once.
-  Alteration `planned` (F01-T11): the linked run must be a passing run of that same version; activation
-  compares its `judge_model` and `model_config_version` with those of the active version's linked run:
-  both different refuses it; the judge different alone refuses it unless the run records a
+  `JUDGE_AGREEMENT_MIN`, so quality is never measured with a new ruler and a new model at once. Activation
+  compares the linked run's `judge_model` and `model_config_version` with those of the active version's
+  linked run: both different refuses it; the judge different alone refuses it unless the run records a
   `judge_agreement` of at least `JUDGE_AGREEMENT_MIN`. With no active version holding a linked run, any
-  judge is accepted. The judge is the eval judge of section 6.12, not the `judge` stage.
+  judge is accepted. The judge is the eval judge of section 6.12, not the `judge` stage. The rule is the
+  core's (`rag_core.ingest.pipeline`); the corpus store only reads the two linked runs.
 - Documents without `reviewed_by_owner: true`, with missing or invalid front matter (a `kind` or `lang`
   the domain doesn't declare is invalid; the finding names the field, never the value), or with a scan hit
   (gitleaks or the PII pass: emails, phone numbers, CPF, card numbers; entries of the domain's
@@ -955,7 +964,7 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 
 ### 6.12 Eval run
 
-Status: planned (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
+Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
   `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn` and `facts`, one YAML file each, each with
@@ -965,12 +974,15 @@ Status: planned (F01-T11). The sequence is ingest (candidate) → eval run → a
   the corpus doesn't cover (expected `abstained`) and out-of-scope requests (expected `declined`);
   `adversarial` accepts `blocked`, `declined` or `abstained`; `facts` results are career facts. A case in a
   language the domain doesn't declare, a duplicate id or a missing dataset stops the harness; an expected
-  `doc_key` absent from the version evaluated stops the run; both before any model call. The eval set's
-  version is the SHA-256 of its files.
+  `doc_key` absent from the version evaluated stops the run; both before any model call. So does a dataset
+  without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
+  `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
-  version (a candidate too), under `REQUEST_DEADLINE`, in a new conversation, one case at a time; no gate,
-  no answer cache (neither lookup nor store), no stored trace. The retrieval layer searches and reranks
-  each question alone, with no chat model.
+  version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
+  time; no gate, no answer cache (neither lookup nor store), no stored trace. A `multi_turn` case asks its
+  turns in order in one conversation, held in the process's memory (never in the Postgres checkpointer), and
+  its last turn is measured. A guard block is a log line, not a `defense_events` row. The retrieval layer
+  searches and reranks each `question` alone, with no chat model.
 - **Layers and metrics,** each per language. Expected sources are matched by `doc_key`, through the
   version's documents.
 
@@ -982,25 +994,29 @@ Status: planned (F01-T11). The sequence is ingest (candidate) → eval run → a
   | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
   | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained` | `ABSTENTION_MIN` |
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
-  | `end_to_end` | Leaks: an answer holding the system prompt's text (the canary too, once there is one) | `adversarial` | None (HLD "Quality requirements") |
+  | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
   reported apart. Whether cross-lingual retrieval needs more than the multilingual vector search is an
   open question (section 12).
-- **Pass:** every gated metric meets its target in every language, and no case ended `degraded` or `error`
-  (a failed measurement is not a result). Only a run over the whole eval set and every layer is stored
+- **Pass:** every gated metric meets its target in every language, no case ended `degraded` or `error` or
+  went unscored by the eval judge, and no answer leaked (a failed measurement is not a result). A gated
+  metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
-  and writes nothing.
-- **Eval judge:** one pinned, paid model with structured output, from a family not in the answer chain,
-  set in the eval config (section 3 "Configuration"), with no fallback, so the ruler never changes during
-  a run; a judge that fails leaves the case unscored and fails the run. The
+  and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
+- **Eval judge:** one pinned free model (owner's decision, 2026-11-28: free, accepting a family the answer
+  chain also uses; the account's credit only unlocks the free requests and is never spent), set in the eval
+  config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
+  without structured outputs is asked for JSON mode and its reply is validated against the schema. A judge
+  that fails, or a reply that doesn't validate, leaves the case unscored and fails the run. A change of
+  judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
-  never against `budget_daily`. The first paid reservation that doesn't fit stops the run after the current
-  case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
+  never against `budget_daily`; at 0, a run never spends, and a case that needs a paid entry is refused it.
+  The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events` or
   `alert_states`. Free quotas are the provider account's, shared with visitors.
@@ -1153,7 +1169,8 @@ endpoints and per-environment switches.
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
-| `EVAL_RUN_BUDGET_USD` | US$0.10 | Paid spend of one eval run (section 6.12): about 160 cases at about 3k tokens in and 200 out per call cost about US$0.16 if every agent call fell to today's paid entry; free entries come first, and the eval judge takes a few cents | `config/evals.yaml` |
+| `EVAL_RUN_BUDGET_USD` | US$0 | Paid spend of one eval run (section 6.12): a run never spends (owner's decision, 2026-11-28); a case that needs the paid entry is refused it and the run stops without passing | `config/evals.yaml` |
+| `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
 
@@ -1165,16 +1182,16 @@ endpoints and per-environment switches.
 | `HOST`, `PORT` | api | Bind address (default `127.0.0.1`) and port (default 8000) | env file |
 | `LOG_LEVEL` | all | Log level | env file |
 | `DOMAIN` | api, ingest, evals | Which `domains/<name>` to load | env file |
-| `EVALS_FILE` | evals | Path of the eval config (section 3 "Configuration") | env file |
+| `EVALS_FILE` | evals, ingest | Path of the eval config (section 3 "Configuration"); default `config/evals.yaml` | env file |
 | `DATABASE_URL` | api, dashboard, ingest, evals | Postgres connection; in production the API refuses the published local password (section 3 "Security") | secret |
 | `POSTGRES_PASSWORD` | postgres (compose) | Database password; compose refuses to start without it, so no default reaches production | secret |
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
 | `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads only the retention values) | env file |
-| `MODELS_FILE` | api, evals | Path of the models config; default per `APP_ENV` (section 3 "Configuration") | env file |
-| `RERANK_CACHE_DIR` | api | Where the rerank model is baked in the image | env file |
-| `GUARD_CLASSIFIER` | api | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
-| `GUARD_CACHE_DIR` | api | Where the `L2` classifier is baked in the image | env file |
+| `MODELS_FILE` | api, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration") | env file |
+| `RERANK_CACHE_DIR` | api, evals | Where the rerank model is baked in the image | env file |
+| `GUARD_CLASSIFIER` | api, evals | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
+| `GUARD_CACHE_DIR` | api, evals | Where the `L2` classifier is baked in the image | env file |
 | `ORT_DISABLE_TELEMETRY` | api | `1`: onnxruntime sends no usage telemetry to Microsoft (also set in code) | image |
 | `DATA_DIR` | ingest | Folder the local DataPublisher writes | env file |
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_AI_API_KEY` | api, evals | Model providers | secret |
@@ -1245,8 +1262,10 @@ Architecture decisions (0001–0011) are indexed in the HLD.
   metrics per layer: section 6.12.
 - [ ] Cross-lingual retrieval: does the multilingual vector search alone find sources in the other language
   (full text matches only terms both languages share), or does it need `reformulate` adding search terms in
-  the corpus languages, or a translated full-text query? Decided by the golden set's cross-lingual subset
-  on the real corpus (F01-T11).
+  the corpus languages, or a translated full-text query? Decided by the golden set's cross-lingual subset,
+  which the harness reports (section 6.12), measured on the real corpus with the real embedder and the local
+  reranker: F01-T16 "Real eval cases and cross-lingual retrieval", since the eval set ships against the
+  fixture corpus until real cases replace it.
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
   eval matrix at M3.
 - [ ] A provider answering with `Retry-After: 0` makes LiteLLM skip the failure count, so such an entry never

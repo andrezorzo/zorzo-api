@@ -1,11 +1,10 @@
 """API settings, validated at startup (LLD "Configuration")."""
 
 import re
-from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from rag_core.settings import AppSettings
+from rag_core.settings import ModelSettings, blank_is_unset
 
 PUBLISHED_LOCAL_SEED = "local-salt-seed-change-me-0123456789"  # infra/.env.example, apps/api/AGENTS.md
 PUBLISHED_LOCAL_DB_PASSWORD = "zorzo"  # POSTGRES_PASSWORD in infra/.env.example
@@ -15,7 +14,7 @@ CANARY_PATTERN = re.compile(rf"[A-Za-z0-9_-]{{{CANARY_MIN_CHARS},}}")
 _CANARY_SEPARATORS = re.compile(r"[-_]")
 
 
-class ApiSettings(AppSettings):
+class ApiSettings(ModelSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=0, le=65535)
     # Secrets: required, never logged (LLD "Environment variables"). Locally, Turnstile's always-pass
@@ -26,13 +25,6 @@ class ApiSettings(AppSettings):
     canary: SecretStr = Field(
         min_length=CANARY_MIN_CHARS, description=f"Letters, digits, - and _, {CANARY_MIN_CHARS} or more"
     )
-    # Models config; unset: config/models.yaml, or config/models.local.yaml with APP_ENV=local.
-    models_file: Path | None = None
-    # Model providers: required in production by the providers a chain uses (checked when they are built).
-    openrouter_api_key: SecretStr | None = None
-    groq_api_key: SecretStr | None = None
-    nvidia_api_key: SecretStr | None = None
-    google_ai_api_key: SecretStr | None = None
     # Alerts (LLD "6.10 Alerts"): required in production; locally the alerter only logs.
     telegram_bot_token: SecretStr | None = None
     telegram_chat_id: SecretStr | None = None
@@ -55,10 +47,6 @@ class ApiSettings(AppSettings):
         return value
 
     @field_validator(
-        "openrouter_api_key",
-        "groq_api_key",
-        "nvidia_api_key",
-        "google_ai_api_key",
         "telegram_bot_token",
         "telegram_chat_id",
         "langsmith_api_key",
@@ -68,24 +56,7 @@ class ApiSettings(AppSettings):
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
-        # Compose passes `${VAR:-}` as an empty string when the variable is unset.
-        return None if isinstance(value, str) and not value.strip() else value
-
-    @property
-    def models_path(self) -> Path:
-        if self.models_file is not None:
-            return self.models_file
-        return Path("config/models.local.yaml" if self.app_env == "local" else "config/models.yaml")
-
-    def provider_keys(self) -> dict[str, str | None]:
-        """Each provider key by its variable name, as the models config's `key_env` names it."""
-        keys = {
-            "OPENROUTER_API_KEY": self.openrouter_api_key,
-            "GROQ_API_KEY": self.groq_api_key,
-            "NVIDIA_API_KEY": self.nvidia_api_key,
-            "GOOGLE_AI_API_KEY": self.google_ai_api_key,
-        }
-        return {name: key.get_secret_value() if key else None for name, key in keys.items()}
+        return blank_is_unset(value)
 
     def secret_values(self) -> list[str]:
         """Every secret value the app holds, for the trace redactor. A setting that adds a secret (such as

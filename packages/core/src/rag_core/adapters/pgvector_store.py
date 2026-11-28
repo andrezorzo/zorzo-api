@@ -8,12 +8,12 @@ from contextlib import asynccontextmanager
 
 import structlog
 from pgvector import Vector
-from sqlalchemy import text
+from sqlalchemy import TextClause, text
 from sqlalchemy.exc import ProgrammingError
 
 from rag_core.adapters.factory import ConfigError
 from rag_core.adapters.postgres import Database
-from rag_core.ports import ActiveCorpus, ChunkRow, DocumentRow, PublishedChunk, SearchHit
+from rag_core.ports import ActiveCorpus, ChunkRow, DocumentRow, LinkedRun, PublishedChunk, SearchHit
 
 log = structlog.get_logger()
 
@@ -134,6 +134,22 @@ class PgVectorStore:
             return [SearchHit(r.id, r.title, r.content, float(r.score), r.authority) for r in rows]
 
 
+# Only full runs are stored (LLD "6.12 Eval run"), so a later row of the same version is a newer full run.
+_RUN_COLUMNS = """
+    r.id, r.corpus_version, r.passed, r.judge_model, r.model_config_version, r.app_env,
+    r.metrics -> 'judge_agreement' AS judge_agreement,
+    (SELECT max(n.id) FROM eval_runs n WHERE n.corpus_version = r.corpus_version AND n.id > r.id) AS newer_run
+"""
+LINKED_RUN = text(
+    f"SELECT {_RUN_COLUMNS} FROM corpus_versions v JOIN eval_runs r ON r.id = v.eval_run_id"
+    " WHERE v.version = :v"
+)
+ACTIVE_LINKED_RUN = text(
+    f"SELECT {_RUN_COLUMNS} FROM corpus_versions v JOIN eval_runs r ON r.id = v.eval_run_id"
+    " WHERE v.status = 'active'"
+)
+
+
 class PgCorpusStore:
     """Write side, used by ingest (LLD "6.1 Corpus version")."""
 
@@ -244,16 +260,28 @@ class PgCorpusStore:
             )
         return None if tag is None else str(tag)
 
-    async def eval_passed(self, version: int) -> bool:
+    async def linked_run(self, version: int) -> LinkedRun | None:
+        return await self._linked_run(LINKED_RUN, {"v": version})
+
+    async def active_linked_run(self) -> LinkedRun | None:
+        return await self._linked_run(ACTIVE_LINKED_RUN, {})
+
+    async def _linked_run(self, query: TextClause, params: dict[str, object]) -> LinkedRun | None:
         async with self.db.engine.connect() as conn:
-            passed = await conn.scalar(
-                text("""
-                    SELECT coalesce(r.passed, false) FROM corpus_versions v
-                    LEFT JOIN eval_runs r ON r.id = v.eval_run_id WHERE v.version = :v
-                """),
-                {"v": version},
-            )
-        return bool(passed)
+            row = (await conn.execute(query, params)).first()
+        if row is None:
+            return None
+        agreement = row.judge_agreement
+        return LinkedRun(
+            id=row.id,
+            corpus_version=row.corpus_version,
+            passed=row.passed,
+            judge_model=row.judge_model,
+            model_config_version=row.model_config_version,
+            judge_agreement=float(agreement) if isinstance(agreement, int | float) else None,
+            app_env=row.app_env,
+            newer_run=row.newer_run,
+        )
 
     async def activate(self, version: int) -> None:
         async with self.db.engine.begin() as conn:

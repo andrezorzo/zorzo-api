@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import psycopg
 import pytest
+import yaml
 from fastapi import FastAPI
 from rag_api.main import create_app
 from rag_api.settings import ApiSettings
@@ -117,6 +118,44 @@ def run_ingest(
         capture_output=True,
         text=True,
         timeout=120,
+    )
+
+
+def run_evals(
+    url: str,
+    fake: FakeOpenRouter,
+    folder: Path,
+    *args: str,
+    evals: Mapping[str, object] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """The real eval command against the given database, with the fake embedder, reranker and classifier, and
+    every model (the eval judge too) on the fake provider server; `evals` replaces keys of the test eval
+    config. The configs are written to `folder` with the server's address."""
+    models = yaml.safe_load((ROOT / "tests/fixtures/models.test.yaml").read_text())
+    models["providers"]["openrouter"]["base_url"] = fake.serve()
+    config = {**yaml.safe_load((ROOT / "tests/fixtures/evals.test.yaml").read_text()), **(evals or {})}
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "models.yaml").write_text(yaml.safe_dump(models))
+    (folder / "evals.yaml").write_text(yaml.safe_dump(config))
+    return subprocess.run(
+        [sys.executable, "-m", "rag_evals", *args],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "DATABASE_URL": url,
+            "APP_ENV": "local",
+            "DOMAIN": "zorzo",
+            "EMBEDDER": "fake",
+            "RERANKER": "fake",
+            "GUARD_CLASSIFIER": "fake",
+            "OLLAMA_URL": "http://127.0.0.1:9",
+            "MODELS_FILE": str(folder / "models.yaml"),
+            "EVALS_FILE": str(folder / "evals.yaml"),
+            "OPENROUTER_API_KEY": "test-key",
+        },
+        capture_output=True,
+        text=True,
+        timeout=300,
     )
 
 

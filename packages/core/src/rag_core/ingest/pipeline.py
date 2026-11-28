@@ -9,7 +9,16 @@ from rag_core.domain import DomainConfig, Example
 from rag_core.ingest import gate, publish
 from rag_core.ingest.chunking import ChunkDraft, split
 from rag_core.limits import Limits
-from rag_core.ports import ChunkRow, CorpusStore, DataPublisher, DocumentRow, Embedder, Finding, SecretScanner
+from rag_core.ports import (
+    ChunkRow,
+    CorpusStore,
+    DataPublisher,
+    DocumentRow,
+    Embedder,
+    Finding,
+    LinkedRun,
+    SecretScanner,
+)
 
 log = structlog.get_logger()
 
@@ -147,10 +156,60 @@ async def publish_active(
     return folder
 
 
-async def activate(version: int, *, store: CorpusStore, require_eval: bool) -> None:
-    """With `require_eval` (production), only a version with a passing eval run is activated."""
-    if require_eval and not await store.eval_passed(version):
-        raise ActivationRefusedError(f"corpus version {version} has no passing eval run")
+@dataclass(frozen=True)
+class ActivationGate:
+    """What a gated activation compares the linked run with (LLD "6.1 Corpus version")."""
+
+    live_config_version: str  # the `model_config_version` the API will serve
+    judge_agreement_min: float  # `JUDGE_AGREEMENT_MIN`
+
+
+def activation_refusal(
+    version: int, linked: LinkedRun | None, active: LinkedRun | None, gate: ActivationGate
+) -> str | None:
+    """Why a candidate can't go live in production (LLD "6.1 Corpus version"), or None. Its linked run must be
+    a passing run of that version, made in production with the models config that will be live, and the
+    version's most recent stored run (a newer failing run overrides an older pass). The eval judge and the
+    models config never change together: a judge change alone needs the run's `judge_agreement` at
+    `JUDGE_AGREEMENT_MIN` or above. `active` is the active version's linked run; with none (the first gated
+    activation), any judge is accepted."""
+    if linked is None:
+        return f"corpus version {version} has no linked eval run"
+    if linked.corpus_version != version:
+        return f"the linked eval run {linked.id} is of corpus version {linked.corpus_version}, not {version}"
+    if not linked.passed:
+        return f"the linked eval run {linked.id} did not pass"
+    if linked.newer_run is not None:
+        return f"a newer eval run of corpus version {version} ({linked.newer_run}) overrides run {linked.id}"
+    if linked.app_env != "production":
+        return f"the linked eval run {linked.id} was made with APP_ENV={linked.app_env}"
+    if linked.model_config_version != gate.live_config_version:
+        return f"the linked eval run {linked.id} measured another models config than the live models config"
+    judge_agreement_min = gate.judge_agreement_min
+    if active is None or linked.judge_model == active.judge_model:
+        return None
+    if linked.model_config_version != active.model_config_version:
+        return (
+            f"the eval judge and the models config both changed since the active version "
+            f"({active.judge_model} to {linked.judge_model}); they never ship in the same version"
+        )
+    agreement = linked.judge_agreement
+    if agreement is None or agreement < judge_agreement_min:
+        return (
+            f"the eval judge changed ({active.judge_model} to {linked.judge_model}) without an agreement of "
+            f"{judge_agreement_min} or more (run {linked.id} has {agreement})"
+        )
+    return None
+
+
+async def activate(version: int, *, store: CorpusStore, gate: ActivationGate | None) -> None:
+    """With a `gate` (production), a version is activated only past `activation_refusal`; without one
+    (`APP_ENV=local`), with no eval run (LLD "6.1 Corpus version")."""
+    if gate is not None:
+        linked, active = await store.linked_run(version), await store.active_linked_run()
+        refusal = activation_refusal(version, linked, active, gate)
+        if refusal is not None:
+            raise ActivationRefusedError(refusal)
     try:
         await store.activate(version)
     except LookupError as exc:

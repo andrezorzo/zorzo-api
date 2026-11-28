@@ -8,7 +8,7 @@ fails is dropped; each is logged at `warning` with the error type only, never th
 import asyncio
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 import structlog
@@ -113,6 +113,51 @@ class AnswerCacheService:
     async def drain(self, timeout: float | None = None) -> None:
         """Wait for the pending writes, at shutdown and in tests."""
         await self._writes.drain(timeout)
+
+
+class AnswerCaching(Protocol):
+    """What the agent's steps use of the answer cache: `AnswerCacheService`, or `DisabledAnswerCache`."""
+
+    def skips(self, question: str, lang: str | None) -> bool: ...
+
+    async def lookup(
+        self,
+        question: str,
+        lang: str,
+        corpus_version: int,
+        deadline_at: float,
+        publishable: Callable[[Sequence[Claim]], bool],
+    ) -> Lookup: ...
+
+    def remember(
+        self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
+    ) -> None: ...
+
+
+class DisabledAnswerCache:
+    """No answer cache, for an eval run (LLD "6.12 Eval run"): every question is skipped, so nothing is
+    embedded, looked up or stored."""
+
+    def skips(self, question: str, lang: str | None) -> bool:
+        return True
+
+    async def lookup(
+        self,
+        question: str,
+        lang: str,
+        corpus_version: int,
+        deadline_at: float,
+        publishable: Callable[[Sequence[Claim]], bool],
+    ) -> Lookup:
+        return Lookup()
+
+    def remember(
+        self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
+    ) -> None:
+        return None
+
+    async def drain(self, timeout: float | None = None) -> None:
+        return None
 
 
 def end_with_hit(
