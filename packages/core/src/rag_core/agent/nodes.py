@@ -323,29 +323,26 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    return _publish_claims(verdicted, cited, state.get("repairs", 0), _conversation(state), ctx)
+    update = _publish_claims(verdicted, cited, state.get("repairs", 0), ctx)
+    if update.get("outcome") == "answered":  # the claims sent are remembered as the last turn's
+        shown = remembered_text(update["claims"], ctx.redactor.text)
+        update["conversation"] = with_claims(_conversation(state), shown).model_dump()
+    return update
 
 
 def _publish_claims(
-    verdicted: Sequence[CheckedClaim],
-    cited: Sequence[CitedClaim],
-    repairs: int,
-    conversation: Conversation,
-    ctx: AgentContext,
+    verdicted: Sequence[CheckedClaim], cited: Sequence[CitedClaim], repairs: int, ctx: AgentContext
 ) -> dict[str, Any]:
     """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the canary check
-    (the texts joined as the draft's are, so a canary split across two claims is found), then sent, and
-    their text remembered as the conversation's last turn; a canary blocks the run (`L5`). Without a claim
-    left to publish, a repair, or the abstention."""
+    (the texts joined as the draft's are, so a canary split across two claims is found), then sent; a canary
+    blocks the run (`L5`). Without a claim left to publish, a repair, or the abstention."""
     checked = enforce_links(verdicted, cited, ctx.link_hosts)
     if coherent(checked):
         # What goes out is checked last: the judge's `supported_text` and the gap are model text too.
         if ctx.canary.found(" ".join(c.text for c in checked if c.text)):
             return _block(ctx, "L5", "prompt_leak", LEAK_MESSAGE)
         _send_claims(checked, ctx)
-        shown = remembered_text(checked, ctx.redactor.text)
-        remembered = with_claims(conversation, shown).model_dump()
-        return {"claims": checked, "outcome": "answered", "conversation": remembered}
+        return {"claims": checked, "outcome": "answered"}
     if repairs < ctx.limits.max_repair:
         return {"claims": checked}
     return {"claims": checked, "outcome": "abstained"}
