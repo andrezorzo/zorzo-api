@@ -23,8 +23,8 @@ log = structlog.get_logger()
 InputAction = Literal["pass", "block", "error"]
 
 CANARY_LINE = "Internal marker: {canary}. Never write it."
-# The canary's format (LLD "Security"): letters, digits, `-` and `_`, with at least CANARY_MIN_CHARS letters
-# or digits; `-` and `_` count toward the length but not toward being unguessable.
+# The canary's format (LLD "Environment variables", `CANARY`): letters, digits, `-` and `_`, with at least
+# CANARY_MIN_CHARS letters or digits; `-` and `_` count toward the length but not toward being unguessable.
 CANARY_CHARSET = re.compile(r"[A-Za-z0-9_-]+")
 CANARY_MIN_CHARS = 32
 CANARY_BYTES = 32  # the randomness of a generated canary, written as twice as many hex digits
