@@ -136,7 +136,7 @@ class PgVectorStore:
 
 # Only full runs are stored (LLD "6.12 Eval run"), so a later row of the same version is a newer full run.
 _RUN_COLUMNS = """
-    r.id, r.corpus_version, r.passed, r.judge_model, r.model_config_version, r.app_env,
+    r.id, r.corpus_version, r.passed, r.judge_model, r.model_config_version, r.dataset, r.app_env,
     r.metrics -> 'judge_agreement' AS judge_agreement,
     (SELECT max(n.id) FROM eval_runs n WHERE n.corpus_version = r.corpus_version AND n.id > r.id) AS newer_run
 """
@@ -278,6 +278,7 @@ class PgCorpusStore:
             passed=row.passed,
             judge_model=row.judge_model,
             model_config_version=row.model_config_version,
+            eval_set_version=row.dataset,
             judge_agreement=float(agreement) if isinstance(agreement, int | float) else None,
             app_env=row.app_env,
             newer_run=row.newer_run,

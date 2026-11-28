@@ -162,16 +162,18 @@ class ActivationGate:
 
     live_config_version: str  # the `model_config_version` the API will serve
     judge_agreement_min: float  # `JUDGE_AGREEMENT_MIN`
+    eval_set_version: str  # the repository's eval set version, as the eval command computes it
 
 
 def activation_refusal(
     version: int, linked: LinkedRun | None, active: LinkedRun | None, gate: ActivationGate
 ) -> str | None:
     """Why a candidate can't go live in production (LLD "6.1 Corpus version"), or None. Its linked run must be
-    a passing run of that version, made in production with the models config that will be live, and the
-    version's most recent stored run (a newer failing run overrides an older pass). The eval judge and the
-    models config never change together: a judge change alone needs the run's `judge_agreement` at
-    `JUDGE_AGREEMENT_MIN` or above. `active` is the active version's linked run; with none (the first gated
+    a passing run of that version, made in production with the models config that will be live and the eval
+    set the repository holds (a changed dataset or eval judge prompt needs a new run), and the version's most
+    recent stored run (a newer failing run overrides an older pass). The eval judge and the models config
+    never change together: a judge change alone needs the run's `judge_agreement` at `JUDGE_AGREEMENT_MIN` or
+    above. `active` is the active version's linked run; with none (the first gated
     activation), any judge is accepted."""
     if linked is None:
         return f"corpus version {version} has no linked eval run"
@@ -185,6 +187,11 @@ def activation_refusal(
         return f"the linked eval run {linked.id} was made with APP_ENV={linked.app_env}"
     if linked.model_config_version != gate.live_config_version:
         return f"the linked eval run {linked.id} measured another models config than the live models config"
+    if linked.eval_set_version != gate.eval_set_version:
+        return (
+            f"the linked eval run {linked.id} measured eval set {linked.eval_set_version} and the repository "
+            f"holds {gate.eval_set_version}"
+        )
     judge_agreement_min = gate.judge_agreement_min
     if active is None or linked.judge_model == active.judge_model:
         return None

@@ -370,6 +370,7 @@ class LinkedRun:
     passed: bool
     judge_model: str
     model_config_version: str
+    eval_set_version: str  # `eval_runs.dataset`: the eval set the run measured (LLD "6.12 Eval run")
     judge_agreement: float | None  # `metrics.judge_agreement`
     app_env: str
     newer_run: int | None  # a later stored run of the same version, which overrides this one
