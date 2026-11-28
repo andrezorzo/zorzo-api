@@ -167,8 +167,8 @@ def test_a_stuck_post_gets_its_wait_and_the_client_its_floor_within_the_timeout(
     # The split, without the wall clock: the client's floor comes out of the timeout, not on top of it, and
     # the wait used all of its share, so the client gets its floor.
     assert waits == [pytest.approx(INFLIGHT_WAIT_MIN_S)]
-    # `wait_for` never returns before its deadline, so what is left is at most the floor and `close` gives the
-    # floor itself (approx: float rounding of the wait's deadline can end it a hair early, leaving a hair over).
+    # `wait_for` never returns before its deadline, so what is left is at most the floor and `close` gives
+    # the floor itself (approx: float rounding of the wait's deadline can end it a hair early).
     assert spy.timeout == pytest.approx(CLIENT_CLOSE_FLOOR_S)
     [timed_out] = [e for e in logs if e["event"] == "langsmith_close_timed_out"]
     assert timed_out["active"] == 1 and timed_out["waited_s"] >= INFLIGHT_WAIT_MIN_S

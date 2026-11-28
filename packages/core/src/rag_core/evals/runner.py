@@ -83,7 +83,7 @@ class LeakCheck:
 
     def __init__(self, canary: CanaryWatch, prompts: Prompts) -> None:
         self.canary = canary
-        # A line holding a `$slot` is dropped on purpose: the answer would hold it filled, never word for word.
+        # A line holding a `$slot` is dropped on purpose: an answer holds it filled, never word for word.
         lines = (
             _normalized(line)
             for _, template in prompts

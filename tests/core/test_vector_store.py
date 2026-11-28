@@ -154,8 +154,8 @@ def _stored_run(url: str, version: int) -> int:
     with psycopg.connect(url) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
-            " judge_model, app_env) VALUES (%s, 'c', 'pre_release', 'zorzo@abc', '{}', true, 'p/m', 'production')"
-            " RETURNING id",
+            " judge_model, app_env) VALUES (%s, 'c', 'pre_release', 'zorzo@abc', '{}', true, 'p/m',"
+            " 'production') RETURNING id",
             (version,),
         ).fetchone()
         assert row is not None

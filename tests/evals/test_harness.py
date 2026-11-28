@@ -349,7 +349,8 @@ def _linked(db: str, version: int) -> int | None:
 @pytest.mark.parametrize("case", ["failing run", "another version's run", "active version"])
 async def test_link_refuses_a_run_it_must_not_link(db: str, case: str) -> None:
     version = _version(db, "active" if case == "active version" else "candidate")
-    run_id = _run(db, _version(db) if case == "another version's run" else version, passed=case != "failing run")
+    of_version = _version(db) if case == "another version's run" else version
+    run_id = _run(db, of_version, passed=case != "failing run")
     database = Database(db)
     try:
         linked = await PgEvalStore(database).link(version, run_id)
