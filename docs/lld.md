@@ -554,8 +554,12 @@ States of a corpus version; arrows carry the event that causes the transition.
   version's most recent stored run (only full runs are stored, so a newer failing run overrides an older
   pass), made with `APP_ENV=production` (`eval_runs.app_env`), and of the models config that will be live:
   its `model_config_version` equals the one the ingest computes from the API's models file, the limits and
-  the domain's prompts and intents, as the API does. Any other run refuses the activation, which names the
-  reason and leaves the version `candidate`.
+  the domain's prompts and intents, as the API does; and (owner's decision, 2026-11-28, F01-T17) of the eval
+  set the repository holds: its eval set version (`eval_runs.dataset`, section 6.12) equals the one the
+  ingest computes from the domain package's `evals/` folder, as the eval command does, so a changed dataset
+  or eval judge prompt needs a new run before activation. An eval set that can't be loaded stops a gated
+  activation before any change. Any other run refuses the activation, which names the reason and leaves the
+  version `candidate`.
 - A change of `model_config_version` and a change of the judge model never ship in the same version: a
   new judge is used only after its agreement with a sample labeled by the owner reaches
   `JUDGE_AGREEMENT_MIN`, so quality is never measured with a new ruler and a new model at once. Activation
@@ -1278,6 +1282,10 @@ Architecture decisions (0001–0011) are indexed in the HLD.
   which the harness reports (section 6.12), measured on the real corpus with the real embedder and the local
   reranker: F01-T16 "Real eval cases and cross-lingual retrieval", since the eval set ships against the
   fixture corpus until real cases replace it.
+- [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
+  a new run before activation (section 6.1), but the judge rule compares only `judge_model`. Should a prompt
+  change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,
+  with the agreement measurement (F01-T17).
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
   eval matrix at M3.
 - [ ] A provider answering with `Retry-After: 0` makes LiteLLM skip the failure count, so such an entry never
