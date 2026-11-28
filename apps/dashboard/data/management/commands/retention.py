@@ -1,6 +1,6 @@
 """`manage.py retention`: the nightly retention job (LLD "6.11 Retention", "7. Background processes")."""
 
-from typing import Any
+from typing import Any, NoReturn
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
@@ -19,14 +19,18 @@ class Command(BaseCommand):
             limits = read_limits(settings.LIMITS_FILE, retention.RETENTION_NAMES)
         except LimitsError as exc:
             # Nothing is deleted with a value missing.
-            retention.record_failures([retention.StepResult(LIMITS_STEP, 0, exc)])
-            raise CommandError(f"retention failed: {exc}") from exc
+            self._fail([retention.StepResult(LIMITS_STEP, 0, exc)], f"retention failed: {exc}", exc)
         results = retention.run(limits)
         for result in results:
             if result.error is None:
-                self.stdout.write(f"{result.name}: {result.deleted}")
+                self.stdout.write(f"{result.name}: {result.deleted} {result.unit}")
             else:
                 self.stderr.write(f"{result.name}: failed ({type(result.error).__name__})")
-        retention.record_failures(results)
         if any(result.error for result in results):
-            raise CommandError("retention failed")
+            self._fail(results, "retention failed")
+
+    @staticmethod
+    def _fail(results: list[retention.StepResult], message: str, cause: Exception | None = None) -> NoReturn:
+        """The one exit of a failed run: a `log_events` row per failed step, then a non-zero exit."""
+        retention.record_failures(results)
+        raise CommandError(message) from cause

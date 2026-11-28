@@ -41,11 +41,17 @@ LANGGRAPH_DELETES = (
 )
 
 
+# What a step's count is of: rows, except where named here.
+ROWS = "rows"
+COUNTED_IN = {"langgraph": "threads"}
+
+
 @dataclass(frozen=True)
 class StepResult:
     name: str
-    deleted: int  # rows; threads for the `langgraph` step
+    deleted: int  # in `unit`
     error: Exception | None = None
+    unit: str = ROWS
 
 
 Step = Callable[[CursorWrapper, Mapping[str, float]], int]
@@ -130,7 +136,7 @@ def run(limits: Mapping[str, float]) -> list[StepResult]:
                     "SELECT set_config('lock_timeout', %s, true)",
                     [f"{int(RETENTION_LOCK_TIMEOUT.total_seconds() * MS_PER_S)}ms"],
                 )
-                results.append(StepResult(name, step(cursor, limits)))
+                results.append(StepResult(name, step(cursor, limits), unit=COUNTED_IN.get(name, ROWS)))
         except Exception as exc:
             results.append(StepResult(name, 0, exc))
     return results
