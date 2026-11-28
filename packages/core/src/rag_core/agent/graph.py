@@ -196,23 +196,18 @@ def _remember(state: dict[str, Any], outcome: Outcome, context: AgentContext) ->
     (LLD "6.9 Answer cache"). Nothing else is stored: a hit, a contact reply, an abstention, a decline, a
     block, a degraded answer, nor a run cut after its claims. The vector is there only when the lookup ran
     and missed, which is also when the question is storable."""
+    # The graph's own ending too: after a cut, `claims` may be those of an earlier pass, not the ones sent.
+    if outcome != "answered" or state.get("outcome") != "answered":
+        return
     vector, claims, route = state.get("query_vector"), state.get("claims"), state.get("route")
-    # The graph's own ending: after a cut, `claims` may be those of an earlier pass, not the ones sent.
-    if (
-        outcome != "answered"
-        or state.get("outcome") != "answered"
-        or state.get("cached")
-        or vector is None
-        or not claims
-        or route is None
-    ):
+    if vector is None or not claims or route is None:  # no vector on a hit either: nothing to store again
         return
     context.cache.remember(
         route.standalone_question,
         route.language,
         context.corpus_version,
         vector,
-        [Claim(i=i, text=c.text, sources=list(c.sources), verdict=c.verdict) for i, c in enumerate(claims)],
+        nodes.claim_events(claims),
     )
 
 

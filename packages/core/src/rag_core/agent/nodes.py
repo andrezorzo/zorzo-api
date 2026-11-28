@@ -348,11 +348,16 @@ def _publish_claims(
     return {"claims": checked, "outcome": "abstained"}
 
 
+def claim_events(claims: Sequence[CheckedClaim]) -> list[Claim]:
+    """The checked claims as the `claim` events sent, numbered in order: what the answer cache stores too."""
+    return [Claim(i=i, text=c.text, sources=list(c.sources), verdict=c.verdict) for i, c in enumerate(claims)]
+
+
 def _send_claims(claims: Sequence[CheckedClaim], ctx: AgentContext) -> None:
     # Settled first: a failure halfway must not add `error` after claims the visitor already has.
     ctx.settled = "answered"
-    for i, claim in enumerate(claims):
-        ctx.sink.record(Claim(i=i, text=claim.text, sources=list(claim.sources), verdict=claim.verdict))
+    for claim in claim_events(claims):
+        ctx.sink.record(claim)
 
 
 async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
