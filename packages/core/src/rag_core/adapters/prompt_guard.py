@@ -28,6 +28,7 @@ MODEL_FILES_SHA256 = {
 }
 MAX_TOKENS = 512  # the model's `max_position_embeddings`; a question is far shorter
 MALICIOUS = 1  # the label index of `id2label`
+LABELS = 2  # benign and malicious: one row of two logits per question
 GUARD_SLOTS = 2
 BUSY_RETRY_S = 0.05  # between looks at a model whose slots are all held by threads still running
 
@@ -35,6 +36,8 @@ BUSY_RETRY_S = 0.05  # between looks at a model whose slots are all held by thre
 def softmax_malicious(logits: Any) -> float:
     """The malicious label's probability from the model's two logits."""
     row = np.asarray(logits, dtype=np.float64).reshape(-1)
+    if row.size != LABELS:  # a batch or another export's shape would give a wrong probability
+        raise ValueError(f"the classifier gave {row.size} logits, not two logits")
     if np.isnan(row).any():  # no score: `check_input` reads the error as a classifier failure
         raise ValueError("the classifier's logits hold a NaN")
     if np.isinf(row).any():  # an infinite logit decides alone; the finite math would give NaN
@@ -46,7 +49,8 @@ def softmax_malicious(logits: Any) -> float:
         if row[MALICIOUS] == -np.inf or other == np.inf:
             return 0.0
         return 1.0  # the other label is impossible
-    exp = np.exp(row - row.max())  # the max keeps the exponentials from overflowing
+    with np.errstate(over="ignore"):  # a huge gap overflows to -inf, whose exponential is a correct 0
+        exp = np.exp(row - row.max())  # the max keeps the exponentials from overflowing
     return float(exp[MALICIOUS] / exp.sum())
 
 

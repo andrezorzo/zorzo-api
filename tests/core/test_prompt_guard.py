@@ -4,6 +4,7 @@ integrity check and the scoring around the model are tested with stand-ins."""
 import asyncio
 import hashlib
 import threading
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -46,6 +47,18 @@ def test_the_malicious_probability_is_the_softmax_of_the_two_logits() -> None:
     assert softmax_malicious([[-4.0, 4.0]]) > 0.99
     assert softmax_malicious([[4.0, -4.0]]) < 0.01
     assert softmax_malicious([[1000.0, 1001.0]]) == pytest.approx(0.7310585786)  # no overflow
+
+
+@pytest.mark.parametrize("logits", [[[0.0]], [[0.0, 1.0, 2.0]], [[0.0, 1.0], [2.0, 3.0]]])
+def test_anything_but_exactly_two_logits_is_an_error(logits: list[list[float]]) -> None:
+    with pytest.raises(ValueError, match="two logits"):
+        softmax_malicious(logits)
+
+
+def test_very_large_finite_logits_raise_no_overflow_warning() -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert softmax_malicious([[-1e308, 1e308]]) == 1.0
 
 
 def test_a_nan_logit_is_an_error_never_a_pass() -> None:
