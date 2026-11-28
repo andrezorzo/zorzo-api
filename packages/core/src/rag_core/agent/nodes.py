@@ -87,11 +87,12 @@ def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str
 
 
 def _block(ctx: AgentContext, layer: GuardLayer, category: BlockCategory, message: str) -> dict[str, Any]:
-    """Counts the block, sends `blocked` and ends the run. Call it after the step's `stage` ended: only
+    """Sends `blocked`, counts the block and ends the run. Call it after the step's `stage` ended: only
     `done` may follow."""
     ctx.settled = "blocked"  # first: a failure after `blocked` must not add `error` to the stream
-    ctx.defenses.record(layer, category, "block", ctx.trace_id)
+    # Before the count: a failing record must not leave `done{blocked}` without its `blocked` event.
     ctx.sink.record(Blocked(layer=layer, category=category, message=message))
+    ctx.defenses.record(layer, category, "block", ctx.trace_id)
     return {"outcome": "blocked"}
 
 
@@ -247,7 +248,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             answer = await _answer_contract(prompt, ctx)
         except ModelsUnavailableError:
             return _no_answer(ctx)
-    if isinstance(answer, str):  # `LEAKED`
+    if answer == LEAKED:
         return _block(ctx, "L5", "prompt_leak", LEAK_MESSAGE)  # after the stage ended: only `done` follows
     if answer is None:
         return _no_answer(ctx)
@@ -322,39 +323,41 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    return publish_claims(verdicted, cited, state.get("repairs", 0), _conversation(state), ctx)
+    update = _publish_claims(verdicted, cited, state.get("repairs", 0), ctx)
+    if update.get("outcome") == "answered":  # the claims sent are remembered as the last turn's
+        shown = remembered_text(update["claims"], ctx.redactor.text)
+        update["conversation"] = with_claims(_conversation(state), shown).model_dump()
+    return update
 
 
-def publish_claims(
-    verdicted: Sequence[CheckedClaim],
-    cited: Sequence[CitedClaim],
-    repairs: int,
-    conversation: Conversation,
-    ctx: AgentContext,
+def _publish_claims(
+    verdicted: Sequence[CheckedClaim], cited: Sequence[CitedClaim], repairs: int, ctx: AgentContext
 ) -> dict[str, Any]:
-    """The one way claims reach the visitor: held to the link allowlist, then to the canary check (the
-    texts joined as the draft's are, so a canary split across two claims is found), then sent, and their
-    text remembered as the conversation's last turn; a canary blocks the run (`L5`). Without a claim left to
-    publish, a repair, or the abstention."""
+    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the canary check
+    (the texts joined as the draft's are, so a canary split across two claims is found), then sent; a canary
+    blocks the run (`L5`). Without a claim left to publish, a repair, or the abstention."""
     checked = enforce_links(verdicted, cited, ctx.link_hosts)
     if coherent(checked):
         # What goes out is checked last: the judge's `supported_text` and the gap are model text too.
         if ctx.canary.found(" ".join(c.text for c in checked if c.text)):
             return _block(ctx, "L5", "prompt_leak", LEAK_MESSAGE)
         _send_claims(checked, ctx)
-        shown = remembered_text(checked, ctx.redactor.text)
-        remembered = with_claims(conversation, shown).model_dump()
-        return {"claims": checked, "outcome": "answered", "conversation": remembered}
+        return {"claims": checked, "outcome": "answered"}
     if repairs < ctx.limits.max_repair:
         return {"claims": checked}
     return {"claims": checked, "outcome": "abstained"}
 
 
+def claim_events(claims: Sequence[CheckedClaim]) -> list[Claim]:
+    """The checked claims as the `claim` events sent, numbered in order: what the answer cache stores too."""
+    return [Claim(i=i, text=c.text, sources=list(c.sources), verdict=c.verdict) for i, c in enumerate(claims)]
+
+
 def _send_claims(claims: Sequence[CheckedClaim], ctx: AgentContext) -> None:
     # Settled first: a failure halfway must not add `error` after claims the visitor already has.
     ctx.settled = "answered"
-    for i, claim in enumerate(claims):
-        ctx.sink.record(Claim(i=i, text=claim.text, sources=list(claim.sources), verdict=claim.verdict))
+    for claim in claim_events(claims):
+        ctx.sink.record(claim)
 
 
 async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
