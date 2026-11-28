@@ -1,7 +1,6 @@
 """The answer cache in Postgres (ADR 0014, LLD "6.9 Answer cache"): one lookup statement, one insert."""
 
 import json
-from typing import Any
 
 from sqlalchemy import text
 
@@ -67,7 +66,9 @@ class PgAnswerCache:
             ).first()
         if row is None:
             return None
-        return CachedAnswer(id=int(row.id), claims=_claims(row.answer), similarity=float(row.similarity))
+        # The claims as stored, unchecked: the service validates them (LLD "6.9 Answer cache").
+        claims = row.answer.get("claims") if isinstance(row.answer, dict) else None
+        return CachedAnswer(id=int(row.id), claims=claims, similarity=float(row.similarity))
 
     async def delete(self, entry_id: int) -> None:
         async with self.db.short_transaction() as conn:
@@ -87,10 +88,3 @@ class PgAnswerCache:
                     "ttl_s": ttl_s,
                 },
             )
-
-
-def _claims(answer: Any) -> list[dict[str, Any]]:
-    """The stored claims; a row that doesn't hold a list of them reads as none (the service treats it as a
-    miss)."""
-    claims = answer.get("claims") if isinstance(answer, dict) else None
-    return claims if isinstance(claims, list) else []

@@ -8,11 +8,11 @@ fails is dropped; each is logged at `warning` with the error type only, never th
 import asyncio
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 import structlog
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from rag_core.background import BackgroundTasks
 from rag_core.events import Claim, ContactOption, Done, Usage
@@ -21,6 +21,8 @@ from rag_core.pii import allowed, personal_data
 from rag_core.ports import AnswerCache, CacheEntry, Embedder, TraceSink
 
 log = structlog.get_logger()
+
+STORED_CLAIMS = TypeAdapter(list[Claim])  # the one check of a stored row's claims, whatever the adapter read
 
 
 @dataclass(frozen=True)
@@ -177,11 +179,11 @@ def end_with_hit(
     )
 
 
-def _read(stored: list[dict[str, Any]]) -> list[Claim] | None:
-    """The stored claims validated as the stream's `Claim` events, in order; None (a miss) when there are none
-    or one no longer reads as a claim (a later change to the event)."""
+def _read(stored: object) -> list[Claim] | None:
+    """The stored claims validated as the stream's `Claim` events, in order; None (a miss) when there are
+    none, they aren't a list, or one no longer reads as a claim (a later change to the event)."""
     try:
-        claims = [Claim.model_validate(c) for c in stored]
+        claims = STORED_CLAIMS.validate_python(stored)
     except ValidationError:
         return None
     return claims or None

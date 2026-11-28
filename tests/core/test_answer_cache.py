@@ -112,7 +112,7 @@ async def test_the_nearest_entry_wins_and_counts_the_hit(cache: PgAnswerCache, c
     )
     await cache.store(await entry(corpus_database, nearer, claims=[{**CLAIMS[0], "text": "Nearer."}]), TTL_S)
     found = await cache.lookup(await vector_of(nearer), "en", active_version(corpus_database), VERSION, 0.5)
-    assert found is not None and found.claims[0]["text"] == "Nearer."
+    assert found is not None and found.claims == [{**CLAIMS[0], "text": "Nearer."}]
     assert hits(corpus_database) == [0, 1]  # only the nearest counts it
 
 
@@ -144,6 +144,24 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     await cache.store(await entry(corpus_database), TTL_S)
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: True)
     assert found.claims is not None and hits(corpus_database) == [1]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ['{"claims": {"i": 0, "text": "x", "sources": [], "verdict": "supported"}}', '{"claims": "x"}', "[1]"],
+    ids=["claims-an-object", "claims-a-string", "answer-a-list"],
+)
+async def test_a_row_whose_claims_are_not_a_list_is_a_miss_and_deleted(
+    cache: PgAnswerCache, corpus_database: str, answer: str
+) -> None:
+    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"])
+    await cache.store(await entry(corpus_database), TTL_S)
+    with psycopg.connect(corpus_database) as conn:
+        conn.execute("UPDATE answer_cache SET answer = CAST(%s AS jsonb)", (answer,))
+    with capture_logs() as logs:
+        found = await service.lookup(QUESTION, "en", active_version(corpus_database), 1e12, lambda _: True)
+    assert found.claims is None and found.vector is not None
+    assert hits(corpus_database) == [] and logs == []  # deleted, and a quiet miss, as an unreadable claim is
 
 
 class FailingDelete(PgAnswerCache):

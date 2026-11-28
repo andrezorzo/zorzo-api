@@ -74,10 +74,11 @@ class Embedder(Protocol):
 
 @dataclass(frozen=True)
 class CachedAnswer:
-    """A stored answer a lookup found: the claims as they were first sent, and how close the question was."""
+    """A stored answer a lookup found: the claims as they were first sent, and how close the question was.
+    `claims` is the stored JSON as it is (None when the row holds none); the service validates it."""
 
     id: int
-    claims: list[dict[str, Any]]
+    claims: object
     similarity: float
 
 
