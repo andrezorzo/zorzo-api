@@ -10,7 +10,6 @@ that finished) and 1 on a failing run or any failure. The contract is in apps/ev
 import argparse
 import asyncio
 import json
-import secrets
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -66,7 +65,7 @@ from rag_core.models_config import ModelsConfig, config_version, load_models
 from rag_core.ports import Embedder, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway, RequestSpend
-from rag_core.services.guard import CanaryWatch, with_canary
+from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
@@ -74,8 +73,6 @@ from rag_core.telemetry import configure_logging
 from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
-
-CANARY_BYTES = 32  # a fresh canary per run: the leak check needs no configured secret
 
 
 @dataclass(frozen=True)
@@ -192,7 +189,7 @@ async def _wiring(
     trace, plus the eval judge (the second gateway)."""
     gateway, judge_gateway = gateways
     domain, limits = config.domain, config.limits
-    canary = secrets.token_urlsafe(CANARY_BYTES)
+    canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
     prompts = with_canary(config.prompts, canary)
     watch = CanaryWatch(canary)
     classifier = build_classifier(settings)

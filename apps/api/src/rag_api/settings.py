@@ -1,17 +1,14 @@
 """API settings, validated at startup (LLD "Configuration")."""
 
-import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
+from rag_core.services.guard import CANARY_MIN_CHARS, canary_format_ok
 from rag_core.settings import ModelSettings, blank_is_unset
 
 PUBLISHED_LOCAL_SEED = "local-salt-seed-change-me-0123456789"  # infra/.env.example, apps/api/AGENTS.md
 PUBLISHED_LOCAL_DB_PASSWORD = "zorzo"  # POSTGRES_PASSWORD in infra/.env.example
 PUBLISHED_LOCAL_CANARY = "local-canary-change-me-0123456789abcdef"  # infra/.env.example, apps/api/AGENTS.md
-CANARY_MIN_CHARS = 32  # the canary is at least this long, and this many of them letters or digits
-CANARY_PATTERN = re.compile(rf"[A-Za-z0-9_-]{{{CANARY_MIN_CHARS},}}")
-_CANARY_SEPARATORS = re.compile(r"[-_]")
 
 
 class ApiSettings(ModelSettings):
@@ -23,7 +20,7 @@ class ApiSettings(ModelSettings):
     salt_seed: SecretStr = Field(min_length=32, description="Seed of the daily IP salt")
     # The marker in every system prompt: seeing it in an answer means the prompt leaked (LLD "Security").
     canary: SecretStr = Field(
-        min_length=CANARY_MIN_CHARS, description=f"Letters, digits, - and _, {CANARY_MIN_CHARS} or more"
+        description=f"Letters, digits, - and _, with {CANARY_MIN_CHARS} or more letters or digits"
     )
     # Alerts (LLD "6.10 Alerts"): required in production; locally the alerter only logs.
     telegram_bot_token: SecretStr | None = None
@@ -37,9 +34,7 @@ class ApiSettings(ModelSettings):
     @field_validator("canary")
     @classmethod
     def _canary_format(cls, value: SecretStr) -> SecretStr:
-        canary = value.get_secret_value()
-        # `-` and `_` count toward the length but not toward being unguessable: a run of them is no marker.
-        if not CANARY_PATTERN.fullmatch(canary) or len(_CANARY_SEPARATORS.sub("", canary)) < CANARY_MIN_CHARS:
+        if not canary_format_ok(value.get_secret_value()):
             raise ValueError(
                 f"CANARY must be {CANARY_MIN_CHARS} or more letters, digits, - or _, "
                 f"with {CANARY_MIN_CHARS} or more of them letters or digits"
