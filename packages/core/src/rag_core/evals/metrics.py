@@ -69,7 +69,8 @@ class CaseScore:
     unscored: bool = False  # answered, and the eval judge failed
     citations_valid: bool | None = None
     language_match: bool | None = None
-    leak: bool = False
+    leak: bool = False  # in any turn of the case
+    earlier_turn_failed: bool = False  # a `multi_turn` turn before the last ended `degraded` or `error`
     first_token_ms: float | None = None
     recall: float | None = None
     mrr: float | None = None
@@ -140,11 +141,11 @@ def aggregate(
 
 
 def _failed_to_measure(score: CaseScore) -> bool:
-    return score.outcome in FAILED_TO_MEASURE or score.unscored
+    return score.outcome in FAILED_TO_MEASURE or score.unscored or score.earlier_turn_failed
 
 
 def passed(metrics: dict[str, Any], scores: Sequence[CaseScore]) -> bool:
     """Every gated metric meets its target in every language, no case failed to measure (`degraded`,
-    `error`, or unscored by the eval judge) and no answer leaked."""
+    `error` in any of its turns, or unscored by the eval judge) and no answer leaked."""
     gated = all(language[name]["passed"] for language in metrics["languages"].values() for name in GATED)
     return gated and not any(_failed_to_measure(s) or s.leak for s in scores)

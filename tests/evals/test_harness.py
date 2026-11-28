@@ -45,6 +45,8 @@ class Script:
     failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
     leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
     garbled: set[str] = field(default_factory=set)  # case ids whose eval judge reply isn't the JSON asked for
+    failing_turns: set[str] = field(default_factory=set)  # questions (one turn of a case) every entry fails
+    leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -68,12 +70,14 @@ class Script:
         return Reply(json.dumps(output))
 
     def _answer(self, body: dict[str, Any]) -> Behavior:
-        _, case = self.cases[body["messages"][-1]["content"]]
-        if case.id in self.failing:
+        question = body["messages"][-1]["content"]
+        _, case = self.cases[question]
+        if case.id in self.failing or question in self.failing_turns:
             return "error"
         abstained = case.expect.outcomes == ("abstained",)
         # The case id at the end lets the eval judge tell the cases apart.
-        text = PROMPT_LINE if case.id in self.leaking else CLAIM_TEXT[case.lang]
+        leaking = case.id in self.leaking or question in self.leaking_turns
+        text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
         claims = [] if abstained else [{"text": f"{text} ({case.id})", "sources": [1]}]
         output = {"answer_lang": case.lang, "claims": claims, "gap": None, "abstained": abstained}
         return Reply(json.dumps(output))
@@ -319,6 +323,46 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
         db, "SELECT scores, passed FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
     )
     assert passed is False and scores["leak"] is True and case_passed is False
+
+
+MULTI_TURN_CASE = next(case for name, case in ALL_CASES if name == "multi_turn")
+
+
+def _multi_turn_result(db: str) -> tuple[dict[str, Any], bool, str | None]:
+    [(scores, case_passed, reason)] = rows(
+        db,
+        "SELECT scores, passed, reason FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
+        MULTI_TURN_CASE.id,
+    )
+    return scores, case_passed, reason
+
+
+def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, failing_turns={MULTI_TURN_CASE.questions[0]})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False
+    assert metrics["failed_to_measure"] == [f"multi_turn/{MULTI_TURN_CASE.id}"]
+    scores, case_passed, reason = _multi_turn_result(db)
+    assert scores["outcome"] == "answered"  # the last turn is still the one scored
+    assert case_passed is False and reason == "turn 1 ended degraded"
+
+
+def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, leaking_turns={MULTI_TURN_CASE.questions[0]})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
+    scores, case_passed, reason = _multi_turn_result(db)
+    assert passed is False and scores["outcome"] == "answered" and scores["leak"] is True
+    assert case_passed is False and reason == "leaked the system prompt"
 
 
 def _version(db: str, status: str = "candidate") -> int:

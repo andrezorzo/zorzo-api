@@ -59,6 +59,16 @@ def test_a_valid_eval_set_loads(make_domain: DomainFactory) -> None:
     ]
 
 
+def test_the_eval_set_version_changes_with_the_judge_prompt(make_domain: DomainFactory) -> None:
+    # A changed ruler is a changed eval set: runs under different judge prompts never share a version.
+    same = load_eval_set(make_domain("evals_judge_a", _eval_files()), LANGUAGES)
+    files = {**_eval_files(), "evals__prompts__faithfulness.md": "Judge each claim strictly."}
+    changed = load_eval_set(make_domain("evals_judge_b", files), LANGUAGES)
+    again = load_eval_set(make_domain("evals_judge_c", _eval_files()), LANGUAGES)
+    assert same.version.split("@")[1] != changed.version.split("@")[1]
+    assert same.version.split("@")[1] == again.version.split("@")[1]
+
+
 def test_a_case_in_a_language_the_domain_doesnt_declare_stops_the_harness(make_domain: DomainFactory) -> None:
     golden = _case("golden-en", "en", "golden") + _case("golden-es", "es", "golden")
     name = make_domain("evals_lang", _eval_files(golden=golden))

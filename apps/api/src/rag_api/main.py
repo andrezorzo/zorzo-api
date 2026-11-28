@@ -58,6 +58,10 @@ from rag_api.settings import ApiSettings
 # The checkpoint pool's wait for its own workers at shutdown, against psycopg_pool's 5 s default: it closes
 # before the `SHUTDOWN_DRAIN_S` drains, and the whole must stay within Docker's 10 s.
 CHECKPOINT_POOL_CLOSE_S = 1.0
+# The checkpointer's schema and migrations at startup: a database that hangs them (a lock held elsewhere)
+# stops the API after this, loudly, instead of leaving it starting for good. Migrations may outlast a request
+# statement, so the bound is the whole step, not each statement.
+CHECKPOINT_SETUP_S = 60.0
 
 log = structlog.get_logger()
 
@@ -70,6 +74,17 @@ async def _warm_rerankers(app: FastAPI) -> None:
         except Exception:
             # Not fatal: the rerank chain falls to the next level at question time (ADR 0009).
             log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
+
+
+async def _set_up_checkpoints(url: str) -> None:
+    """The checkpointer's schema and migrations, within `CHECKPOINT_SETUP_S`; past it, the timeout stops the
+    API like any other setup failure."""
+    try:
+        async with asyncio.timeout(CHECKPOINT_SETUP_S), checkpoint_setup_connection(url) as conn:
+            await memory.setup(conn)
+    except TimeoutError:
+        log.error("checkpoint_setup_timed_out", timeout_s=CHECKPOINT_SETUP_S)
+        raise
 
 
 async def _close_traces(app: FastAPI) -> None:
@@ -175,8 +190,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
             )  # a language Postgres can't search stops it
             # The conversation store: its schema and the library's migrations, then the graph over it. A
             # failure stops the API like a missing table. The saver needs the running loop.
-            async with checkpoint_setup_connection(settings.database_url) as conn:
-                await memory.setup(conn)
+            await _set_up_checkpoints(settings.database_url)
             pool = await open_checkpoint_pool(settings.database_url)
             # First: the runs that use it ended with the server.
             shutdown.push_async_callback(pool.close, CHECKPOINT_POOL_CLOSE_S)
