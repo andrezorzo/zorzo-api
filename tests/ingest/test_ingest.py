@@ -17,11 +17,19 @@ import psycopg
 import pytest
 import yaml
 from rag_core.domain import load_domain, load_intents, load_prompts
+from rag_core.evals.datasets import load_eval_set
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
 from rag_core.ports import EMBEDDING_DIM
 
-from tests.conftest import ROOT, DomainFactory, create_migrated_database, drop_database, run_ingest
+from tests.conftest import (
+    FIXTURE_DOMAINS,
+    ROOT,
+    DomainFactory,
+    create_migrated_database,
+    drop_database,
+    run_ingest,
+)
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 EXAMPLES = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "examples.yaml"
@@ -241,6 +249,9 @@ def live_config() -> str:
 
 
 LIVE_CONFIG = live_config()
+# The eval set version of the repository being deployed, as the eval command records it (LLD "6.12 Eval run").
+REPOSITORY_EVAL_SET = load_eval_set("zorzo", load_domain("zorzo").languages).version
+OLD_EVAL_SET = "zorzo@000000000000"  # an eval set the repository no longer holds
 
 
 def seed_run(
@@ -251,6 +262,7 @@ def seed_run(
     passed: bool = True,
     judge: str = JUDGE_1,
     config: str = LIVE_CONFIG,
+    eval_set: str = REPOSITORY_EVAL_SET,
     agreement: float | None = None,
     app_env: str = "production",
     link: bool = True,
@@ -261,8 +273,8 @@ def seed_run(
     with psycopg.connect(db) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
-            " judge_model, app_env) VALUES (%s, %s, 'pre_release', 'zorzo@abc', %s, %s, %s, %s) RETURNING id",
-            (of_version or version, config, metrics, passed, judge, app_env),
+            " judge_model, app_env) VALUES (%s, %s, 'pre_release', %s, %s, %s, %s, %s) RETURNING id",
+            (of_version or version, config, eval_set, metrics, passed, judge, app_env),
         ).fetchone()
         assert row is not None
         if link:
@@ -318,6 +330,20 @@ def test_refuses_a_run_of_another_models_config_than_the_live_one(
     seed_run(db, version, config=OLD_CONFIG)
     run = activate_in_production(db, version, tmp_path)
     assert run.code == 1 and "live models config" in run.output
+    assert status(db, version) == "candidate"
+
+
+def test_refuses_a_run_of_another_eval_set_than_the_repositorys(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    # F01-T17 AC1: a changed dataset or judge prompt needs a new run before activation.
+    version = candidate(db, source, tmp_path)
+    run_id = seed_run(db, version, eval_set=OLD_EVAL_SET)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1, run.output
+    assert "activation_refused" in run.output
+    assert f"run {run_id}" in run.output
+    assert OLD_EVAL_SET in run.output and REPOSITORY_EVAL_SET in run.output
     assert status(db, version) == "candidate"
 
 
@@ -392,6 +418,31 @@ def test_activates_without_an_eval_run_only_when_local(db: str, source: Path, tm
     accepted = ingest(db, tmp_path / "data", "--activate-version", str(version))
     assert accepted.code == 0, accepted.output
     assert status(db, version) == "active"
+
+
+def sample_ingest(
+    db: str, data_dir: Path, *args: str, app_env: str = "local"
+) -> subprocess.CompletedProcess[str]:
+    """The ingest command on the `sample` test domain, whose package has no `evals/` folder."""
+    return run_ingest(db, data_dir, *args, app_env=app_env, domain="sample", domains_dir=FIXTURE_DOMAINS)
+
+
+def test_a_gated_activation_stops_when_the_eval_set_cant_be_loaded(db: str, tmp_path: Path) -> None:
+    # F01-T17 AC2: the eval set is loaded at startup, before the database.
+    assert sample_ingest(db, tmp_path / "data").returncode == 0
+    version = int(rows(db, "SELECT max(version) FROM corpus_versions")[0][0])
+    result = sample_ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "refusing to start" in result.stderr
+    assert "domain_sample/evals/golden.yaml" in result.stderr
+    assert status(db, version) == "candidate"
+
+
+def test_a_local_activation_doesnt_load_the_eval_set(db: str, tmp_path: Path) -> None:
+    # F01-T17 AC3: locally, activation needs no eval run and no eval set.
+    result = sample_ingest(db, tmp_path / "data", "--activate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert rows(db, "SELECT status FROM corpus_versions") == [("active",)]
 
 
 def test_activation_retires_the_previous_version(db: str, source: Path, tmp_path: Path) -> None:

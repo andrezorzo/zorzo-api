@@ -35,6 +35,7 @@ from rag_core.domain import (
     load_prompts,
 )
 from rag_core.evals.config import load_eval_config
+from rag_core.evals.datasets import load_eval_set
 from rag_core.ingest.pipeline import (
     ActivationGate,
     ActivationRefusedError,
@@ -159,12 +160,17 @@ async def _run(args: argparse.Namespace, settings: IngestSettings, config: _Conf
 
 
 def _gate(settings: IngestSettings, domain: DomainConfig, limits: Limits) -> ActivationGate:
-    """The live models config's version, as the API computes it, and `JUDGE_AGREEMENT_MIN`."""
+    """The live models config's version, as the API computes it, `JUDGE_AGREEMENT_MIN`, and the repository's
+    eval set version, as the eval command computes it."""
     intents = load_intents(settings.domain, domain.document_kinds)
     live = config_version(
         load_models(settings.models_path), limits, load_prompts(settings.domain, intents), intents
     )
-    return ActivationGate(live, load_eval_config(settings.evals_file).judge_agreement_min)
+    return ActivationGate(
+        live_config_version=live,
+        judge_agreement_min=load_eval_config(settings.evals_file).judge_agreement_min,
+        eval_set_version=load_eval_set(settings.domain, domain.languages).version,
+    )
 
 
 def main() -> None:
