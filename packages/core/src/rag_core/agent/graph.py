@@ -64,8 +64,8 @@ _after_assess = _edge(lambda s: "reformulate" if s.get("reformulate") else "answ
 _after_verify = _to("repair")
 
 
-def build_graph(checkpointer: BaseCheckpointSaver[Any] | None = None) -> Agent:
-    """The graph; with a checkpointer, each run reads and stores its session's conversation (LLD "6.3 Agent
+def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
+    """The graph; each run reads and stores its session's conversation through `checkpointer` (LLD "6.3 Agent
     run", conversation)."""
     graph = StateGraph(AgentState, context_schema=AgentContext)
     graph.add_node("guard", nodes.guard_step)
@@ -125,8 +125,8 @@ async def run_agent(
     question: str, session: UUID, trace_id: UUID, *, agent: Agent, context: AgentContext
 ) -> RunResult:
     """Runs the graph for one question of the session and ends the stream with `usage` (unless search-only)
-    and `done`. With a checkpointer, the session's thread is read before the run and written once at its
-    end, even when a step raises (a run cut by the deadline keeps what it wrote)."""
+    and `done`. The session's thread is read before the run and written once at its end, even when a step
+    raises (a run cut by the deadline keeps what it wrote)."""
     state: dict[str, Any] = {}
     deadline = asyncio.timeout_at(context.deadline_at)
     try:
@@ -139,7 +139,7 @@ async def run_agent(
                     "configurable": {"thread_id": str(session)},  # the session's thread
                 },
                 stream_mode="values",
-                durability="exit" if agent.checkpointer else None,  # one write per run
+                durability="exit",  # one write per run
             ):
                 state = chunk
         outcome: Outcome = state["outcome"]

@@ -5,6 +5,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from langgraph.graph import START, StateGraph
+from rag_core.agent import memory
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent
 from rag_core.agent.state import AgentState
@@ -34,7 +35,7 @@ def looping() -> Agent:
     graph.add_node("again", again)
     graph.add_edge(START, "again")
     graph.add_edge("again", "again")
-    agent: Agent = graph.compile()
+    agent: Agent = graph.compile(checkpointer=memory.in_memory())
     return agent
 
 
@@ -62,7 +63,7 @@ async def test_the_recursion_backstop_abstains_and_logs() -> None:
         redactor=Redactor(),
     )
     with capture_logs() as logs:
-        result = await run_agent("q", uuid4(), uuid4(), agent=looping(), context=context)  # no checkpointer
+        result = await run_agent("q", uuid4(), uuid4(), agent=looping(), context=context)
     assert result.outcome == "abstained"
     assert [e.kind for e in sink.events] == ["usage", "done"]
     assert sink.events[-1].model_dump()["outcome"] == "abstained"
