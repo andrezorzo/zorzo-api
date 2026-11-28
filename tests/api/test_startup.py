@@ -11,18 +11,22 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from rag_api import main
 from rag_api.main import create_app
 from rag_api.settings import PUBLISHED_LOCAL_CANARY, PUBLISHED_LOCAL_DB_PASSWORD, PUBLISHED_LOCAL_SEED
 from rag_core.adapters.factory import ConfigError
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
+from rag_core.agent import memory
 from rag_core.domain import DomainError, load_prompts
 from rag_core.models_config import config_version, load_models
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S
+from structlog.testing import capture_logs
 
 from tests.conftest import TEST_CANARY, DomainFactory, api_settings
 from tests.fakes.turnstile import PASS_SECRET
 
 SLOW_WARM_UP_S = 60  # far past any test: only a cancel ends it
+SHORT_SETUP_S = 0.1  # the checkpoint setup's timeout in the test, against the minute in production
 
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -281,3 +285,17 @@ def test_a_failed_classifier_warm_up_cancels_the_others_before_the_database_clos
 def test_the_trace_writes_get_part_of_the_shutdown_drain() -> None:
     # `_close_traces` gives the writes `SHUTDOWN_DRAIN_S - CLOSE_MIN_S`; at zero they'd be cancelled at once.
     assert SHUTDOWN_DRAIN_S > CLOSE_MIN_S
+
+
+def test_a_hung_checkpoint_setup_stops_the_api_after_its_timeout(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def hung_setup(conn: object) -> None:
+        await asyncio.sleep(SLOW_WARM_UP_S)
+
+    monkeypatch.setattr(memory, "setup", hung_setup)
+    monkeypatch.setattr(main, "CHECKPOINT_SETUP_S", SHORT_SETUP_S)
+    app = create_app(api_settings(database_url))
+    with capture_logs() as logs, pytest.raises(TimeoutError), TestClient(app):
+        pass
+    assert {"event": "checkpoint_setup_timed_out", "log_level": "error", "timeout_s": SHORT_SETUP_S} in logs

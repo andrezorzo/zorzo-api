@@ -398,7 +398,8 @@ Conventions:
   and write SQL against it.
 - The LangGraph checkpointer owns its tables in the `langgraph` schema, outside Django: at startup, before
   serving, the API creates the schema if it is missing and runs the library's own versioned migrations
-  (`setup()`), so the tables are those of the pinned library version. They are neither reflected nor in the
+  (`setup()`), so the tables are those of the pinned library version; past `CHECKPOINT_SETUP` the step is
+  logged and stops the API like any other startup failure. They are neither reflected nor in the
   Django migrations. The retention job deletes idle threads from them with plain SQL (section 6.11).
 - Vector and chunk tables are ours, in the Django migrations (ADR 0013).
 - Values a domain defines (document kinds, languages) have no `CHECK`: the database can't know the domain,
@@ -1163,6 +1164,7 @@ endpoints and per-environment switches.
 | `ALERT_REPEAT_AFTER` | 12 h | Alert reminders | `limits.yaml` |
 | `ALERT_CHECK_INTERVAL` | 60 s | Per-kind alert check (section 6.10) | Code (`services/alerts.py`) |
 | `SHORT_STATEMENT_TIMEOUT` / `POOL_WAIT` | 2 s / 5 s | Database bounds (section 3 "Configuration") | Code (`adapters/postgres.py`) |
+| `CHECKPOINT_SETUP` | 60 s | The checkpointer's schema and migrations at startup, as a whole (section 4 "Data", conventions) | Code (`rag_api/main.py`) |
 | `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes, answer cache writes and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
 | `SNAPSHOT_INTERVAL` | 15 min | Snapshot pull timer | systemd timer |
 | `GITHUB_CACHE_TTL` | 10 min | `github_activity` | `limits.yaml` |
