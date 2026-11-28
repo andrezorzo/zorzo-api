@@ -14,8 +14,10 @@ from pydantic import ValidationError
 from rag_api.main import create_app
 from rag_api.settings import PUBLISHED_LOCAL_CANARY, PUBLISHED_LOCAL_DB_PASSWORD, PUBLISHED_LOCAL_SEED
 from rag_core.adapters.factory import ConfigError
+from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
 from rag_core.domain import DomainError, load_prompts
 from rag_core.models_config import config_version, load_models
+from rag_core.services.gateway import SHUTDOWN_DRAIN_S
 
 from tests.conftest import TEST_CANARY, DomainFactory, api_settings
 from tests.fakes.turnstile import PASS_SECRET
@@ -274,3 +276,8 @@ def test_a_failed_classifier_warm_up_cancels_the_others_before_the_database_clos
     with pytest.raises(ConfigError, match="guard_model_mismatch"), TestClient(app):
         pass
     assert order == ["warm_up_cancelled", "database_closed"]
+
+
+def test_the_trace_writes_get_part_of_the_shutdown_drain() -> None:
+    # `_close_traces` gives the writes `SHUTDOWN_DRAIN_S - CLOSE_MIN_S`; at zero they'd be cancelled at once.
+    assert SHUTDOWN_DRAIN_S > CLOSE_MIN_S

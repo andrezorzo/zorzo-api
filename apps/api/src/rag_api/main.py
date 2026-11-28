@@ -76,7 +76,9 @@ async def _close_traces(app: FastAPI) -> None:
     """The trace writes first (they end LangSmith's last runs), then LangSmith's queue, within one
     `SHUTDOWN_DRAIN_S` in all (and `CANCEL_WAIT_S` for what a stuck write cancels). The tracer always gets
     `CLOSE_MIN_S` (its in-flight wait plus the queue's floor; `close` enforces it), so a stuck write can't
-    leave it none."""
+    leave it none. The writes get what is left, which `SHUTDOWN_DRAIN_S > CLOSE_MIN_S` keeps above zero
+    (`test_the_trace_writes_get_part_of_the_shutdown_drain` pins it); at zero they would be cancelled at once,
+    even one about to commit."""
     loop = asyncio.get_running_loop()
     ends_at = loop.time() + SHUTDOWN_DRAIN_S
     await app.state.trace_writes.drain(max(0.0, SHUTDOWN_DRAIN_S - CLOSE_MIN_S))
