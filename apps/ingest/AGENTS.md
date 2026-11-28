@@ -34,7 +34,7 @@ Run from the repository root, with Postgres up and migrated.
 | Ingest the domain corpus into a candidate | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python -m rag_ingest` |
 | …and activate it (local only without an eval run) | add `--activate` |
 | Ingest another folder | add `--source <folder>` |
-| Activate an existing candidate | `… uv run python -m rag_ingest --activate-version <N>`; in production only with a linked passing eval run of that version (`apps/evals/AGENTS.md`) and the judge rule of LLD "6.1 Corpus version", whose `JUDGE_AGREEMENT_MIN` it reads from `EVALS_FILE` (default `config/evals.yaml`) |
+| Activate an existing candidate | `… uv run python -m rag_ingest --activate-version <N>`; in production only with a linked passing eval run of that version (`apps/evals/AGENTS.md`) and the judge rule of LLD "6.1 Corpus version", whose `JUDGE_AGREEMENT_MIN` it reads from `EVALS_FILE` (default `config/evals.yaml`). Give it the API's `MODELS_FILE`: the run's `model_config_version` is compared with that file's, so another file refuses every activation |
 | Tests of this app | `uv run pytest tests/ingest -q` |
 
 The command prints one line `{"summary": {...}}` (version, status, documents, chunks, embedded, copied)

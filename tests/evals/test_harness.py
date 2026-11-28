@@ -15,6 +15,8 @@ from typing import Any
 
 import psycopg
 import pytest
+from rag_core.adapters.eval_store import PgEvalStore
+from rag_core.adapters.postgres import Database
 from rag_core.evals.datasets import Case, load_eval_set
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, run_evals, run_ingest
@@ -317,3 +319,54 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
         db, "SELECT scores, passed FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
     )
     assert passed is False and scores["leak"] is True and case_passed is False
+
+
+def _version(db: str, status: str = "candidate") -> int:
+    [(version,)] = rows(
+        db, "INSERT INTO corpus_versions (embed_model_tag, status) VALUES ('t', %s) RETURNING version", status
+    )
+    return int(version)
+
+
+def _run(db: str, version: int, *, passed: bool = True) -> int:
+    [(run_id,)] = rows(
+        db,
+        "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+        " judge_model, app_env) VALUES (%s, 'c', 'pre_release', 'zorzo@abc', '{}', %s, %s, 'production')"
+        " RETURNING id",
+        version,
+        passed,
+        EVAL_JUDGE,
+    )
+    return int(run_id)
+
+
+def _linked(db: str, version: int) -> int | None:
+    [(run_id,)] = rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version)
+    return None if run_id is None else int(run_id)
+
+
+@pytest.mark.parametrize("case", ["failing run", "another version's run", "active version"])
+async def test_link_refuses_a_run_it_must_not_link(db: str, case: str) -> None:
+    version = _version(db, "active" if case == "active version" else "candidate")
+    of_version = _version(db) if case == "another version's run" else version
+    run_id = _run(db, of_version, passed=case != "failing run")
+    database = Database(db)
+    try:
+        linked = await PgEvalStore(database).link(version, run_id)
+    finally:
+        await database.close()
+    assert linked is False
+    assert _linked(db, version) is None
+
+
+async def test_link_links_a_passing_run_onto_its_own_candidate(db: str) -> None:
+    version = _version(db)
+    run_id = _run(db, version)
+    database = Database(db)
+    try:
+        linked = await PgEvalStore(database).link(version, run_id)
+    finally:
+        await database.close()
+    assert linked is True
+    assert _linked(db, version) == run_id

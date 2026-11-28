@@ -148,3 +148,32 @@ async def test_configurations_are_checked_as_the_queries_resolve_them(
     # Bad names on both sides of a good one: a failed cast doesn't spoil the checks after it.
     with pytest.raises(TextSearchConfigError, match=r"\['aaa_klingon', 'zzz_klingon'\]"):
         await check_text_search(vs.db, ["zzz_klingon", "english", "aaa_klingon"])
+
+
+def _stored_run(url: str, version: int) -> int:
+    with psycopg.connect(url) as conn:
+        row = conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+            " judge_model, app_env) VALUES (%s, 'c', 'pre_release', 'zorzo@abc', '{}', true, 'p/m',"
+            " 'production') RETURNING id",
+            (version,),
+        ).fetchone()
+        assert row is not None
+    return int(str(row[0]))
+
+
+async def test_a_later_passing_run_that_did_not_link_overrides_the_linked_one(
+    store: tuple[PgVectorStore, str],
+) -> None:
+    vectors, url = store
+    with psycopg.connect(url) as conn:
+        version = add_version(conn, [("a", unit((0, 1.0)))])[0]
+    linked = _stored_run(url, version)
+    with psycopg.connect(url) as conn:
+        conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (linked, version))
+    corpus = PgCorpusStore(vectors.db, ZORZO_TEXT_SEARCH)
+    before = await corpus.linked_run(version)
+    assert before is not None and before.newer_run is None
+    later = _stored_run(url, version)
+    after = await corpus.linked_run(version)
+    assert after is not None and after.id == linked and after.newer_run == later

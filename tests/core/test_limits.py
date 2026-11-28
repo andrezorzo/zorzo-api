@@ -37,6 +37,8 @@ def test_the_dashboard_reads_the_same_retention_values_as_the_core() -> None:
         RETENTION_FLOOR_S,
         SESSION_TTL_FLOOR_S,
     )
+    # A new retention value without a floor would otherwise pass anything above zero.
+    assert set(RETENTION_NAMES) <= dashboard_limits.FLOORS.keys()
 
 
 @pytest.mark.parametrize(

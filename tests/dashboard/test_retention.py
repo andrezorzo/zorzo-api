@@ -327,6 +327,7 @@ async def test_an_idle_conversation_is_deleted_from_every_langgraph_table(db: st
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert thread_rows(db, "idle") == dict.fromkeys(before, 0)
+    assert "langgraph: 1 threads" in result.stdout.splitlines()  # counted in threads, not rows
 
 
 async def test_a_conversation_with_a_newer_checkpoint_keeps_every_row(db: str) -> None:
@@ -350,7 +351,8 @@ def test_a_database_without_the_langgraph_schema(db: str) -> None:
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert ids(db, "log_events") == set()
-    assert "langgraph: 0" in result.stdout.splitlines()
+    assert "log_events: 1 rows" in result.stdout.splitlines()
+    assert "langgraph: 0 threads" in result.stdout.splitlines()
 
 
 # -- AC5: repeat runs and failures ------------------------------------------------------------------------
@@ -411,9 +413,9 @@ def snapshot(url: str) -> dict[str, list[tuple[object, ...]]]:
 
 
 def counts(output: str) -> dict[str, int]:
-    """The command's `step: rows` lines."""
+    """The command's `step: <count> <unit>` lines."""
     pairs = (line.split(": ") for line in output.splitlines())
-    return {name: int(number) for name, number in pairs}
+    return {name: int(count.split()[0]) for name, count in pairs}
 
 
 async def test_a_second_run_deletes_nothing_more(db: str) -> None:
