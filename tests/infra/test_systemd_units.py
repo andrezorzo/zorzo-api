@@ -21,8 +21,9 @@ def test_the_retention_timer_runs_the_command_nightly() -> None:
 
     assert service["Service"]["Type"] == "oneshot"
     command = shlex.split(service["Service"]["ExecStart"])
-    assert command[1:5] == ["compose", "run", "--rm", "dashboard"]
-    assert command[5:] == ["python", "apps/dashboard/manage.py", "retention"]
+    # `-T`: no TTY under systemd, so compose never waits on or asks for one.
+    assert command[1:6] == ["compose", "run", "--rm", "-T", "dashboard"]
+    assert command[6:] == ["python", "apps/dashboard/manage.py", "retention"]
     assert timer["Timer"]["OnCalendar"] == "*-*-* 03:30:00 UTC"  # RETENTION_SCHEDULE (LLD 9)
     assert timer["Timer"]["Persistent"] == "true"
     assert timer["Timer"]["Unit"] == "zorzo-retention.service"
