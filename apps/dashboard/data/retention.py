@@ -20,6 +20,8 @@ RATE_BUCKET_IDLE = timedelta(days=1)
 # How long a step waits for a lock before it fails (LLD "9. Values and configuration").
 RETENTION_LOCK_TIMEOUT = timedelta(seconds=2)
 MS_PER_S = 1000
+# The window of a row that carries its own `expires_at`: past it, it is gone.
+EXPIRED = 0.0
 
 # The values the job reads from `limits.yaml`; traces and cache entries carry their own `expires_at`.
 RETENTION_NAMES = (
@@ -49,61 +51,35 @@ class StepResult:
 Step = Callable[[CursorWrapper, Mapping[str, float]], int]
 
 
-def _public_traces(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    # Spans and removals go with the trace; questions, logs and cache entries keep a null trace_id.
-    cursor.execute("DELETE FROM public_traces WHERE expires_at < now()")
-    return int(cursor.rowcount)
+@dataclass(frozen=True)
+class OlderThan:
+    """A step that deletes the rows of `table` whose `column` is older than a window: a name in
+    `limits.yaml`, or a fixed number of seconds (0 for a row's own `expires_at`). Table and column are this
+    module's constants, never input, so they are written into the SQL."""
 
+    table: str
+    column: str
+    window: str | float
 
-def _questions_log(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    cursor.execute(
-        "DELETE FROM questions_log WHERE created_at < now() - make_interval(secs => %s)",
-        [limits["retention_questions"]],
-    )
-    return int(cursor.rowcount)
-
-
-def _log_events(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    cursor.execute(
-        "DELETE FROM log_events WHERE at < now() - make_interval(secs => %s)", [limits["retention_logs"]]
-    )
-    return int(cursor.rowcount)
-
-
-def _defense_events(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    cursor.execute(
-        "DELETE FROM defense_events WHERE created_at < now() - make_interval(secs => %s)",
-        [limits["retention_defense_events"]],
-    )
-    return int(cursor.rowcount)
-
-
-def _answer_cache(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    cursor.execute("DELETE FROM answer_cache WHERE expires_at < now()")
-    return int(cursor.rowcount)
-
-
-def _rate_buckets(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
-    # A take that refills the row meanwhile makes Postgres recheck the condition, so it stays.
-    cursor.execute(
-        "DELETE FROM rate_buckets WHERE refilled_at < now() - make_interval(secs => %s)",
-        [RATE_BUCKET_IDLE.total_seconds()],
-    )
-    return int(cursor.rowcount)
+    def __call__(self, cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
+        seconds = limits[self.window] if isinstance(self.window, str) else self.window
+        cursor.execute(
+            f"DELETE FROM {self.table} WHERE {self.column} < now() - make_interval(secs => %s)", [seconds]
+        )
+        return int(cursor.rowcount)
 
 
 def _corpus_versions(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
     # Documents, chunks and cache entries go with the version. A rejected version is rejected by the run that
-    # created it; a retired one by the activation of the first later version that was activated, whose
-    # `activated_at` is its retirement time. The active version and candidates are never deleted.
+    # created it; a retired one by the next activation in time (an older candidate may be activated after a
+    # newer one), whose `activated_at` is its retirement time. The active version and candidates are never
+    # deleted.
     cursor.execute(
         """
         DELETE FROM corpus_versions v
         WHERE (v.status = 'rejected' AND v.created_at < now() - make_interval(secs => %(window)s))
            OR (v.status = 'retired' AND (
-                SELECT n.activated_at FROM corpus_versions n
-                WHERE n.version > v.version AND n.activated_at IS NOT NULL
-                ORDER BY n.version LIMIT 1
+                SELECT min(n.activated_at) FROM corpus_versions n WHERE n.activated_at > v.activated_at
               ) < now() - make_interval(secs => %(window)s))
         """,
         {"window": limits["retention_retired_versions"]},
@@ -131,12 +107,14 @@ def _langgraph(cursor: CursorWrapper, limits: Mapping[str, float]) -> int:
 
 
 STEPS: tuple[tuple[str, Step], ...] = (
-    ("public_traces", _public_traces),
-    ("questions_log", _questions_log),
-    ("log_events", _log_events),
-    ("defense_events", _defense_events),
-    ("answer_cache", _answer_cache),
-    ("rate_buckets", _rate_buckets),
+    # Spans and removals go with a trace; questions, logs and cache entries keep a null trace_id.
+    ("public_traces", OlderThan("public_traces", "expires_at", EXPIRED)),
+    ("questions_log", OlderThan("questions_log", "created_at", "retention_questions")),
+    ("log_events", OlderThan("log_events", "at", "retention_logs")),
+    ("defense_events", OlderThan("defense_events", "created_at", "retention_defense_events")),
+    ("answer_cache", OlderThan("answer_cache", "expires_at", EXPIRED)),
+    # A take that refills a bucket meanwhile makes Postgres recheck the condition, so it stays.
+    ("rate_buckets", OlderThan("rate_buckets", "refilled_at", RATE_BUCKET_IDLE.total_seconds())),
     ("corpus_versions", _corpus_versions),
     ("langgraph", _langgraph),
 )

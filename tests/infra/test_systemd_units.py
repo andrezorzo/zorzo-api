@@ -26,3 +26,14 @@ def test_the_retention_timer_runs_the_command_nightly() -> None:
     assert timer["Timer"]["OnCalendar"] == "*-*-* 03:30:00 UTC"  # RETENTION_SCHEDULE (LLD 9)
     assert timer["Timer"]["Persistent"] == "true"
     assert timer["Timer"]["Unit"] == "zorzo-retention.service"
+
+
+def test_the_retention_service_fails_without_a_compose_file() -> None:
+    """No default: without a drop-in naming the production compose file, the unit would otherwise start the
+    local one, find an empty database and exit 0 having deleted nothing."""
+    service = parse(UNITS / "zorzo-retention.service")["Service"]
+
+    assert "COMPOSE_FILE" not in service.get("Environment", "")
+    check = shlex.split(service["ExecStartPre"])
+    assert check[:2] == ["/bin/sh", "-c"]
+    assert check[2] == 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'

@@ -934,7 +934,9 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 
 - **Runner:** the dashboard's `retention` command (section 7). It reads the values it needs from the same
   `limits.yaml` (`LIMITS_FILE`) with its own small reader, since the dashboard never imports `core` (ADR 0015);
-  a missing or invalid value fails the run before anything is deleted. The core still validates the whole
+  a missing or invalid value fails the run before anything is deleted. A retention value below
+  `RETENTION_FLOOR`, or `SESSION_TTL` below `SESSION_TTL_FLOOR`, is invalid in both readers, so a units slip
+  (90 meant as days) stops the run instead of deleting nearly every row. The core still validates the whole
   file at startup.
 - **Clock and conditions:** every condition is against the database clock (`now()`) and strict ("older
   than"), so a repeat right after a run deletes nothing more. Public traces and cache entries are deleted when
@@ -946,7 +948,8 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
   the versions they measured.
 - **Version age:** a `rejected` version is rejected by the ingest run that created it, so its age is counted
   from `created_at`; a `retired` version is retired in the transaction that activates the next version, so its
-  age is counted from the `activated_at` of the first version after it that was activated. The `active` version
+  age is counted from the next activation in time: the earliest `activated_at` later than its own (an older
+  candidate may be activated after a newer one, so version numbers don't give the order). The `active` version
   and candidates are never deleted: a candidate that is never activated (its eval failed) stays until the
   owner removes it.
 - **Idle threads:** a thread is idle when the newest `ts` of its checkpoints (the library's own timestamp,
@@ -1154,6 +1157,7 @@ endpoints and per-environment switches.
 | `RETENTION_LOGS` | 14 days | Retention | `limits.yaml` |
 | `RETENTION_RETIRED_VERSIONS` | 30 days | Retired and rejected versions | `limits.yaml` |
 | `RETENTION_DEFENSE_EVENTS` | 90 days | Retention; covers the 30-day view of `/dash/defenses` | `limits.yaml` |
+| `RETENTION_FLOOR` / `SESSION_TTL_FLOOR` | 1 day / 60 s | Smallest valid `RETENTION_*` and `SESSION_TTL` (section 6.11, runner) | Code (`rag_core/limits.py`, `rag_dashboard/limits.py`) |
 | `RATE_BUCKET_IDLE` | 1 day | Retention of `rate_buckets` (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_LOCK_TIMEOUT` | 2 s | Postgres `lock_timeout` of each retention step (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |

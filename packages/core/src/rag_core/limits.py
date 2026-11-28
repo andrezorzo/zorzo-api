@@ -6,6 +6,11 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+# Floors that catch a units slip (90 meant as days) before the retention job deletes nearly every row; the
+# dashboard's reader keeps the same ones (LLD "6.11 Retention", runner).
+RETENTION_FLOOR_S = 86400  # one day
+SESSION_TTL_FLOOR_S = 60
+
 
 class Limits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -39,12 +44,12 @@ class Limits(BaseModel):
     breaker_cooldown: float = Field(gt=0)
     alert_repeat_after: float = Field(gt=0)
     # Retention (LLD "6.11"): a public trace's `expires_at` is its write time plus this.
-    retention_public_traces: float = Field(gt=0)
+    retention_public_traces: float = Field(ge=RETENTION_FLOOR_S)
     # Read only by the dashboard's retention command; validated here with the rest of the file.
-    retention_questions: float = Field(gt=0)
-    retention_logs: float = Field(gt=0)
-    retention_retired_versions: float = Field(gt=0)
-    retention_defense_events: float = Field(gt=0)
+    retention_questions: float = Field(ge=RETENTION_FLOOR_S)
+    retention_logs: float = Field(ge=RETENTION_FLOOR_S)
+    retention_retired_versions: float = Field(ge=RETENTION_FLOOR_S)
+    retention_defense_events: float = Field(ge=RETENTION_FLOOR_S)
     # Agent run (LLD "6.3 Agent run").
     answer_reserve: float = Field(gt=0)
     max_reformulate: int = Field(ge=0)
@@ -57,7 +62,7 @@ class Limits(BaseModel):
     history_turns: int = Field(gt=0)
     history_summary_tokens: int = Field(ge=0)
     history_max_tokens: int = Field(ge=0)
-    session_ttl: float = Field(gt=0)
+    session_ttl: float = Field(ge=SESSION_TTL_FLOOR_S)
     # Answer cache (LLD "6.9 Answer cache"): reused at this cosine similarity or above, for this long.
     cache_similarity: float = Field(gt=0, le=1)
     cache_ttl: float = Field(gt=0)

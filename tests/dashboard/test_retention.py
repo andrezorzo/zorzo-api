@@ -239,6 +239,23 @@ def test_old_retired_and_rejected_versions_go_with_their_documents_and_chunks(db
     assert version_rows(db) == {"corpus_versions": kept, "documents": kept, "chunks": kept}
 
 
+def test_a_retired_version_is_aged_from_the_next_activation_in_time(db: str) -> None:
+    window = LIMITS["retention_retired_versions"]
+    with psycopg.connect(db) as conn:
+        # Activated 6, then the older candidate 5 (retiring 6), then 7 (retiring 5): 5 retired when 7 was
+        # activated, inside the window, though 6 (a higher number) was activated past it.
+        five = seed_version(conn, "retired", past(3 * window), past(2 * window))
+        seed_version(conn, "retired", past(3 * window), past(3 * window))
+        seven = seed_version(conn, "active", past(3 * window), inside(window))
+
+    result = run_retention(db)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    # 6 retired when 5 was activated, past the window.
+    kept = {five, seven}
+    assert version_rows(db) == {"corpus_versions": kept, "documents": kept, "chunks": kept}
+
+
 def test_the_active_version_and_candidates_are_never_deleted(db: str) -> None:
     window = LIMITS["retention_retired_versions"]
     with psycopg.connect(db) as conn:
@@ -449,11 +466,24 @@ def test_a_failed_step_is_logged_and_the_next_run_catches_up(db: str) -> None:
     assert ids(db, "rate_buckets", "key") == set()
 
 
-def test_an_invalid_limits_file_stops_the_run(db: str, tmp_path: Path) -> None:
+WITHOUT_SESSION_TTL = {k: v for k, v in LIMITS.items() if k != "session_ttl"}
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pytest.param(WITHOUT_SESSION_TTL, id="missing value"),
+        # A units slip (90 meant as days) would delete every question older than 90 seconds.
+        pytest.param({**LIMITS, "retention_questions": 90}, id="retention below a day"),
+        pytest.param({**LIMITS, "session_ttl": 30}, id="session ttl below a minute"),
+    ],
+)
+def test_an_invalid_limits_file_stops_the_run(db: str, tmp_path: Path, values: dict[str, object]) -> None:
     limits_file = tmp_path / "limits.yaml"
-    limits_file.write_text(yaml.safe_dump({k: v for k, v in LIMITS.items() if k != "session_ttl"}))
+    limits_file.write_text(yaml.safe_dump(values))
     with psycopg.connect(db) as conn:
         old_log = seed_log(conn, past(LIMITS["retention_logs"]))
+        recent_question = seed_question(conn, ago(HOUR_S))
 
     result = run_retention(db, LIMITS_FILE=str(limits_file))
 
@@ -468,3 +498,4 @@ def test_an_invalid_limits_file_stops_the_run(db: str, tmp_path: Path) -> None:
         )
     ]
     assert old_log in ids(db, "log_events")
+    assert recent_question in ids(db, "questions_log")
