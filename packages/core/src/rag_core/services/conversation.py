@@ -15,6 +15,9 @@ from pydantic import BaseModel, ConfigDict
 from rag_core.limits import Limits
 from rag_core.services.gateway import estimate_tokens
 
+# The verdicts whose text a remembered turn keeps: what the visitor was shown as checked.
+REMEMBERED_VERDICTS = frozenset({"supported", "partial"})
+
 
 class Turn(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -33,10 +36,6 @@ class Conversation(BaseModel):
     updated_at: float = 0.0  # when the last turn began, in seconds since the epoch (UTC)
 
 
-# The verdicts whose text a remembered turn keeps: what the visitor was shown as checked.
-REMEMBERED_VERDICTS = frozenset({"supported", "partial"})
-
-
 class _Shown(Protocol):
     @property
     def text(self) -> str: ...
@@ -51,8 +50,27 @@ def remembered_text(claims: Sequence[_Shown], redact: Callable[[str], str]) -> l
     return [redact(c.text) for c in claims if c.verdict in REMEMBERED_VERDICTS]
 
 
+def _size(text: str) -> int:
+    return estimate_tokens(len(text))
+
+
 def _tokens(texts: Sequence[str]) -> int:
-    return sum(estimate_tokens(len(text)) for text in texts)
+    return sum(map(_size, texts))
+
+
+def _fitting(sizes: Sequence[int], budget: int) -> int:
+    """How many of the last items fit within `budget` tokens, given each item's size: the first go first."""
+    used = 0
+    for kept, size in enumerate(reversed(sizes)):
+        used += size
+        if used > budget:
+            return kept
+    return len(sizes)
+
+
+def _last(items: Sequence[str], budget: int) -> list[str]:
+    """The last texts of `items` within `budget` tokens."""
+    return list(items[len(items) - _fitting([_size(item) for item in items], budget) :])
 
 
 def live(conversation: Conversation, now: float, ttl: float) -> Conversation:
@@ -64,9 +82,9 @@ def begin_turn(conversation: Conversation, question: str, now: float, limits: Li
     """The conversation with a new turn for `question`: turns past `HISTORY_TURNS` join the summary."""
     turns = [*conversation.turns, Turn(question=question)]
     cut = max(0, len(turns) - limits.history_turns)
-    earlier = [*conversation.earlier, *(turn.question for turn in turns[:cut])]
-    while earlier and _tokens(earlier) > limits.history_summary_tokens:
-        earlier.pop(0)
+    earlier = _last(
+        [*conversation.earlier, *(turn.question for turn in turns[:cut])], limits.history_summary_tokens
+    )
     return Conversation(turns=turns[cut:], earlier=earlier, updated_at=now)
 
 
@@ -82,20 +100,15 @@ def route_input(question: str, conversation: Conversation, limits: Limits) -> st
     """`route`'s user message: the question and the history as JSON strings, which keep them data. Over
     `HISTORY_MAX_TOKENS` the summary goes first, then the oldest turn, then the last turn's claims from the
     end; the last turn's question always stays."""
-    earlier = list(conversation.earlier)
-    turns = [(turn.question, list(turn.claims)) for turn in conversation.turns]
-
-    def size() -> int:
-        return _tokens(earlier) + sum(_tokens([q, *claims]) for q, claims in turns)
-
-    while size() > limits.history_max_tokens:
-        if earlier:
-            earlier.pop(0)
-        elif len(turns) > 1:
-            turns.pop(0)
-        elif turns and turns[-1][1]:
-            turns[-1][1].pop()
-        else:
-            break
+    budget = limits.history_max_tokens
+    turns = [(turn.question, turn.claims) for turn in conversation.turns]
+    sizes = [_tokens([q, *claims]) for q, claims in turns]
+    earlier = _last(conversation.earlier, budget - sum(sizes))
+    # Once the summary is gone; within the budget already otherwise, so these keep everything.
+    turns = turns[len(turns) - max(1, _fitting(sizes, budget)) :]
+    if turns:
+        last_question, claims = turns[-1]
+        kept = _fitting([_size(c) for c in reversed(claims)], budget - _size(last_question))
+        turns[-1] = (last_question, claims[:kept])
     history = [{"question": q, "answer": " ".join(claims)} for q, claims in turns]
     return json.dumps({"question": question, "history": history, "earlier": earlier}, ensure_ascii=False)
