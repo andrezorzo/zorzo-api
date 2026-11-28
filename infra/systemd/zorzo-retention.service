@@ -1,0 +1,17 @@
+# The nightly retention job (LLD "6.11 Retention", "7. Background processes"), started by
+# zorzo-retention.timer. Install on the VPS:
+#   sudo cp infra/systemd/zorzo-retention.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zorzo-retention.timer
+# Run once by hand: sudo systemctl start zorzo-retention.service; logs: journalctl -u zorzo-retention
+[Unit]
+Description=zorzo retention job: delete stored rows past their window
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS. A drop-in points COMPOSE_FILE at the production compose file.
+WorkingDirectory=/opt/zorzo-api
+Environment=COMPOSE_FILE=infra/compose.yaml
+ExecStart=/usr/bin/docker compose run --rm dashboard python apps/dashboard/manage.py retention
+TimeoutStartSec=15min

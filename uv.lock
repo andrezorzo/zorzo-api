@@ -1752,6 +1752,7 @@ dependencies = [
     { name = "django" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
@@ -1760,6 +1761,7 @@ requires-dist = [
     { name = "django", specifier = ">=5.2,<6" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pyyaml", specifier = ">=6" },
 ]
 
 [[package]]

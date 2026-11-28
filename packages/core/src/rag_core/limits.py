@@ -40,6 +40,11 @@ class Limits(BaseModel):
     alert_repeat_after: float = Field(gt=0)
     # Retention (LLD "6.11"): a public trace's `expires_at` is its write time plus this.
     retention_public_traces: float = Field(gt=0)
+    # Read only by the dashboard's retention command; validated here with the rest of the file.
+    retention_questions: float = Field(gt=0)
+    retention_logs: float = Field(gt=0)
+    retention_retired_versions: float = Field(gt=0)
+    retention_defense_events: float = Field(gt=0)
     # Agent run (LLD "6.3 Agent run").
     answer_reserve: float = Field(gt=0)
     max_reformulate: int = Field(ge=0)

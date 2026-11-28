@@ -11,6 +11,8 @@ Run from the repository root, with Postgres up.
 | --- | --- |
 | Apply migrations | `APP_ENV=local DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python apps/dashboard/manage.py migrate` |
 | Create a migration | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py makemigrations data -n <what_changes>` |
+| Run the retention job (LLD "6.11 Retention"; nightly on the VPS through `infra/systemd/`) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py retention` |
+| Retention tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
 
 ## Practices

@@ -1,0 +1,13 @@
+# Starts zorzo-retention.service daily at RETENTION_SCHEDULE (LLD "9. Values and configuration"); a run
+# missed while the VPS was off runs at boot. Install with the service (see zorzo-retention.service).
+[Unit]
+Description=Nightly zorzo retention job
+
+[Timer]
+# 00:30 in Brasilia, the quietest hour.
+OnCalendar=*-*-* 03:30:00 UTC
+Persistent=true
+Unit=zorzo-retention.service
+
+[Install]
+WantedBy=timers.target
