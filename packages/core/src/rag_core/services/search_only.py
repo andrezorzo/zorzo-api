@@ -74,7 +74,7 @@ async def run_degraded(
     limits: Limits,
     reason: DegradedReason,
     deadline_at: float,
-    link_hosts: Sequence[str] = (),
+    link_hosts: Sequence[str],
     canary: CanaryWatch,
     contact: Sequence[ContactOption] = (),
 ) -> list[Claim] | None:
