@@ -1,6 +1,6 @@
 # 15: Retention job
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Visitors see no change. Every stored record that has an expiry is deleted when it expires, so questions, traces, logs, cached answers, rate buckets, old corpus versions and idle conversations don't pile up: the nightly retention job of LLD "6.11 Retention", run by a systemd timer as LLD "7. Background processes" says. Added after the breakdown, from the F01-T07 plan review: the conversation threads in the `langgraph` schema had no task that deleted them.
 
@@ -16,3 +16,4 @@
 - [ ] **AC4** · LangGraph threads whose latest checkpoint is older than `SESSION_TTL` are deleted with all their rows in the `langgraph` schema; a thread with a newer checkpoint keeps every row.
 - [ ] **AC5** · A second run right after the first deletes nothing more; a failed run writes a `log_events` row and exits with an error, and the next run deletes what it missed (LLD "7. Background processes").
 - [ ] **AC6** · A systemd service and a nightly timer under `infra/` run the command.
+- [ ] **AC7** · `defense_events` rows older than `RETENTION_DEFENSE_EVENTS` are deleted; rows inside the window stay (LLD "6.11 Retention").

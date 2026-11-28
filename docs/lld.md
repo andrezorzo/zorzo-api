@@ -100,7 +100,7 @@ Piece types:
 | Adapters | `core/adapters` | The only place with network clients and SDKs; each implements a port | Hold business rules |
 | Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol), datasets, loader choices | Import adapters |
 | Apps | `apps/api`, `apps/ingest`, `apps/evals` | Wire adapters and the domain into the core at startup | Hold business rules |
-| Dashboard | `apps/dashboard` | Public pages, schema owner, snapshot commands | Import `core` (ADR 0015) |
+| Dashboard | `apps/dashboard` | Public pages, schema owner, snapshot and retention commands | Import `core` (ADR 0015) |
 
 **Allowed dependencies**
 
@@ -321,7 +321,7 @@ domain pieces, not ports (section 6.5).
 - Structured JSON on stdout through structlog, collected by Docker and journald. Every line carries
   `trace_id`, level and an event name.
 - Edge and infrastructure events from the closed catalog (fallback, cooldown start and end, rate limit,
-  deploy, ingest, snapshot failure) also go to `log_events`, through the EventLog port: a rate limit
+  deploy, ingest, snapshot failure, retention failure) also go to `log_events`, through the EventLog port: a rate limit
   (with the empty buckets' kinds and no trace id, since a refused request has no trace), the cooldowns and
   the rest. A fallback is not a row: it is recorded in its step's span (`trace_spans.fallback_reason`) and
   `model` event.
@@ -394,7 +394,7 @@ Conventions:
 - The LangGraph checkpointer owns its tables in the `langgraph` schema, outside Django: at startup, before
   serving, the API creates the schema if it is missing and runs the library's own versioned migrations
   (`setup()`), so the tables are those of the pinned library version. They are neither reflected nor in the
-  Django migrations.
+  Django migrations. The retention job deletes idle threads from them with plain SQL (section 6.11).
 - Vector and chunk tables are ours, in the Django migrations (ADR 0013).
 - Values a domain defines (document kinds, languages) have no `CHECK`: the database can't know the domain,
   so the writer validates them against it (the ingest for `documents`; the cache and eval writers take
@@ -913,12 +913,45 @@ The nightly retention task deletes:
 - `questions_log` after `RETENTION_QUESTIONS`;
 - `public_traces` and their `trace_spans` after `RETENTION_PUBLIC_TRACES`;
 - `log_events` after `RETENTION_LOGS`;
+- `defense_events` after `RETENTION_DEFENSE_EVENTS`;
 - `answer_cache` after `CACHE_TTL`;
-- `rate_buckets` rows not refilled for more than a day (their day or salt has passed);
+- `rate_buckets` rows not refilled for more than `RATE_BUCKET_IDLE` (their day or salt has passed);
 - `retired` and `rejected` versions, with their documents and chunks, after `RETENTION_RETIRED_VERSIONS`;
 - LangGraph threads idle longer than `SESSION_TTL`, by the time of their latest checkpoint.
 
 Daily salts need no deletion: they are derived from the date (section 3 "Security").
+
+- **Runner:** the dashboard's `retention` command (section 7). It reads the values it needs from the same
+  `limits.yaml` (`LIMITS_FILE`) with its own small reader, since the dashboard never imports `core` (ADR 0015);
+  a missing or invalid value fails the run before anything is deleted. The core still validates the whole
+  file at startup.
+- **Clock and conditions:** every condition is against the database clock (`now()`) and strict ("older
+  than"), so a repeat right after a run deletes nothing more. Public traces and cache entries are deleted when
+  their `expires_at` has passed: it was stamped with `RETENTION_PUBLIC_TRACES` or `CACHE_TTL` when the row was
+  written, so a later change of the value applies to new rows only.
+- **Delete rules:** rows are deleted with plain SQL, so the database's own rules (section 4) do the rest: a
+  trace takes its spans and removals; the questions-log row, log events and cache entries that named it keep
+  their rows with `trace_id` null; a version takes its documents, chunks and cache entries. Eval runs outlive
+  the versions they measured.
+- **Version age:** a `rejected` version is rejected by the ingest run that created it, so its age is counted
+  from `created_at`; a `retired` version is retired in the transaction that activates the next version, so its
+  age is counted from the `activated_at` of the first version after it that was activated. The `active` version
+  and candidates are never deleted: a candidate that is never activated (its eval failed) stays until the
+  owner removes it.
+- **Idle threads:** a thread is idle when the newest `ts` of its checkpoints (the library's own timestamp,
+  written with each checkpoint) is older than `SESSION_TTL`. In one transaction the job lists the idle threads
+  and deletes their rows from `checkpoints`, `checkpoint_blobs` and `checkpoint_writes`, the same statements
+  the library's own `prune(strategy="delete")` runs; a thread with a newer checkpoint keeps every row. Without
+  the `langgraph` schema (the API never started on that database) there is nothing to delete. A visitor who
+  comes back to an idle thread while the job deletes it may lose that one turn: the API already reads such a
+  conversation as empty (section 6.3). Rows of a thread with no checkpoint row (a write cut half-way) have no
+  time and are left.
+- **Steps and failures:** each kind of row is one step in its own transaction, with Postgres `lock_timeout`
+  at `RETENTION_LOCK_TIMEOUT`, so a stuck lock fails that step instead of holding the night. A failed step
+  doesn't stop the others; at the end the run writes one `log_events` row per failed step (level `error`,
+  component `retention`, event `retention_failed`, the step and the error's class and SQLSTATE, never its
+  text) and exits with an error. What a failed step missed is deleted by the next run, since every condition
+  is a date.
 
 ### 6.12 Eval run
 
@@ -978,7 +1011,7 @@ Status: planned (F01-T11). The sequence is ingest (candidate) → eval run → a
 | --- | --- | --- | --- | --- |
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` → Django command | LangSmith stats and experiments plus UptimeRobot uptime into `external_snapshots`; a repeat only adds a newer point | `log_event`; pages show the last snapshot with its time | planned |
-| Retention | Nightly systemd timer → Django command | Section 6.11; deletes by date condition, so a repeat deletes nothing more | `log_event`; the next night catches up | planned |
+| Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | planned |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Nightly eval | Nightly systemd timer → eval container | Small subset on the real `:free` models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
@@ -1102,6 +1135,10 @@ endpoints and per-environment switches.
 | `RETENTION_PUBLIC_TRACES` | 30 days | A trace's `expires_at`, stamped when it is written; retention deletes past it (spans included) | `limits.yaml` |
 | `RETENTION_LOGS` | 14 days | Retention | `limits.yaml` |
 | `RETENTION_RETIRED_VERSIONS` | 30 days | Retired and rejected versions | `limits.yaml` |
+| `RETENTION_DEFENSE_EVENTS` | 90 days | Retention; covers the 30-day view of `/dash/defenses` | `limits.yaml` |
+| `RATE_BUCKET_IDLE` | 1 day | Retention of `rate_buckets` (section 6.11) | Code (`data/retention.py`) |
+| `RETENTION_LOCK_TIMEOUT` | 2 s | Postgres `lock_timeout` of each retention step (section 6.11) | Code (`data/retention.py`) |
+| `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |
 | `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle | Terraform |
 | `ALERT_REPEAT_AFTER` | 12 h | Alert reminders | `limits.yaml` |
 | `ALERT_CHECK_INTERVAL` | 60 s | Per-kind alert check (section 6.10) | Code (`services/alerts.py`) |
@@ -1133,7 +1170,7 @@ endpoints and per-environment switches.
 | `POSTGRES_PASSWORD` | postgres (compose) | Database password; compose refuses to start without it, so no default reaches production | secret |
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
-| `LIMITS_FILE` | api, ingest, evals | Path of `limits.yaml` | env file |
+| `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads only the retention values) | env file |
 | `MODELS_FILE` | api, evals | Path of the models config; default per `APP_ENV` (section 3 "Configuration") | env file |
 | `RERANK_CACHE_DIR` | api | Where the rerank model is baked in the image | env file |
 | `GUARD_CLASSIFIER` | api | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
