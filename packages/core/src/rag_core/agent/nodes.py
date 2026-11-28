@@ -248,7 +248,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             answer = await _answer_contract(prompt, ctx)
         except ModelsUnavailableError:
             return _no_answer(ctx)
-    if isinstance(answer, str):  # `LEAKED`
+    if answer == LEAKED:
         return _block(ctx, "L5", "prompt_leak", LEAK_MESSAGE)  # after the stage ended: only `done` follows
     if answer is None:
         return _no_answer(ctx)
@@ -323,20 +323,20 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    return publish_claims(verdicted, cited, state.get("repairs", 0), _conversation(state), ctx)
+    return _publish_claims(verdicted, cited, state.get("repairs", 0), _conversation(state), ctx)
 
 
-def publish_claims(
+def _publish_claims(
     verdicted: Sequence[CheckedClaim],
     cited: Sequence[CitedClaim],
     repairs: int,
     conversation: Conversation,
     ctx: AgentContext,
 ) -> dict[str, Any]:
-    """The one way claims reach the visitor: held to the link allowlist, then to the canary check (the
-    texts joined as the draft's are, so a canary split across two claims is found), then sent, and their
-    text remembered as the conversation's last turn; a canary blocks the run (`L5`). Without a claim left to
-    publish, a repair, or the abstention."""
+    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the canary check
+    (the texts joined as the draft's are, so a canary split across two claims is found), then sent, and
+    their text remembered as the conversation's last turn; a canary blocks the run (`L5`). Without a claim
+    left to publish, a repair, or the abstention."""
     checked = enforce_links(verdicted, cited, ctx.link_hosts)
     if coherent(checked):
         # What goes out is checked last: the judge's `supported_text` and the gap are model text too.

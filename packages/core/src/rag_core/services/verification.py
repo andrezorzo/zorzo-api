@@ -200,9 +200,9 @@ def coherent(claims: Sequence[CheckedClaim]) -> bool:
 
 
 def publishable(claims: Sequence[Claim], link_hosts: Sequence[str], canary: CanaryWatch) -> bool:
-    """Whether stored claims may be sent again: the checks `publish_claims` applies to a fresh answer (every
-    text within the link allowlist, no canary in the texts joined as the draft's are), refused as a whole.
-    The allowlist or the canary may have changed since the row was written."""
+    """Whether stored claims may be sent again: the checks `nodes._publish_claims` applies to a fresh answer
+    (every text within the link allowlist, no canary in the texts joined as the draft's are), refused as a
+    whole. The allowlist or the canary may have changed since the row was written."""
     texts = [c.text for c in claims]
     return all(links_allowed(t, link_hosts) for t in texts) and not canary.found(
         " ".join(t for t in texts if t)
