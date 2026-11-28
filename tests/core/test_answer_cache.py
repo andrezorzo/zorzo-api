@@ -13,6 +13,7 @@ from rag_core.adapters.postgres import Database
 from rag_core.limits import load_limits
 from rag_core.ports import CacheEntry
 from rag_core.services.answer_cache import AnswerCacheService, DisabledAnswerCache
+from structlog.testing import capture_logs
 
 from tests.conftest import reset_tables
 
@@ -143,6 +144,24 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     await cache.store(await entry(corpus_database), TTL_S)
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: True)
     assert found.claims is not None and hits(corpus_database) == [1]
+
+
+class FailingDelete(PgAnswerCache):
+    async def delete(self, entry_id: int) -> None:
+        raise OSError("connection lost while deleting row with question text")
+
+
+async def test_a_failing_delete_of_a_refused_row_is_logged_and_the_lookup_misses(
+    corpus_database: str, cache: PgAnswerCache
+) -> None:
+    failing = FailingDelete(cache.db)
+    service = AnswerCacheService(failing, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"])
+    await cache.store(await entry(corpus_database), TTL_S)
+    with capture_logs() as logs:
+        found = await service.lookup(QUESTION, "en", active_version(corpus_database), 1e12, lambda _: False)
+    assert found.claims is None and found.vector is not None  # a miss that keeps the vector, nothing raised
+    assert logs == [{"event": "cache_delete_failed", "log_level": "warning", "error": "OSError"}]
+    assert len(hits(corpus_database)) == 1  # the row stays until a later lookup deletes it, or it expires
 
 
 async def test_a_disabled_cache_looks_nothing_up_and_stores_nothing() -> None:
