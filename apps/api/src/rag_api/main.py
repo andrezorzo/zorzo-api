@@ -55,6 +55,10 @@ from rag_api import ask, errors, health
 from rag_api.body_limit import BodyLimit
 from rag_api.settings import ApiSettings
 
+# The checkpoint pool's wait for its own workers at shutdown, against psycopg_pool's 5 s default: it closes
+# before the `SHUTDOWN_DRAIN_S` drains, and the whole must stay within Docker's 10 s.
+CHECKPOINT_POOL_CLOSE_S = 1.0
+
 log = structlog.get_logger()
 
 
@@ -172,7 +176,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
             async with checkpoint_setup_connection(settings.database_url) as conn:
                 await memory.setup(conn)
             pool = await open_checkpoint_pool(settings.database_url)
-            shutdown.push_async_callback(pool.close)  # first: the runs that use it ended with the server
+            # First: the runs that use it ended with the server.
+            shutdown.push_async_callback(pool.close, CHECKPOINT_POOL_CLOSE_S)
             app.state.agent = build_graph(memory.checkpointer(pool))
             await _warm_up(app)
             yield
