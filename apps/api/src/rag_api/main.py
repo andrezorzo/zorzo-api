@@ -113,6 +113,21 @@ async def _warm_suggestions(app: FastAPI) -> None:
         log.warning("suggestions_warmup_failed", error=type(exc).__name__)
 
 
+async def _warm_up(app: FastAPI) -> None:
+    """Together: the models load in threads, the examples embed over the network. Unlike the rerank levels,
+    the classifier has no next level: a guard silently off is worse than a failed deploy, so a file that is
+    missing or doesn't match its hash stops the API. Its failure cancels the other warm-ups before the
+    database closes, and is raised as itself (the only warm-up that raises)."""
+    try:
+        async with asyncio.TaskGroup() as warm_ups:
+            warm_ups.create_task(_warm_rerankers(app))
+            warm_ups.create_task(anyio.to_thread.run_sync(app.state.classifier.warm))
+            warm_ups.create_task(_warm_suggestions(app))
+            warm_ups.create_task(_warm_language_detector(app))
+    except ExceptionGroup as group:
+        raise group.exceptions[0] from None
+
+
 def _alerter(settings: ApiSettings) -> Alerter:
     # Settings require both Telegram values in production; locally the alert is a log line.
     if settings.app_env == "production" and settings.telegram_bot_token and settings.telegram_chat_id:
@@ -159,15 +174,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
             pool = await open_checkpoint_pool(settings.database_url)
             shutdown.push_async_callback(pool.close)  # first: the runs that use it ended with the server
             app.state.agent = build_graph(memory.checkpointer(pool))
-            # Together: the models load in threads, the examples embed over the network. Unlike the rerank
-            # levels, the classifier has no next level: a guard silently off is worse than a failed deploy, so
-            # a file that is missing or doesn't match its hash stops the API.
-            await asyncio.gather(
-                _warm_rerankers(app),
-                anyio.to_thread.run_sync(app.state.classifier.warm),
-                _warm_suggestions(app),
-                _warm_language_detector(app),
-            )
+            await _warm_up(app)
             yield
 
     app = FastAPI(title="rag-api", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
