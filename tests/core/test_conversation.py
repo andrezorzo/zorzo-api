@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from rag_core.limits import load_limits
-from rag_core.services.conversation import Conversation, begin_turn, route_input, with_claims
+from rag_core.services.conversation import Conversation, begin_turn, live, route_input, with_claims
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")  # 2 turns, a 250-token summary, an 800-token history
@@ -67,3 +67,10 @@ def test_the_route_input_stays_within_the_history_budget() -> None:
     assert json.loads(route_input("And then?", giant, LIMITS))["history"] == [
         {"question": "Q-last?", "answer": ""}
     ]  # the last question always stays
+
+
+def test_a_conversation_idle_for_exactly_the_ttl_is_still_live() -> None:
+    conversation = asked("Q1?")  # its last turn began at NOW
+    ttl = LIMITS.session_ttl
+    assert live(conversation, NOW + ttl, ttl) == conversation
+    assert live(conversation, NOW + ttl + 1, ttl) == Conversation()
