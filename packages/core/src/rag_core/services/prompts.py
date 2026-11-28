@@ -3,7 +3,7 @@ the passages it cites by number."""
 
 import html
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from string import Template
 
 from rag_core.limits import Limits
@@ -15,33 +15,39 @@ from rag_core.services.gateway import estimate_tokens
 _PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage)", re.IGNORECASE)
 
 
+def _system(template: str, slots: Mapping[str, str]) -> str:
+    """The filled template. Only its own `$slot`s are replaced; the values are never read as a template."""
+    return Template(template).safe_substitute(slots)
+
+
 def messages(template: str, question: str, /, **slots: str) -> list[dict[str, str]]:
-    """The filled template as the system message and the question as the user's. Only the template's own
-    `$slot`s are replaced; the values are never read as a template."""
-    system = Template(template).safe_substitute(slots)
-    return [{"role": "system", "content": system}, {"role": "user", "content": question}]
+    """The filled template as the system message and the question as the user's."""
+    return [{"role": "system", "content": _system(template, slots)}, {"role": "user", "content": question}]
+
+
+def _answer_slots(*, language: str, passages: str, limits: Limits) -> dict[str, str]:
+    """The answer prompt's four slots: the language, the passages and the length targets."""
+    return {
+        "language": language,
+        "passages": passages,
+        "words_default": str(limits.answer_words_default),
+        "words_max": str(limits.answer_words_max),
+    }
 
 
 def answer_messages(
     template: str, question: str, /, *, language: str, passages: str, limits: Limits
 ) -> list[dict[str, str]]:
-    """The `answer` call's messages: the language, the passages and the length targets in its four slots."""
-    return messages(
-        template,
-        question,
-        language=language,
-        passages=passages,
-        words_default=str(limits.answer_words_default),
-        words_max=str(limits.answer_words_max),
-    )
+    """The `answer` call's messages."""
+    return messages(template, question, **_answer_slots(language=language, passages=passages, limits=limits))
 
 
 def repair_messages(
     template: str, answer_template: str, user: str, /, *, language: str, passages: str, limits: Limits
 ) -> list[dict[str, str]]:
     """The `repair` call's messages: its template embeds the filled answer prompt (`$answer_prompt`)."""
-    answer_prompt = answer_messages(answer_template, "", language=language, passages=passages, limits=limits)
-    return messages(template, user, answer_prompt=answer_prompt[0]["content"])
+    slots = _answer_slots(language=language, passages=passages, limits=limits)
+    return messages(template, user, answer_prompt=_system(answer_template, slots))
 
 
 def passages_text(passages: Sequence[SearchHit]) -> str:
