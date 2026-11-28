@@ -37,3 +37,8 @@ today. A later cleanup task picks them up.
   when the production role is created.
 - Production: the production compose file doesn't exist yet, so the unit's `COMPOSE_FILE` drop-in has no
   target. Follow up when that file lands.
+
+## From review round 2
+
+- `docs/lld.md` (6.11 "Runner" and section 9): names `RETENTION_FLOOR` and `SESSION_TTL_FLOOR`; the code constants are `RETENTION_FLOOR_S` and `SESSION_TTL_FLOOR_S`. Align the names.
+- `tests/core/test_limits.py`: the parity test doesn't assert that `FLOORS` covers every retention name in `RETENTION_NAMES`; a new retention value without a floor would pass. Add `set(RETENTION_NAMES) - {"session_ttl"} <= FLOORS.keys()`.
