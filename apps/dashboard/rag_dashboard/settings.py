@@ -1,6 +1,7 @@
 """Django settings. Fails fast when DATABASE_URL is missing."""
 
 import os
+from pathlib import Path
 
 import dj_database_url
 
@@ -15,6 +16,8 @@ if not _database_url:
     raise RuntimeError("DATABASE_URL is required")
 
 DATABASES = {"default": dj_database_url.parse(_database_url)}
+# Read only by the retention command (LLD "6.11 Retention"), so the pages never depend on the file.
+LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = ["django.contrib.postgres", "data"]
 ALLOWED_HOSTS = (

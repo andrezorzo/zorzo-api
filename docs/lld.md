@@ -41,7 +41,8 @@ zorzo-api/
                         state, verification, eval harness, Postgres/Ollama/rerank/gitleaks/
                         publisher/LiteLLM/Telegram adapters)
   apps/api/             FastAPI: HTTP routes, SSE, gate; wires core + domain at startup      (existing: healthz, ask)
-  apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema)
+  apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema,
+                                                                                              retention command)
   apps/ingest/          one-shot job: runs the core ingest pipeline for a domain              (existing)
   apps/evals/           one-shot job: runs the core eval harness on a corpus version          (existing)
   domains/zorzo/        domain parts (ADR 0011), inside the `domain_zorzo` package: corpus/,
@@ -53,7 +54,8 @@ zorzo-api/
   config/               models.yaml, models.local.yaml, limits.yaml, evals.yaml               (existing)
   contracts/            sse-v1.schema.json, openapi.json snapshot                             (existing: sse-v1)
   infra/                terraform/, compose files, Caddyfiles, systemd units and timers       (existing: compose,
-                        Dockerfile)
+                                                                                              Dockerfile, retention
+                                                                                              units)
   tests/fakes/          fake OpenRouter server, fake tools                                    (existing: OpenRouter,
                                                                                               Turnstile, alerter)
   docs/                 HLD, LLD, ADRs, PRDs, specs, tasks, code map (planned)                 (existing)
@@ -932,7 +934,9 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 
 - **Runner:** the dashboard's `retention` command (section 7). It reads the values it needs from the same
   `limits.yaml` (`LIMITS_FILE`) with its own small reader, since the dashboard never imports `core` (ADR 0015);
-  a missing or invalid value fails the run before anything is deleted. The core still validates the whole
+  a missing or invalid value fails the run before anything is deleted. A retention value below
+  `RETENTION_FLOOR`, or `SESSION_TTL` below `SESSION_TTL_FLOOR`, is invalid in both readers, so a units slip
+  (90 meant as days) stops the run instead of deleting nearly every row. The core still validates the whole
   file at startup.
 - **Clock and conditions:** every condition is against the database clock (`now()`) and strict ("older
   than"), so a repeat right after a run deletes nothing more. Public traces and cache entries are deleted when
@@ -944,7 +948,8 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
   the versions they measured.
 - **Version age:** a `rejected` version is rejected by the ingest run that created it, so its age is counted
   from `created_at`; a `retired` version is retired in the transaction that activates the next version, so its
-  age is counted from the `activated_at` of the first version after it that was activated. The `active` version
+  age is counted from the next activation in time: the earliest `activated_at` later than its own (an older
+  candidate may be activated after a newer one, so version numbers don't give the order). The `active` version
   and candidates are never deleted: a candidate that is never activated (its eval failed) stays until the
   owner removes it.
 - **Idle threads:** a thread is idle when the newest `ts` of its checkpoints (the library's own timestamp,
@@ -1027,7 +1032,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | --- | --- | --- | --- | --- |
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` → Django command | LangSmith stats and experiments plus UptimeRobot uptime into `external_snapshots`; a repeat only adds a newer point | `log_event`; pages show the last snapshot with its time | planned |
-| Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | planned |
+| Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Nightly eval | Nightly systemd timer → eval container | Small subset on the real `:free` models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
@@ -1152,6 +1157,7 @@ endpoints and per-environment switches.
 | `RETENTION_LOGS` | 14 days | Retention | `limits.yaml` |
 | `RETENTION_RETIRED_VERSIONS` | 30 days | Retired and rejected versions | `limits.yaml` |
 | `RETENTION_DEFENSE_EVENTS` | 90 days | Retention; covers the 30-day view of `/dash/defenses` | `limits.yaml` |
+| `RETENTION_FLOOR` / `SESSION_TTL_FLOOR` | 1 day / 60 s | Smallest valid `RETENTION_*` and `SESSION_TTL` (section 6.11, runner) | Code (`rag_core/limits.py`, `rag_dashboard/limits.py`) |
 | `RATE_BUCKET_IDLE` | 1 day | Retention of `rate_buckets` (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_LOCK_TIMEOUT` | 2 s | Postgres `lock_timeout` of each retention step (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |

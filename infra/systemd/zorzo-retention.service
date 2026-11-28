@@ -1,0 +1,20 @@
+# The nightly retention job (LLD "6.11 Retention", "7. Background processes"), started by
+# zorzo-retention.timer. Install on the VPS:
+#   sudo cp infra/systemd/zorzo-retention.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zorzo-retention.timer
+# Run once by hand: sudo systemctl start zorzo-retention.service; logs: journalctl -u zorzo-retention
+[Unit]
+Description=zorzo retention job: delete stored rows past their window
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS.
+WorkingDirectory=/opt/zorzo-api
+# COMPOSE_FILE has no default: a drop-in (systemctl edit zorzo-retention.service) sets it to the production
+# compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of starting the
+# local compose file's empty database and exiting 0 having deleted nothing. `$$` is a literal `$` for sh.
+ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+ExecStart=/usr/bin/docker compose run --rm dashboard python apps/dashboard/manage.py retention
+TimeoutStartSec=15min
