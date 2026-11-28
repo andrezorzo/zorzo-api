@@ -3,10 +3,13 @@
 import json
 from typing import Any
 
+import structlog
 from sqlalchemy import text
 
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.row_writer import RowWriter
+
+log = structlog.get_logger()
 
 INSERT = text("""
 INSERT INTO log_events (level, source, component, event, fields)
@@ -34,3 +37,13 @@ class PostgresEventLog:
 
     async def drain(self, timeout: float | None = None) -> None:
         await self._writer.drain(timeout)
+
+
+class LogEventLog:
+    """The EventLog port as log lines: an eval run's cooldowns, never a `log_events` row."""
+
+    def write(self, level: str, component: str, event: str, fields: dict[str, Any]) -> None:
+        getattr(log, level.lower(), log.info)(event, component=component, **fields)
+
+    async def drain(self, timeout: float | None = None) -> None:
+        return None

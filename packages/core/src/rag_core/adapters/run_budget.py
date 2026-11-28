@@ -1,14 +1,12 @@
-"""What an eval run's gateways use in place of the visitors' stores (LLD "6.12 Eval run", spend): the run's
-own budget in memory, and an event log, alert store and defense log that only write log lines. An eval run
-never touches `budget_daily`, `log_events`, `alert_states` or `defense_events`."""
+"""What an eval run's gateways use in place of the visitors' budget (LLD "6.12 Eval run", spend): the run's
+own budget in memory, so an eval run never touches `budget_daily`. Its event log, alert store and defense log
+only write log lines (`LogEventLog`, `LogAlertStore`, `LogDefenseLog`, next to their Postgres twins)."""
 
 from datetime import date, datetime
-from typing import Any, Literal
-from uuid import UUID
 
 import structlog
 
-from rag_core.ports import AlertKind, BudgetState
+from rag_core.ports import BudgetState
 
 log = structlog.get_logger()
 
@@ -37,36 +35,3 @@ class RunBudget:
 
     async def settle(self, day: date, delta: float, cutoff: float, cap: float, now: datetime) -> None:
         self.spent = max(0.0, self.spent + delta)
-
-
-class LogEventLog:
-    """The EventLog port as log lines: an eval run's cooldowns."""
-
-    def write(self, level: str, component: str, event: str, fields: dict[str, Any]) -> None:
-        getattr(log, level.lower(), log.info)(event, component=component, **fields)
-
-    async def drain(self, timeout: float | None = None) -> None:
-        return None
-
-
-class LogAlertStore:
-    """The AlertStore port as log lines: an eval run's incidents open none, so nothing is ever sent."""
-
-    async def open(
-        self, kind: AlertKind, now: datetime, remind_before: datetime
-    ) -> Literal["opened", "remind"] | None:
-        log.warning("eval_alert_not_raised", kind=kind)
-        return None
-
-    async def close(self, kind: AlertKind, now: datetime) -> bool:
-        return False
-
-
-class LogDefenseLog:
-    """The DefenseLog port as log lines: an eval question the guard blocks is no visitor's."""
-
-    def record(self, layer: str, category: str, action: str, trace_id: UUID) -> None:
-        log.info("eval_defense", layer=layer, category=category, action=action)
-
-    async def drain(self, timeout: float | None = None) -> None:
-        return None

@@ -107,8 +107,8 @@ def build_run_gateway(
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
     cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. `json_object`
     names the entries asked for JSON mode instead of a schema (`LiteLLMModels`)."""
-    from rag_core.adapters.alerts import LogAlerter
-    from rag_core.adapters.run_budget import LogAlertStore, LogEventLog
+    from rag_core.adapters.alerts import LogAlerter, LogAlertStore
+    from rag_core.adapters.event_log import LogEventLog
 
     return _gateway(models, keys, limits, budget, LogAlertStore(), LogAlerter(), LogEventLog(), json_object)
 

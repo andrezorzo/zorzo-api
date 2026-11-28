@@ -21,6 +21,7 @@ import anyio
 import structlog
 import yaml
 from pydantic import ValidationError
+from rag_core.adapters.defense_log import LogDefenseLog
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.factory import (
     ConfigError,
@@ -34,7 +35,7 @@ from rag_core.adapters.factory import (
 from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check_text_search
 from rag_core.adapters.postgres import Database
-from rag_core.adapters.run_budget import LogDefenseLog, RunBudget
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.agent import memory
 from rag_core.agent.context import AgentContext, AgentServices
 from rag_core.agent.graph import build_graph
