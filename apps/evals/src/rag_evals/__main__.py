@@ -12,7 +12,7 @@ import asyncio
 import json
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -56,6 +56,7 @@ from rag_core.evals.judge import JudgedClaim, judge_claims
 from rag_core.evals.runner import (
     LAYERS,
     EvalWiring,
+    Layer,
     LeakCheck,
     MissingSourcesError,
     report_lines,
@@ -64,7 +65,7 @@ from rag_core.evals.runner import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
-from rag_core.ports import Embedder, Reranker, TraceSink
+from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway, RequestSpend
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
@@ -140,14 +141,11 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
             config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
         )
         gateways += [gateway, judge_gateway]
-        wiring = await _wiring(settings, config, db, args.version, embedder, (gateway, judge_gateway), budget)
-        report = await run_eval(
-            config.eval_set,
-            args.version,
-            wiring,
-            datasets=args.dataset,
-            layers=[args.layer] if args.layer else LAYERS,
+        layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
+        wiring = await _wiring(
+            settings, config, db, args.version, embedder, (gateway, judge_gateway), budget, layers
         )
+        report = await run_eval(config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers)
         store = PgEvalStore(db)
         run_id, linked = await save(
             report,
@@ -186,6 +184,7 @@ async def _wiring(
     embedder: Embedder,
     gateways: tuple[ModelGateway, ModelGateway],
     budget: RunBudget,
+    layers: Collection[Layer],
 ) -> EvalWiring:
     """The graph and its services as the API wires them, less the gate, the answer cache and the stored
     trace, plus the eval judge (the second gateway)."""
@@ -197,13 +196,7 @@ async def _wiring(
     classifier = build_classifier(settings)
     local = build_rerankers(settings)
     detector = FastTextLanguageDetector()
-    # The models load together, as the API's startup does; the cases then run one at a time, so their
-    # latencies aren't skewed by each other.
-    await asyncio.gather(
-        anyio.to_thread.run_sync(classifier.warm),
-        anyio.to_thread.run_sync(detector.warm),
-        *(_warm_reranker(level) for level in local),
-    )
+    await _warm_models(layers, classifier, detector, local)
     vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     rerankers = rerank_chain(gateway, local)
     cache = DisabledAnswerCache()  # nothing looked up or stored: a cached answer would measure nothing
@@ -259,6 +252,21 @@ async def _wiring(
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
     )
+
+
+async def _warm_models(
+    layers: Collection[Layer],
+    classifier: InjectionClassifier,
+    detector: LanguageDetector,
+    local: Sequence[Reranker],
+) -> None:
+    """The models load together, as the API's startup does; the cases then run one at a time, so their
+    latencies aren't skewed by each other. The retrieval layer runs no guard and detects no language, so a
+    retrieval-only run loads neither model."""
+    warm_ups = [_warm_reranker(level) for level in local]
+    if set(layers) != {"retrieval"}:
+        warm_ups += [anyio.to_thread.run_sync(classifier.warm), anyio.to_thread.run_sync(detector.warm)]
+    await asyncio.gather(*warm_ups)
 
 
 async def _warm_reranker(level: Reranker) -> None:
