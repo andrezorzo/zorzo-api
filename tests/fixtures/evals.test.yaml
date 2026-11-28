@@ -1,0 +1,14 @@
+# Eval config for the tests: the eval judge is a free model on the fake OpenRouter server
+# (tests/fakes/openrouter.py), reached through the test models config's `openrouter` provider.
+judge:
+  provider: openrouter
+  model: "test/eval-judge"
+  max_tokens: 200
+targets:
+  faithfulness: 0.90
+  citation_validity: 1.0
+  abstention: 0.90
+  decline: 0.90
+  language_match: 1.0
+run_budget_usd: 0.10
+judge_agreement_min: 0.90

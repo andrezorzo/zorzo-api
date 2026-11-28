@@ -35,7 +35,7 @@ class Lookup:
 class AnswerCacheService:
     def __init__(
         self,
-        store: AnswerCache,
+        store: AnswerCache | None,  # None turns the cache off: nothing is looked up or stored (eval runs)
         embedder: Embedder,
         limits: Limits,
         model_config_version: str,
@@ -53,7 +53,9 @@ class AnswerCacheService:
     def skips(self, question: str, lang: str | None) -> bool:
         """Whether the question is neither looked up nor stored: a language the domain doesn't declare (its
         answer carries the note naming the site's languages), or personal data in the question."""
-        return lang not in self.languages or bool(personal_data(question, self._allowlist))
+        return (
+            self.store is None or lang not in self.languages or bool(personal_data(question, self._allowlist))
+        )
 
     async def lookup(
         self,
@@ -68,6 +70,8 @@ class AnswerCacheService:
         published claim passes), is a miss and is deleted, so it can't shadow the row stored after it."""
         vector: list[float] | None = None
         claims: list[Claim] | None = None
+        if self.store is None:
+            return Lookup()
         try:
             async with asyncio.timeout_at(deadline_at):
                 [vector] = await self.embedder.embed([question])
@@ -85,6 +89,7 @@ class AnswerCacheService:
         return Lookup(claims=claims, vector=vector)
 
     async def _discard(self, entry_id: int) -> None:
+        assert self.store is not None  # only a lookup that found a row discards it
         try:
             await self.store.delete(entry_id)
         except Exception as exc:  # best effort: the row stays until it expires
@@ -94,6 +99,8 @@ class AnswerCacheService:
         self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
     ) -> None:
         """Stores a verified answer in the background, so the write never holds the stream."""
+        if self.store is None:
+            return
         entry = CacheEntry(
             question=question,
             lang=lang,
@@ -105,6 +112,7 @@ class AnswerCacheService:
         self._writes.spawn(self._write(entry))
 
     async def _write(self, entry: CacheEntry) -> None:
+        assert self.store is not None  # `remember` writes only with a store
         try:
             await self.store.store(entry, self.limits.cache_ttl)
         except Exception as exc:

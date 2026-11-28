@@ -14,7 +14,9 @@ model, body), so a test can assert which chain entries were called.
   says the model failed), "context_too_long" (400), "no_text" (a stream that ends with no text),
   "stall_after_headers" (a stream that opens and never sends a frame), "break_after_first_token" (a stream
   that dies mid-way);
-- `Reply(...)` for a given text, token counts or reported cost.
+- `Reply(...)` for a given text, token counts or reported cost;
+- `respond(key, fn)`: when a request's queues are empty, `fn(body)` picks its behavior, by schema title first,
+  then by model, so a long run (an eval run) is scripted by what each request asks, not by its order.
 """
 
 import asyncio
@@ -73,6 +75,7 @@ class FakeOpenRouter:
         self.scripts: dict[str, deque[Behavior]] = defaultdict(deque)
         self.schema_scripts: dict[str, deque[Behavior]] = defaultdict(deque)
         self.requests: list[Recorded] = []
+        self.responders: dict[str, Callable[[dict[str, Any]], Behavior]] = {}
         # By default the documents keep their order; a test sets another ranking.
         self.rerank_scores: Callable[[list[str]], list[float]] = lambda docs: [
             float(len(docs) - i) for i in range(len(docs))
@@ -88,6 +91,11 @@ class FakeOpenRouter:
         """Replies to requests whose output schema has this title (the Pydantic model's name)."""
         self.schema_scripts[title].extend(behaviors)
 
+    def respond(self, key: str, responder: Callable[[dict[str, Any]], Behavior]) -> None:
+        """Answers requests of this schema title or model, once their queues are empty, with
+        `responder(body)`."""
+        self.responders[key] = responder
+
     def models_called(self) -> list[str]:
         return [r.model for r in self.requests]
 
@@ -98,7 +106,8 @@ class FakeOpenRouter:
         self.requests.append(Recorded(path, model, body))
         title = body.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("title")
         queue = self.schema_scripts[title] if title and self.schema_scripts[title] else self.scripts[model]
-        behavior: Behavior = queue.popleft() if queue else Reply()
+        responder = self.responders.get(title or "") or self.responders.get(model)
+        behavior: Behavior = queue.popleft() if queue else responder(body) if responder else Reply()
         if behavior == "rate_limited":
             return httpx.Response(429, headers={"Retry-After": "30"}, json={"error": {"code": 429}})
         if isinstance(behavior, str) and behavior in STATUS:

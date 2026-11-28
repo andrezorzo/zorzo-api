@@ -12,7 +12,7 @@
 6. `GLOSSARY.md`, at the root: the domain vocabulary. Use its terms in documents and planning.
 
 Each app will have its own `AGENTS.md`, with its commands, stack details and code practices, once it
-exists (`apps/api`, `apps/dashboard`, `apps/ingest`).
+exists (`apps/api`, `apps/dashboard`, `apps/ingest`, `apps/evals`).
 
 **Where each piece of information lives**
 

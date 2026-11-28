@@ -1,0 +1,22 @@
+# Eval config (LLD "Configuration", eval config; "6.12 Eval run"). Not part of `model_config_version`: a
+# target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1").
+# The eval judge: one pinned paid model with structured output, from a family not in the answer chain (Gemma,
+# Nemotron, Mistral), with no fallback. About 3k tokens in and 200 out per answered case, about US$0.0004 at
+# this price (OpenRouter's list, 2026-11-28). `agreement`: measured against the owner's labeled sample by a
+# later task; until then any change of judge is refused at activation (LLD "6.1 Corpus version").
+judge:
+  provider: openrouter
+  model: "openai/gpt-4.1-nano"
+  max_tokens: 300
+  paid: true
+  price: {input_per_mtok: 0.10, output_per_mtok: 0.40}
+  agreement: null
+# The PRD's targets, each per language (LLD "9. Values and configuration").
+targets:
+  faithfulness: 0.90  # FAITHFULNESS_MIN
+  citation_validity: 1.0  # CITATION_VALIDITY_MIN
+  abstention: 0.90  # ABSTENTION_MIN
+  decline: 0.90  # DECLINE_MIN
+  language_match: 1.0  # LANGUAGE_MATCH_MIN
+run_budget_usd: 0.10  # EVAL_RUN_BUDGET_USD: the paid spend of one run (owner's decision, 2026-11-27)
+judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN

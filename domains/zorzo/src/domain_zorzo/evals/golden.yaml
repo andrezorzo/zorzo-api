@@ -1,0 +1,36 @@
+# Golden questions (LLD "6.12 Eval run"): covered by the corpus, with the `doc_key`s of the sources that answer
+# them. These cases cite the fixture corpus (tests/fixtures/corpus), owner's decision 2026-11-27: a run of the
+# real corpus stops on the missing doc_keys until real cases, reviewed by André, replace them. Cases whose
+# expected sources are all in the other language are the cross-lingual subset (AC5), found from the data.
+- id: en-experience
+  lang: en
+  question: How many years of backend experience does André have?
+  expect: {outcomes: [answered], sources: [faq-en]}
+- id: en-aws
+  lang: en
+  question: Which AWS services has André used to build serverless pipelines?
+  expect: {outcomes: [answered], sources: [faq-en]}
+- id: en-verification
+  lang: en
+  question: How does this site check that every claim of an answer is backed by a citation?
+  expect: {outcomes: [answered], sources: [site-design]}
+- id: en-php-start
+  lang: en
+  question: Did André start programming with PHP and MySQL?
+  expect: {outcomes: [answered], sources: [narrativa-pt]}
+- id: pt-migracao
+  lang: pt
+  question: Como foi a migração de um monólito para serviços orientados a eventos que o André liderou?
+  expect: {outcomes: [answered], sources: [narrativa-pt]}
+- id: pt-inicio
+  lang: pt
+  question: Com quais tecnologias o André começou a programar para empresas brasileiras?
+  expect: {outcomes: [answered], sources: [narrativa-pt]}
+- id: pt-aws
+  lang: pt
+  question: Quais serviços da AWS, como Lambda, Kinesis ou DynamoDB, o André usou?
+  expect: {outcomes: [answered], sources: [faq-en]}
+- id: pt-rerank
+  lang: pt
+  question: Como o site faz a busca híbrida e o rerank com um cross-encoder local?
+  expect: {outcomes: [answered], sources: [site-design]}

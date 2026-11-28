@@ -226,9 +226,11 @@ class EvalRun(models.Model):
     corpus_version = models.BigIntegerField()
     model_config_version = models.TextField()
     run_kind = models.TextField()
+    # The eval set's name and version: `<domain>@<first 12 hex of the SHA-256 of its dataset files>`.
     dataset = models.TextField()
-    metrics = models.JSONField()
+    metrics = models.JSONField()  # each metric per language, with its target and verdict (LLD "6.12")
     passed = models.BooleanField()
+    judge_model = models.TextField()  # the eval judge, `<provider>/<model>` (F01-T11)
 
     class Meta:
         db_table = "eval_runs"
@@ -241,6 +243,7 @@ class EvalRun(models.Model):
 
 class EvalResult(models.Model):
     eval_run = models.ForeignKey(EvalRun, on_delete=models.CASCADE)
+    dataset = models.TextField()  # one of the six dataset names (F01-T11)
     question_id = models.TextField()
     lang = models.TextField()
     layer = models.TextField()
@@ -249,10 +252,15 @@ class EvalResult(models.Model):
     reason = models.TextField(null=True)
     expected = models.TextField(null=True)
     answer = models.TextField(null=True)
+    scores = models.JSONField(db_default={})  # the case's metric values for its layer
 
     class Meta:
         db_table = "eval_results"
         constraints = [
+            # One row per case and layer (F01-T11).
+            models.UniqueConstraint(
+                fields=["eval_run", "dataset", "question_id", "layer"], name="eval_results_run_case_layer"
+            ),
             models.CheckConstraint(
                 condition=_in("layer", ("retrieval", "generation", "end_to_end")),
                 name="eval_results_layer_check",

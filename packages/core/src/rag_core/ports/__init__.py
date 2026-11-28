@@ -360,6 +360,18 @@ class PublishedChunk:
     embedding: list[float]
 
 
+@dataclass(frozen=True)
+class LinkedRun:
+    """The eval run linked to a corpus version, as activation reads it."""
+
+    id: int
+    corpus_version: int
+    passed: bool
+    judge_model: str
+    model_config_version: str
+    judge_agreement: float | None  # `metrics.judge_agreement`
+
+
 class CorpusStore(Protocol):
     """Write side of the corpus, used by ingest (LLD "6.1 Corpus version")."""
 
@@ -379,8 +391,11 @@ class CorpusStore(Protocol):
     async def embed_model_tag(self, version: int) -> str | None:
         """The version's model tag, or None when it doesn't exist."""
 
-    async def eval_passed(self, version: int) -> bool:
-        """Whether the version has a linked eval run that passed."""
+    async def linked_run(self, version: int) -> LinkedRun | None:
+        """The eval run linked to the version; None when it has none (or doesn't exist)."""
+
+    async def active_linked_run(self) -> LinkedRun | None:
+        """The eval run linked to the active version; None when there is no active version or it has none."""
 
     async def activate(self, version: int) -> None:
         """The candidate becomes active and the previous active retired, in one transaction.
@@ -389,6 +404,62 @@ class CorpusStore(Protocol):
         """
 
     async def published_chunks(self, version: int) -> list[PublishedChunk]: ...
+
+
+@dataclass(frozen=True)
+class ChunkSource:
+    """What an eval run reads of a chunk it saw: its document and its text."""
+
+    doc_key: str
+    lang: str
+    text: str
+
+
+@dataclass(frozen=True)
+class EvalRunRow:
+    """One `eval_runs` row (LLD "6.12 Eval run")."""
+
+    corpus_version: int
+    model_config_version: str
+    run_kind: Literal["pre_release", "nightly"]
+    dataset: str  # the eval set's name and version
+    metrics: dict[str, Any]
+    passed: bool
+    judge_model: str
+
+
+@dataclass(frozen=True)
+class EvalResultRow:
+    """One `eval_results` row: one case and layer."""
+
+    dataset: str
+    question_id: str
+    lang: str
+    layer: Literal["retrieval", "generation", "end_to_end"]
+    passed: bool
+    scores: dict[str, Any]
+    career_fact: bool = False
+    reason: str | None = None
+    expected: str | None = None
+    answer: str | None = None
+
+
+class EvalStore(Protocol):
+    """What the eval harness reads of a corpus version and writes of a run (LLD "6.12 Eval run"); a store
+    that fails raises."""
+
+    async def sources(self, version: int, chunk_ids: Sequence[int]) -> dict[int, ChunkSource]:
+        """The given chunks of the version, by id; an id not in it is absent."""
+
+    async def document_langs(self, version: int, doc_keys: Sequence[str]) -> dict[str, str]:
+        """The `lang` of each given document of the version, by `doc_key`; a key not in it is absent."""
+
+    async def record(self, run: EvalRunRow, results: Sequence[EvalResultRow]) -> int:
+        """The run and all its results in one transaction; returns the run's id."""
+
+    async def link(self, version: int, run_id: int) -> bool:
+        """Set the version's `eval_run_id` to the run, only when the version is a candidate and the run is a
+        passing run of that version; False when nothing was linked."""
 
 
 @dataclass(frozen=True)
@@ -486,6 +557,7 @@ __all__ = [
     "BudgetState",
     "ChatResult",
     "ChunkRow",
+    "ChunkSource",
     "ContextTooLongError",
     "Cooldown",
     "CoolingDownError",
@@ -493,9 +565,13 @@ __all__ = [
     "DataPublisher",
     "DocumentRow",
     "Embedder",
+    "EvalResultRow",
+    "EvalRunRow",
+    "EvalStore",
     "EventLog",
     "Finding",
     "HealthProbe",
+    "LinkedRun",
     "ModelRouter",
     "ProviderError",
     "PublishedChunk",

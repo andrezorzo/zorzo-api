@@ -25,6 +25,7 @@ from rag_core.adapters.local_publisher import LocalDataPublisher
 from rag_core.adapters.pgvector_store import PgCorpusStore, check_text_search
 from rag_core.adapters.postgres import Database
 from rag_core.domain import DomainConfig, DomainError, Example, corpus_dir, load_domain, load_examples
+from rag_core.evals.config import load_eval_config
 from rag_core.ingest.pipeline import (
     ActivationRefusedError,
     IngestRejectedError,
@@ -57,6 +58,7 @@ class _Config:
     domain: DomainConfig
     examples: list[Example]
     limits: Limits
+    judge_agreement_min: float | None  # read only for a gated activation (production)
 
 
 async def _main(args: argparse.Namespace, settings: IngestSettings, config: _Config) -> int:
@@ -66,7 +68,12 @@ async def _main(args: argparse.Namespace, settings: IngestSettings, config: _Con
 
     async def go_live(version: int) -> None:
         # Local may activate without an eval run; production never does (LLD "6.1 Corpus version").
-        await activate(version, store=store, require_eval=settings.app_env != "local")
+        await activate(
+            version,
+            store=store,
+            require_eval=settings.app_env != "local",
+            judge_agreement_min=config.judge_agreement_min,
+        )
         folder = await publish_active(version, store=store, publisher=publisher, examples=config.examples)
         log.info("corpus_activated_and_published", version=version, path=folder)
 
@@ -164,8 +171,13 @@ def main() -> None:
         configure_logging(settings.app_env, settings.log_level)
         # Read before any write: a bad file stops the command before it changes anything.
         domain = load_domain(settings.domain)
+        gated = settings.app_env != "local" and (args.activate or args.activate_version is not None)
+        agreement_min = load_eval_config(settings.evals_file).judge_agreement_min if gated else None
         config = _Config(
-            domain, load_examples(settings.domain, domain.languages), load_limits(settings.limits_file)
+            domain,
+            load_examples(settings.domain, domain.languages),
+            load_limits(settings.limits_file),
+            agreement_min,
         )
     except (ValidationError, DomainError, yaml.YAMLError, OSError) as exc:
         print(f"rag-ingest: refusing to start: {exc}", file=sys.stderr)

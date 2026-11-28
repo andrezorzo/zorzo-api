@@ -1,0 +1,156 @@
+"""The eval set (LLD "6.12 Eval run"): the domain package's six datasets, `evals/<dataset>.yaml`, and the eval
+judge's prompt, `evals/prompts/faithfulness.md`.
+
+A bad file stops the harness before any model call, naming the file, the case and the field.
+"""
+
+import hashlib
+from collections.abc import Collection, Mapping
+from importlib.resources import files
+from typing import Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from rag_core.domain import DomainError
+
+DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts")
+# Datasets whose cases must name their expected sources: their retrieval is measured.
+WITH_SOURCES = frozenset({"golden", "facts"})
+MULTI_TURN = "multi_turn"
+FACTS = "facts"
+VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files, in the eval set's version
+MIN_TURNS = 2  # a conversation is a question and at least one follow-up
+
+# What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
+ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
+
+_STRICT = ConfigDict(extra="forbid", frozen=True)
+
+
+class Expect(BaseModel):
+    model_config = _STRICT
+
+    outcomes: tuple[ExpectedOutcome, ...] = Field(min_length=1)  # the outcomes the case accepts
+    sources: tuple[str, ...] = ()  # the `doc_key`s of the expected sources
+    answer: str | None = None  # the expected answer, in `facts` only; shown, not scored in F01
+
+
+class Turn(BaseModel):
+    model_config = _STRICT
+
+    question: str = Field(min_length=1)
+
+
+class Case(BaseModel):
+    model_config = _STRICT
+
+    id: str = Field(min_length=1)
+    lang: str
+    question: str | None = Field(default=None, min_length=1)
+    turns: tuple[Turn, ...] = ()  # in `multi_turn` only, in place of `question`
+    expect: Expect
+
+    @model_validator(mode="after")
+    def _question_or_turns(self) -> Self:
+        if (self.question is None) == (not self.turns):
+            raise ValueError("a case has a question or turns, not both")
+        return self
+
+    @property
+    def questions(self) -> list[str]:
+        """What the case asks, in order, in one conversation."""
+        return [self.question] if self.question is not None else [t.question for t in self.turns]
+
+
+class Dataset(BaseModel):
+    model_config = _STRICT
+
+    name: str
+    cases: tuple[Case, ...]
+
+
+class EvalSet(BaseModel):
+    model_config = _STRICT
+
+    datasets: dict[str, Dataset]
+    version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files>`
+    judge_prompt: str  # the eval judge's system prompt
+
+
+def _folder(domain: str) -> str:
+    return f"domain_{domain}/evals"
+
+
+def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
+    """What the dataset asks of its cases; raises ValueError naming the field."""
+    if case.lang not in languages:
+        raise ValueError(f"lang {case.lang!r} is not one of the domain's {list(languages)}")
+    if (dataset == MULTI_TURN) != bool(case.turns):
+        raise ValueError("turns: only multi_turn cases have turns, and they have no question")
+    if case.turns and len(case.turns) < MIN_TURNS:
+        raise ValueError(f"turns: a conversation has at least {MIN_TURNS} turns")
+    if dataset in WITH_SOURCES and not case.expect.sources:
+        raise ValueError(f"expect.sources: a {dataset} case names its expected sources")
+    if (dataset == FACTS) != (case.expect.answer is not None):
+        raise ValueError("expect.answer: facts cases have an expected answer, and only they")
+
+
+def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> Dataset:
+    where = f"{_folder(domain)}/{name}.yaml"
+    raw = yaml.safe_load(text)
+    if not isinstance(raw, list) or not raw:
+        raise DomainError(f"invalid eval dataset {where}: expected a list of cases")
+    cases: list[Case] = []
+    seen: set[str] = set()
+    for n, item in enumerate(raw, 1):
+        label = item.get("id") if isinstance(item, dict) else None
+        try:
+            case = Case.model_validate(item)
+            _check_case(case, name, languages)
+        except (ValidationError, ValueError) as exc:
+            raise DomainError(f"invalid eval case in {where}: case {n} ({label}): {exc}") from exc
+        if case.id in seen:
+            raise DomainError(f"invalid eval case in {where}: case {n}: duplicate id {case.id!r}")
+        seen.add(case.id)
+        cases.append(case)
+    missing = sorted(set(languages) - {c.lang for c in cases})
+    if missing:
+        raise DomainError(f"invalid eval dataset {where}: no case in the languages {missing}")
+    return Dataset(name=name, cases=tuple(cases))
+
+
+def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
+    """The domain's eval set, each case checked against the domain's languages and its dataset's rules.
+    Raises `DomainError` naming the file (and the case and field) on a missing or invalid file."""
+    folder = files(f"domain_{domain}").joinpath("evals")
+    digest = hashlib.sha256()
+    datasets: dict[str, Dataset] = {}
+    for name in DATASETS:
+        try:
+            text = folder.joinpath(f"{name}.yaml").read_text()
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            raise DomainError(f"missing eval dataset {_folder(domain)}/{name}.yaml") from exc
+        try:
+            datasets[name] = _dataset(domain, name, text, languages)
+        except yaml.YAMLError as exc:
+            raise DomainError(f"invalid eval dataset {_folder(domain)}/{name}.yaml: {exc}") from exc
+        digest.update(f"{name}\n".encode())
+        digest.update(text.encode())
+    try:
+        prompt = folder.joinpath("prompts", "faithfulness.md").read_text()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise DomainError(f"missing eval judge prompt {_folder(domain)}/prompts/faithfulness.md") from exc
+    return EvalSet(
+        datasets=datasets,
+        version=f"{domain}@{digest.hexdigest()[:VERSION_HEX_CHARS]}",
+        judge_prompt=prompt,
+    )
+
+
+def cases(eval_set: EvalSet, names: Collection[str] | None = None) -> list[tuple[str, Case]]:
+    """The cases of the given datasets (all by default), as (dataset, case), in the datasets' order."""
+    chosen: Mapping[str, Dataset] = eval_set.datasets
+    return [
+        (n, c) for n in DATASETS if n in chosen and (names is None or n in names) for c in chosen[n].cases
+    ]

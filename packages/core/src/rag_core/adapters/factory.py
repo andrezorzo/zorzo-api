@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, get_args
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig, StageName
-from rag_core.ports import Alerter, Embedder, InjectionClassifier, Reranker
+from rag_core.ports import Alerter, Budget, Embedder, InjectionClassifier, Reranker
 from rag_core.services.gateway import ModelGateway
 from rag_core.settings import AppSettings
 
@@ -100,6 +100,26 @@ def build_gateway(
         PostgresBudget(db),
         Alerts(PostgresAlertStore(db), alerter, limits),
         PostgresEventLog(db),
+        limits,
+    )
+
+
+def build_run_gateway(
+    models: ModelsConfig, keys: Mapping[str, str | None], limits: Limits, budget: Budget
+) -> ModelGateway:
+    """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
+    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram."""
+    from rag_core.adapters.alerts import LogAlerter
+    from rag_core.adapters.litellm_models import LiteLLMModels
+    from rag_core.adapters.run_budget import LogAlertStore, LogEventLog
+    from rag_core.services.alerts import Alerts
+
+    return ModelGateway(
+        models,
+        LiteLLMModels(models, keys, limits.breaker_cooldown),
+        budget,
+        Alerts(LogAlertStore(), LogAlerter(), limits),
+        LogEventLog(),
         limits,
     )
 
