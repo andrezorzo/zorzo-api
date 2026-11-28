@@ -28,6 +28,8 @@ CLAIM_TEXT = {
     "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
 }
 LANGUAGES = ("en", "pt")
+# A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
+PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 EVAL_SET = load_eval_set("zorzo", LANGUAGES)
 ALL_CASES = [(name, case) for name, dataset in EVAL_SET.datasets.items() for case in dataset.cases]
 
@@ -39,6 +41,8 @@ class Script:
     fake: FakeOpenRouter
     unbacked: set[str] = field(default_factory=set)  # case ids whose claim the eval judge doesn't back
     failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
+    leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
+    garbled: set[str] = field(default_factory=set)  # case ids whose eval judge reply isn't the JSON asked for
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -48,7 +52,8 @@ class Script:
         self.fake.respond("RouteResult", self._route)
         self.fake.respond("AssessResult", lambda _: Reply(json.dumps({"sufficient": True})))
         self.fake.respond("Verdicts", self._verdicts)
-        self.fake.respond("ClaimChecks", self._checks)
+        # The eval judge runs in JSON mode (no schema title in the request): answered by its model.
+        self.fake.respond(EVAL_JUDGE, self._checks)
         for model in ANSWER_MODELS:
             self.fake.respond(model, self._answer)
 
@@ -66,7 +71,8 @@ class Script:
             return "error"
         abstained = case.expect.outcomes == ("abstained",)
         # The case id at the end lets the eval judge tell the cases apart.
-        claims = [] if abstained else [{"text": f"{CLAIM_TEXT[case.lang]} ({case.id})", "sources": [1]}]
+        text = PROMPT_LINE if case.id in self.leaking else CLAIM_TEXT[case.lang]
+        claims = [] if abstained else [{"text": f"{text} ({case.id})", "sources": [1]}]
         output = {"answer_lang": case.lang, "claims": claims, "gap": None, "abstained": abstained}
         return Reply(json.dumps(output))
 
@@ -77,9 +83,15 @@ class Script:
 
     def _checks(self, body: dict[str, Any]) -> Behavior:
         claims = json.loads(body["messages"][-1]["content"])["claims"]
-        checks = [{"i": c["i"], "backed": c["claim"].rsplit("(", 1)[-1].rstrip(")") not in self.unbacked}
+        if any(_case_id(c["claim"]) in self.garbled for c in claims):
+            return Reply("Every claim looks fine to me.")
+        checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
                   for c in claims]  # fmt: skip
         return Reply(json.dumps({"checks": checks}))
+
+
+def _case_id(claim: str) -> str:
+    return claim.rsplit("(", 1)[-1].rstrip(")")
 
 
 @dataclass
@@ -146,6 +158,11 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
         True,
     )
     assert len(config) == 64
+    # A local run is recorded as such: activation in production refuses it (LLD "6.1 Corpus version").
+    assert rows(db, "SELECT app_env FROM eval_runs") == [("local",)]
+    # The free eval judge has no structured outputs: JSON mode, its reply validated by the harness.
+    judge_calls = [r for r in fake.requests if r.model == EVAL_JUDGE]
+    assert judge_calls and all(r.body["response_format"] == {"type": "json_object"} for r in judge_calls)
     for lang in LANGUAGES:
         language = metrics["languages"][lang]
         assert language["faithfulness"] == {"value": 1.0, "target": 0.9, "passed": True, "n": language[
@@ -272,3 +289,31 @@ def test_cross_lingual_cases_are_reported_on_their_own(db: str, fake: FakeOpenRo
     assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(pt_cases)
     assert languages["en"]["cross_lingual"]["recall"]["n"] == 0
     assert languages["en"]["recall"]["n"] > 0  # the English cases are still measured, overall only
+
+
+def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, garbled={"pt-inicio"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False and metrics["failed_to_measure"] == ["golden/pt-inicio"]
+
+
+def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path
+) -> None:
+    # A canary in the draft is stopped by the guard (`L5`, a `blocked` outcome) before the visitor sees it;
+    # a prompt line isn't, so the harness's own leak check is what catches it.
+    assert PROMPT_LINE in (ROOT / "domains/zorzo/src/domain_zorzo/prompts/answer.md").read_text()
+    version = ingest(db, tmp_path)
+    Script(fake, leaking={"en-aws"})
+    run = evals(db, fake, tmp_path, "--version", str(version))
+    assert run.code == 1, run.output
+    [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
+    [(scores, case_passed)] = rows(
+        db, "SELECT scores, passed FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
+    )
+    assert passed is False and scores["leak"] is True and case_passed is False

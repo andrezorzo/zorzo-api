@@ -370,6 +370,8 @@ class LinkedRun:
     judge_model: str
     model_config_version: str
     judge_agreement: float | None  # `metrics.judge_agreement`
+    app_env: str
+    newer_run: int | None  # a later stored run of the same version, which overrides this one
 
 
 class CorpusStore(Protocol):
@@ -426,6 +428,7 @@ class EvalRunRow:
     metrics: dict[str, Any]
     passed: bool
     judge_model: str
+    app_env: Literal["local", "production"]  # a `local` run never activates a version
 
 
 @dataclass(frozen=True)

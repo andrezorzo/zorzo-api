@@ -349,6 +349,7 @@ async def save(
     *,
     model_config_version: str,
     judge_model: str,
+    app_env: Literal["local", "production"],
 ) -> tuple[int | None, bool]:
     """Stores a run over the whole eval set and every layer that wasn't stopped, and links it to its version
     when it passed. Returns the run's id (None when nothing was stored) and whether it was linked."""
@@ -362,6 +363,7 @@ async def save(
         metrics=report.metrics,
         passed=report.passed,
         judge_model=judge_model,
+        app_env=app_env,
     )
     run_id = await store.record(run, report.results)
     linked = report.passed and await store.link(report.version, run_id)

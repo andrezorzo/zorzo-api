@@ -17,9 +17,10 @@ WHERE c.corpus_version = :v AND c.id = ANY(:ids)
 LANGS = text("SELECT doc_key, lang FROM documents WHERE corpus_version = :v AND doc_key = ANY(:keys)")
 
 INSERT_RUN = text("""
-INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed, judge_model)
+INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed, judge_model,
+                       app_env)
 VALUES (:corpus_version, :model_config_version, :run_kind, :dataset, CAST(:metrics AS jsonb), :passed,
-        :judge_model)
+        :judge_model, :app_env)
 RETURNING id
 """)
 

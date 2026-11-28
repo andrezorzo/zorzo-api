@@ -156,19 +156,36 @@ async def publish_active(
     return folder
 
 
+@dataclass(frozen=True)
+class ActivationGate:
+    """What a gated activation compares the linked run with (LLD "6.1 Corpus version")."""
+
+    live_config_version: str  # the `model_config_version` the API will serve
+    judge_agreement_min: float  # `JUDGE_AGREEMENT_MIN`
+
+
 def activation_refusal(
-    version: int, linked: LinkedRun | None, active: LinkedRun | None, judge_agreement_min: float
+    version: int, linked: LinkedRun | None, active: LinkedRun | None, gate: ActivationGate
 ) -> str | None:
-    """Why a candidate can't go live in production (LLD "6.1 Corpus version"), or None: its linked run must be
-    a passing run of that version, and the eval judge and the models config never change together. A judge
-    change alone needs the run's `judge_agreement` at `JUDGE_AGREEMENT_MIN` or above. `active` is the active
-    version's linked run; with none (the first gated activation), any judge is accepted."""
+    """Why a candidate can't go live in production (LLD "6.1 Corpus version"), or None. Its linked run must be
+    a passing run of that version, made in production with the models config that will be live, and the
+    version's most recent stored run (a newer failing run overrides an older pass). The eval judge and the
+    models config never change together: a judge change alone needs the run's `judge_agreement` at
+    `JUDGE_AGREEMENT_MIN` or above. `active` is the active version's linked run; with none (the first gated
+    activation), any judge is accepted."""
     if linked is None:
         return f"corpus version {version} has no linked eval run"
     if linked.corpus_version != version:
         return f"the linked eval run {linked.id} is of corpus version {linked.corpus_version}, not {version}"
     if not linked.passed:
         return f"the linked eval run {linked.id} did not pass"
+    if linked.newer_run is not None:
+        return f"a newer eval run of corpus version {version} ({linked.newer_run}) overrides run {linked.id}"
+    if linked.app_env != "production":
+        return f"the linked eval run {linked.id} was made with APP_ENV={linked.app_env}"
+    if linked.model_config_version != gate.live_config_version:
+        return f"the linked eval run {linked.id} measured another models config than the live models config"
+    judge_agreement_min = gate.judge_agreement_min
     if active is None or linked.judge_model == active.judge_model:
         return None
     if linked.model_config_version != active.model_config_version:
@@ -185,16 +202,12 @@ def activation_refusal(
     return None
 
 
-async def activate(
-    version: int, *, store: CorpusStore, require_eval: bool, judge_agreement_min: float | None = None
-) -> None:
-    """With `require_eval` (production), a version is activated only past `activation_refusal`, which needs
-    `judge_agreement_min`."""
-    if require_eval:
-        if judge_agreement_min is None:
-            raise ValueError("a gated activation needs JUDGE_AGREEMENT_MIN")
+async def activate(version: int, *, store: CorpusStore, gate: ActivationGate | None) -> None:
+    """With a `gate` (production), a version is activated only past `activation_refusal`; without one
+    (`APP_ENV=local`), with no eval run (LLD "6.1 Corpus version")."""
+    if gate is not None:
         linked, active = await store.linked_run(version), await store.active_linked_run()
-        refusal = activation_refusal(version, linked, active, judge_agreement_min)
+        refusal = activation_refusal(version, linked, active, gate)
         if refusal is not None:
             raise ActivationRefusedError(refusal)
     try:

@@ -7,7 +7,7 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from rag_core.models_config import Entry, ModelsConfig, Price, Stage
+from rag_core.models_config import Entry, ModelsConfig, Price, Stage, entry_id
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -22,6 +22,9 @@ class EvalJudge(BaseModel):
     max_tokens: int = Field(gt=0)
     paid: bool = False
     price: Price | None = None
+    # False for a model without structured outputs: it is asked for JSON mode, and its reply is validated
+    # against the schema; a reply that isn't leaves the case unscored.
+    structured_outputs: bool = True
     # Its measured agreement with the owner's labeled sample; None until measured (a later task).
     agreement: float | None = Field(default=None, ge=0, le=1)
 
@@ -29,6 +32,11 @@ class EvalJudge(BaseModel):
     def name(self) -> str:
         """As `eval_runs.judge_model` records it."""
         return f"{self.provider}/{self.model}"
+
+    def json_object_entries(self) -> list[str]:
+        """The judge's entry id when it is to be asked for JSON mode (`LiteLLMModels`)."""
+        entry = self.stage().chain[0]
+        return [] if self.structured_outputs else [entry_id("judge", entry)]
 
     def stage(self) -> Stage:
         entry = Entry(provider=self.provider, model=self.model, paid=self.paid, price=self.price)

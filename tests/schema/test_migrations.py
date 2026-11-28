@@ -87,6 +87,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "metrics",
         "passed",
         "judge_model",  # F01-T11
+        "app_env",
     },
     "eval_results": {
         "id",
@@ -174,7 +175,8 @@ def test_one_eval_result_per_case_and_layer(database_url: str) -> None:
         run = _one(
             conn.execute(
                 "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
-                " passed, judge_model) VALUES (1, 'c', 'pre_release', 'zorzo@abc', '{}', true, 'p/m')"
+                " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+                " 'production')"
                 " RETURNING id"
             )
         )
@@ -189,6 +191,15 @@ def test_one_eval_result_per_case_and_layer(database_url: str) -> None:
         with pytest.raises(psycopg.errors.UniqueViolation):
             conn.execute(insert, (run, "retrieval"))
         conn.rollback()
+
+
+def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
+    """F01-T11: `eval_runs.app_env` is `local` or `production`, so activation can refuse a local run."""
+    with psycopg.connect(database_url) as conn, pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+            " judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@a', '{}', true, 'p/m', 'staging')"
+        )
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

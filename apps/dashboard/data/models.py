@@ -231,13 +231,17 @@ class EvalRun(models.Model):
     metrics = models.JSONField()  # each metric per language, with its target and verdict (LLD "6.12")
     passed = models.BooleanField()
     judge_model = models.TextField()  # the eval judge, `<provider>/<model>` (F01-T11)
+    app_env = models.TextField()  # where the run ran: a `local` run never activates a version (F01-T11)
 
     class Meta:
         db_table = "eval_runs"
         constraints = [
             models.CheckConstraint(
                 condition=_in("run_kind", ("pre_release", "nightly")), name="eval_runs_run_kind_check"
-            )
+            ),
+            models.CheckConstraint(
+                condition=_in("app_env", ("local", "production")), name="eval_runs_app_env_check"
+            ),
         ]
 
 

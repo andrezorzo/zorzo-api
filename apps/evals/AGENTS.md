@@ -24,10 +24,12 @@ expected source missing from the version (before any model call) or any other fa
 
 ## Costs
 
-- The eval judge in `config/evals.yaml` is a paid model, and the production models file
-  (`APP_ENV=production`, or `--models config/models.yaml`) spends the free quota shared with visitors and
-  then the paid entry, both within the run's `run_budget_usd`. Such a run needs the owner's go-ahead
-  (`AGENTS.md`, "Secrets, costs and dependencies"); keys come from `infra/.env`, never printed.
+- `config/evals.yaml` spends nothing: the eval judge is a free OpenRouter model and `run_budget_usd` is 0, so a
+  case that needs the paid entry is refused it and the run stops without passing. A run with the production
+  models file (`APP_ENV=production`, or `--models config/models.yaml`) still uses the free quota shared with
+  visitors (about 1,000 requests a day), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
+  dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
+  activate a version in production.
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker only).
 - Tests use the fake provider server and the fake embedder, reranker and classifier: no real call.

@@ -12,7 +12,7 @@ from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.postgres import Database
 from rag_core.limits import load_limits
 from rag_core.ports import CacheEntry
-from rag_core.services.answer_cache import AnswerCacheService
+from rag_core.services.answer_cache import AnswerCacheService, DisabledAnswerCache
 
 from tests.conftest import reset_tables
 
@@ -143,3 +143,13 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     await cache.store(await entry(corpus_database), TTL_S)
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: True)
     assert found.claims is not None and hits(corpus_database) == [1]
+
+
+async def test_a_disabled_cache_looks_nothing_up_and_stores_nothing() -> None:
+    """F01-T11: an eval run's cache, injected whole: no embedding, no lookup, no write."""
+    cache = DisabledAnswerCache()
+    assert cache.skips(QUESTION, "en") is True
+    found = await cache.lookup(QUESTION, "en", 1, deadline_at=float("inf"), publishable=lambda _: True)
+    assert (found.claims, found.vector) == (None, None)
+    cache.remember(QUESTION, "en", 1, [0.1], [])
+    await cache.drain()

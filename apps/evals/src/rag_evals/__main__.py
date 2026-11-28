@@ -63,8 +63,8 @@ from rag_core.evals.runner import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
-from rag_core.ports import Embedder, TraceSink
-from rag_core.services.answer_cache import AnswerCacheService
+from rag_core.ports import Embedder, Reranker, TraceSink
+from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway, RequestSpend
 from rag_core.services.guard import CanaryWatch, with_canary
 from rag_core.services.redact import Redactor
@@ -137,7 +137,9 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
-        judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
+        judge_gateway = build_run_gateway(
+            config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
+        )
         gateways += [gateway, judge_gateway]
         wiring = await _wiring(settings, config, db, args.version, embedder, (gateway, judge_gateway), budget)
         report = await run_eval(
@@ -153,6 +155,7 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
             store,
             model_config_version=config.model_config_version,
             judge_model=config.evals.judge.name,
+            app_env=settings.app_env,
         )
         for line in report_lines(report):
             print(line, file=sys.stderr)
@@ -165,8 +168,10 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         return 1
     except ConfigError:
         raise  # reported by main()
-    except Exception:
-        log.exception("eval_failed")
+    except Exception as exc:
+        # The type only: a LiteLLM or OpenAI error's text relays the provider's message, which can quote the
+        # request (the prompt, a key fragment); a traceback would print it.
+        log.error("eval_failed", error=type(exc).__name__)
         return 1
     finally:
         for gw in gateways:
@@ -191,18 +196,18 @@ async def _wiring(
     prompts = with_canary(config.prompts, canary)
     watch = CanaryWatch(canary)
     classifier = build_classifier(settings)
-    await anyio.to_thread.run_sync(classifier.warm)
     local = build_rerankers(settings)
-    for level in local:
-        try:
-            await anyio.to_thread.run_sync(level.warm)
-        except Exception:  # the rerank chain falls to the next level, as in the API
-            log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
     detector = FastTextLanguageDetector()
-    await anyio.to_thread.run_sync(detector.warm)
+    # The models load together, as the API's startup does; the cases then run one at a time, so their
+    # latencies aren't skewed by each other.
+    await asyncio.gather(
+        anyio.to_thread.run_sync(classifier.warm),
+        anyio.to_thread.run_sync(detector.warm),
+        *(_warm_reranker(level) for level in local),
+    )
     vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     rerankers = rerank_chain(gateway, local)
-    cache = AnswerCacheService(None, embedder, limits, config.model_config_version, domain.languages)
+    cache = DisabledAnswerCache()  # nothing looked up or stored: a cached answer would measure nothing
     suggestions = Suggestions(load_examples(settings.domain, domain.languages), embedder)
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
@@ -258,6 +263,13 @@ async def _wiring(
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
     )
+
+
+async def _warm_reranker(level: Reranker) -> None:
+    try:
+        await anyio.to_thread.run_sync(level.warm)
+    except Exception:  # the rerank chain falls to the next level, as in the API
+        log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
 
 
 def main() -> None:

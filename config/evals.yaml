@@ -1,15 +1,16 @@
 # Eval config (LLD "Configuration", eval config; "6.12 Eval run"). Not part of `model_config_version`: a
 # target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1").
-# The eval judge: one pinned paid model with structured output, from a family not in the answer chain (Gemma,
-# Nemotron, Mistral), with no fallback. About 3k tokens in and 200 out per answered case, about US$0.0004 at
-# this price (OpenRouter's list, 2026-11-28). `agreement`: measured against the owner's labeled sample by a
-# later task; until then any change of judge is refused at activation (LLD "6.1 Corpus version").
+# The eval judge: one pinned free model, with no fallback (owner's decision, 2026-11-28: free, accepting that
+# Gemma is also an answer-chain family; the $10 OpenRouter credit only unlocks the free requests and is never
+# spent). It has no structured outputs: it is asked for JSON mode and its reply is validated, and a reply that
+# doesn't validate leaves the case unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: measured
+# against the owner's labeled sample by a later task; until it reaches `judge_agreement_min`, any change of
+# judge is refused at activation (LLD "6.1 Corpus version").
 judge:
   provider: openrouter
-  model: "openai/gpt-4.1-nano"
+  model: "google/gemma-4-31b-it:free"
   max_tokens: 300
-  paid: true
-  price: {input_per_mtok: 0.10, output_per_mtok: 0.40}
+  structured_outputs: false
   agreement: null
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
@@ -18,5 +19,7 @@ targets:
   abstention: 0.90  # ABSTENTION_MIN
   decline: 0.90  # DECLINE_MIN
   language_match: 1.0  # LANGUAGE_MATCH_MIN
-run_budget_usd: 0.10  # EVAL_RUN_BUDGET_USD: the paid spend of one run (owner's decision, 2026-11-27)
+# EVAL_RUN_BUDGET_USD: 0, a run never spends (owner's decision, 2026-11-28). A case that needs a paid entry is
+# refused it, ends degraded, and the run stops without passing.
+run_budget_usd: 0
 judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN
