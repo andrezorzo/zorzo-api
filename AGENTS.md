@@ -99,9 +99,32 @@ adds it there.
   summary, the plan path, a "Criteria" section with one item per `AC<n>` (the test that proves it, or what
   a human reviewer checks and where) and optional "Notes". Any other PR has "What", "Why" (where it came
   from, e.g. a review) and "Review" (the files and sections to look at).
+- **Review findings:** a correctness or important finding is fixed and the fix is reviewed again, until a
+  round has none; a heuristic coverage gap is a test case or an accepted risk in the task's residual-risk file.
+  A nit is never fixed in the task and never starts another round: it is recorded (file, problem, suggested
+  fix) in the task folder's `review-nits.md`, committed with the task PR, for a later cleanup task. zorzo-site
+  nits go in the zorzo-api task's file.
+- **No `git stash`:** worktrees share one stash stack, so a stash can pop another session's work. Set work
+  aside with a temporary commit.
 - **No AI attribution:** no co-author trailers or "generated with" lines in commits or pull requests.
 - **Merge:** merging is the owner's decision. An agent merges only when the owner explicitly authorizes
   that PR or task, and a refused `gh pr merge` is never worked around.
+
+## Secrets, costs and dependencies
+
+- **Secrets:** API keys live in `infra/.env` (load with `set -a; . infra/.env`). Never print or log a key;
+  check only that it is set.
+- **Costs:** make no billable API call (a paid model, a paid service) unless the owner asks for it. Tests and
+  local runs use the fakes.
+- **Dependencies:** before writing infrastructure (a client, retry, breaker, queue, cache), look for a
+  maintained library and record the verdict in the plan. Pin a new dependency to a release at least two weeks
+  old.
+
+## Rules that span tasks
+
+A rule one task sets and later tasks must keep (for example, every claim a visitor sees passes the publish
+checks of `docs/lld.md` "6.4 Answer contract and verification") lives in `docs/lld.md`, never only in code. Before changing a part, read the
+LLD sections it touches, not only the task's plan.
 
 ## Library documentation
 
