@@ -30,6 +30,7 @@ log = structlog.get_logger()
 router = APIRouter()
 
 TURNSTILE_TOKEN_MAX_CHARS = 2048  # Cloudflare's maximum token length
+DEGRADED_TURN_WRITE_S = 3.0  # the background write of a degraded turn's checkpoint, after the ending
 
 
 class AskRequest(BaseModel):
@@ -96,7 +97,7 @@ async def _remember_degraded(
     """Best effort, after the ending was sent: a failure or a timeout is logged with the error type only and
     never changes what the visitor got."""
     try:
-        async with asyncio.timeout(state.limits.timeout_route):
+        async with asyncio.timeout(DEGRADED_TURN_WRITE_S):
             await remember_degraded_turn(
                 state.agent,
                 session,
