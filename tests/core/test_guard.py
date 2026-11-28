@@ -358,21 +358,15 @@ async def test_an_infinite_score_is_compared_like_any_other() -> None:
 @pytest.mark.parametrize(
     "text",
     ["a\x01//evil.com", "x\x01javascript:alert(1)", "see\x01https:evil.com", "e.g.\x01//evil.com",
-     "https://evil.com\x00.github.com"],
+     "https://evil.com\x00.github.com", "https\x01://evil.com", "www\x01.evil.com", "ww\x01w.evil.com",
+     "javascript\x01:alert(1)", "http\x01:evil.com", "data\x01:text/html,x", "see www\x7f.evil.com",
+     "https\x1f://evil.com", "www\x0b.evil.com", "https\x85://evil.com", "www\x1c.evil.com",
+     "https\x0c://evil.com", "www\x0c.evil.com", "see\x0c/\x01/evil.com", "a\x0cjava\x01script:alert(1)",
+     "see\x0cht\x01tp:evil.com"],
 )  # fmt: skip
-def test_a_control_character_stays_a_link_boundary(text: str) -> None:
+def test_a_control_character_beside_or_inside_a_link_hides_nothing(text: str) -> None:
+    # Beside a link it stays a boundary, inside one it joins nothing: either way the claim is refused.
     assert not links_allowed(text, HOSTS)
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["https\x01://evil.com", "www\x01.evil.com", "ww\x01w.evil.com", "javascript\x01:alert(1)",
-     "http\x01:evil.com", "data\x01:text/html,x", "see www\x7f.evil.com", "https\x1f://evil.com",
-     "www\x0b.evil.com", "https\x85://evil.com", "www\x1c.evil.com", "https\x0c://evil.com",
-     "www\x0c.evil.com", "see\x0c/\x01/evil.com", "a\x0cjava\x01script:alert(1)", "see\x0cht\x01tp:evil.com"],
-)  # fmt: skip
-def test_a_control_character_inside_a_link_hides_nothing(text: str) -> None:
-    assert not links_allowed(text, ["github.com"])
 
 
 @pytest.mark.parametrize(
@@ -385,4 +379,7 @@ def test_a_control_character_with_no_link_fragment_passes(text: str) -> None:
 
 def test_a_control_character_beside_an_allowed_link_is_refused() -> None:
     assert not links_allowed("see\x01https://github.com/andre", ["github.com"])
+
+
+def test_a_tab_and_a_line_break_beside_an_allowed_link_pass() -> None:
     assert links_allowed("a tab\tand a line\nbreak, https://github.com/andre", ["github.com"])

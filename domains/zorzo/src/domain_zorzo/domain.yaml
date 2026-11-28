@@ -18,5 +18,5 @@ contact:
     url: https://github.com/andrezorzo
   - label: Email
     url: mailto:andre_zorzo@yahoo.com
-# The hosts an answer's claim may link to (a subdomain counts); a claim with any other link is removed.
+# The hosts an answer's claim may link to (a subdomain counts); a claim with any other link is sent `unsupported`.
 link_hosts: [zorzo.dev.br, github.com, linkedin.com]

@@ -5,7 +5,21 @@ import json
 
 import pytest
 from rag_core.ports import SearchHit
-from rag_core.services.verification import CitedClaim, draft_text, judge_input, read_answer
+from rag_core.services.verification import (
+    AnswerClaim,
+    AnswerContract,
+    CheckedClaim,
+    CitedClaim,
+    JudgeVerdict,
+    Verdict,
+    Verdicts,
+    apply_verdicts,
+    cite,
+    draft_text,
+    enforce_links,
+    judge_input,
+    read_answer,
+)
 
 ANSWER = json.dumps({
     "answer_lang": "en", "claims": [{"text": "He wrote ```py``` blocks.", "sources": [1]}], "gap": None,
@@ -88,3 +102,52 @@ def test_with_two_answer_objects_the_last_one_counts() -> None:
     drafts = [draft_text(text[:n]) for n in range(answer_start + 1, len(text) + 1)]
     assert drafts[-1] == TEXT and any(0 < len(d) < len(TEXT) for d in drafts)  # it streams as it grows
     assert all(TEXT.startswith(d) for d in drafts)
+
+
+LINK_HOSTS = ("github.com",)
+LINK = "https://github.com/andre"
+PASSAGE = SearchHit(1, "FAQ", "His code is on GitHub.", 1.0)
+
+
+def _publish(claim: str, verdict: Verdict, kept: str | None, gap: str | None) -> list[CheckedClaim]:
+    """One claim citing passage 1 through `cite`, the judge's vote, `apply_verdicts` and `enforce_links`."""
+    answer = AnswerContract(
+        answer_lang="en", claims=[AnswerClaim(text=claim, sources=[1])], gap=gap, abstained=False
+    )
+    cited = cite(answer, [PASSAGE], LINK_HOSTS)
+    votes = Verdicts(verdicts=[JudgeVerdict(i=0, verdict=verdict, supported_text=kept)])
+    return enforce_links(apply_verdicts(cited, votes, gap), cited, LINK_HOSTS)
+
+
+@pytest.mark.parametrize(
+    ("claim", "verdict", "kept", "gap", "published"),
+    [
+        # a drafted claim with one loses its citation in `cite`, so the judge's `supported` never counts
+        (f"see\x01{LINK}", "supported", None, None, [CheckedClaim(f"see\x01{LINK}", (), "unsupported")]),
+        # the judge's kept text with one goes back to the claim as drafted, `unsupported`
+        (f"He shares {LINK} and more.", "partial", f"He shares\x01{LINK}", None,
+         [CheckedClaim(f"He shares {LINK} and more.", (1,), "unsupported")]),
+        # an `unsupported` claim with one stays text, struck through
+        (f"see\x01{LINK}", "unsupported", None, None, [CheckedClaim(f"see\x01{LINK}", (), "unsupported")]),
+        # a gap with one is dropped
+        ("His code is on GitHub.", "supported", None, f"Not covered:\x01{LINK}",
+         [CheckedClaim("His code is on GitHub.", (1,), "supported")]),
+    ],
+)  # fmt: skip
+def test_a_control_character_beside_a_link_never_publishes_the_link(
+    claim: str, verdict: Verdict, kept: str | None, gap: str | None, published: list[CheckedClaim]
+) -> None:
+    assert _publish(claim, verdict, kept, gap) == published
+
+
+def test_without_the_control_character_the_same_links_publish() -> None:
+    # The cases above fail because of the control character, not the link: the same texts with a space pass.
+    assert _publish(f"see {LINK}", "supported", None, None) == [
+        CheckedClaim(f"see {LINK}", (1,), "supported")
+    ]
+    assert _publish(f"He shares {LINK} and more.", "partial", f"He shares {LINK}", None) == [
+        CheckedClaim(f"He shares {LINK}", (1,), "partial")
+    ]
+    assert _publish("His code is on GitHub.", "supported", None, f"Not covered: {LINK}")[-1] == CheckedClaim(
+        f"Not covered: {LINK}", (), "gap"
+    )

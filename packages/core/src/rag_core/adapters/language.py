@@ -11,7 +11,7 @@ from fast_langdetect.infer import LangDetectConfig, LangDetector
 # first call. `max_input_length=None` keeps the library from logging a line on each long question.
 MODEL: Literal["lite"] = "lite"
 CODE = re.compile(r"^[a-z]{2,3}$")
-# `warm` reads this once, so a broken model stops the API at startup.
+# `warm` reads this once at startup; a broken model only logs, and each cache lookup is then a miss.
 WARM_TEXT = "Which languages does the site answer in?"
 
 
