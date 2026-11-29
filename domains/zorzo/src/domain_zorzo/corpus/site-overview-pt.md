@@ -13,7 +13,8 @@ reviewed_by_owner: false
 O zorzo.dev.br é o site profissional do André. O visitante faz perguntas sobre o trabalho dele e um agente
 de IA responde a partir de um corpus de documentos que o próprio André revisou, citando uma fonte para cada
 afirmação. Os riscos conhecidos de uma IA numa página pública (alucinação, prompt injection, abuso e custo)
-não ficam escondidos: são contidos por defesas que o site mede. Todo o código é público no GitHub, sob
+não ficam escondidos: são contidos por defesas que o site mede. André constrói o site sozinho, e o código é
+escrito num fluxo de trabalho assistido por IA, com a regra de que ele saiba explicar cada parte. Todo o código é público no GitHub, sob
 licença MIT, em dois repositórios: o zorzo-api (o backend e os documentos de projeto) e o zorzo-site (o
 front estático).
 

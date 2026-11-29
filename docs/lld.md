@@ -368,7 +368,7 @@ domain pieces, not ports (section 6.5).
   slot or none, an intent without a description or an intent kind the domain doesn't declare stops the
   API; an example question in a language the domain doesn't declare stops the ingest and the API.
   `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`; zorzo: LinkedIn,
-  GitHub, email as `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent
+  GitHub, email as `mailto:`, Instagram), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent
   with `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version.
@@ -784,7 +784,7 @@ untrusted data, like retrieved chunks.
 | `get_document` | planned | `doc_key` from an enum of indexed documents → metadata and summary |
 | `list_projects` | planned | Public projects with links and status, from corpus metadata |
 | `github_activity` | planned | `repo` from the allowlist → the last `GITHUB_COMMITS_MAX` commits (title and date), open issues count, last release, from the public REST API; never reads repository content; cached `GITHUB_CACHE_TTL`; cited as a source with `fetched_at`; when GitHub is unavailable the answer says so and falls back to the corpus |
-| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (zorzo: LinkedIn, GitHub, email as `mailto:`); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
+| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (zorzo: LinkedIn, GitHub, email as `mailto:`, Instagram); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
 A code-search tool over the site's own repository (`search_site_code`) is not built: a curated `docs/code-map.md` (one section per module: what it
@@ -1091,7 +1091,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `done {notice: other_language}` | One line above the answer saying the site answers in English and Portuguese |
   | `done` with `suggestion` | The suggested example question, which asks it when clicked, like an example question on the first screen |
   | `done {outcome: answered}` with no `claim` | The `contact` intent's reply: one line inviting the visitor to reach André, then the options of `done.contact` |
-  | `done` after an answer, abstention, decline or search-only reply | The contact options of `done.contact`, in their order (LinkedIn, GitHub, email); with the field missing or empty, the link to the page's contact section |
+  | `done` after an answer, abstention, decline or search-only reply | The contact options of `done.contact`, in their order (LinkedIn, GitHub, email, Instagram); with the field missing or empty, the link to the page's contact section |
   | `error` | Generic message with the trace link |
 
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a

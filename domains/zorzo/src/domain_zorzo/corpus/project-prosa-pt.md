@@ -47,4 +47,5 @@ uma suíte pytest que não depende de serviços externos.
 
 ## Status
 
-O repositório foi criado em maio de 2026 e é público no GitHub.
+O prosa é um projeto em estágio inicial. O repositório foi criado em maio de 2026 e é público no GitHub, sem
+licença definida. O trabalho nele não está em andamento, e André pode retomá-lo algum dia.

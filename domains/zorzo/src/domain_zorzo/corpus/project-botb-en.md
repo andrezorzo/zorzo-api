@@ -31,8 +31,6 @@ in English, Portuguese and Spanish. Its source code is closed; a public GitHub o
 - **AI vs AI:** configure both robots, watch the battle and export the clip.
 - **Human vs AI:** the player drives Robot A with WASD or the arrow keys.
 - **VS Friend:** share a room link; each player builds a robot and the battle runs live.
-- **Live arena:** a host opens an arena and shares its code or link, the audience joins from their own
-  devices, and battles run one after another against a champion with a live scoreboard.
 
 ## Technology, in short
 
@@ -45,7 +43,9 @@ screen sizes, from a small phone to Full HD.
 
 ## Status
 
-The game is live at botb.run. It is a weekend project, "built on weekends, shipped when it feels right",
+André is the sole author of the game, which fulfills a long-held wish of his as a developer: to build a
+game. He shared its first previews in May 2026. The game is live at botb.run.
+It is a weekend project, "built on weekends, shipped when it feels right",
 in the words of its public page. Features listed there as planned: public arenas where anyone can
 challenge a published robot, a global leaderboard, robot unlocks from ranked wins, programmable robots
 whose behavior is written in JavaScript, and, in the long term, ranked online multiplayer.

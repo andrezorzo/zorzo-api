@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-11-27 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-11-28 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -431,8 +431,9 @@ the corpus and the brain data can be rebuilt from git.
 - **The answer follows the question's language:** English or Portuguese, detected at `route`. A question in
   one language can use sources written in the other, so the embedding model must be multilingual (choice
   between candidates in the LLD, decided by recall).
-- **Corpus:** documents keep their original language, with a language tag. The résumé is English only
-  (from the PDF); a question about it in Portuguese is answered in Portuguese from the English source.
+- **Corpus:** every document exists in both languages, as two files with a language tag each (the résumé
+  too: its Portuguese version is translated from the English PDF). A question can still be answered from
+  a source in the other language.
 - **Evals:** every gated metric is reported separately for PT and EN, since multilingual quality is the main
   unknown of the reranker and the free models.
 - **Front and dashboards:** interface text in both languages; how the language is chosen is in the LLD.

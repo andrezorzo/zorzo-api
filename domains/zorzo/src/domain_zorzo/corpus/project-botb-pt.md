@@ -33,8 +33,6 @@ inglês, português e espanhol. O código-fonte é fechado; uma organização p�
 - **Humano contra IA:** o jogador controla o Robô A com WASD ou as setas.
 - **VS Friend:** compartilhe o link de uma sala; cada jogador monta o seu robô e a batalha acontece ao
   vivo.
-- **Arena ao Vivo:** um anfitrião abre uma arena e compartilha o código ou o link, o público entra pelos
-  próprios aparelhos e as batalhas acontecem uma depois da outra contra um campeão, com placar ao vivo.
 
 ## Tecnologia, em resumo
 
@@ -47,7 +45,9 @@ tamanhos de tela, de um celular pequeno ao Full HD.
 
 ## Status
 
-O jogo está no ar em botb.run. É um projeto de fim de semana, "built on weekends, shipped when it feels
+André é o único autor do jogo, que realiza um desejo antigo dele como desenvolvedor: construir um jogo. Ele
+mostrou as primeiras prévias em maio de 2026. O jogo está no ar em botb.run.
+É um projeto de fim de semana, "built on weekends, shipped when it feels
 right" (feito nos fins de semana, lançado quando parece pronto), nas palavras da página pública. Recursos
 listados lá como planejados: arenas públicas em que qualquer pessoa desafia um robô publicado, ranking
 global, robôs desbloqueados por vitórias ranqueadas, robôs programáveis com comportamento escrito em

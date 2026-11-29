@@ -38,6 +38,7 @@ def test_the_domain_declares_its_contact_options_and_link_hosts() -> None:
         ("LinkedIn", "https://www.linkedin.com/in/andrezorzo"),
         ("GitHub", "https://github.com/andrezorzo"),
         ("Email", "mailto:andre_zorzo@yahoo.com"),
+        ("Instagram", "https://www.instagram.com/zorzo.dev.br/"),
     ]
     assert ZORZO.link_hosts == ("zorzo.dev.br", "github.com", "linkedin.com")
     assert load_intents("zorzo", ZORZO_KINDS)["contact"].action == "contact"

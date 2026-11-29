@@ -336,7 +336,7 @@ def test_the_contact_intent_sends_the_contact_options(client: TestClient, fake: 
     assert done(stream)["outcome"] == "answered"
     expected = yaml.safe_load(DOMAIN_YAML.read_text())["contact"]
     assert done(stream)["contact"] == expected
-    assert [o["label"] for o in expected] == ["LinkedIn", "GitHub", "Email"]
+    assert [o["label"] for o in expected] == ["LinkedIn", "GitHub", "Email", "Instagram"]
 
 
 # -- AC6: the gate's refusals --------------------------------------------------------------------------------

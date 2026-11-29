@@ -13,7 +13,8 @@ reviewed_by_owner: false
 zorzo.dev.br is André's professional site. Visitors ask questions about his work, and an AI agent answers
 from a curated corpus of documents he reviewed himself, citing a source for every claim. The known risks of
 an AI on a public page (hallucination, prompt injection, abuse and cost) are not hidden: they are contained
-with defenses that the site measures. All the code is public on GitHub under the MIT license, in two
+with defenses that the site measures. André builds the site alone, and its code is written in an
+AI-assisted workflow, with the rule that he can explain every part of it. All the code is public on GitHub under the MIT license, in two
 repositories: zorzo-api (the backend and the design documents) and zorzo-site (the static front).
 
 ## Three parts

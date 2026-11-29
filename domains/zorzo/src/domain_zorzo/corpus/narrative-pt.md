@@ -12,71 +12,93 @@ reviewed_by_owner: false
 
 André de Castro Zorzo é engenheiro backend sênior e mora em Passo Fundo (RS). Ele resume o próprio
 trabalho como construir sistemas que não podem cair: pipelines em tempo real, APIs serverless na AWS e a
-integração que deixa agentes de IA usarem essas APIs. São mais de 20 anos de carreira, do primeiro emprego
-em 2002 até hoje, e desde 2006 ele trabalha remotamente com times dos Estados Unidos.
+integração que deixa agentes de IA usarem essas APIs. A carreira vai do primeiro emprego, em 2002, até
+hoje, e desde 2006 ele trabalha remotamente, a maior parte para empresas dos Estados Unidos. Cerca de dez
+desses anos foram construindo sistemas backend em Python.
 
 ## Começo em Porto Alegre (2002 a 2006)
 
-O primeiro emprego, em 2002, foi no Governo do Estado do Rio Grande do Sul, em Porto Alegre. Lá ele
-desenvolveu em PHP o portal da intranet do estado e cuidou dos servidores Linux em que o portal rodava
-(SuSE, com Samba, Apache e proxy), além de dar suporte de TI em Windows e Office.
+O primeiro emprego, em 2002, foi no Governo do Estado do Rio Grande do Sul, em Porto Alegre, onde ele
+desenvolveu em PHP o portal da intranet do estado e administrou os servidores Linux dele.
 
-De 2003 a 2006 trabalhou na InStrodi, na Grande Porto Alegre, com sistemas open source e proprietários em
-Java e PHP. Co-desenvolveu o Cyclos, plataforma open source em Java para sistemas locais de troca e moedas
-comunitárias, liderou o desenvolvimento completo do sistema Punch Card da InStrodi em PHP/MySQL e manteve o
-QCMS, um CMS usado em vários sites de clientes.
+De 2003 a 2006 trabalhou na InStrodi, na Grande Porto Alegre, com sistemas open source e proprietários.
+Co-desenvolveu o Cyclos, plataforma open source em Java para sistemas de moeda comunitária, liderou o
+desenvolvimento de um sistema de ponto (punch card) em PHP e MySQL e manteve um CMS usado em sites de
+clientes.
 
 ## Dezoito anos na Alert Logic (2006 a 2024)
 
-Em abril de 2006 entrou na Alert Logic, provedora de Managed Detection and Response (MDR) cujo Security
-Operations Center (SOC), 24 horas por dia, protege mais de 4.000 organizações. Foi também o começo do
-trabalho remoto com times americanos. Ficou 18 anos, e o trabalho foi mudando junto com a tecnologia:
+Em abril de 2006 entrou na Alert Logic a convite de um amigo, como desenvolvedor contratado remoto. A Alert
+Logic é um dos maiores provedores de Managed Detection and Response (MDR), e o Security Operations Center
+(SOC) dela, 24 horas por dia, protegia mais de 4.000 organizações. Um dos motivos para ele querer trabalhar
+remoto para uma empresa americana era a chance de um dia se mudar para o exterior; essa mudança nunca
+aconteceu, e ele seguiu trabalhando remotamente do Brasil.
 
-- **Full-stack, de 2006 a cerca de 2012:** construiu e manteve em PHP o console dos clientes dos produtos
-  Threat Manager e Log Manager, onde eles revisavam eventos de segurança, incidentes, logs e relatórios de
-  compliance, e trouxe para a plataforma os dados de varredura da Critical Watch, empresa que a Alert Logic
-  adquiriu.
-- **Ferramentas do SOC, de cerca de 2012 a 2016:** passou para as aplicações web internas que os analistas
-  do SOC usavam para monitorar e investigar incidentes de toda a base de clientes, em PHP e AngularJS.
-- **Backend e nuvem, de cerca de 2016 a 2024:** reconstruiu em Python a plataforma de ferramentas do SOC,
-  numa arquitetura distribuída e cloud-native na AWS.
+Foi contratado como desenvolvedor o tempo todo, sem outro cargo oficial. Trabalhou em vários times, o maior
+com cerca de 8 a 10 desenvolvedores. Não liderou times; foi mentor de alguns desenvolvedores quando eles
+entraram na empresa. Nesses 18 anos passou de desenvolvedor full-stack em PHP a engenheiro backend Python, e
+o trabalho foi mudando junto com a tecnologia:
 
-Alguns destaques dessa última fase: o HUD era um painel de
-incidentes em tempo real projetado na sala de operações do SOC, agregando dezenas de incidentes por minuto
-de todos os clientes, com o Redis como armazenamento principal, alimentado por polling e por um endpoint de
-push, para nenhum analista agir sobre uma visão desatualizada. Ele trabalhou numa arquitetura
-multi-datacenter para compliance no Reino Unido, com failover entre datacenters, e na migração de EC2 para
-ECS. Também assumiu um pipeline ETL inacabado, entregou sozinho e o manteve por anos; ele alimentava o
-Elasticsearch e o Kibana para os analistas enxergarem um mesmo ataque atingindo vários clientes ao mesmo
-tempo.
+- **Console do cliente, de 2006 a 2015:** construiu e manteve em PHP o console dos produtos Threat Manager
+  e Log Manager, em que os clientes revisavam eventos de segurança, incidentes, logs e relatórios de
+  compliance. Depois que a Alert Logic adquiriu a Critical Watch, em 2015, fez parte do time que trouxe os
+  dados de varredura de vulnerabilidades dela para a plataforma.
+- **Ferramentas do SOC, de cerca de 2012 a 2016:** construiu aplicações web internas em PHP e AngularJS que
+  os analistas do SOC usavam para monitorar e investigar incidentes de toda a base de clientes.
+- **Backend do SOC e nuvem, de 2016 a 2024:** depois da aquisição da Click Security, em 2016, ajudou a
+  definir a migração das ferramentas do SOC de PHP para Python e reconstruiu essas ferramentas em Python,
+  dando aos analistas uma visão única dos incidentes de todos os produtos e clientes.
 
-Nesses 18 anos ele passou de desenvolvedor full-stack em PHP a engenheiro backend Python, trabalhando em
-infraestrutura interna crítica.
+O HUD é o trabalho mais dele nessa última fase. Ele o criou do zero, sozinho: um painel de incidentes em
+tempo real projetado na sala de operações do SOC, que agregava dezenas de incidentes por minuto, com o
+Redis como armazenamento principal para dezenas de analistas consultarem dados ao vivo ao mesmo tempo sem
+sobrecarregar os bancos de dados nem aumentar os custos na AWS. Depois migrou o HUD de EC2 para ECS. Também
+construiu o suporte a um datacenter separado no Reino Unido, exigido por compliance, para os analistas
+manterem visibilidade total mesmo se o datacenter dos EUA caísse, e assumiu um pipeline ETL de correlação
+de ameaças cujo desenvolvedor original tinha saído da empresa: refez partes importantes, entregou sozinho e
+o manteve por anos. Ele alimentava o Elasticsearch para os analistas enxergarem uma mesma ameaça atingindo
+vários clientes ao mesmo tempo.
 
 ## Ferramentas de conhecimento zero na Aleo (2024 a 2025)
 
-De abril de 2024 a março de 2025 teve um contrato com a Aleo, construindo ferramentas para a Aleo Network,
-um protocolo Layer 1 de criptografia de conhecimento zero. Desenvolveu em Python um pipeline que coletava
-por polling e armazenava dados on-chain, uma API REST e uma interface web com dados da rede e dos blocos, e
-ferramentas internas de monitoramento da rede, num time pequeno, totalmente remoto e open source.
+De abril de 2024 a março de 2025 teve um contrato remoto com a Aleo Network Foundation, construindo
+ferramentas para a Aleo Network, um protocolo Layer 1 de criptografia de conhecimento zero. O time tinha
+quatro pessoas e ele era o único desenvolvedor; os outros eram de DevOps e um gerente. Construiu em Python
+um pipeline que coletava dados on-chain por polling e os armazenava no PostgreSQL, a API REST do explorador
+da blockchain com FastAPI e PostgreSQL, uma interface web em React feita com assistência de IA (Cursor) e
+ferramentas internas de monitoramento da rede.
 
-## Um backend SaaS do zero na Titan Shark (2025 até hoje)
+## Um backend SaaS na Titan Shark (2024 a 2026)
 
-Desde abril de 2025 é Senior Software Engineer na Titan Shark Technology Group, num produto SaaS em estágio
-inicial: um construtor de sites e CMS em que qualquer pessoa publica um site sem programar. Num time
-pequeno, toma boa parte das decisões técnicas, da infraestrutura à API. Projetou do zero o backend na AWS
-(Lambda, API Gateway, S3), construiu a API REST serverless do CMS e acrescentou uma integração MCP (Model
-Context Protocol) para assistentes de IA criarem e editarem o conteúdo dos sites pela API. Também contribuiu
-com o frontend em React, incluindo um editor WYSIWYG customizado, e construiu ferramentas internas.
+De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group, num
+contrato remoto: algumas horas por semana até março de 2025 e tempo integral a partir de abril de 2025. O
+produto é um construtor de sites e CMS SaaS em estágio inicial, em que qualquer pessoa publica um site sem
+programar. Num time de três desenvolvedores, trabalhando em 8 repositórios de produção, construiu a base do
+backend: uma API serverless e multi-tenant em Python no AWS Lambda, com autenticação Cognito e controle de
+acesso por usuário. Automatizou o onboarding dos clientes, de modo que, depois de um pagamento no Stripe, a
+plataforma provisiona sozinha hospedagem, CDN, DNS e TLS, e colocou em produção um servidor MCP que permite
+a agentes de IA editar e publicar sites, com acesso em níveis que separa a edição dos deploys em produção.
+Também liderou os code reviews do time e foi mentor de engenheiros juniores. Trabalhando com o Claude Code,
+muitas vezes em várias sessões em paralelo com git worktrees, a produção dele cresceu várias vezes sem
+perder qualidade.
 
-## IA aplicada e estudos
+## Por que IA, e o que ele estuda
 
-O site o apresenta como engenheiro backend sênior em IA aplicada: ligar agentes de IA a backends reais,
-como na integração MCP da Titan Shark. Ele também estuda a área: começou o curso de Tecnólogo em Inteligência Artificial e Machine Learning
-na UNIASSELVI (maio de 2026 a 2028) e uma pós-graduação em Engenharia de Software com IA na Full Cycle
-(agosto de 2026 a agosto de 2027).
+O interesse dele por IA cresceu depois que conheceu as redes neurais. Ele vê as empresas adotando IA nos
+seus sistemas e automatizando tarefas com ela, e o objetivo dele é seguir estudando para se tornar um
+arquiteto de IA. O site o apresenta como engenheiro backend sênior em IA aplicada: ligar agentes de IA a
+backends reais, como no servidor MCP da Titan Shark.
 
-Os projetos pessoais seguem a mesma linha. O prosa é uma busca semântica em PDFs técnicos, pública no GitHub, que
-responde com a seção e a página exatas. Este site, zorzo.dev.br, é ele mesmo um agente de IA com RAG que
-responde perguntas sobre o trabalho dele a partir de fontes revisadas, com o código público no GitHub. O
-Battle of the Bits (botb.run) é um jogo de combate de robôs no navegador.
+Ele cursa Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de
+2028) e uma pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle (de agosto de 2026
+a agosto de 2027); os dois cursos estão em andamento.
+
+## Projetos pessoais
+
+Os projetos pessoais seguem a mesma linha. O prosa é uma busca semântica em PDFs técnicos, em estágio
+inicial e pública no GitHub, que responde com a seção e a página exatas. Este site, zorzo.dev.br, é ele
+mesmo um agente de IA com RAG que responde perguntas sobre o trabalho dele a partir de fontes revisadas, com
+o código público no GitHub. O Battle of the Bits (botb.run) é um jogo de combate de robôs no navegador que
+ele constrói sozinho, realizando um desejo antigo de fazer um jogo. Ele também construiu, com
+desenvolvimento assistido por IA, um sistema de orçamentos usado todos os dias pelo ateliê de macramê da
+esposa dele.

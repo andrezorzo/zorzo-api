@@ -10,123 +10,154 @@ reviewed_by_owner: false
 ---
 # Currículo — André de Castro Zorzo
 
-Engenheiro backend sênior | Python, AWS, sistemas distribuídos e integração com IA. Mora em Passo Fundo,
-Rio Grande do Sul.
+Engenheiro backend sênior | Python, AWS e integração com IA. Mora em Passo Fundo, Rio Grande do Sul.
 
 ## Resumo
 
-André é engenheiro backend sênior, com mais de 20 anos de experiência construindo plataformas backend,
-sistemas distribuídos e aplicações em nuvem, a maior parte para empresas dos Estados Unidos. Trabalha
-remotamente com times americanos desde 2006.
+André é engenheiro backend sênior, com mais de 20 anos de experiência, a maior parte trabalhando
+remotamente para empresas dos Estados Unidos, e cerca de dez anos construindo sistemas backend em Python.
+Passou 18 anos na Alert Logic, um dos maiores provedores de Managed Detection and Response (MDR), construindo
+os sistemas por trás de um Security Operations Center (SOC) 24/7 que protegia mais de 4.000 organizações.
+Mais recentemente construiu a base do backend de uma plataforma SaaS multi-tenant na AWS serverless,
+incluindo um servidor MCP em produção que permite a assistentes de IA editar os sites dos clientes.
+Trabalhando com o Claude Code em escala, a produção dele cresceu várias vezes sem perder qualidade. Cursa
+uma graduação em IA e Machine Learning e uma pós-graduação (especialização) em Engenharia de Software com IA.
 
-- **Backend:** Python, APIs REST, PHP, MySQL e serviços backend para aplicações complexas.
-- **Nuvem e sistemas distribuídos:** AWS Lambda, API Gateway, DynamoDB, Kinesis, SQS, ElastiCache, S3 e
-  arquiteturas orientadas a eventos.
-- **Sistemas de grande escala:** 18 anos na Alert Logic, construindo plataformas de segurança e sistemas
-  usados por times de SOC 24/7 que atendem mais de 4.000 organizações: processamento de incidentes em tempo
-  real, pipelines de dados, arquiteturas multi-datacenter e análises com Elasticsearch.
-- **SaaS:** projetou e construiu a arquitetura backend de uma plataforma SaaS, incluindo APIs serverless e
-  a infraestrutura de um CMS.
-- **Integração com IA:** implementou integrações MCP em produção para fluxos de trabalho assistidos por IA.
-  Cursa uma graduação em Inteligência Artificial e Machine Learning e uma pós-graduação em Engenharia de
-  Software com IA.
+## Competências
 
-Principais competências: Python, APIs REST, Amazon Web Services (AWS).
+- **Linguagens e frameworks:** Python, FastAPI, Tornado, TypeScript, JavaScript, React, Astro, PHP.
+- **AWS:** Lambda (imagens de contêiner, layers, Lambda@Edge), API Gateway, DynamoDB, S3, CloudFront,
+  Route 53, Certificate Manager, Cognito, SES, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache,
+  CloudWatch, IAM, Secrets Manager.
+- **Infraestrutura e CI/CD:** CloudFormation, SAM, AWS CDK, CodeBuild, ECR, Docker, GitHub Actions.
+- **Dados:** PostgreSQL, MySQL, DynamoDB, Redis, Elasticsearch, Kibana, pipelines ETL.
+- **Testes:** pytest, Vitest, React Testing Library, Playwright.
+- **IA:** Model Context Protocol (MCP), integrações com LLMs, Claude Code, Cursor, desenvolvimento agêntico
+  em paralelo.
+- **Integrações e segurança:** cobrança e webhooks do Stripe, PostHog, Cognito com login social, OAuth2,
+  controle de acesso multi-tenant, proteção contra SSRF.
+- **Idiomas:** português (nativo), inglês (C1).
 
 ## Experiência: Titan Shark Technology Group Inc
 
-Senior Software Engineer, de abril de 2025 até hoje.
+Senior Software Engineer, contrato remoto, de março de 2024 a novembro de 2026 (algumas horas por semana até
+março de 2025, em tempo integral desde abril de 2025).
 
-Engenheiro backend de um produto SaaS em estágio inicial: um construtor de sites e CMS em que o usuário cria
-e publica sites sem programar. Num time pequeno, toma boa parte das decisões técnicas, da infraestrutura à
-API.
+Engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, em que o usuário cria e publica
+sites sem programar, num time de três desenvolvedores. Trabalhou em 8 repositórios de produção, num pipeline
+que publicava em produção várias vezes por sprint.
 
-- Projetou e implementou do zero a arquitetura backend na AWS (Lambda, API Gateway, S3 e serviços de
-  apoio).
-- Construiu a API REST do CMS, rodando em AWS Lambda (serverless).
-- Implementou a integração MCP (Model Context Protocol) da API do CMS, que permite fluxos assistidos por IA.
-- Contribuiu com o frontend em React, incluindo a customização de um editor WYSIWYG.
-- Construiu ferramentas internas para apoiar a operação do time.
-- Usou o Claude Code intensamente no desenvolvimento de backend e de infraestrutura, acelerando as entregas
-  de um time pequeno.
+- **Base da plataforma:** construiu a base do backend da plataforma, uma API serverless e multi-tenant em
+  Python no AWS Lambda, com autenticação Cognito e controle de acesso por usuário.
+- **Onboarding self-service:** automatizou um processo de configuração manual, feito cliente a cliente.
+  Depois de um pagamento no Stripe, a plataforma provisiona sozinha hospedagem, CDN, DNS e TLS, e o cliente
+  só precisa apontar o próprio domínio para ela.
+- **Acesso de agentes de IA (MCP):** colocou em produção um servidor MCP que permite a agentes de IA editar
+  e publicar sites, com acesso em níveis que separa a edição dos deploys em produção.
+- **Uploads de agentes:** corrigiu uploads de agentes de IA que falhavam ou chegavam corrompidos, trocando a
+  transferência em base64 por URLs pré-assinadas do S3, de escopo restrito e vida curta.
+- **Produtividade assistida por IA:** usou o Claude Code intensamente; depois que o time o adotou, a
+  produção dele cresceu várias vezes sem perder qualidade, sem aumento de mudanças revertidas.
+- **Desenvolvimento agêntico em paralelo:** roda várias sessões do Claude Code em paralelo com git
+  worktrees, dividindo o trabalho entre implementação e revisão.
+- **Code review e mentoria:** liderou os code reviews do time e foi mentor de engenheiros juniores.
 
-## Experiência: Aleo
+Principais tecnologias: Python, AWS serverless, CloudFormation, SAM, CDK, CodeBuild, Docker, GitHub Actions,
+DynamoDB, Cognito, Stripe, PostHog, MCP, Claude Code, pytest, Playwright, React, Astro.
 
-Software Developer, de abril de 2024 a março de 2025 (1 ano).
+## Experiência: Aleo Network Foundation
 
-Contrato para construir ferramentas da Aleo Network, um protocolo Layer 1 de criptografia de conhecimento
-zero (zero-knowledge).
+Software Developer, contrato remoto, de abril de 2024 a março de 2025.
 
-- Desenvolveu em Python um pipeline de ingestão por polling, que coletava e armazenava dados on-chain em
-  intervalos regulares.
-- Construiu uma API REST e uma interface web que expunham dados da rede e dos blocos para usuários internos
-  e externos.
-- Desenvolveu ferramentas internas de monitoramento da rede, usadas pelo time principal.
-- Entregou como parte de um time pequeno, totalmente remoto, num ambiente open source.
+Construiu ferramentas para a Aleo Network, um protocolo Layer 1 de criptografia de conhecimento zero
+(zero-knowledge), num time pequeno, totalmente remoto, num ambiente open source: um time de quatro pessoas
+em que André era o único desenvolvedor (os outros eram de DevOps e um gerente).
+
+- **Ingestão de dados:** desenvolveu em Python um pipeline por polling que coletava dados on-chain em
+  intervalos regulares e os armazenava no PostgreSQL.
+- **Explorador da blockchain:** construiu a API REST do explorador com FastAPI e PostgreSQL, além de uma
+  interface web em React feita com assistência de IA (Cursor), expondo dados da rede e dos blocos para
+  usuários internos e externos.
+- **Monitoramento:** desenvolveu ferramentas internas de monitoramento da rede, usadas pelo time principal.
+
+Principais tecnologias: Python, FastAPI, PostgreSQL, APIs REST, React, Cursor.
 
 ## Experiência: Alert Logic
 
-Software Developer, de abril de 2006 a abril de 2024 (18 anos e 1 mês).
+Software Developer, contrato remoto, de abril de 2006 a abril de 2024 (18 anos).
 
-Foram 18 anos em um dos maiores provedores de Managed Detection and Response (MDR) do mundo, que protege
-mais de 4.000 organizações com um SOC 24/7. Ali André passou de desenvolvedor full-stack a engenheiro
-backend Python, construindo produtos para os clientes e infraestrutura interna crítica do SOC.
+Foram 18 anos em um dos maiores provedores de Managed Detection and Response (MDR), passando de
+desenvolvedor full-stack em PHP a engenheiro backend Python, construindo produtos para os clientes e os
+sistemas internos críticos do SOC 24/7. Foi contratado como desenvolvedor, sem outro cargo oficial.
+Trabalhou em vários times, o maior com cerca de 8 a 10 desenvolvedores; não liderou times e foi mentor de
+alguns desenvolvedores quando eles entraram na Alert Logic.
 
-### Console do cliente, fase full-stack (PHP, de 2006 a cerca de 2012)
+### Console do cliente (PHP, de 2006 a 2015)
 
-- Construiu e manteve o console web dos produtos Threat Manager e Log Manager, a principal interface em que
+- **Console do cliente:** construiu e manteve o console dos produtos Threat Manager e Log Manager, em que
   os clientes revisavam eventos de segurança, incidentes, logs e relatórios de compliance.
-- Integrou os dados de varredura da Critical Watch (adquirida pela Alert Logic) à plataforma da Alert Logic
-  e ampliou o console para os clientes configurarem e revisarem resultados de varreduras PCI e de
-  vulnerabilidades.
+- **Integração da Critical Watch:** fez parte do time que integrou a Critical Watch depois da aquisição, em
+  2015, trazendo os dados de varredura de vulnerabilidades dela para a plataforma e ampliando o console para
+  os clientes configurarem e revisarem varreduras PCI e de vulnerabilidades.
 
-### Ferramentas internas do SOC (PHP, AngularJS, de cerca de 2012 a cerca de 2016)
+### Ferramentas do SOC (PHP, AngularJS, de cerca de 2012 a 2016)
 
-- Construiu e manteve aplicações web internas para o time do Security Operations Center (SOC), apoiando os
-  analistas no monitoramento e na investigação de incidentes de segurança de toda a base de clientes.
+- **Ferramentas dos analistas:** construiu e manteve aplicações web internas que apoiavam os analistas do
+  SOC no monitoramento e na investigação de incidentes de toda a base de clientes.
 
-### Backend do SOC e infraestrutura em nuvem (Python, AWS, de cerca de 2016 a 2024)
+### Backend do SOC e nuvem (Python, AWS, de 2016 a 2024)
 
-- Reconstruiu em Python a plataforma de ferramentas do SOC, trocando a stack legada por uma arquitetura
-  distribuída e cloud-native.
-- Projetou e construiu o HUD, um painel de incidentes em tempo real projetado na sala de operações do SOC,
-  que agregava dezenas de incidentes por minuto de todos os clientes.
-- Usou o Redis como armazenamento principal, com um backend de dois canais (um loop de polling e um
-  endpoint de push), mantendo o cache estritamente consistente em todas as ações dos analistas.
-- Trabalhou numa arquitetura multi-datacenter para compliance no Reino Unido, com visibilidade total e
-  failover entre datacenters, e migrou a infraestrutura de EC2 para ECS.
-- Assumiu um pipeline ETL que estava pela metade, terminou e entregou sozinho e depois o manteve por muito
-  tempo. O ETL alimentava uma stack Elasticsearch/Kibana que permitia aos analistas do SOC correlacionar
-  incidentes de vários clientes ao mesmo tempo, algo crítico para enxergar ameaças que atingem vários
-  clientes de uma vez.
+- **Integração da Click Security:** depois da aquisição da Click Security, em 2016, ajudou a definir a
+  migração das ferramentas do SOC de PHP para Python, integradas à plataforma que a Click Security estava
+  construindo.
+- **Ferramentas do SOC em Python:** reconstruiu em Python as ferramentas do SOC, dando aos analistas uma
+  visão única dos incidentes de todos os produtos e clientes.
+- **HUD de incidentes em tempo real:** criou o HUD do zero, sozinho, como único desenvolvedor: o painel de
+  incidentes em tempo real projetado na sala de operações do SOC, que agregava dezenas de incidentes por
+  minuto. Usou o Redis como armazenamento principal para dezenas de analistas consultarem dados ao vivo ao
+  mesmo tempo sem sobrecarregar os bancos de dados nem aumentar os custos na AWS, e depois migrou o HUD de
+  EC2 para ECS.
+- **Multi-datacenter e compliance:** construiu o suporte a um datacenter separado no Reino Unido, exigido
+  por compliance, para os analistas manterem visibilidade total mesmo se o datacenter dos EUA caísse.
+- **ETL de correlação de ameaças:** assumiu um pipeline ETL em andamento quando o desenvolvedor original
+  saiu da empresa, refez partes importantes, entregou sozinho e o manteve por anos, alimentando o
+  Elasticsearch para os analistas enxergarem ameaças que atingiam vários clientes ao mesmo tempo.
+
+Principais tecnologias: Python, Tornado, Redis, AWS (EC2, ECS, Lambda, Kinesis, SQS, S3, DynamoDB),
+Elasticsearch, Kibana, PHP, AngularJS, Perl, MySQL.
 
 ## Experiência: InStrodi
 
-Software Developer, de abril de 2003 a março de 2006 (3 anos), Grande Porto Alegre.
+Software Developer, de abril de 2003 a março de 2006, Grande Porto Alegre.
 
-Contribuiu com sistemas open source e proprietários em Java e PHP.
-
-- Co-desenvolveu o Cyclos, plataforma open source em Java para sistemas locais de troca (LETS) e gestão de
-  moedas comunitárias.
-- Liderou o desenvolvimento completo do sistema Punch Card da InStrodi em PHP/MySQL.
-- Manteve o QCMS, um CMS usado em vários sites de clientes.
+- **Open source e produtos:** co-desenvolveu o Cyclos, plataforma open source em Java para sistemas de
+  moeda comunitária, liderou o desenvolvimento de um sistema de ponto (punch card) em PHP e MySQL e manteve
+  um CMS usado em sites de clientes.
 
 ## Experiência: Governo do Estado do RS
 
-Software Developer, de março a dezembro de 2002 (10 meses), Porto Alegre, RS.
+Software Developer, de março a dezembro de 2002, Porto Alegre. O primeiro emprego dele.
 
-Primeiro emprego: construir e manter a infraestrutura da intranet do governo do estado do Rio Grande do Sul.
+- **Intranet e infraestrutura:** desenvolveu em PHP o portal da intranet do governo do estado do Rio Grande
+  do Sul e administrou os servidores Linux dele.
 
-- Desenvolveu em PHP o portal da intranet do governo do estado.
-- Administrou servidores Linux (SuSE): Samba, Apache e proxy.
-- Deu suporte de TI em ambientes Windows e Office.
+## Projeto pessoal: sistema de orçamentos para um ateliê de macramê
+
+Construiu, com desenvolvimento assistido por IA, um sistema para cadastrar itens, produtos e orçamentos,
+usado todos os dias para calcular os orçamentos dos clientes do ateliê de macramê da esposa dele. Revisou a
+segurança do sistema e aplicou row-level security (RLS) do PostgreSQL para proteger os dados de cada
+usuário. Pode ser instalado em celulares e computadores como PWA.
+
+Principais tecnologias: React 19, TypeScript, Vite, Tailwind CSS, Supabase (Auth, PostgreSQL, RLS), PWA.
 
 ## Formação
 
-- **UNIASSELVI:** Tecnólogo em Inteligência Artificial e Machine Learning, de maio de 2026 a 2028.
+- **UNIASSELVI:** Tecnólogo em Inteligência Artificial e Machine Learning, de maio de 2026 ao fim de 2028,
+  em andamento.
 - **Full Cycle:** Pós-graduação (especialização) em Engenharia de Software com IA, de agosto de 2026 a
-  agosto de 2027.
+  agosto de 2027, em andamento.
 
 ## Contato
 
-LinkedIn (linkedin.com/in/andrezorzo), GitHub (github.com/andrezorzo) e e-mail (andre_zorzo@yahoo.com).
+LinkedIn (linkedin.com/in/andrezorzo), GitHub (github.com/andrezorzo), e-mail (andre_zorzo@yahoo.com) e
+Instagram (@zorzo.dev.br).

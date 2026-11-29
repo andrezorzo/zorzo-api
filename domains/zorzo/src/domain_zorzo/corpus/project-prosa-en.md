@@ -46,4 +46,5 @@ pytest suite that needs no external services.
 
 ## Status
 
-The repository was created in May 2026 and is public on GitHub.
+prosa is an early-stage project. The repository was created in May 2026 and is public on GitHub, with no
+license defined. Work on it is not ongoing, and André may resume it someday.
