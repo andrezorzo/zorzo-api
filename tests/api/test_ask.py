@@ -1,6 +1,7 @@
 """AC5, AC7, AC9 (and the stream side of AC6): `POST /api/v1/ask` read as a stream."""
 
 import asyncio
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
@@ -17,6 +18,7 @@ from tests.fakes.turnstile import DUMMY_TOKEN
 
 # A hung search: a short request deadline, a reserve within it, and pings while it waits.
 HUNG_DEADLINE_S, HUNG_RESERVE_S, FAST_PING_S = 0.2, 0.1, 0.05
+HANG_S = 60  # far past the deadline: only the deadline ends the wait
 QUESTION = {
     "q": "Which AWS services has he used?",
     "session": "7b9e5c1e-6f0a-4a43-9a51-2d1f1c3b8a10",
@@ -214,19 +216,19 @@ def test_rejects_an_oversized_body_sent_without_a_length(client: TestClient) -> 
     assert response.status_code == 422
 
 
-def hung_search(client: TestClient) -> Stream:
+def hung_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Stream:
+    """Asks with the app's one embedder hung. Patched on the object, not swapped in `app.state`: the answer
+    cache and the suggestions hold the same embedder, so a hang reaches every caller, as in production. A new
+    session: `QUESTION`'s may hold turns other tests left in the shared database, and a first question is the
+    one a degraded mode looks up in the cache."""
     app: Any = client.app
-    real = app.state.embedder
 
-    class Hung:
-        tag = real.tag
+    async def hung(texts: list[str]) -> list[list[float]]:
+        await asyncio.sleep(HANG_S)
+        return []
 
-        async def embed(self, texts: list[str]) -> list[list[float]]:
-            await asyncio.sleep(60)
-            return []
-
-    app.state.embedder = Hung()
-    app.state.limits = Limits.model_validate(
+    monkeypatch.setattr(app.state.embedder, "embed", hung)
+    short = Limits.model_validate(
         {
             **app.state.limits.model_dump(),
             "request_deadline": HUNG_DEADLINE_S,
@@ -234,10 +236,8 @@ def hung_search(client: TestClient) -> Stream:
             "ping_interval": FAST_PING_S,
         }
     )
-    try:
-        return ask(client)
-    finally:
-        app.state.embedder = real
+    monkeypatch.setattr(app.state, "limits", short)
+    return ask(client, {**QUESTION, "session": str(uuid.uuid4())})
 
 
 def test_a_hung_search_in_a_degraded_mode_ends_with_error_then_done(
@@ -248,12 +248,18 @@ def test_a_hung_search_in_a_degraded_mode_ends_with_error_then_done(
 
     app: Any = client.app
     monkeypatch.setattr(app.state.gateway, "mode", degraded)
-    assert hung_search(client).names()[-2:] == ["error", "done"]
+    stream = hung_search(client, monkeypatch)
+    assert stream.names()[-2:] == ["error", "done"]
+    # The first question's cache lookup embeds too: the hang held it, and nothing reached search-only.
+    assert {"name": "cache", "status": "start", "ms": None} in [e.data for e in stream.only("stage")]
+    assert "degraded" not in stream.names()
 
 
-def test_a_hung_search_in_the_agent_ends_with_error_then_done(client: TestClient) -> None:
+def test_a_hung_search_in_the_agent_ends_with_error_then_done(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Nothing was found in time: "no matching sources" would be untrue.
-    assert hung_search(client).names()[-2:] == ["error", "done"]
+    assert hung_search(client, monkeypatch).names()[-2:] == ["error", "done"]
 
 
 # AC5 (F01-T05): the remote rerank level leads, and falls to the local one.
