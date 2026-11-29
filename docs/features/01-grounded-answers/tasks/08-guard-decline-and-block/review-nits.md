@@ -123,8 +123,9 @@ obsolete or dropped, with why; or deferred, with where it goes. The ids are the 
   **Status (T08-S8):** fixed in zorzo-site #12.
 - `tests/e2e/health.spec.ts` ("goes offline and recovers by itself", "shows the degraded notice from health")
   fails now and then under the full parallel suite, on `main` too (seen 2 of 3 full runs on 2026-11-28).
-  **Status (T08-S9):** deferred: root cause unknown; its own `bugfix/` task in zorzo-site (route/timer race
-  under parallel workers).
+  **Status (T08-S9):** fixed in zorzo-site `bugfix/health-spec-flake`. The offline test's fake clock ran in real
+  time and `runFor` fired every animation frame of the brain, starving the next test; the clock is now paused
+  and moved with `fastForward`, and the test counts health checks.
 
 ### From the cleanup reviews (zorzo-site)
 
@@ -146,3 +147,21 @@ These were found while reviewing the cleanup itself; they are open.
   the guarded `FanOutSink`); an optional `try/finally`.
 - `apps/api/src/rag_api/main.py` `_warm_up`: re-raises `group.exceptions[0]`; if several warm-ups ever raise, it
   may not be the classifier's error (today only the classifier raises).
+
+## From the bugfix reviews
+
+Found while reviewing the `health.spec` flake fix (zorzo-site) and the hung-search test fix (zorzo-api); they
+are open.
+
+- zorzo-site `tests/e2e/health.spec.ts`: the comment's "about 1800 software-WebGL renders" is an unverified
+  number; say "every animation frame".
+- zorzo-site `tests/e2e/health.spec.ts`: `pauseAt(start + 1_000)` uses an arbitrary offset; `start` is enough.
+- zorzo-site `tests/e2e/health.spec.ts`: "shows the degraded notice from health" is unchanged; its flake was
+  put down to the offline test starving the worker. If it flakes on its own, look again.
+- zorzo-site `tests/e2e/health.spec.ts`: the fetch-counter init script's URL line is longer than the file's other
+  lines; split it.
+- `tests/api/test_ask.py` `test_sends_pings_while_idle` and `test_streams_an_error_then_done_on_a_bug` still swap
+  `app.state.embedder`, while the cache and suggestions keep the startup embedder: if the fake gateway ever
+  returned a valid route they would go vacuous (the hung-search trap). Patch `embed` on the one embedder with
+  `monkeypatch.setattr`.
+- `tests/api/test_ask.py`: optional, tie `HANG_S` to the deadline (for example `100 * HUNG_DEADLINE_S`).
