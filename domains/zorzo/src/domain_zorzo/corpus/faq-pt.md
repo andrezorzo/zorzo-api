@@ -52,7 +52,7 @@ Português (nativo) e inglês (C1).
 ## Quanto tempo ele ficou na Alert Logic e o que fez lá?
 
 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas
-ferramentas internas do SOC em PHP e AngularJS (de cerca de 2012 a 2016) e no backend do SOC e na nuvem, com
+ferramentas internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com
 Python e AWS (de 2016 a 2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do
 Reino Unido e num pipeline ETL de correlação de ameaças.
 
@@ -72,8 +72,8 @@ Na Aleo era o único desenvolvedor do time.
 
 ## Qual foi a escala do trabalho dele?
 
-O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD que ele construiu agregava dezenas de
-incidentes por minuto, com dezenas de analistas consultando dados ao vivo ao mesmo tempo. Na Titan Shark ele
+O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD de incidentes em tempo real que ele
+construiu atendia dezenas de analistas consultando dados ao vivo. Na Titan Shark ele
 trabalhou em 8 repositórios de produção, num pipeline que publicava em produção várias vezes por sprint.
 
 ## Qual foi o cargo mais recente dele?
@@ -90,8 +90,7 @@ Python estão o FastAPI e o Tornado.
 
 ## Quais serviços da AWS ele já usou?
 
-Lambda (incluindo imagens de contêiner, layers e Lambda@Edge), API Gateway, DynamoDB, S3, CloudFront,
-Route 53, Certificate Manager, Cognito, SES, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache,
+Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache,
 CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a infraestrutura. Na Titan Shark
 construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o HUD de EC2 para ECS.
 

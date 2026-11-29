@@ -19,11 +19,13 @@ years were spent building backend systems in Python.
 ## Beginnings in Porto Alegre (2002 to 2006)
 
 His first professional role, in 2002, was at the Rio Grande do Sul state government in Porto Alegre, where
-he developed the state's intranet portal in PHP and administered its Linux servers.
+he developed the state's internal intranet portal in PHP and administered its Linux servers (SuSE, with
+Samba, Apache and a proxy).
 
 From 2003 to 2006 he worked at InStrodi, in Greater Porto Alegre, on open-source and proprietary systems.
-He co-developed Cyclos, an open-source Java platform for community currency systems, led development of a
-punch card system in PHP and MySQL, and maintained a CMS used across client sites.
+He co-developed Cyclos, an open-source Java platform for local exchange and trading systems (LETS) and
+community currency management, led the full-cycle development of InStrodi's Punch Card system in
+PHP/MySQL, and maintained QCMS, a CMS used across multiple client project sites.
 
 ## Eighteen years at Alert Logic (2006 to 2024)
 
@@ -39,17 +41,17 @@ engineer, and the work changed with the technology:
 
 - **Customer console, 2006 to 2015:** he built and maintained the PHP console of the Threat Manager and Log
   Manager products, where clients reviewed security events, incidents, logs and compliance reports. After
-  Alert Logic acquired Critical Watch in 2015, he was part of the team that brought its vulnerability
-  scanning data into the platform.
-- **SOC tooling, about 2012 to 2016:** he built internal web applications in PHP and AngularJS that SOC
-  analysts used to monitor and investigate incidents across the customer base.
+  Alert Logic acquired Critical Watch in 2015, he helped integrate it, bringing its vulnerability
+  and PCI scanning into the platform and console.
+- **SOC tooling, 2012 to 2016:** he built internal web applications in PHP and AngularJS that SOC
+  analysts used to monitor and investigate incidents.
 - **SOC backend and cloud, 2016 to 2024:** after the 2016 acquisition of Click Security, he helped define
   the migration of the SOC tooling from PHP to Python, and rebuilt that tooling in Python so analysts had a
   single view of incidents across all products and customers.
 
 The HUD is the work most his own from that last phase. He created it from scratch, on his own: a real-time
-incident display projected on the SOC operations floor, aggregating tens of incidents per minute, with
-Redis as the primary store so dozens of analysts could poll live data at once without overloading the
+incident HUD projected on the SOC floor, with
+Redis as the primary store so dozens of analysts could poll live data without overloading the
 databases or driving up AWS costs. Later he migrated the HUD from EC2 to ECS. He also built support for a
 separate UK datacenter required by compliance, so analysts kept full visibility even if the US datacenter
 went down, and he took over a threat correlation ETL pipeline whose original developer had left the
@@ -94,5 +96,5 @@ His personal projects follow the same line. prosa is an early-stage semantic sea
 public on GitHub, that answers with the exact section and page. This site, zorzo.dev.br, is itself a
 retrieval-augmented AI agent that answers questions about his work from reviewed sources, with its code
 public on GitHub. Battle of the Bits (botb.run) is a robot combat game in the browser that he builds alone,
-fulfilling a long-held wish to make a game. He also built, with AI-assisted development, a quoting system
-used daily by his wife's macramé studio.
+fulfilling a long-held wish to make a game. He also built, with AI-assisted development, ArtesCalc, a
+quoting system used daily by a family-run macramé studio.

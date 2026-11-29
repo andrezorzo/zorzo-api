@@ -51,7 +51,7 @@ Portuguese (native) and English (C1).
 ## How long was he at Alert Logic, and what did he do there?
 
 18 years, from April 2006 to April 2024. He worked on the customer console in PHP (2006 to 2015), on
-internal SOC tooling in PHP and AngularJS (about 2012 to 2016), and on the SOC backend and cloud in Python
+internal SOC tooling in PHP and AngularJS (2012 to 2016), and on the SOC backend and cloud in Python
 and AWS (2016 to 2024), where he created the real-time incident HUD and worked on the UK datacenter and a
 threat correlation ETL pipeline.
 
@@ -70,8 +70,8 @@ At Aleo he was the only developer on the team.
 
 ## What scale did his work reach?
 
-Alert Logic's 24/7 SOC protected more than 4,000 organizations. The HUD he built aggregated tens of
-incidents per minute, with dozens of analysts polling live data at once. At Titan Shark he worked across 8
+Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built
+served dozens of analysts polling live data. At Titan Shark he worked across 8
 production repositories, in a pipeline releasing to production several times per sprint.
 
 ## What was his most recent role?
@@ -88,8 +88,7 @@ frameworks include FastAPI and Tornado.
 
 ## Which AWS services has he used?
 
-Lambda (including container images, layers and Lambda@Edge), API Gateway, DynamoDB, S3, CloudFront, Route
-53, Certificate Manager, Cognito, SES, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache, CloudWatch,
+Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache, CloudWatch,
 IAM and Secrets Manager, with CloudFormation, SAM and AWS CDK for infrastructure. At Titan Shark he built a
 serverless, multi-tenant API on Lambda; at Alert Logic he migrated the HUD from EC2 to ECS.
 

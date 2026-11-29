@@ -19,12 +19,13 @@ desses anos foram construindo sistemas backend em Python.
 ## Começo em Porto Alegre (2002 a 2006)
 
 O primeiro emprego, em 2002, foi no Governo do Estado do Rio Grande do Sul, em Porto Alegre, onde ele
-desenvolveu em PHP o portal da intranet do estado e administrou os servidores Linux dele.
+desenvolveu em PHP o portal da intranet interna do estado e administrou os servidores Linux dele (SuSE,
+com Samba, Apache e proxy).
 
 De 2003 a 2006 trabalhou na InStrodi, na Grande Porto Alegre, com sistemas open source e proprietários.
-Co-desenvolveu o Cyclos, plataforma open source em Java para sistemas de moeda comunitária, liderou o
-desenvolvimento de um sistema de ponto (punch card) em PHP e MySQL e manteve um CMS usado em sites de
-clientes.
+Co-desenvolveu o Cyclos, plataforma open source em Java para sistemas locais de troca (LETS) e gestão de
+moedas comunitárias, liderou o desenvolvimento completo do sistema Punch Card da InStrodi em PHP/MySQL e
+manteve o QCMS, um CMS usado em vários sites de projetos de clientes.
 
 ## Dezoito anos na Alert Logic (2006 a 2024)
 
@@ -41,17 +42,17 @@ o trabalho foi mudando junto com a tecnologia:
 
 - **Console do cliente, de 2006 a 2015:** construiu e manteve em PHP o console dos produtos Threat Manager
   e Log Manager, em que os clientes revisavam eventos de segurança, incidentes, logs e relatórios de
-  compliance. Depois que a Alert Logic adquiriu a Critical Watch, em 2015, fez parte do time que trouxe os
-  dados de varredura de vulnerabilidades dela para a plataforma.
-- **Ferramentas do SOC, de cerca de 2012 a 2016:** construiu aplicações web internas em PHP e AngularJS que
-  os analistas do SOC usavam para monitorar e investigar incidentes de toda a base de clientes.
+  compliance. Depois que a Alert Logic adquiriu a Critical Watch, em 2015, ajudou a integrá-la, trazendo as
+  varreduras de vulnerabilidades e PCI dela para a plataforma e o console.
+- **Ferramentas do SOC, de 2012 a 2016:** construiu aplicações web internas em PHP e AngularJS que os
+  analistas do SOC usavam para monitorar e investigar incidentes.
 - **Backend do SOC e nuvem, de 2016 a 2024:** depois da aquisição da Click Security, em 2016, ajudou a
   definir a migração das ferramentas do SOC de PHP para Python e reconstruiu essas ferramentas em Python,
   dando aos analistas uma visão única dos incidentes de todos os produtos e clientes.
 
 O HUD é o trabalho mais dele nessa última fase. Ele o criou do zero, sozinho: um painel de incidentes em
-tempo real projetado na sala de operações do SOC, que agregava dezenas de incidentes por minuto, com o
-Redis como armazenamento principal para dezenas de analistas consultarem dados ao vivo ao mesmo tempo sem
+tempo real projetado na sala do SOC, com o
+Redis como armazenamento principal para dezenas de analistas consultarem dados ao vivo sem
 sobrecarregar os bancos de dados nem aumentar os custos na AWS. Depois migrou o HUD de EC2 para ECS. Também
 construiu o suporte a um datacenter separado no Reino Unido, exigido por compliance, para os analistas
 manterem visibilidade total mesmo se o datacenter dos EUA caísse, e assumiu um pipeline ETL de correlação
@@ -100,5 +101,5 @@ inicial e pública no GitHub, que responde com a seção e a página exatas. Est
 mesmo um agente de IA com RAG que responde perguntas sobre o trabalho dele a partir de fontes revisadas, com
 o código público no GitHub. O Battle of the Bits (botb.run) é um jogo de combate de robôs no navegador que
 ele constrói sozinho, realizando um desejo antigo de fazer um jogo. Ele também construiu, com
-desenvolvimento assistido por IA, um sistema de orçamentos usado todos os dias pelo ateliê de macramê da
-esposa dele.
+desenvolvimento assistido por IA, o ArtesCalc, um sistema de orçamentos usado todos os dias por um ateliê
+de macramê familiar.
