@@ -27,9 +27,11 @@ from tests.api.test_answer import (
 from tests.api.test_ask import QUESTION, ask
 from tests.api.test_conversation import FOLLOW_UP, follow_up, route_inputs
 from tests.conftest import (
+    QUESTION_PT,
     TEST_CANARY,
     api_settings,
     build_app,
+    doc_keys_by_chunk,
     reset_tables,
     seed_budget,
     wait_for_cache_writes,
@@ -460,6 +462,22 @@ def test_a_second_degraded_question_of_a_session_goes_straight_to_search_only(
     assert stages(first) == ["cache"] and first.only("done")[0].data["cached"] is True
     second = degraded_ask(client, corpus_database, QUESTION["q"], session)
     assert "cache" not in stages(second) and second.only("degraded") and not second.only("claim")
+
+
+def test_a_degraded_question_keeps_the_mirrored_document_in_its_own_language(mirrored_database: str) -> None:
+    # F01-T18 AC3: `faq-en` has the better fused hit with no language, so only the detected language keeps
+    # `faq-pt`, on the session's first question (looked up, then search-only) and on its follow-up.
+    with TestClient(build_app(api_settings(mirrored_database), openrouter=FakeOpenRouter())) as client:
+        session = str(uuid.uuid4())
+        first = degraded_ask(client, mirrored_database, QUESTION_PT, session)
+        follow = degraded_ask(client, mirrored_database, QUESTION_PT, session)
+    assert stages(first)[0] == "cache" and "cache" not in stages(follow)
+    keys = doc_keys_by_chunk(mirrored_database)
+    for stream in (first, follow):
+        assert stream.only("degraded")
+        [passages] = stream.only("retrieval")
+        found = {keys[hit["id"]] for hit in passages.data["hits"]}
+        assert "faq-pt" in found and "faq-en" not in found
 
 
 def test_a_degraded_run_stores_only_the_redacted_question_and_the_hits_claims(

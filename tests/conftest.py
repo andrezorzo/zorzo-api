@@ -38,6 +38,26 @@ TEST_CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"  # what the API und
 # Test-only domain packages (`domain_<name>`), importable once this folder is on the path.
 FIXTURE_DOMAINS = ROOT / "tests/fixtures/domains"
 ADMIN_URL = os.environ.get("TEST_DATABASE_ADMIN_URL", "postgresql://zorzo:zorzo@localhost:5432/postgres")
+# A Portuguese twin of the fixture corpus's `faq-en`, added for the mirrored-document tests only.
+FAQ_PT = """---
+doc_key: faq-pt
+title: Perguntas frequentes
+kind: faq
+lang: pt
+authority: 3
+source_url: https://zorzo.dev.br/dash/sources#faq-pt
+updated: 2026-11-20
+reviewed_by_owner: true
+---
+# Perguntas frequentes
+
+## Nuvem
+
+Na nuvem ele trabalhou com serviços da AWS.
+"""
+# Names more services than the twin does, so `faq-en` has the better fused hit: only the question's language
+# keeps `faq-pt`.
+QUESTION_PT = "Ele usou quais serviços da AWS: Lambda, API Gateway, DynamoDB, Kinesis, SQS ou S3?"
 
 
 def _url_for(name: str) -> str:
@@ -237,6 +257,25 @@ def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
     yield url
     drop_database(url)
+
+
+@pytest.fixture
+def mirrored_database(tmp_path: Path) -> Iterator[str]:
+    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+    source = tmp_path / "corpus"
+    shutil.copytree(ROOT / "tests/fixtures/corpus", source)
+    (source / "faq-pt.md").write_text(FAQ_PT)
+    url = create_migrated_database()
+    result = run_ingest(url, tmp_path / "data", "--source", str(source), "--activate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    yield url
+    drop_database(url)
+
+
+def doc_keys_by_chunk(url: str) -> dict[int, str]:
+    with psycopg.connect(url) as conn:
+        rows = conn.execute("SELECT c.id, d.doc_key FROM chunks c JOIN documents d ON d.id = c.document_id")
+        return {int(r[0]): str(r[1]) for r in rows}
 
 
 @pytest.fixture(autouse=True)

@@ -19,9 +19,11 @@ class FastTextLanguageDetector:
     def __init__(self) -> None:
         self._detector = LangDetector(LangDetectConfig(model=MODEL, max_input_length=None))
 
-    def detect(self, text: str) -> str | None:
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
         found = self._detector.detect(text.replace("\n", " "), k=1)  # fastText reads one line
-        code = str(found[0]["lang"]).lower() if found else ""
+        if not found or float(found[0]["score"]) < min_score:
+            return None
+        code = str(found[0]["lang"]).lower()
         return code if CODE.match(code) else None
 
     def warm(self) -> None:

@@ -903,7 +903,8 @@ gateway walks the chain.
   the raw question and a local language detector (section 1, language detection), without `route`; a language
   that isn't one of the domain's, or personal data in the question, is a miss. The language is detected once
   per degraded question, first question or follow-up, and the search-only search uses it too (section 6.3,
-  "Mirrored documents").
+  "Mirrored documents"); a detection below `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and
+  the search keeps a mirrored document by its best hit.
 - **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
   search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
   its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
@@ -1179,6 +1180,7 @@ endpoints and per-environment switches.
 | `DEADLINE_MARGIN` | 1 s | How far past the deadline a deadline-bound call's own timeout is set (section 6.6) | Code (`services/gateway.py`) |
 | `GUARD_THRESHOLD` | 0.5 (the classifier's own decision boundary between its two labels; calibrated at M3 on the `adversarial` and `benign_tricky` datasets) | Guard layer `L2`: a score at or above it blocks | `limits.yaml` |
 | `CACHE_SIMILARITY` | 0.95 | Answer cache | `limits.yaml` |
+| `LANGUAGE_DETECT_MIN` | 0.5 | Degraded mode: a detected language below this confidence counts as none (a short follow-up like "e o S3?" reads `en` at 0.12; full questions read 0.88 or more, measured 2026-12-01) | `limits.yaml` |
 | `CACHE_TTL` | 60 days | Answer cache | `limits.yaml` |
 | `DEGRADED_MAX_PASSAGES` | 6 | Passages shown in search-only mode | `limits.yaml` |
 | `ANSWER_WORDS_DEFAULT` / `ANSWER_WORDS_MAX` | 150 / 400 | Answer length (section 6.3) | `limits.yaml` |

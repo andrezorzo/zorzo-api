@@ -38,9 +38,11 @@ async def run_search_only(
     deadline_at: float | None = None,
     contact: Sequence[ContactOption] = (),
     vectors: MutableMapping[str, list[float]] | None = None,
+    lang: str | None = None,
 ) -> None:
     """Emits the whole stream, ending with `done`; a bug becomes `error` then `done`, never an exception.
-    `vectors` holds the texts already embedded (the cache lookup's), so the question isn't embedded twice."""
+    `vectors` holds the texts already embedded (the cache lookup's), so the question isn't embedded twice;
+    `lang`, the question's language when known, keeps a mirrored document in it (LLD "6.3 Agent run")."""
     try:
         # A hung embedder or database must not keep the visitor's stream open (LLD "6.3 Agent run").
         loop_now = asyncio.get_running_loop().time()
@@ -48,7 +50,7 @@ async def run_search_only(
             deadline_at if deadline_at is not None else loop_now + limits.request_deadline
         ):
             hits = await retrieval.retrieve(
-                question, corpus.version, sink, embedder, store, rerankers, limits, vectors=vectors
+                question, corpus.version, sink, embedder, store, rerankers, limits, vectors=vectors, lang=lang
             )
         # Everything that can fail runs before `degraded`, which may be followed only by its hits and `done`.
         emit_degraded(sink, hits, corpus.version, reason, limits.degraded_max_passages)
@@ -84,10 +86,12 @@ async def run_degraded(
     None."""
     started = asyncio.get_running_loop().time()
     vectors: dict[str, list[float]] = {}
+    # Once, for the lookup and the search; a short question is often misread, so a low score is no language.
+    lang = _detected(detector, question, limits.language_detect_min)  # (LLD "6.9 Answer cache")
     if first_question:
         publishable_now = functools.partial(publishable, link_hosts=link_hosts, canary=canary)
         served, vector, hit = await _served_from_cache(
-            question, corpus, trace_id, cache, detector, sink, deadline_at, contact, started, publishable_now
+            question, lang, corpus, trace_id, cache, sink, deadline_at, contact, started, publishable_now
         )
         if served:
             return hit
@@ -106,16 +110,27 @@ async def run_degraded(
         deadline_at=deadline_at,
         contact=contact,
         vectors=vectors,
+        lang=lang,
     )
     return None
 
 
+def _detected(detector: LanguageDetector, question: str, min_score: float) -> str | None:
+    """The question's language by the local detector, or None when it can't tell, is below `min_score` or
+    fails: the cache lookup is then a miss and the search keeps a mirrored document by its best hit."""
+    try:
+        return detector.detect(question, min_score)
+    except Exception as exc:
+        log.warning("language_detection_failed", error=type(exc).__name__)
+        return None
+
+
 async def _served_from_cache(
     question: str,
+    lang: str | None,
     corpus: ActiveCorpus,
     trace_id: UUID,
     cache: AnswerCacheService,
-    detector: LanguageDetector,
     sink: TraceSink,
     deadline_at: float,
     contact: Sequence[ContactOption],
@@ -127,7 +142,6 @@ async def _served_from_cache(
     claims sent.
     Everything that can fail runs before the first `claim`, so a failure is a miss."""
     try:
-        lang = detector.detect(question)
         if lang is None or cache.skips(question, lang):
             return False, None, None
         with stage(sink, "cache"):

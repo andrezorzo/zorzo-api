@@ -21,6 +21,8 @@ from rag_core.services.verification import (
 )
 from structlog.testing import capture_logs
 
+from tests.conftest import ROOT
+
 CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SQUASHED = "zorzocanary0123456789abcdefghijklmnop"
 HOSTS = ("zorzo.dev.br", "github.com")
@@ -239,6 +241,28 @@ def test_a_link_outside_the_allowlist_gets_no_citation() -> None:
         abstained=False,
     )
     cited = cite(answer, passages, HOSTS)
+    assert [bool(c.passages) for c in cited] == [True, False]
+
+
+def test_a_contact_handle_with_no_link_passes_the_link_check() -> None:
+    # F01-T18 AC1: contact links reach the page only through `done.contact`, so `instagram.com` is not a
+    # link host. The FAQ gives Instagram as a handle, not a link even with no host allowed, so a claim quoting
+    # the FAQ's contact sentence keeps its citation; the profile URL is held to the allowlist.
+    faq = (ROOT / "domains/zorzo/src/domain_zorzo/corpus/faq-en.md").read_text()
+    contact = " ".join(faq[faq.index("Through LinkedIn") :].split())
+    assert links_allowed("Instagram (@zorzo.dev.br)", ())
+    passages = [SearchHit(1, "FAQ", contact, 1.0)]
+    answer = AnswerContract(
+        answer_lang="en",
+        claims=[
+            AnswerClaim(text=contact, sources=[1]),
+            AnswerClaim(text="He is at https://www.instagram.com/zorzo.dev.br/.", sources=[1]),
+        ],
+        gap=None,
+        abstained=False,
+    )
+    assert "instagram.com" not in ZORZO.link_hosts
+    cited = cite(answer, passages, ZORZO.link_hosts)
     assert [bool(c.passages) for c in cited] == [True, False]
 
 

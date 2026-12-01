@@ -66,6 +66,8 @@ class Limits(BaseModel):
     # Answer cache (LLD "6.9 Answer cache"): reused at this cosine similarity or above, for this long.
     cache_similarity: float = Field(gt=0, le=1)
     cache_ttl: float = Field(gt=0)
+    # Degraded mode (LLD "6.9 Answer cache"): a detected language below this confidence counts as unknown.
+    language_detect_min: float = Field(ge=0, le=1)
     # Guard (LLD "Security"): the injection classifier blocks at this score or above; calibrated at M3.
     guard_threshold: float = Field(gt=0, le=1)
     # Off until they are calibrated on the eval set at M3: abstain only on no passage, always assess.
