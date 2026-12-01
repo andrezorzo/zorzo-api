@@ -86,7 +86,8 @@ async def run_degraded(
     None."""
     started = asyncio.get_running_loop().time()
     vectors: dict[str, list[float]] = {}
-    lang = _detected(detector, question)  # once, for the lookup and the search (LLD "6.9 Answer cache")
+    # Once, for the lookup and the search; a short question is often misread, so a low score is no language.
+    lang = _detected(detector, question, limits.language_detect_min)  # (LLD "6.9 Answer cache")
     if first_question:
         publishable_now = functools.partial(publishable, link_hosts=link_hosts, canary=canary)
         served, vector, hit = await _served_from_cache(
@@ -114,11 +115,11 @@ async def run_degraded(
     return None
 
 
-def _detected(detector: LanguageDetector, question: str) -> str | None:
-    """The question's language by the local detector, or None when it can't tell or fails: the cache lookup
-    is then a miss and the search keeps a mirrored document by its best hit."""
+def _detected(detector: LanguageDetector, question: str, min_score: float) -> str | None:
+    """The question's language by the local detector, or None when it can't tell, is below `min_score` or
+    fails: the cache lookup is then a miss and the search keeps a mirrored document by its best hit."""
     try:
-        return detector.detect(question)
+        return detector.detect(question, min_score)
     except Exception as exc:
         log.warning("language_detection_failed", error=type(exc).__name__)
         return None

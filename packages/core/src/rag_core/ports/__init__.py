@@ -116,8 +116,9 @@ class AnswerCache(Protocol):
 
 
 class LanguageDetector(Protocol):
-    def detect(self, text: str) -> str | None:
-        """The ISO 639-1 code of the text's language, or None when it can't tell. Local, no network call."""
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        """The ISO 639-1 code of the text's language, or None when it can't tell or its confidence is below
+        `min_score`. Local, no network call."""
 
     def warm(self) -> None:
         """Load the model, at startup; raises when it can't."""
