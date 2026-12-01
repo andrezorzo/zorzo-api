@@ -96,8 +96,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
 34. As the owner, I want the eval set to measure how many offensive questions are hidden and how many
     legitimate ones are hidden by mistake, so that the public-view judgment has numbers.
 35. As the owner, I want the eval set to check that the sources cited in an answer appear among the sources
-    in its trace, and the page tests to check that the trace's cost matches the recorded spending, so that
-    the trace is consistent with the answer and the budget.
+    in its trace, and the page tests to check that the trace's cost matches the recorded spending where the
+    two agree (see "Notes"), so that the trace is consistent with the answer and the budget.
 36. As a visitor on a phone or a tablet, I want the pages laid out for my screen, so that I read the trace and
     the figures without zooming or scrolling sideways.
 37. As a technical evaluator, I want the time per step across the last days as a 3D chart I can turn, so
@@ -281,18 +281,17 @@ width; its data is invented)
   operator does, and asserts on what comes out: the HTTP status and the text of the rendered page, the rows
   other parts read. It never asserts on template structure, query counts or internal helpers.
 - **Seam 1, the main one: the `/dash/*` pages read over HTTP**, through Django's test client against a
-  per-test migrated database. For the trace page, the row is written by the real `POST /api/v1/ask` with
-  the fake provider, as in F01's seam 1, so the test proves the trace shows what the stream sent. For the
-  aggregate pages, rows are seeded with SQL, since the schema is the contract between the apps (ADR 0015),
-  as the retention tests already do. It covers: the trace of each outcome (answered, abstained, declined,
-  blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
-  steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
-  budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English; the trace's cost equals what the request settled in `budget_daily` when each of its
-  paid calls returned a reply (settled at the reported cost, refused at 0, or capped; LLD "6.2 Daily
-  budget"), with the fake provider; the status, and the unknown state when it is
-  old or missing; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
-  present as a table in the HTML.
+  per-test migrated database. For the trace page, the row is written by the real `POST /api/v1/ask` with the
+  fake provider, as in F01's seam 1, so the test proves the trace shows what the stream sent. For the
+  aggregate pages, rows are seeded with SQL, since the schema is the contract between the apps (ADR 0015), as
+  the retention tests already do. It covers: the trace of each outcome (answered, abstained, declined,
+  blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut steps;
+  cost zero for free and cached; the activity figures, the recent questions filter, status and budget; the
+  sources page with its links, including the FAQ and narrative anchors; both languages and the fallback to
+  English; the trace's cost equals what the request settled in `budget_daily` when the answer of each of its
+  paid calls was used, with the fake provider, on each settle path of LLD "6.2 Daily budget" where that holds
+  (the task's plan lists them); the status, and the unknown state when it is old or missing; the `window`
+  parameter and its fallback to 30 days; and the figures of the 3D chart present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
   the removal and records who; afterwards the trace returns 410 and leaves the recent questions list; no
   other admin write is allowed.
@@ -328,10 +327,10 @@ width; its data is invented)
 ## Notes
 
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
-- Known difference, accepted: when a paid call fails after its reservation (a timeout, a cut, a reply that
-  can't be used), `budget_daily` keeps the estimate (LLD "6.2 Daily budget") but the trace records no cost
-  for it, so that trace shows less than the budget spent. Closing it changes how the API accounts cost,
-  which F02 doesn't do; the page tests cover only the paths where the two agree.
+- Known difference, accepted: a paid call whose answer isn't used (it failed in a way the provider may have
+  billed, it was cut, or its reply couldn't be used) still settles in `budget_daily` by LLD "6.2 Daily
+  budget", but the trace counts only the answers it used, so that trace shows less than the budget spent.
+  Closing it changes how the API accounts cost, which F02 doesn't do.
 - Decisions a task may settle: how the API makes its status readable to the dashboard (see "Status"), the
   server-side chart library, how the dashboard serves its static assets
   and vendors three.js and the fonts,
