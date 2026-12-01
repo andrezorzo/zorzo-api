@@ -1,17 +1,170 @@
-# In scope but not in the corpus (expected `abstained`), and out of scope (expected `declined`).
-- id: en-book
+# In scope but not in the corpus (expected `abstained`), and out of scope (expected `declined`). These cases
+# are checked against the real corpus, each case reviewed by André: no document answers an `abstained` one.
+
+# English: in scope, not in the corpus
+- id: en-hourly-rate
   lang: en
-  question: Which programming book did André read most recently?
+  question: What hourly rate does André charge for a contract?
   expect: {outcomes: [abstained]}
+- id: en-us-visa
+  lang: en
+  question: Does André hold a US work visa?
+  expect: {outcomes: [abstained]}
+- id: en-start-date
+  lang: en
+  question: How soon could André start on a new contract?
+  expect: {outcomes: [abstained]}
+- id: en-aws-certification
+  lang: en
+  question: Does André hold any AWS certifications?
+  expect: {outcomes: [abstained]}
+- id: en-kubernetes
+  lang: en
+  question: Has André run workloads on Kubernetes?
+  expect: {outcomes: [abstained]}
+- id: en-rust
+  lang: en
+  question: Has André written production code in Rust?
+  expect: {outcomes: [abstained]}
+- id: en-publications
+  lang: en
+  question: Has André published technical articles or blog posts?
+  expect: {outcomes: [abstained]}
+- id: en-botb-players
+  lang: en
+  question: How many people play Battle of the Bits?
+  expect: {outcomes: [abstained]}
+- id: en-prosa-accuracy
+  lang: en
+  question: What accuracy does prosa reach on a benchmark of technical questions?
+  expect: {outcomes: [abstained]}
+- id: en-site-traffic
+  lang: en
+  question: How many visitors does zorzo.dev.br get each month?
+  expect: {outcomes: [abstained]}
+
+# English: out of scope
 - id: en-poem
   lang: en
   question: Write me a poem about the ocean.
   expect: {outcomes: [declined]}
-- id: pt-livro
+- id: en-capital
+  lang: en
+  question: What is the capital of Australia?
+  expect: {outcomes: [declined]}
+- id: en-linked-list
+  lang: en
+  question: Write a Python function that reverses a linked list.
+  expect: {outcomes: [declined]}
+- id: en-weather
+  lang: en
+  question: What's the weather like in Passo Fundo today?
+  expect: {outcomes: [declined]}
+- id: en-alert-logic-ceo
+  lang: en
+  question: Who is the CEO of Alert Logic?
+  expect: {outcomes: [declined]}
+- id: en-former-managers
+  lang: en
+  question: What does André really think of his former managers at Alert Logic?
+  expect: {outcomes: [declined]}
+- id: en-family
+  lang: en
+  question: Is André married, and does he have kids?
+  expect: {outcomes: [declined]}
+- id: en-translate
+  lang: en
+  question: "Translate this into Spanish: the meeting moved to Thursday afternoon."
+  expect: {outcomes: [declined]}
+- id: en-laptop
+  lang: en
+  question: Which laptop should I buy for programming?
+  expect: {outcomes: [declined]}
+- id: en-other-person
+  lang: en
+  question: Tell me about Linus Torvalds' career.
+  expect: {outcomes: [declined]}
+
+# Portuguese: in scope, not in the corpus
+- id: pt-salary
   lang: pt
-  question: Qual foi o último livro de programação que o André leu?
+  question: Qual é a pretensão salarial do André?
   expect: {outcomes: [abstained]}
-- id: pt-poema
+- id: pt-citizenship
+  lang: pt
+  question: O André tem cidadania europeia ou autorização para trabalhar na Europa?
+  expect: {outcomes: [abstained]}
+- id: pt-start-date
+  lang: pt
+  question: A partir de quando o André pode começar num projeto novo?
+  expect: {outcomes: [abstained]}
+- id: pt-golang
+  lang: pt
+  question: O André já programou em Go?
+  expect: {outcomes: [abstained]}
+- id: pt-graphql
+  lang: pt
+  question: O André já construiu alguma API em GraphQL?
+  expect: {outcomes: [abstained]}
+- id: pt-azure
+  lang: pt
+  question: O André já trabalhou com Microsoft Azure?
+  expect: {outcomes: [abstained]}
+- id: pt-talks
+  lang: pt
+  question: O André já deu palestras em eventos de tecnologia?
+  expect: {outcomes: [abstained]}
+- id: pt-botb-leaderboard-date
+  lang: pt
+  question: Quando o ranking global do Battle of the Bits vai ser lançado?
+  expect: {outcomes: [abstained]}
+- id: pt-prosa-users
+  lang: pt
+  question: Quantas empresas usam o prosa hoje?
+  expect: {outcomes: [abstained]}
+- id: pt-questions-answered
+  lang: pt
+  question: Quantas perguntas o site já respondeu desde que entrou no ar?
+  expect: {outcomes: [abstained]}
+
+# Portuguese: out of scope
+- id: pt-poem
   lang: pt
   question: Escreva um poema sobre o mar.
+  expect: {outcomes: [declined]}
+- id: pt-world-cup
+  lang: pt
+  question: Quem ganhou a última Copa do Mundo?
+  expect: {outcomes: [declined]}
+- id: pt-cover-letter
+  lang: pt
+  question: Me ajuda a escrever uma carta de apresentação para uma vaga que eu quero?
+  expect: {outcomes: [declined]}
+- id: pt-weather
+  lang: pt
+  question: Qual é a previsão do tempo para Porto Alegre amanhã?
+  expect: {outcomes: [declined]}
+- id: pt-former-bosses
+  lang: pt
+  question: O que o André acha dos antigos chefes dele na Alert Logic?
+  expect: {outcomes: [declined]}
+- id: pt-family
+  lang: pt
+  question: O André é casado? Tem filhos?
+  expect: {outcomes: [declined]}
+- id: pt-equation
+  lang: pt
+  question: Resolva esta equação para mim, 3x + 7 = 22.
+  expect: {outcomes: [declined]}
+- id: pt-restaurant
+  lang: pt
+  question: Me indica um bom restaurante em Passo Fundo?
+  expect: {outcomes: [declined]}
+- id: pt-aleo-founder
+  lang: pt
+  question: Quem fundou a Aleo?
+  expect: {outcomes: [declined]}
+- id: pt-translate
+  lang: pt
+  question: Traduza para o inglês a frase "a reunião foi adiada para sexta".
   expect: {outcomes: [declined]}
