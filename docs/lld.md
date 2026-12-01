@@ -370,7 +370,8 @@ domain pieces, not ports (section 6.5).
   slot or none, an intent without a description or an intent kind the domain doesn't declare stops the
   API; an example question in a language the domain doesn't declare stops the ingest and the API.
   `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`, an email as
-  `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent with
+  `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4) and the only hosts the site's
+  FAQ and narrative sections keep as links (section 5, "Published data"); an intent with
   `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
@@ -533,6 +534,23 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
 - `data/<hash>/examples.json`: `[{id, lang, text}]`, the domain's example questions; `done.suggestion` uses
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
+
+**FAQ and career narrative on the site** (planned). They are not published data: `zorzo-site` copies them
+into `index.html` as static sections, `#faq` and `#narrative`, with a tool of its own run by hand and committed
+(zorzo-site LLD, "Corpus sections"), so the site keeps its no-build rule (F02 spec, "FAQ and career narrative
+on the site"). The rules the tool keeps, whatever its code:
+
+- It reads the `en` and `pt` files of each document from the domain's `corpus/` folder and refuses the whole
+  run when a file lacks `reviewed_by_owner: true`, has unreadable front matter, or declares another `lang`, so
+  the site never shows text the ingest would refuse (section 6.1).
+- The output is the Markdown's text, always escaped, inside headings, paragraphs, lists, emphasis, tables and
+  links; any other construct keeps only its text. A link stays a link only when it is `http` or `https` to one
+  of the domain's `link_hosts` or a subdomain of one (section 3, "Configuration"); any other link keeps only
+  its text.
+- A changed file reaches the page only with a site PR. The tool's check mode, run by `zorzo-site`'s CI against
+  zorzo-api's `main`, fails when the committed sections differ from the corpus files.
+- A link to a section carries the language as `?lang=<en|pt>`, which the site reads before the first paint:
+  `https://zorzo.dev.br/?lang=pt#faq`.
 
 ## 6. States and rules
 
@@ -1132,7 +1150,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with scores, tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | planned |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
-| `/dash/sources` | Public | `documents` of the active version | Each document with kind, date and link; the FAQ and career narrative readable in full on a page of their own | planned |
+| `/dash/sources` | Public | `documents` of the active version | Each document with kind, date and link; the FAQ and career narrative link to their sections on the site, `/?lang=<lang>#faq` and `/?lang=<lang>#narrative` (section 5, "Published data") | planned |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
 | `/dash/admin` | Owner, SSH tunnel only | All tables | Read-only Django admin, except the "remove from public view" action on traces; the only place with a link to the full LangSmith trace | planned |
 

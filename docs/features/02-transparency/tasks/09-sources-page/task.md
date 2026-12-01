@@ -8,6 +8,9 @@
 - The FAQ and narrative anchors (02).
 - Base template, tokens, `lang` and responsive base (01).
 
+**Decisions owned:**
+- The `source_url` of the FAQ and narrative documents: pointed at the site anchors, in a new corpus version with its eval run (moved here by F02-T02's plan, owner's decision, 2026-12-01).
+
 **Blocked by:** 01 Trace page; 02 FAQ and career narrative on the site.
 
 - [ ] **AC1** · The page lists the active version's documents with title, kind, language and date; a document removed in a new version disappears from it.
