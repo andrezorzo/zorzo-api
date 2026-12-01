@@ -465,8 +465,9 @@ def test_a_second_degraded_question_of_a_session_goes_straight_to_search_only(
 
 
 def test_a_degraded_question_keeps_the_mirrored_document_in_its_own_language(mirrored_database: str) -> None:
-    # F01-T18 AC3: `faq-en` has the better fused hit with no language, so only the detected language keeps
-    # `faq-pt`, on the session's first question (looked up, then search-only) and on its follow-up.
+    # F01-T18 AC3: `faq-en` has the better fused hit with no language (checked in `tests/api/test_ask.py`), so
+    # only the detected language keeps `faq-pt`, on the session's first question (looked up, then
+    # search-only) and on its follow-up.
     with TestClient(build_app(api_settings(mirrored_database), openrouter=FakeOpenRouter())) as client:
         session = str(uuid.uuid4())
         first = degraded_ask(client, mirrored_database, QUESTION_PT, session)

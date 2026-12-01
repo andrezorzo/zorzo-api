@@ -329,6 +329,8 @@ def test_a_mirrored_document_reaches_the_answer_once(mirrored_database: str) -> 
              "follow_up": False, "public_ok": True}  # fmt: skip
     fake.script_schema("RouteResult", Reply(json.dumps(route)))
     with TestClient(build_app(api_settings(mirrored_database), openrouter=fake)) as client:
+        # The premise of the mirrored tests: with no language, the English twin is kept.
+        assert "faq-en" in found_keys(client, mirrored_database, QUESTION_PT)
         stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     keys = doc_keys_by_chunk(mirrored_database)
     retrievals = stream.only("retrieval")
