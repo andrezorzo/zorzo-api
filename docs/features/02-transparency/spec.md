@@ -287,9 +287,9 @@ width; its data is invented)
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
   steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
   budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English; the trace's cost equals what the request settled in `budget_daily`, on every settle
-  path of LLD "6.2 Daily budget" with the fake provider (the task's plan lists them), so a timed-out or cut
-  paid call shows the estimate the budget kept; the status, and the unknown state when it is
+  fallback to English; the trace's cost equals what the request settled in `budget_daily` when each of its
+  paid calls returned a reply (settled at the reported cost, refused at 0, or capped; LLD "6.2 Daily
+  budget"), with the fake provider; the status, and the unknown state when it is
   old or missing; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
   present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
@@ -327,6 +327,10 @@ width; its data is invented)
 ## Notes
 
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
+- Known difference, accepted: when a paid call fails after its reservation (a timeout, a cut, a reply that
+  can't be used), `budget_daily` keeps the estimate (LLD "6.2 Daily budget") but the trace records no cost
+  for it, so that trace shows less than the budget spent. Closing it changes how the API accounts cost,
+  which F02 doesn't do; the page tests cover only the paths where the two agree.
 - Decisions a task may settle: how the API makes its status readable to the dashboard (see "Status"), the
   server-side chart library, how the dashboard serves its static assets
   and vendors three.js and the fonts,
