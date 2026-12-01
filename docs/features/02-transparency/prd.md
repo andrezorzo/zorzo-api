@@ -120,8 +120,8 @@ that I can read them in my language.
   Targets: 100% of offensive questions hidden; at most 10% of legitimate ones hidden (a guess until
   measured).
 - **Consistency check:** for every eval answer, the sources cited in the answer appear among the sources
-  retrieved in its trace. An eval run never records its spending in `budget_daily`, so the trace's cost against the recorded spending is
-  proved by the page tests, on each paid path.
+  retrieved in its trace. An eval run never records its spending in `budget_daily`, so the trace's cost
+  against the recorded spending is proved by the page tests, on each paid path.
 
 ## 4. Product risks
 
