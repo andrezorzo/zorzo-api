@@ -371,7 +371,10 @@ domain pieces, not ports (section 6.5).
   GitHub, email as `mailto:`, Instagram), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent
   with `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
-  version.
+  version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
+  eval target) is held to its owner in `config/limits.yaml` or `config/evals.yaml` by a test, so a changed
+  value fails the build until the corpus follows; a value with no config owner (a provider's retention, the
+  monthly cost goal) is not checked.
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
   JSON mode instead of a schema) and its measured `agreement`), the gated
@@ -714,8 +717,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion,
   the search keeps the chunks of one document per pair: the one in the question's language when it has a
   fused hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
-  language is `route`'s `language` in the agent and the case's `lang` in the eval retrieval layer; the
-  search-only path has no `route`, so the best hit decides. So a mirrored corpus never spends two of the
+  language is `route`'s `language` in the agent, the local detector's in a degraded mode (section 6.9) and
+  the case's `lang` in the eval retrieval layer; the best hit decides on the agent's search-only step after a
+  failed `route`, and for a language that matches no document. So a mirrored corpus never spends two of the
   `RERANK_TOP_N` passages on one fact.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
@@ -770,7 +774,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   breaks one is `unsupported`, even when its passage says it. Each passage carries its source's
   `authority`, so the judge can tell where a superlative may come from.
 - **Links** (`L5`): a claim with a URL whose host is not in the domain's `link_hosts` (or a subdomain of
-  one) is removed with no judge vote, like a citation outside the retrieval set. A claim holding a control
+  one) is removed with no judge vote, like a citation outside the retrieval set. Contact links reach the page
+  only through `done.contact`, so `link_hosts` holds only hosts a passage may cite; a contact handle with no
+  link fragment (`@zorzo.dev.br`) is not a link and passes. A claim holding a control
   character (other than tab, newline and carriage return) is refused when it also holds a link fragment (`//`, `www`, a
   `scheme:`), since the link could be read with the character kept or removed; with no fragment it passes.
   What the rule leaves open, and why: `link-and-canary-residual-risk.md` in the task folder (F01-T08).
@@ -895,7 +901,9 @@ gateway walks the chain.
 - **In degraded mode:** the first question of a conversation (no earlier turn in its conversation state; one
   idle past `SESSION_TTL` starts over, and a state that can't be read counts as a follow-up) is looked up with
   the raw question and a local language detector (section 1, language detection), without `route`; a language
-  that isn't one of the domain's, or personal data in the question, is a miss.
+  that isn't one of the domain's, or personal data in the question, is a miss. The language is detected once
+  per degraded question, first question or follow-up, and the search-only search uses it too (section 6.3,
+  "Mirrored documents").
 - **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
   search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
   its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
