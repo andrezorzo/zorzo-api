@@ -153,7 +153,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | Reranker | `rerank` (async) | Query, candidates, k | Ordered candidates + level used | A level may raise; the retrieval service falls to the next level, then to the fused order (ADR 0009) |
 | AnswerCache | `lookup` | Query vector, language, corpus version, model config version, minimum similarity | The nearest entry's claims and similarity, or none | Filters and nearest neighbour in one query (ADR 0014); expired rows never match; a hit adds one to its `hits` |
 | AnswerCache | `store` | Question, language, versions, claims, vector, TTL | — | One row; `expires_at` from the database clock |
-| LanguageDetector | `detect` | Text | ISO 639-1 code, or none | Local, no network call |
+| LanguageDetector | `detect` | Text, optional confidence floor | ISO 639-1 code, or none (also below the floor) | Local, no network call |
 | BotCheck | `verify` | Token | Pass or fail | Fails closed when the provider errors |
 | InjectionClassifier | `score` (async) | Text | Probability that the text is an attack, 0 to 1 | Runs on CPU in a thread, with no network call; may raise (section 3 "Security", guard layers) |
 | DefenseLog | `record` | Layer, category, action, trace id | — | One `defense_events` row, written in the background; never blocks the caller; never receives the question |
@@ -367,9 +367,9 @@ domain pieces, not ports (section 6.5).
   `regconfig`) stops the API and the ingest before they serve or write; a `route` prompt with any other
   slot or none, an intent without a description or an intent kind the domain doesn't declare stops the
   API; an example question in a language the domain doesn't declare stops the ingest and the API.
-  `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`; zorzo: LinkedIn,
-  GitHub, email as `mailto:`, Instagram), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent
-  with `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
+  `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`, an email as
+  `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4); an intent with
+  `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
   eval target) is held to its owner in `config/limits.yaml` or `config/evals.yaml` by a test, so a changed
@@ -799,7 +799,7 @@ untrusted data, like retrieved chunks.
 | `get_document` | planned | `doc_key` from an enum of indexed documents → metadata and summary |
 | `list_projects` | planned | Public projects with links and status, from corpus metadata |
 | `github_activity` | planned | `repo` from the allowlist → the last `GITHUB_COMMITS_MAX` commits (title and date), open issues count, last release, from the public REST API; never reads repository content; cached `GITHUB_CACHE_TTL`; cited as a source with `fetched_at`; when GitHub is unavailable the answer says so and falls back to the corpus |
-| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (zorzo: LinkedIn, GitHub, email as `mailto:`, Instagram); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
+| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
 A code-search tool over the site's own repository (`search_site_code`) is not built: a curated `docs/code-map.md` (one section per module: what it
@@ -1113,7 +1113,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `done {notice: other_language}` | One line above the answer saying the site answers in English and Portuguese |
   | `done` with `suggestion` | The suggested example question, which asks it when clicked, like an example question on the first screen |
   | `done {outcome: answered}` with no `claim` | The `contact` intent's reply: one line inviting the visitor to reach André, then the options of `done.contact` |
-  | `done` after an answer, abstention, decline or search-only reply | The contact options of `done.contact`, in their order (LinkedIn, GitHub, email, Instagram); with the field missing or empty, the link to the page's contact section |
+  | `done` after an answer, abstention, decline or search-only reply | The contact options of `done.contact`, in their order; with the field missing or empty, the link to the page's contact section |
   | `error` | Generic message with the trace link |
 
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
@@ -1180,8 +1180,8 @@ endpoints and per-environment switches.
 | `DEADLINE_MARGIN` | 1 s | How far past the deadline a deadline-bound call's own timeout is set (section 6.6) | Code (`services/gateway.py`) |
 | `GUARD_THRESHOLD` | 0.5 (the classifier's own decision boundary between its two labels; calibrated at M3 on the `adversarial` and `benign_tricky` datasets) | Guard layer `L2`: a score at or above it blocks | `limits.yaml` |
 | `CACHE_SIMILARITY` | 0.95 | Answer cache | `limits.yaml` |
-| `LANGUAGE_DETECT_MIN` | 0.5 | Degraded mode: a detected language below this confidence counts as none (a short follow-up like "e o S3?" reads `en` at 0.12; full questions read 0.88 or more, measured 2026-12-01) | `limits.yaml` |
 | `CACHE_TTL` | 60 days | Answer cache | `limits.yaml` |
+| `LANGUAGE_DETECT_MIN` | 0.5 | Degraded mode: a detected language below this confidence counts as none (a short follow-up like "e o S3?" reads `en` at 0.12, and short questions often read below 0.5 even when right; measured 2026-12-01, risk in F01-T18 `language-detection-residual-risk.md`) | `limits.yaml` |
 | `DEGRADED_MAX_PASSAGES` | 6 | Passages shown in search-only mode | `limits.yaml` |
 | `ANSWER_WORDS_DEFAULT` / `ANSWER_WORDS_MAX` | 150 / 400 | Answer length (section 6.3) | `limits.yaml` |
 | `RETENTION_QUESTIONS` | 90 days | Retention | `limits.yaml` |
