@@ -1750,6 +1750,7 @@ source = { editable = "apps/dashboard" }
 dependencies = [
     { name = "dj-database-url" },
     { name = "django" },
+    { name = "httpx" },
     { name = "pgvector" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pyyaml" },
@@ -1759,6 +1760,7 @@ dependencies = [
 requires-dist = [
     { name = "dj-database-url", specifier = ">=2.2" },
     { name = "django", specifier = ">=5.2,<6" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "pgvector", specifier = ">=0.5.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pyyaml", specifier = ">=6" },

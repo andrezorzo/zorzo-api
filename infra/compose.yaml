@@ -26,6 +26,9 @@ services:
     environment:
       APP_ENV: local
       DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
+      # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
+      UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
+      UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
