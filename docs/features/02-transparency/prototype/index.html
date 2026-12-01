@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel · zorzo.dev.br</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<main class="stage" id="stage">
+
+  <svg class="light" viewBox="0 0 1536 864" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="ribbon-grad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#8E8BBE"/>
+        <stop offset=".45" stop-color="#78E9CD"/>
+        <stop offset=".8" stop-color="#67BDE0"/>
+        <stop offset="1" stop-color="#C0C0E0"/>
+      </linearGradient>
+      <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+      <filter id="beam-blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    </defs>
+    <path class="ribbon" d="M -120 610 C 160 760, 380 820, 520 560 S 900 300, 1060 470 S 1380 640, 1660 260" stroke="url(#ribbon-grad)" filter="url(#soft)"/>
+    <path class="ribbon ribbon--thin" d="M -120 250 C 160 300, 300 430, 500 330 S 860 120, 1080 330 S 1400 520, 1660 420" stroke="url(#ribbon-grad)" filter="url(#soft)"/>
+    <path id="beam-path-a" class="beam" pathLength="1000" d="M -120 610 C 160 760, 380 820, 520 560 S 900 300, 1060 470 S 1380 640, 1660 260" filter="url(#beam-blur)"/>
+    <path id="beam-path-b" class="beam beam--b" pathLength="1000" d="M -120 250 C 160 300, 300 430, 500 330 S 860 120, 1080 330 S 1400 520, 1660 420" filter="url(#beam-blur)"/>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">painel</span></div>
+    <nav class="tabs" aria-label="Páginas do painel">
+      <a class="tab is-active" href="#" aria-current="page">Visão geral</a>
+      <a class="tab" href="#">Fontes</a>
+    </nav>
+    <div class="meta">
+      <span class="mono">atualizado 14:02:18 · foto de até 60 s</span>
+      <div class="lang" role="group" aria-label="Língua">
+        <button type="button" class="is-active" aria-pressed="true">PT</button>
+        <button type="button" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="col col-a">
+  <section class="panel p-kpis" aria-labelledby="h-kpis">
+    <div class="panel-head">
+      <h2 id="h-kpis">Números de destaque</h2>
+      <div class="seg" role="group" aria-label="Janela">
+        <button type="button" data-window="7">7 dias</button>
+        <button type="button" data-window="30" class="is-active">30 dias</button>
+      </div>
+    </div>
+    <dl class="kpis" id="kpis"></dl>
+  </section>
+
+  <section class="panel p-topics" aria-labelledby="h-topics">
+    <div class="panel-head"><h2 id="h-topics">Assuntos</h2><span class="hint">intent de cada pergunta, 30 dias</span></div>
+    <ul class="hbars" id="topics"></ul>
+  </section>
+
+  <section class="panel p-cited" aria-labelledby="h-cited">
+    <div class="panel-head"><h2 id="h-cited">Fontes mais citadas</h2><a class="more" href="#">ver as 24 fontes</a></div>
+    <ol class="cited" id="cited"></ol>
+  </section>
+
+  </div>
+
+  <div class="col col-b">
+  <section class="panel p-daily" aria-labelledby="h-daily">
+    <div class="panel-head">
+      <h2 id="h-daily">Perguntas por dia × resultado</h2>
+      <ul class="legend" id="daily-legend"></ul>
+    </div>
+    <div class="chart" id="daily"></div>
+  </section>
+
+  <section class="panel p-steps" aria-labelledby="h-steps">
+    <div class="panel-head">
+      <h2 id="h-steps">Tempo por passo × dia</h2>
+      <ul class="legend" id="steps-legend"></ul>
+    </div>
+    <div class="steps3d" id="steps3d">
+      <canvas id="steps-canvas"></canvas>
+      <div class="tip" id="steps-tip" hidden></div>
+      <span class="axis-note mono">ms médios · 14 dias · arraste para girar</span>
+    </div>
+  </section>
+
+  <section class="panel p-recent" aria-labelledby="h-recent">
+    <div class="panel-head"><h2 id="h-recent">Perguntas recentes</h2><span class="hint">só respondidas ou fora das fontes</span></div>
+    <table class="recent">
+      <thead><tr><th>quando</th><th>pergunta</th><th>resultado</th><th class="num">tempo</th><th><span class="sr">trace</span></th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+  </section>
+
+  </div>
+
+  <div class="col col-c">
+  <section class="panel p-status" aria-labelledby="h-status">
+    <div class="panel-head"><h2 id="h-status">Status agora</h2><span class="mode"><i class="dot dot--ok"></i>modo normal · desde 28/11</span></div>
+    <p class="uptime">Uptime 30 d <b class="mono">99,9%</b> <span class="hint mono">UptimeRobot · 13:55</span></p>
+    <ul class="providers" id="providers"></ul>
+  </section>
+
+  <section class="panel p-chain" aria-labelledby="h-chain">
+    <div class="panel-head"><h2 id="h-chain">Cadeia ativa</h2><span class="hint">provedores em ordem de fallback</span></div>
+    <ul class="chain" id="chain"></ul>
+  </section>
+
+  <section class="panel p-budget" aria-labelledby="h-budget">
+    <div class="panel-head"><h2 id="h-budget">Orçamento de hoje</h2></div>
+    <div class="gauge-wrap">
+      <svg class="gauge" id="gauge" viewBox="0 0 220 130" role="img" aria-label="US$ 0,03 de US$ 0,10 gastos hoje"></svg>
+      <div class="gauge-text">
+        <span class="gauge-label">hoje</span>
+        <b class="mono">US$ 0,03</b>
+        <span class="gauge-of">de US$ 0,10</span>
+      </div>
+    </div>
+    <dl class="budget-facts">
+      <div><dt>corte do pago</dt><dd class="mono amber">80%</dd></div>
+      <div><dt>custo médio por resposta</dt><dd class="mono">US$ 0,00007</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel p-spend" aria-labelledby="h-spend">
+    <div class="panel-head"><h2 id="h-spend">Gasto diário</h2><span class="hint mono">teto US$ 0,10</span></div>
+    <div class="chart" id="spend"></div>
+  </section>
+
+  </div>
+</main>
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>
