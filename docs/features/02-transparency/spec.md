@@ -142,17 +142,22 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   and output tokens) cover a window of 7 or 30 days, chosen by a `window` query parameter (`7` or `30`; 30
   when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
   edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
-- **Status:** provider availability and degraded mode are the API's own state, never recomputed by the
-  dashboard: the API keeps one `gateway_state` row with its mode and reason (ModelGateway `mode`, LLD
-  "Ports") and the active cooldowns with their end time (LLD "6.6 Circuit breaker"), written whenever either
-  changes (a renewed cooldown included) and at startup. The page shows that row with its update time, so it
-  agrees with `/api/healthz`; with no row it shows the state as unknown; uptime is the latest UptimeRobot snapshot, shown with its time.
-  The entries of the active chain are read from the models configuration file, the same way the dashboard
+- **Status:** the page shows the provider cooldowns and the degraded mode as the API itself reports them
+  (ModelGateway `mode`, LLD "Ports"; cooldowns, LLD "6.6 Circuit breaker"), the same state `/api/healthz`
+  gives, with the time it was taken; a state older than a set limit, or missing, shows as unknown. The
+  dashboard never recomputes the rule. How the API makes that state readable to the dashboard is decided in
+  the plan of the task that builds the status, which updates LLD "6.6 Circuit breaker" and "Dashboard
+  pages". Its plan must handle what the first reviews of this spec found: cooldowns live in the API's
+  memory and end on restart without a row; `log_events` rows age out with retention; a renewed cooldown
+  writes no new row; an eval run uses the same gateway and must not write the API's state; the previous API
+  image doesn't know a new table after a rollback; the state changes with no code running (a cooldown that
+  runs out, a new UTC day); and two quick writes can land out of order. Uptime is the latest UptimeRobot
+  snapshot, shown with its time. The entries of the active chain are read from the models configuration file, the same way the dashboard
   already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
   importing `core`).
 - **Budget:** today's paid spending in US dollars against `DAILY_BUDGET_USD`, and the recent days, from
-  `budget_daily` (UTC days, LLD "6.2 Daily budget"); with the average cost per answer over the headline window, from the traces'
-  cost.
+  `budget_daily` (UTC days, LLD "6.2 Daily budget"); and the average cost per answer over the headline
+  window, from the traces' cost.
 - **Sources page** (`/dash/sources`): the documents of the active corpus version with title, kind and date;
   a document with `source_url` links to it, and the FAQ and the career narrative link to their sections on
   the site (below).
@@ -225,11 +230,11 @@ width; its data is invented)
   a `trace_removals` row. The admin is reachable only through the SSH tunnel (HLD "Security and privacy").
 - **Schema change:** `public_traces` gains the request's session as `HMAC-SHA256(SALT_SEED, session)`,
   written by the API with the trace, so `/dash/` counts conversations (distinct sessions) in the headline
-  window (distinct sessions; after `SESSION_TTL` the front starts a new session, so a restarted conversation
-  counts as a new one). The column holds no raw session id and is never shown on a page. With the
-  `gateway_state` row (above), these are the API's only changes in F02, and neither changes how the agent
-  answers; the task that delivers each one updates LLD "Data". Additive and nullable, so rows written before it
-  count as questions without a conversation.
+  window. Any new session id counts as a new conversation, whether the front started it after `SESSION_TTL`
+  idle or through the "new conversation" button. The column holds no raw session id and is never shown on
+  a page. The session column is additive and nullable, so rows written before it count as questions
+  without a conversation. With what the status needs (above), these are the API's only changes in F02,
+  and neither changes how the agent answers; the task that delivers each one updates LLD "Data".
 - **Schema change:** `trace_removals` gains who removed the trace (the admin user's name), so the record has
   who, when and which trace (PRD S6b). Additive, nullable for rows written before it.
 - The admin lists the hidden questions (traces with `public_ok` false) for the owner's private review; they
@@ -279,8 +284,10 @@ width; its data is invented)
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
   steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
   budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English; a paid fake call whose trace cost equals what the request settled in `budget_daily`;
-  the status from the `gateway_state` row and the unknown state without it; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
+  fallback to English; the trace's cost against what the request recorded in `budget_daily`, on each paid
+  path of LLD "6.2 Daily budget" with the fake provider (a call that succeeds, one that times out and keeps
+  its estimate, a settle at the cap, a paid step that is cut); the status, and the unknown state when it is
+  old or missing; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
   present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
   the removal and records who; afterwards the trace returns 410 and leaves the recent questions list; no
@@ -317,7 +324,8 @@ width; its data is invented)
 ## Notes
 
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
-- Decisions a task may settle: the server-side chart library, how the dashboard serves its static assets
+- Decisions a task may settle: how the API makes its status readable to the dashboard (see "Status"), the
+  server-side chart library, how the dashboard serves its static assets
   and vendors three.js and the fonts,
   the Markdown library of the FAQ generator and where its check runs, and whether the new eval checks gate
   activation.
