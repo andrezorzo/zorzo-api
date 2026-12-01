@@ -1,8 +1,11 @@
 """AC5, AC7, AC9 (and the stream side of AC6): `POST /api/v1/ask` read as a stream."""
 
 import asyncio
+import json
+import shutil
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -11,9 +14,16 @@ from fastapi.testclient import TestClient
 from rag_core.events import StreamEvent
 from rag_core.limits import Limits
 
-from tests.conftest import api_settings, build_app, create_migrated_database, drop_database
+from tests.conftest import (
+    ROOT,
+    api_settings,
+    build_app,
+    create_migrated_database,
+    drop_database,
+    run_ingest,
+)
 from tests.contract.sse import Stream, read
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 from tests.fakes.turnstile import DUMMY_TOKEN
 
 # A hung search: a short request deadline, a reserve within it, and pings while it waits.
@@ -24,6 +34,26 @@ QUESTION = {
     "session": "7b9e5c1e-6f0a-4a43-9a51-2d1f1c3b8a10",
     "turnstile": DUMMY_TOKEN,
 }
+# A Portuguese twin of the fixture corpus's `faq-en`, added for the mirrored-document test only.
+FAQ_PT = """---
+doc_key: faq-pt
+title: Perguntas frequentes
+kind: faq
+lang: pt
+authority: 3
+source_url: https://zorzo.dev.br/dash/sources#faq-pt
+updated: 2026-11-20
+reviewed_by_owner: true
+---
+# Perguntas frequentes
+
+## Nuvem
+
+Na nuvem ele trabalhou com serviços da AWS.
+"""
+# Names more services than the twin does, so `faq-en` has the better fused hit: only the question's language
+# keeps `faq-pt`.
+QUESTION_PT = "Ele usou quais serviços da AWS: Lambda, API Gateway, DynamoDB, Kinesis, SQS ou S3?"
 
 
 @pytest.fixture
@@ -307,3 +337,37 @@ def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: 
     assert hits(stream) == local
     assert stream.names()[-1] == "done"
     assert len([r for r in fake.requests if r.path == "/rerank"]) == 1
+
+
+@pytest.fixture
+def mirrored_database(tmp_path: Path) -> Iterator[str]:
+    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+    source = tmp_path / "corpus"
+    shutil.copytree(ROOT / "tests/fixtures/corpus", source)
+    (source / "faq-pt.md").write_text(FAQ_PT)
+    url = create_migrated_database()
+    result = run_ingest(url, tmp_path / "data", "--source", str(source), "--activate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    yield url
+    drop_database(url)
+
+
+def doc_keys_by_chunk(url: str) -> dict[int, str]:
+    with psycopg.connect(url) as conn:
+        rows = conn.execute("SELECT c.id, d.doc_key FROM chunks c JOIN documents d ON d.id = c.document_id")
+        return {int(r[0]): str(r[1]) for r in rows}
+
+
+def test_a_mirrored_document_reaches_the_answer_once(mirrored_database: str) -> None:
+    fake = FakeOpenRouter()
+    route = {"intent": "about_andre", "standalone_question": QUESTION_PT, "language": "pt",
+             "follow_up": False, "public_ok": True}  # fmt: skip
+    fake.script_schema("RouteResult", Reply(json.dumps(route)))
+    with TestClient(build_app(api_settings(mirrored_database), openrouter=fake)) as client:
+        stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    keys = doc_keys_by_chunk(mirrored_database)
+    retrievals = stream.only("retrieval")
+    assert retrievals
+    for event in retrievals:
+        cited = {keys[h["id"]] for h in event.data["hits"]}
+        assert "faq-pt" in cited and "faq-en" not in cited  # the question's language

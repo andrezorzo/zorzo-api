@@ -31,17 +31,24 @@ def unit(*weights: tuple[int, float]) -> list[float]:
 
 
 def add_version(
-    conn: psycopg.Connection[tuple[object, ...]], chunks: list[tuple[str, list[float]]]
+    conn: psycopg.Connection[tuple[object, ...]],
+    chunks: list[tuple[str, list[float]]],
+    *,
+    doc_key: str = "d",
+    lang: str = "en",
+    version: int | None = None,
 ) -> list[int]:
-    row = conn.execute(
-        "INSERT INTO corpus_versions (embed_model_tag) VALUES ('t') RETURNING version"
-    ).fetchone()
-    assert row is not None
-    version = row[0]
+    """A new version with one document of `chunks`, or, with `version`, one more document in that version."""
+    if version is None:
+        row = conn.execute(
+            "INSERT INTO corpus_versions (embed_model_tag) VALUES ('t') RETURNING version"
+        ).fetchone()
+        assert row is not None
+        version = int(str(row[0]))
     doc = conn.execute(
         "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash) "
-        "VALUES (%s, 'd', 'Doc', 'faq', 'en', 3, 'h') RETURNING id",
-        (version,),
+        "VALUES (%s, %s, 'Doc', 'faq', %s, 3, 'h') RETURNING id",
+        (version, doc_key, lang),
     ).fetchone()
     assert doc is not None
     ids = []
@@ -50,11 +57,11 @@ def add_version(
             "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash, embedding,"
             " tsv) VALUES (%s, %s, 'Doc', %s, 1, %s, CAST(%s AS vector), to_tsvector('english', %s))"
             " RETURNING id",
-            (doc[0], version, content, f"h{version}-{i}", to_vector(vector), content),
+            (doc[0], version, content, f"h{version}-{doc_key}-{i}", to_vector(vector), content),
         ).fetchone()
         assert r is not None
         ids.append(int(str(r[0])))
-    return [int(str(version)), *ids]
+    return [version, *ids]
 
 
 @pytest.fixture
@@ -148,6 +155,41 @@ async def test_configurations_are_checked_as_the_queries_resolve_them(
     # Bad names on both sides of a good one: a failed cast doesn't spoil the checks after it.
     with pytest.raises(TextSearchConfigError, match=r"\['aaa_klingon', 'zzz_klingon'\]"):
         await check_text_search(vs.db, ["zzz_klingon", "english", "aaa_klingon"])
+
+
+async def test_keeps_one_version_of_a_mirrored_document_in_the_questions_language(
+    store: tuple[PgVectorStore, str],
+) -> None:
+    vs, url = store
+    with psycopg.connect(url) as conn:
+        # The English twin is the closer match; the question is in Portuguese.
+        version, en = add_version(conn, [("faq answer", unit((0, 1)))], doc_key="faq-en", lang="en")
+        _, pt = add_version(
+            conn, [("resposta do faq", unit((0, 1), (1, 0.5)))], doc_key="faq-pt", lang="pt", version=version
+        )
+        _, alone = add_version(
+            conn, [("site notes", unit((0, 1), (2, 0.5)))], doc_key="site", version=version
+        )
+    ids = [h.id for h in await vs.search(unit((0, 1)), "zzz", k=20, version=version, lang="pt")]
+    assert pt in ids and en not in ids
+    assert alone in ids
+
+
+async def test_with_no_language_keeps_the_version_with_the_best_chunk(
+    store: tuple[PgVectorStore, str],
+) -> None:
+    vs, url = store
+    with psycopg.connect(url) as conn:
+        version, pt = add_version(conn, [("resposta do faq", unit((0, 1)))], doc_key="faq-pt", lang="pt")
+        _, en = add_version(
+            conn, [("faq answer", unit((0, 1), (1, 0.5)))], doc_key="faq-en", lang="en", version=version
+        )
+        _, alone = add_version(
+            conn, [("site notes", unit((0, 1), (2, 0.5)))], doc_key="site", version=version
+        )
+    ids = [h.id for h in await vs.search(unit((0, 1)), "zzz", k=20, version=version)]
+    assert pt in ids and en not in ids
+    assert alone in ids
 
 
 def _stored_run(url: str, version: int) -> int:

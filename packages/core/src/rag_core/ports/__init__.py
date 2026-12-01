@@ -144,10 +144,19 @@ class VectorStore(Protocol):
     async def active_corpus(self) -> ActiveCorpus | None: ...
 
     async def search(
-        self, vector: list[float], text: str, k: int, version: int, kinds: Sequence[str] | None = None
+        self,
+        vector: list[float],
+        text: str,
+        k: int,
+        version: int,
+        kinds: Sequence[str] | None = None,
+        lang: str | None = None,
     ) -> list[SearchHit]:
         """Hybrid in one query (vector + full text + RRF), over the given version only; with `kinds`, only
-        chunks of documents of those kinds."""
+        chunks of documents of those kinds. Of a mirrored pair (`doc_key`s `<base>-<lang>`, each `<lang>` its
+        own document's language) the fused hits keep one document: the one in the question's language `lang`
+        when it has a hit, otherwise the one with the best hit; a document with no twin is untouched (LLD "6.3
+        Agent run", "Mirrored documents")."""
 
 
 class Reranker(Protocol):

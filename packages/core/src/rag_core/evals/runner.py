@@ -204,7 +204,14 @@ async def _retrieval(
     assert case.question is not None
     limits = wiring.limits
     hits = await retrieval.retrieve(
-        case.question, version, CollectingSink(), wiring.embedder, wiring.vectors, wiring.rerankers, limits
+        case.question,
+        version,
+        CollectingSink(),
+        wiring.embedder,
+        wiring.vectors,
+        wiring.rerankers,
+        limits,
+        lang=case.lang,
     )
     found = await wiring.store.sources(version, [hit.id for hit in hits])
     keys = [found[hit.id].doc_key for hit in hits if hit.id in found]
