@@ -152,8 +152,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   writes no new row; an eval run uses the same gateway and must not write the API's state; the previous API
   image doesn't know a new table after a rollback; the state changes with no code running (a cooldown that
   runs out, a new UTC day); and two quick writes can land out of order. Uptime is the latest UptimeRobot
-  snapshot, shown with its time. The entries of the active chain are read from the models configuration file, the same way the dashboard
-  already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
+  snapshot, shown with its time. The entries of the active chain are read from the models configuration
+  file, the same way the dashboard already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
   importing `core`).
 - **Budget:** today's paid spending in US dollars against `DAILY_BUDGET_USD`, and the recent days, from
   `budget_daily` (UTC days, LLD "6.2 Daily budget"); and the average cost per answer over the headline
