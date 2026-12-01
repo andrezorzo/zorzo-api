@@ -483,7 +483,7 @@ def test_a_degraded_question_keeps_the_mirrored_document_in_its_own_language(mir
         assert "faq-pt" in found and "faq-en" not in found
 
 
-def test_a_short_degraded_follow_up_below_the_detection_floor_keeps_the_best_hit(mirrored_database: str) -> None:
+def test_a_degraded_follow_up_below_the_detection_floor_keeps_the_best_hit(mirrored_database: str) -> None:
     # The detector reads `SHORT_PT` as Portuguese, but below `language_detect_min`; with no language `faq-en`
     # has the better fused hit. Only the floor keeps the Portuguese twin from being forced on a reading this
     # weak (the accepted gap of short questions, LLD "6.9 Answer cache").
