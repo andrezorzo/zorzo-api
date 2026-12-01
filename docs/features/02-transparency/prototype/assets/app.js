@@ -243,7 +243,9 @@ function stackedBars(target, rows, series, { max, ticks, fmt, ceil, labelEvery, 
       tip.style.left = `${left}px`;
       tip.style.top = `${Math.max(0, y(acc) - 90)}px`;
     });
-    g.addEventListener("pointerleave", () => { tip.hidden = true; });
+    g.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "mouse") tip.hidden = true; // on touch the value stays until the next tap
+    });
     root.append(g);
     if ((rows.length - 1 - i) % labelEvery === 0) {
       const tx = svg("text", { x: x + bw / 2, y: H - 5, "text-anchor": "middle" });
@@ -330,13 +332,14 @@ function drawGauge(spent, cap, cutAt) {
   const arc = (f0, f1) => {
     const [x0, y0] = pt(f0);
     const [x1, y1] = pt(f1);
-    return `M ${x0} ${y0} A ${r} ${r} 0 ${f1 - f0 > 0.5 ? 1 : 0} 1 ${x1} ${y1}`;
+    // a semicircle never spans more than 180°, so the large-arc flag is always 0
+    return `M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`;
   };
   const defs = svg("defs");
   const lg = svg("linearGradient", { id: "gauge-grad", x1: "0", y1: "0", x2: "1", y2: "0" });
   lg.append(svg("stop", { offset: "0", "stop-color": "#E9A85A" }), svg("stop", { offset: "1", "stop-color": "#F9DC8E" }));
   defs.append(lg);
-  const f = spent / cap;
+  const f = Math.min(1, spent / cap);
   const [mx0, my0] = [cx + (r - 13) * Math.cos(Math.PI * (1 - cutAt)), cy - (r - 13) * Math.sin(Math.PI * (1 - cutAt))];
   const [mx1, my1] = [cx + (r + 9) * Math.cos(Math.PI * (1 - cutAt)), cy - (r + 9) * Math.sin(Math.PI * (1 - cutAt))];
   const [lx, ly] = [cx + (r + 22) * Math.cos(Math.PI * (1 - cutAt)), cy - (r + 22) * Math.sin(Math.PI * (1 - cutAt))];
@@ -442,13 +445,19 @@ function steps3d() {
     drag = { x: e.clientX, yaw: targetYaw };
     host.setPointerCapture(e.pointerId);
   });
-  host.addEventListener("pointerup", () => { drag = null; });
+  host.addEventListener("pointerup", (e) => {
+    drag = null;
+    if (e.pointerType !== "mouse") probe(e); // a tap shows the bar under the finger
+  });
   host.addEventListener("pointermove", (e) => {
-    const r = host.getBoundingClientRect();
     if (drag) {
       targetYaw = Math.max(-1.1, Math.min(0.5, drag.yaw + (e.clientX - drag.x) / 160));
       return;
     }
+    if (e.pointerType === "mouse") probe(e);
+  });
+  function probe(e) {
+    const r = host.getBoundingClientRect();
     mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObjects(bars)[0]?.object ?? null;
@@ -467,8 +476,9 @@ function steps3d() {
     } else {
       tip.hidden = true;
     }
-  });
-  host.addEventListener("pointerleave", () => {
+  }
+  host.addEventListener("pointerleave", (e) => {
+    if (e.pointerType !== "mouse") return;
     tip.hidden = true;
     if (hovered) hovered.material.emissiveIntensity = 0.18;
     hovered = null;

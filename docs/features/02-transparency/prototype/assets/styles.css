@@ -316,7 +316,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--mint); outline-
 .wf-row { font-size: calc(13 * var(--px)); border-bottom: 1px solid var(--rule-soft); transition: background .12s; }
 .wf-row:hover { background: rgba(159, 225, 203, .05); }
 .wf-step { color: var(--text); }
-.is-fallback .wf-step { color: var(--amber); }
+.wf-step .fb { margin-left: calc(6 * var(--px)); font-size: calc(10.5 * var(--px)); color: var(--amber); border: 1px solid rgba(245, 213, 138, .4); border-radius: calc(4 * var(--px)); padding: 0 calc(4 * var(--px)); }
 .wf-track { position: relative; height: calc(12 * var(--px));
   background-image: repeating-linear-gradient(90deg, var(--rule-soft) 0 1px, transparent 1px 100%); background-size: calc(100% / 5.56) 100%; }
 .wf-bar { position: absolute; top: 0; bottom: 0; border-radius: calc(3 * var(--px)); background: linear-gradient(90deg, color-mix(in srgb, var(--c) 70%, transparent), var(--c));

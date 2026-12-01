@@ -1,0 +1,9 @@
+# Review nits: F02 spec and prototype
+
+Found in the review of the spec PR, left for the task that touches each one.
+
+| File | Problem | Suggested fix | Status |
+| --- | --- | --- | --- |
+| `spec.md`, "Pages" and "FAQ and career narrative" | The spec changes three things the LLD records without flagging them: `/dash/sources` puts the FAQ and narrative "on a page of their own" (LLD), but the spec moves them to `zorzo-site` sections; `LIMITS_FILE` says the dashboard reads only retention values, but the status and budget need `DAILY_BUDGET_USD` and the paid cutoff; `MODELS_FILE` is not listed for the dashboard, nor how it picks `models.yaml` or `models.local.yaml` by `APP_ENV`. | Flag each as an LLD update of the delivering task, as the spec does for the interface language, and name the env var the dashboard uses for the models file. | open |
+| `spec.md`, story 15 and "Pages" | Questions per day has four buckets (answered, not in my sources, declined, degraded), but stored outcomes also include `cached`, `blocked` and `error`; the success rate is not defined. | State the mapping (for example, `cached` counts as answered) and whether `blocked` and `error` are their own series or left out, and define the success rate. | open |
+| `prototype/index.html`, `prototype/assets/app.js` | The 7/30-day switch and the PT/EN toggle are JS-only buttons, while the spec makes both URL keys; the average cost and the topics hint don't follow the window; the "Perguntas" KPI doesn't match the daily chart's sums; the no-WebGL hint points to a table the prototype lacks; a static `import` of three.js blanks the page when the vendor file is missing. | Make both toggles links with the query parameters (or say in the README they aren't the behaviour), tie the average cost to the window, make the example data add up. | open |

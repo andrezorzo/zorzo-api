@@ -12,7 +12,7 @@ const FACTS = [
   ["Língua", "en", "mono"],
   ["Intent", "career_fact", "mono"],
   ["Versão do corpus", "7", "mono"],
-  ["Conversa", "3ª pergunta", ""],
+  ["Data", "01/12 13:58", "mono"],
 ];
 
 // [step, start ms, duration ms, model, tokens in, tokens out, cost, extra]
@@ -23,8 +23,8 @@ const STEPS = [
   ["retrieve", 362, 230, "bge-m3 local · 24 candidatos", null, null, 0],
   ["rerank", 592, 420, "cross-encoder local", null, null, 0],
   ["assess", 1012, 310, "groq/llama-3.3-70b", 1840, 42, 0],
-  ["answer", 1322, 88, "groq/llama-3.3-70b", 2210, 0, 0, { cut: "429", note: "groq 429 → cerebras (openrouter em pausa)" }],
-  ["answer", 1410, 1010, "cerebras/llama-3.3-70b", 2210, 236, 0.0004, { fallback: true }],
+  // one span per step: the fallback is the span's reason, not a row (LLD "Data", trace_spans)
+  ["answer", 1322, 1098, "cerebras/llama-3.3-70b", 2210, 236, 0.0004, { fallback: "rate_limited" }],
   ["verify", 2420, 360, "groq/llama-3.1-8b", 1980, 64, 0],
 ];
 
@@ -61,7 +61,8 @@ function el(tag, attrs = {}, text) {
   return node;
 }
 const ms = (v) => `${v.toLocaleString("pt-BR")} ms`;
-const usd = (v) => (v ? `US$ ${v.toFixed(4).replace(".", ",")}` : "—");
+// zero is shown as a cost (free model, cached answer); cost_usd has 6 decimals
+const usd = (v) => `US$ ${v ? String(Number(v.toFixed(6))).replace(".", ",") : "0"}`;
 const tokens = (i, o) => (i === null ? "—" : `${i.toLocaleString("pt-BR")} / ${o.toLocaleString("pt-BR")}`);
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.3 3 3 6-6.4"/></svg>';
 const WARN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4v5"/><path d="M8 11.6v.4"/></svg>';
@@ -77,7 +78,7 @@ for (const [label, value, cls] of FACTS) {
 
 /* ---------- Waterfall ---------- */
 
-$("steps-sum").textContent = `${STEPS.length - 1} passos · 1 fallback · ${ms(TOTAL_MS)}`;
+$("steps-sum").textContent = `${STEPS.length} passos · 1 fallback · ${ms(TOTAL_MS)}`;
 const SCALE_STEP = 500;
 for (let t = 0; t <= TOTAL_MS; t += SCALE_STEP) {
   const tick = el("span", { class: "tick" }, t === 0 ? "0" : `${(t / 1000).toFixed(1).replace(".", ",")} s`);
@@ -88,7 +89,8 @@ for (let t = 0; t <= TOTAL_MS; t += SCALE_STEP) {
 const tip = $("wf-tip");
 STEPS.forEach(([step, start, dur, model, tin, tout, cost, extra = {}]) => {
   const li = el("li", { class: `wf-row${extra.cut ? " is-cut" : ""}${extra.fallback ? " is-fallback" : ""}` });
-  const name = el("span", { class: "wf-step" }, extra.fallback ? "↳ answer" : step);
+  const name = el("span", { class: "wf-step" }, step);
+  if (extra.fallback) name.append(el("span", { class: "fb", title: `fallback: ${extra.fallback}` }, "fallback"));
   const track = el("span", { class: "wf-track" });
   const bar = el("span", { class: "wf-bar" });
   bar.style.left = `${(start / TOTAL_MS) * 100}%`;
@@ -107,19 +109,28 @@ STEPS.forEach(([step, start, dur, model, tin, tout, cost, extra = {}]) => {
     const line = el("div", {}, "duração ");
     line.append(el("b", {}, ms(dur)));
     tip.append(line);
-    if (extra.note) tip.append(el("div", { class: "amber" }, extra.note));
-    if (extra.fallback) tip.append(el("div", { class: "amber" }, "fallback depois do 429 no groq"));
+    if (extra.fallback) tip.append(el("div", { class: "amber" }, `fallback: a entrada anterior da cadeia falhou (${extra.fallback})`));
     tip.hidden = false;
     const wf = $("wf").getBoundingClientRect();
     const r = bar.getBoundingClientRect();
     tip.style.left = `${Math.min(wf.width - 240, Math.max(0, r.left - wf.left))}px`;
     tip.style.top = `${r.bottom - wf.top + 6}px`;
   });
-  li.addEventListener("pointerleave", () => { tip.hidden = true; });
+  li.addEventListener("pointerleave", (e) => {
+    if (e.pointerType === "mouse") tip.hidden = true;
+  });
   $("wf-rows").append(li);
 });
 
 /* ---------- Claims and sources, linked both ways ---------- */
+
+function clearLinks() {
+  document.querySelectorAll(".is-linked").forEach((n) => n.classList.remove("is-linked"));
+}
+// mouse: the highlight follows the pointer; touch: a tap keeps it until the next tap
+function onLeave(e) {
+  if (e.pointerType === "mouse") clearLinks();
+}
 
 function highlight(ids, on) {
   for (const id of ids) {
@@ -139,8 +150,8 @@ CLAIMS.forEach(([text, ok, refs], i) => {
   for (const r of refs) meta.append(el("span", { class: "ref", "data-src": String(r) }, `[${r}]`));
   body.append(meta);
   li.append(mark, body);
-  li.addEventListener("pointerenter", () => highlight(refs, true));
-  li.addEventListener("pointerleave", () => highlight(refs, false));
+  li.addEventListener("pointerenter", () => { clearLinks(); highlight(refs, true); });
+  li.addEventListener("pointerleave", onLeave);
   for (const r of refs) li.setAttribute(`data-cites-${r}`, "");
   $("claims").append(li);
 });
@@ -167,13 +178,11 @@ FOUND.forEach(([cited, title, kind, excerpt, sim, rr], i) => {
   tr.append(rank, doc, el("td", { class: "excerpt", title: excerpt }, excerpt), score(sim, "sim"), score(rr, "rr"), goTd);
   if (cited) {
     tr.addEventListener("pointerenter", () => {
+      clearLinks();
       tr.classList.add("is-linked");
       document.querySelectorAll(`[data-cites-${cited}]`).forEach((n) => n.classList.add("is-linked"));
     });
-    tr.addEventListener("pointerleave", () => {
-      tr.classList.remove("is-linked");
-      document.querySelectorAll(`[data-cites-${cited}]`).forEach((n) => n.classList.remove("is-linked"));
-    });
+    tr.addEventListener("pointerleave", onLeave);
   }
   $("found").append(tr);
 });

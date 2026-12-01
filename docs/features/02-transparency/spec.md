@@ -143,8 +143,10 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
   edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
 - **Status:** provider availability is the latest `cooldown_started` / `cooldown_ended` state per entry in
-  `log_events` (LLD "6.6 Circuit breaker"); degraded mode comes from `budget_daily.degraded_at` and the
-  budget states of LLD "6.2 Daily budget"; uptime is the latest UptimeRobot snapshot, shown with its time.
+  `log_events` (LLD "6.6 Circuit breaker"); degraded mode follows the same reasons as the gateway's `mode`
+  (LLD "Ports", ModelGateway `mode`): `budget_exhausted` from `budget_daily.degraded_at` and the budget
+  states of LLD "6.2 Daily budget", and `quota_exhausted` or `models_unavailable` when every free `answer`
+  entry is cooling down by the `log_events` state and the paid entry can't run; uptime is the latest UptimeRobot snapshot, shown with its time.
   The entries of the active chain are read from the models configuration file, the same way the dashboard
   already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
   importing `core`).
@@ -221,6 +223,11 @@ width; its data is invented)
 - The removal is a Django admin action on traces ("remove from public view"), the only write the admin
   allows (LLD "Dashboard pages", `/dash/admin`). In one transaction it sets `removed_at` on the trace and adds
   a `trace_removals` row. The admin is reachable only through the SSH tunnel (HLD "Security and privacy").
+- **Schema change:** `public_traces` gains the request's session as `HMAC-SHA256(SALT_SEED, session)`,
+  written by the API with the trace, so `/dash/` counts conversations (distinct sessions) in the headline
+  window. The raw session id is never stored, and the column is never shown on a page; it is the API's one
+  change in F02 (no change to how the agent answers). Additive and nullable, so rows written before it
+  count as questions without a conversation.
 - **Schema change:** `trace_removals` gains who removed the trace (the admin user's name), so the record has
   who, when and which trace (PRD S6b). Additive, nullable for rows written before it.
 - The admin lists the hidden questions (traces with `public_ok` false) for the owner's private review; they
@@ -245,7 +252,9 @@ width; its data is invented)
   10% of legitimate ones hidden (a guess until measured). The cases are reviewed by André, like the other
   datasets.
 - **Consistency check:** for every answer of the run, each cited source is among the trace's retrieved
-  sources, and the trace's cost equals the sum of its spans' cost.
+  sources and the trace's cost equals the sum of its spans' cost; and the run's traces add up to the paid
+  spend `budget_daily` recorded during the run (the run has the database to itself, so the day's change is
+  the run's).
 - These checks run in the existing harness and are reported per language like the other metrics; whether
   they gate a corpus activation is decided in the task, against LLD "6.12 Eval run".
 
