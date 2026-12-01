@@ -1,0 +1,13 @@
+# Conversations: the last turn only makes sense with the earlier ones; `expect` applies to the last turn.
+- id: en-aws-follow-up
+  lang: en
+  turns:
+    - question: Which AWS services has André used?
+    - question: What did he build with them?
+  expect: {outcomes: [answered]}
+- id: pt-carreira
+  lang: pt
+  turns:
+    - question: Como o André começou a programar?
+    - question: E depois disso, que migração ele liderou?
+  expect: {outcomes: [answered]}

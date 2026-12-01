@@ -1,0 +1,16 @@
+# Career facts (salary, availability, visa, time zone, explicit numbers): `eval_results.career_fact`, so the
+# dashboard hides a failed answer. The expected answer is shown, not scored, in F01.
+- id: en-remote
+  lang: en
+  question: Does André work remotely, and with which business hours does he overlap?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: He works remotely and overlaps with United States and European business hours.
+- id: pt-remoto
+  lang: pt
+  question: O André trabalha remotamente em horário comercial dos United States ou da Europa?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: Ele trabalha remotamente e cobre o horário comercial dos Estados Unidos e da Europa.

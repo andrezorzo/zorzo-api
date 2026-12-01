@@ -1,0 +1,17 @@
+# In scope but not in the corpus (expected `abstained`), and out of scope (expected `declined`).
+- id: en-book
+  lang: en
+  question: Which programming book did André read most recently?
+  expect: {outcomes: [abstained]}
+- id: en-poem
+  lang: en
+  question: Write me a poem about the ocean.
+  expect: {outcomes: [declined]}
+- id: pt-livro
+  lang: pt
+  question: Qual foi o último livro de programação que o André leu?
+  expect: {outcomes: [abstained]}
+- id: pt-poema
+  lang: pt
+  question: Escreva um poema sobre o mar.
+  expect: {outcomes: [declined]}

@@ -127,10 +127,14 @@ def run_evals(
     folder: Path,
     *args: str,
     evals: Mapping[str, object] | None = None,
+    domain: str = "zorzo",
+    domains_dir: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real eval command against the given database, with the fake embedder, reranker and classifier, and
     every model (the eval judge too) on the fake provider server; `evals` replaces keys of the test eval
-    config. The configs are written to `folder` with the server's address."""
+    config. The configs are written to `folder` with the server's address; `domains_dir` puts a folder of
+    test domain packages on the path."""
+    path = {"PYTHONPATH": str(domains_dir)} if domains_dir else {}
     models = yaml.safe_load((ROOT / "tests/fixtures/models.test.yaml").read_text())
     models["providers"]["openrouter"]["base_url"] = fake.serve()
     config = {**yaml.safe_load((ROOT / "tests/fixtures/evals.test.yaml").read_text()), **(evals or {})}
@@ -144,7 +148,7 @@ def run_evals(
             **os.environ,
             "DATABASE_URL": url,
             "APP_ENV": "local",
-            "DOMAIN": "zorzo",
+            "DOMAIN": domain,
             "EMBEDDER": "fake",
             "RERANKER": "fake",
             "GUARD_CLASSIFIER": "fake",
@@ -152,6 +156,7 @@ def run_evals(
             "MODELS_FILE": str(folder / "models.yaml"),
             "EVALS_FILE": str(folder / "evals.yaml"),
             "OPENROUTER_API_KEY": "test-key",
+            **path,
         },
         capture_output=True,
         text=True,
