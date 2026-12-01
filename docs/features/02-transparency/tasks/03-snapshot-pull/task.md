@@ -1,6 +1,6 @@
 # 03: Snapshot pull
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The uptime figure the status shows comes from UptimeRobot: a Django command, run by a systemd timer every `SNAPSHOT_INTERVAL`, pulls it into `external_snapshots`. A failed pull logs and keeps the last snapshot; without the key the command does nothing. The LangSmith part of the same command belongs to F03.
 
