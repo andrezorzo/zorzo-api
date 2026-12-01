@@ -96,8 +96,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
 34. As the owner, I want the eval set to measure how many offensive questions are hidden and how many
     legitimate ones are hidden by mistake, so that the public-view judgment has numbers.
 35. As the owner, I want the eval set to check that the sources cited in an answer appear among the sources
-    in its trace and that the trace's cost matches the recorded spending, so that the trace is consistent
-    with the answer.
+    in its trace, and the page tests to check that the trace's cost matches the recorded spending, so that
+    the trace is consistent with the answer and the budget.
 36. As a visitor on a phone or a tablet, I want the pages laid out for my screen, so that I read the trace and
     the figures without zooming or scrolling sideways.
 37. As a technical evaluator, I want the time per step across the last days as a 3D chart I can turn, so
@@ -142,19 +142,21 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   and output tokens) cover a window of 7 or 30 days, chosen by a `window` query parameter (`7` or `30`; 30
   when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
   edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
-- **Status:** the page shows the provider cooldowns and the degraded mode as the API itself reports them
-  (ModelGateway `mode`, LLD "Ports"; cooldowns, LLD "6.6 Circuit breaker"), the same state `/api/healthz`
-  gives, with the time it was taken; a state older than a set limit, or missing, shows as unknown. The
-  dashboard never recomputes the rule. How the API makes that state readable to the dashboard is decided in
-  the plan of the task that builds the status, which updates LLD "6.6 Circuit breaker" and "Dashboard pages".
-  Its plan must handle what the first reviews of this spec found: cooldowns live in the API's memory and end
-  on restart without a row; `log_events` rows age out with retention; a renewed cooldown writes no new row; an
-  eval run uses the same gateway and must not write the API's state; the previous API image doesn't know a new
-  table after a rollback; the state changes with no code running (a cooldown that runs out, a new UTC day);
-  and two quick writes can land out of order. Uptime is the latest UptimeRobot snapshot, shown with its time.
-  The entries of the active chain are read from the models configuration file, the same way the dashboard
-  already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
-  importing `core`).
+- **Status:** the page shows the degraded mode and the provider cooldowns as the API itself holds them: the
+  mode agrees with the `mode` of `/api/healthz` and adds the reason (ModelGateway `mode`, LLD "Ports"), and
+  the cooldowns are the gateway's active ones (LLD "6.6 Circuit breaker"), which healthz doesn't expose. Each
+  is shown with the time it was taken; a state older than a limit, or missing, shows as unknown. The dashboard
+  never recomputes the rule. How the API makes that state readable to the dashboard is decided in the plan of
+  the task that builds the status, which names the limit in LLD "9. Values and configuration" and updates LLD
+  "6.6 Circuit breaker", "Dashboard pages" and, when it adds a table, "4. Data". Its plan must handle what the
+  reviews of this spec found: cooldowns live in the API's memory and end on restart without a row;
+  `log_events` rows age out with retention; a cooldown renewed for the same cause before it ends writes no new
+  row (LLD 6.6); an eval run uses the same gateway and must not write the API's state; the previous API image
+  doesn't know a new table after a rollback; the state changes with no code running (a cooldown that runs out,
+  a new UTC day), so a steady state must be refreshed more often than the limit; and two quick writes can land
+  out of order. Uptime is the latest UptimeRobot snapshot, shown with its time. The entries of the active
+  chain are read from the models configuration file, the same way the dashboard already reads `limits.yaml`
+  for the values it needs (a reader that takes only the names it uses, without importing `core`).
 - **Budget:** today's paid spending in US dollars against `DAILY_BUDGET_USD`, and the recent days, from
   `budget_daily` (UTC days, LLD "6.2 Daily budget"); and the average cost per answer over the headline
   window, from the traces' cost.
@@ -233,8 +235,9 @@ width; its data is invented)
   window. Any new session id counts as a new conversation, whether the front started it after `SESSION_TTL`
   idle or through the "new conversation" button. The column holds no raw session id and is never shown on
   a page. The session column is additive and nullable, so rows written before it count as questions
-  without a conversation. With what the status needs (above), these are the API's only changes in F02,
-  and neither changes how the agent answers; the task that delivers each one updates LLD "Data".
+  without a conversation. This column and what the status needs (above) are the API's only changes in
+  F02; none of them changes how the agent answers, and the task that delivers each one updates the LLD
+  sections it touches.
 - **Schema change:** `trace_removals` gains who removed the trace (the admin user's name), so the record has
   who, when and which trace (PRD S6b). Additive, nullable for rows written before it.
 - The admin lists the hidden questions (traces with `public_ok` false) for the owner's private review; they
@@ -284,9 +287,9 @@ width; its data is invented)
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
   steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
   budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English; the trace's cost against what the request recorded in `budget_daily`, on each paid
-  path of LLD "6.2 Daily budget" with the fake provider (a call that succeeds, one that times out and keeps
-  its estimate, a settle at the cap, a paid step that is cut); the status, and the unknown state when it is
+  fallback to English; the trace's cost equals what the request settled in `budget_daily`, on every settle
+  path of LLD "6.2 Daily budget" with the fake provider (the task's plan lists them), so a timed-out or cut
+  paid call shows the estimate the budget kept; the status, and the unknown state when it is
   old or missing; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
   present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets

@@ -13,4 +13,4 @@ Found in the review of the spec PR, left for the task that touches each one.
 | `prototype/assets/app.js` | On touch, closing the 3D chart's tooltip by a tap elsewhere or a scroll leaves the bar it lit still highlighted. | Reset the hovered bar in the same close handler. | open |
 | `prototype/assets/app.js`, `trace.js` | On touch, a tap inside another chart (or on a claim) leaves the previous tooltip open, so two can show at once. | On a touch pointerdown, close every tooltip except the tapped chart's. | open |
 | `prototype/assets/app.js`, `trace.js` | The scroll listener also runs for mouse users: wheel-scrolling hides a hovered tooltip or highlight until the pointer re-enters. | Close only what a touch opened (track the last pointerType), or re-probe on scroll for the mouse. | open |
-| `spec.md` | Some edited lines went past the file's wrap width (about 110 columns). | Rewrap when the spec is next edited. | fixed |
+| `spec.md`, "Status" | The constraints for the status plan don't say the dashboard reads the database, not an API route (LLD 5, ADR 0015). | Add it to the list. | open |
