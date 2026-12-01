@@ -21,7 +21,7 @@ import psycopg
 import pytest
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
-from rag_core.evals.datasets import WITH_SOURCES, Case, EvalSet, load_eval_set
+from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -351,10 +351,8 @@ def test_cross_lingual_cases_are_reported_on_their_own(
     assert languages["en"]["cross_lingual"]["recall"]["n"] == len(EN_CROSS_LINGUAL)
     assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(PT_CROSS_LINGUAL)
     measured = [
-        case
-        for name, case in harness.cases
-        if name in WITH_SOURCES and case.lang == "en" and case.question and case.expect.sources
-    ]
+        case for _, case in harness.cases if case.lang == "en" and case.question and case.expect.sources
+    ]  # the runner's rule: any case with a question and expected sources
     assert languages["en"]["recall"]["n"] == len(measured)  # every English case is still measured, overall
 
 
