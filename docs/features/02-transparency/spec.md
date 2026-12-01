@@ -142,13 +142,11 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   and output tokens) cover a window of 7 or 30 days, chosen by a `window` query parameter (`7` or `30`; 30
   when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
   edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
-- **Status:** provider availability is the latest `cooldown_started` / `cooldown_ended` state per entry in
-  `log_events` (LLD "6.6 Circuit breaker"), and a `cooldown_started` with no `cooldown_ended` counts only
-  until its start plus its length, since cooldowns live in the API's memory and a restart ends them without a
-  row. Degraded mode is the API's own: the API writes a `mode_changed` log event with the reason of
-  ModelGateway `mode` (LLD "Ports") whenever that mode changes, and once at startup, and the page shows the
-  latest one. The dashboard doesn't recompute the rule, so the page and the API's `degraded` event always
-  agree; uptime is the latest UptimeRobot snapshot, shown with its time.
+- **Status:** provider availability and degraded mode are the API's own state, never recomputed by the
+  dashboard: the API keeps one `gateway_state` row with its mode and reason (ModelGateway `mode`, LLD
+  "Ports") and the active cooldowns with their end time (LLD "6.6 Circuit breaker"), written whenever either
+  changes (a renewed cooldown included) and at startup. The page shows that row with its update time, so it
+  agrees with `/api/healthz`; with no row it shows the state as unknown; uptime is the latest UptimeRobot snapshot, shown with its time.
   The entries of the active chain are read from the models configuration file, the same way the dashboard
   already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
   importing `core`).
@@ -227,10 +225,10 @@ width; its data is invented)
   a `trace_removals` row. The admin is reachable only through the SSH tunnel (HLD "Security and privacy").
 - **Schema change:** `public_traces` gains the request's session as `HMAC-SHA256(SALT_SEED, session)`,
   written by the API with the trace, so `/dash/` counts conversations (distinct sessions) in the headline
-  window (distinct sessions: a conversation restarted after `SESSION_TTL` in the same tab counts once). The
-  column holds no raw session id and is never shown on a page. With the `mode_changed` event (above), these
-  are the API's only changes in F02, and neither changes how the agent answers; the task that delivers each
-  one updates LLD "Data" and "Log events". Additive and nullable, so rows written before it
+  window (distinct sessions; after `SESSION_TTL` the front starts a new session, so a restarted conversation
+  counts as a new one). The column holds no raw session id and is never shown on a page. With the
+  `gateway_state` row (above), these are the API's only changes in F02, and neither changes how the agent
+  answers; the task that delivers each one updates LLD "Data". Additive and nullable, so rows written before it
   count as questions without a conversation.
 - **Schema change:** `trace_removals` gains who removed the trace (the admin user's name), so the record has
   who, when and which trace (PRD S6b). Additive, nullable for rows written before it.
@@ -256,10 +254,9 @@ width; its data is invented)
   10% of legitimate ones hidden (a guess until measured). The cases are reviewed by André, like the other
   datasets.
 - **Consistency check:** for every answer of the run, each cited source is among the trace's retrieved
-  sources and the trace's cost equals the sum of its spans' cost; and the costs of the run's traces add up
-  to the spend the run recorded in its own budget (LLD "6.12 Eval run", "Spend": an eval run reserves against
-  `EVAL_RUN_BUDGET_USD` in memory, never against `budget_daily`). The traces are the ones the run builds in
-  memory, since an eval run stores none.
+  sources, and the trace's cost equals the sum of its spans' cost. An eval run never touches `budget_daily`
+  (LLD "6.12 Eval run", "Spend"), so the trace's agreement with the recorded spending is proved by seam 1
+  instead (below).
 - These checks run in the existing harness and are reported per language like the other metrics; whether
   they gate a corpus activation is decided in the task, against LLD "6.12 Eval run".
 
@@ -282,7 +279,8 @@ width; its data is invented)
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
   steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
   budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
+  fallback to English; a paid fake call whose trace cost equals what the request settled in `budget_daily`;
+  the status from the `gateway_state` row and the unknown state without it; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
   present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
   the removal and records who; afterwards the trace returns 410 and leaves the recent questions list; no
