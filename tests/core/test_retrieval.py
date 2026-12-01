@@ -3,9 +3,10 @@
 from collections.abc import Sequence
 from pathlib import Path
 
+from rag_core.evals.runner import CollectingSink
 from rag_core.limits import load_limits
 from rag_core.ports import SearchHit
-from rag_core.services.retrieval import rerank, search
+from rag_core.services.retrieval import rerank, retrieve, search
 
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml").model_copy(
     update={"rerank_top_n": 3}
@@ -23,6 +24,7 @@ class Embedder:
 class Store:
     def __init__(self) -> None:
         self.calls: list[tuple[str, int, int]] = []
+        self.langs: list[str | None] = []
 
     async def active_corpus(self) -> None:
         return None
@@ -37,6 +39,7 @@ class Store:
         lang: str | None = None,
     ) -> list[SearchHit]:
         self.calls.append((text, k, version))
+        self.langs.append(lang)
         return FUSED
 
 
@@ -68,3 +71,11 @@ async def test_falls_back_to_fused_order_when_the_reranker_fails() -> None:
     fused = await search("q", 7, embedder=Embedder(), store=Store(), limits=LIMITS)
     hits = await rerank("q", fused, rerankers=[Broken()], limits=LIMITS)
     assert [h.id for h in hits] == [1, 2, 3]
+
+
+async def test_the_questions_language_reaches_the_store() -> None:
+    store = Store()
+    await search("q", 7, embedder=Embedder(), store=store, limits=LIMITS)
+    await search("q", 7, embedder=Embedder(), store=store, limits=LIMITS, lang="pt")
+    await retrieve("q", 7, CollectingSink(), Embedder(), store, [Reverse()], LIMITS, lang="en")
+    assert store.langs == [None, "pt", "en"]
