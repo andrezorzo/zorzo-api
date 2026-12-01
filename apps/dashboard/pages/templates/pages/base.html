@@ -1,0 +1,30 @@
+{% load i18n static %}<!doctype html>
+<html lang="{% if lang == 'pt' %}pt-BR{% else %}en{% endif %}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}{% endblock %} · zorzo.dev.br</title>
+  <link rel="stylesheet" href="{% static 'pages/fonts/fonts.css' %}">
+  <link rel="stylesheet" href="{% static 'pages/styles.css' %}">
+</head>
+<body>
+<main class="stage {% block stage_class %}{% endblock %}">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
+    <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
+      <a class="tab" href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
+      <a class="tab" href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
+      {% block crumb %}{% endblock %}
+    </nav>
+    <div class="meta">
+      {% block meta %}{% endblock %}
+      <nav class="lang" aria-label="{% translate 'Language' %}">
+        {% if lang == "pt" %}<span class="is-active" aria-current="true">PT</span><a href="?lang=en" hreflang="en" lang="en">EN</a>{% else %}<a href="?lang=pt" hreflang="pt-BR" lang="pt-BR">PT</a><span class="is-active" aria-current="true">EN</span>{% endif %}
+      </nav>
+    </div>
+  </header>
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

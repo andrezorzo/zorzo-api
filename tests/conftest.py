@@ -425,3 +425,30 @@ def seed_budget(url: str, cost: float, paid_disabled: bool = False, degraded: bo
             "paid_disabled_at = EXCLUDED.paid_disabled_at, degraded_at = EXCLUDED.degraded_at",
             (cost, paid_disabled, degraded),
         )
+
+
+def bind_dashboard(url: str) -> None:
+    """Points the in-process dashboard (Django) at the database `url`. Django reads its settings once per
+    process, so the first call sets it up and later ones re-point its connection (F02-T01, page tests)."""
+    import django
+    from django.apps import apps
+    from django.db import connections
+
+    if not apps.ready:
+        overrides = {
+            "DJANGO_SETTINGS_MODULE": "rag_dashboard.settings",
+            "DATABASE_URL": url,
+            "APP_ENV": "local",
+        }
+        saved = {key: os.environ.get(key) for key in overrides}
+        os.environ.update(overrides)
+        try:
+            django.setup()  # reads the settings module, which reads the environment
+        finally:  # the rest of the session keeps its own environment
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+    connections.close_all()
+    connections["default"].settings_dict["NAME"] = make_url(url).database

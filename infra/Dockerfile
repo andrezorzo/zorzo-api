@@ -15,8 +15,15 @@ RUN useradd --system --uid 10001 --no-create-home app
 ENV HOME=/tmp
 
 FROM base AS dashboard
+# The hashed, compressed static files WhiteNoise serves under /dash/static/; a file a page names that is
+# missing fails the build here. The settings need a database URL and a secret to load, never used by the step.
+ENV STATIC_ROOT=/app/staticfiles
+RUN DATABASE_URL=postgresql://unused/unused DJANGO_SECRET_KEY=collectstatic-only \
+    python apps/dashboard/manage.py collectstatic --noinput
 USER app
-CMD ["python", "apps/dashboard/manage.py", "migrate", "--noinput"]
+EXPOSE 8001
+# Sync workers: the pages are plain WSGI views (F02-T01). `migrate` runs as its own one-shot service.
+CMD ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8001", "--workers", "2", "rag_dashboard.wsgi:application"]
 
 FROM base AS api
 # The local rerank and injection classifier models are baked in and loaded offline (LLD "Libraries"). They stay

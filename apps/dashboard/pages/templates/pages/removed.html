@@ -1,0 +1,10 @@
+{% extends "pages/base.html" %}{% load i18n %}
+{% block title %}{% translate "Trace removed" %}{% endblock %}
+{% block stage_class %}stage--notice{% endblock %}
+{% block content %}
+<section class="panel notice" aria-labelledby="h-notice">
+  <h1 id="h-notice">{% translate "This trace was removed" %}</h1>
+  <p>{% translate "The owner took this trace off the public pages on purpose." %}</p>
+  <p><a class="more" href="/?lang={{ lang }}">{% translate "Ask a question on zorzo.dev.br" %}</a></p>
+</section>
+{% endblock %}
