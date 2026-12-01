@@ -714,13 +714,14 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Repeats:** a tool call whose key was already seen returns the memoized result; a second repeat forces
   `answer` or `abstain`. A step that adds no new chunk ids ends the loop.
 - **Mirrored documents:** two documents of a version form a pair when their `doc_key`s are `<base>-<lang>`
-  with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion,
-  the search keeps the chunks of one document per pair: the one in the question's language when it has a
-  fused hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
-  language is `route`'s `language` in the agent, the local detector's in a degraded mode (section 6.9) and
-  the case's `lang` in the eval retrieval layer; the best hit decides on the agent's search-only step after a
-  failed `route`, and for a language that matches no document. So a mirrored corpus never spends two of the
-  `RERANK_TOP_N` passages on one fact.
+  with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion, the
+  search keeps the chunks of one document per pair: the one in the question's language when it has a fused
+  hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
+  language is the answer language in the agent (`route`'s `language`, or the domain's default when it isn't
+  one of the domain's), the local detector's in a degraded mode (section 6.9) and the case's `lang` in the
+  eval retrieval layer; the best hit decides on the agent's search-only step after a failed `route`, and for a
+  language that matches no document. So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on
+  one fact.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
   calibrated on the eval set at M3 and off until then (always `assess`). `assess` saying the evidence is

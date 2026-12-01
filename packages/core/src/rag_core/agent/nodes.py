@@ -396,7 +396,7 @@ async def search_only_step(state: AgentState, runtime: AgentRuntime) -> dict[str
         ctx.store,
         ctx.rerankers,
         ctx.limits,
-        lang=routed.language if routed is not None else None,
+        lang=_language(state, ctx) if routed is not None else None,  # the answer's language, as in retrieve
     )
     ctx.settled = "degraded"  # first: only passages and `done` may follow `degraded`, never `error`
     emit_degraded(ctx.sink, hits, ctx.corpus_version, state["degraded"], ctx.limits.degraded_max_passages)
