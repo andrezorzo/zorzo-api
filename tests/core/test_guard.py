@@ -242,6 +242,25 @@ def test_a_link_outside_the_allowlist_gets_no_citation() -> None:
     assert [bool(c.passages) for c in cited] == [True, False]
 
 
+def test_a_contact_handle_with_no_link_passes_the_link_check() -> None:
+    # F01-T18 AC1: contact links reach the page only through `done.contact`, so `instagram.com` is not a
+    # link host; the FAQ gives Instagram as a handle, not a link, so a claim quoting it keeps its citation.
+    contact = "Through GitHub (github.com/andrezorzo) or Instagram (@zorzo.dev.br)."
+    passages = [SearchHit(1, "FAQ", contact, 1.0)]
+    answer = AnswerContract(
+        answer_lang="en",
+        claims=[
+            AnswerClaim(text="You can reach him on Instagram (@zorzo.dev.br).", sources=[1]),
+            AnswerClaim(text="He is at https://www.instagram.com/zorzo.dev.br/.", sources=[1]),
+        ],
+        gap=None,
+        abstained=False,
+    )
+    assert "instagram.com" not in ZORZO.link_hosts
+    cited = cite(answer, passages, ZORZO.link_hosts)
+    assert [bool(c.passages) for c in cited] == [True, False]  # the profile URL is held to the allowlist
+
+
 # -- L2: the input check ------------------------------------------------------------------------------------
 
 
