@@ -117,7 +117,7 @@ STEPS.forEach(([step, start, dur, model, tin, tout, cost, extra = {}]) => {
     tip.style.top = `${r.bottom - wf.top + 6}px`;
   });
   li.addEventListener("pointerleave", (e) => {
-    if (e.pointerType === "mouse") tip.hidden = true;
+    if (e.pointerType !== "touch") tip.hidden = true;
   });
   $("wf-rows").append(li);
 });
@@ -129,7 +129,7 @@ function clearLinks() {
 }
 // mouse: the highlight follows the pointer; touch: a tap keeps it until the next tap
 function onLeave(e) {
-  if (e.pointerType === "mouse") clearLinks();
+  if (e.pointerType !== "touch") clearLinks();
 }
 
 function highlight(ids, on) {
@@ -186,6 +186,16 @@ FOUND.forEach(([cited, title, kind, excerpt, sim, rr], i) => {
   }
   $("found").append(tr);
 });
+
+/* Touch: a tap outside the timeline, the claims and the cited sources, or a scroll, closes what a tap opened */
+function closeAll() {
+  tip.hidden = true;
+  clearLinks();
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch" && !e.target.closest(".wf-row, .claim, tr[data-src]")) closeAll();
+});
+addEventListener("scroll", closeAll, { passive: true });
 
 document.fonts.ready.then(() => {
   if (!REDUCED) beams();

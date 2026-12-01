@@ -244,7 +244,7 @@ function stackedBars(target, rows, series, { max, ticks, fmt, ceil, labelEvery, 
       tip.style.top = `${Math.max(0, y(acc) - 90)}px`;
     });
     g.addEventListener("pointerleave", (e) => {
-      if (e.pointerType === "mouse") tip.hidden = true; // on touch the value stays until the next tap
+      if (e.pointerType !== "touch") tip.hidden = true; // on touch the value stays until the next tap
     });
     root.append(g);
     if ((rows.length - 1 - i) % labelEvery === 0) {
@@ -441,20 +441,20 @@ function steps3d() {
   let yaw = -0.22, targetYaw = -0.22;
 
   host.addEventListener("pointerdown", (e) => {
-    if (e.pointerType !== "mouse") return; // touch: a tap shows the tooltip, the page keeps scrolling
+    if (e.pointerType === "touch") return; // touch: a tap shows the tooltip, the page keeps scrolling
     drag = { x: e.clientX, yaw: targetYaw };
     host.setPointerCapture(e.pointerId);
   });
   host.addEventListener("pointerup", (e) => {
     drag = null;
-    if (e.pointerType !== "mouse") probe(e); // a tap shows the bar under the finger
+    if (e.pointerType === "touch") probe(e); // a tap shows the bar under the finger
   });
   host.addEventListener("pointermove", (e) => {
     if (drag) {
       targetYaw = Math.max(-1.1, Math.min(0.5, drag.yaw + (e.clientX - drag.x) / 160));
       return;
     }
-    if (e.pointerType === "mouse") probe(e);
+    if (e.pointerType !== "touch") probe(e);
   });
   function probe(e) {
     const r = host.getBoundingClientRect();
@@ -478,7 +478,7 @@ function steps3d() {
     }
   }
   host.addEventListener("pointerleave", (e) => {
-    if (e.pointerType !== "mouse") return;
+    if (e.pointerType === "touch") return;
     tip.hidden = true;
     if (hovered) hovered.material.emissiveIntensity = 0.18;
     hovered = null;
@@ -494,6 +494,16 @@ function steps3d() {
   }
   requestAnimationFrame(frame);
 }
+
+/* ---------- Touch: a tap outside a chart, or a scroll, closes its tooltip ---------- */
+
+function closeTips() {
+  document.querySelectorAll(".tip").forEach((t) => { t.hidden = true; });
+}
+document.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch" && !e.target.closest("g.col, .steps3d")) closeTips();
+});
+addEventListener("scroll", closeTips, { passive: true });
 
 /* ---------- Boot ---------- */
 
