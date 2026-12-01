@@ -75,6 +75,8 @@ means adding `domains/<other>/`, not changing `core`.
 | Database access (API, ingest) | psycopg 3 + SQLAlchemy Core with schema reflection, no ORM | Django owns the schema; no second copy of the columns |
 | Dashboard | Django 5.2 LTS | HLD constraint; LTS keeps security fixes to April 2028 with one jump to the next LTS. Move to 6.2 LTS (April 2027) for native CSP and template partials |
 | Dashboard charts | TBD | Candidates: Chart.js, Apache ECharts, uPlot, Observable Plot, server-rendered SVG |
+| Dashboard serving | gunicorn (sync workers) + WhiteNoise for the static files under `/dash/static/`, both pinned | The pages are plain WSGI views with no async work; WhiteNoise serves the hashed, compressed files from the same process, so the VPS needs no second static server |
+| Dashboard security headers | django-csp (pinned) for the Content Security Policy, plus Django's `SecurityMiddleware` and `XFrameOptionsMiddleware` | Django 5.2 has no native CSP (6.2 LTS brings it); the policy allows only the dashboard's own files |
 | Embeddings | langchain-ollama `OllamaEmbeddings`; pinned tag starts at `bge-m3:567m`, 1024 dimensions | ADR 0008; 1024 fits every candidate model (section 12), so changing model is a re-ingest, not a migration |
 | Local rerank | fastembed (ONNX) with `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` registered as a custom model (`onnx/model_quint8_avx2.onnx`), baked into the API image and loaded offline; every model file is checked against a pinned SHA-256, so a changed model is refused | ADR 0009; small (130 MB) and multilingual on CPU; fastembed has no built-in copy of it |
 | Injection classifier (guard layer L2) | Llama Prompt Guard 2 86M (mDeBERTa, labels benign and malicious) in the ONNX export `gravitee-io/Llama-Prompt-Guard-2-86M-onnx` (`model.onnx`), run with onnxruntime and `tokenizers`; every file is checked against a pinned revision and SHA-256, baked into the API image and loaded offline | Multilingual, Portuguese included, and local on CPU, so a block costs no model call (HLD flow "Ask a question"); onnxruntime and `tokenizers` are already in the image for rerank. The quantized file (`model.quant.onnx`) lost a sixth of its recall in the exporter's own test, so it replaces the full one only if the full one doesn't fit the VPS's memory. Discarded: LLM Guard (archived in 2026), NeMo Guardrails and Guardrails AI (they wrap the model call, which belongs to the gateway, ADR 0016), an LLM classifier (a model call before every question). Llama 4 Community License: credited "Built with Llama" |
@@ -1119,7 +1121,8 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
   toggle saves the choice in `localStorage`. The answer's language follows the question (HLD
-  "Internationalization").
+  "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the interface language, so
+  the trace opens in the language the visitor reads the site in.
 
 ### Dashboard pages
 
@@ -1134,7 +1137,17 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/admin` | Owner, SSH tunnel only | All tables | Read-only Django admin, except the "remove from public view" action on traces; the only place with a link to the full LangSmith trace | planned |
 
 Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a removal shows within that time;
-no cache invalidation from the VPS for `/dash/*`.
+no cache invalidation from the VPS for `/dash/*`. Every page response, the 404 and 410 pages included, sends
+`Cache-Control: public, max-age=<DASH_CACHE_TTL>`; the static files under `/dash/static/` have hashed names and
+are cached for a year.
+
+- **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
+  means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,
+  source titles) is shown as stored. Each page links to itself in the other language.
+- **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
+  "Visual layer and rendering").
+- **Stored text:** payload strings are the redactor's decoded text and are always escaped by the templates,
+  never marked safe.
 
 ## 9. Values and configuration
 
@@ -1204,7 +1217,7 @@ endpoints and per-environment switches.
 | `GITHUB_CACHE_TTL` | 10 min | `github_activity` | `limits.yaml` |
 | `GITHUB_COMMITS_MAX` | 3 | `github_activity` | `limits.yaml` |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
-| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*` | Terraform |
+| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` | `limits.yaml` |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
@@ -1246,6 +1259,7 @@ endpoints and per-environment switches.
 | `AWS_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
 | `GITHUB_TOKEN` (optional, read-only) | api, ingest | `github_activity`, repo fetch | secret |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django | secret / env file |
+| `DASH_CACHE_TTL` | dashboard | `max-age` of the `/dash/*` pages, in seconds (section 8, "Dashboard pages") | env file |
 | `OLLAMA_KEEP_ALIVE` | ollama | `-1`: model stays loaded | env file |
 
 Type, required flag and default belong to each app's settings class.
@@ -1264,6 +1278,9 @@ What replaces each production service is in the HLD ("Deployment and environment
   pass, always fail), which the tests also use. The always-pass test secret accepts any token, not only the
   dummy one the test site keys produce.
 - **DataPublisher:** the local adapter writes the brain data to a folder the local Caddy serves.
+- **Dashboard:** the compose `migrate` service applies the migrations once; the `dashboard` service serves
+  the pages on `127.0.0.1:8001`, and `zorzo-site`'s local server forwards `/dash/*` to it as it forwards
+  `/api/*` to the API, so the trace link works on one origin (ADR 0003).
 - **Alerter and tracing:** the alerter only logs; LangSmith is on only when a key is present. The tests
   point `LANGSMITH_ENDPOINT` at a fake ingest endpoint (`tests/fakes/`), which records what it receives or
   hangs.
