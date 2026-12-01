@@ -4,6 +4,7 @@ The migrations run once per test session into a template database; each test dat
 (`CREATE DATABASE … TEMPLATE`), which takes milliseconds instead of a Django run.
 """
 
+import json
 import os
 import re
 import shutil
@@ -213,6 +214,14 @@ def named_in_core(names: set[str]) -> dict[str, list[str]]:
         if hits:
             found[str(path.relative_to(CORE))] = hits
     return found
+
+
+def ingest_candidate(url: str, data_dir: Path, source: Path) -> int:
+    """Ingest a corpus folder as a candidate (fake embedder); returns its version."""
+    result = run_ingest(url, data_dir, "--source", str(source))
+    assert result.returncode == 0, result.stdout + result.stderr
+    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
+    return int(json.loads(line)["summary"]["version"])
 
 
 def ingest_fixture_corpus(url: str, data_dir: Path) -> None:

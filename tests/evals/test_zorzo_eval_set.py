@@ -2,7 +2,6 @@
 embedder, and the eval command checks every expected source against it on the retrieval layer, which calls no
 chat model (the reranker is the fake's)."""
 
-import json
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,7 +10,7 @@ import psycopg
 import pytest
 from rag_core.evals.datasets import load_eval_set
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, run_evals, run_ingest
+from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import FakeOpenRouter
 
 REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
@@ -36,13 +35,6 @@ def db() -> Iterator[str]:
     drop_database(url)
 
 
-def _ingest_real_corpus(db: str, tmp_path: Path) -> int:
-    result = run_ingest(db, tmp_path / "data", "--source", str(REAL_CORPUS))
-    assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
-
-
 def _doc_keys(db: str, version: int) -> set[str]:
     with psycopg.connect(db) as conn:
         rows = conn.execute("SELECT doc_key FROM documents WHERE corpus_version = %s", (version,)).fetchall()
@@ -59,7 +51,7 @@ def test_the_zorzo_eval_set_cites_only_the_real_corpus(db: str, tmp_path: Path) 
         outcomes = Counter(tuple(c.expect.outcomes) for c in unanswerable if c.lang == lang)
         assert outcomes == {("abstained",): ABSTAIN_PER_LANGUAGE, ("declined",): DECLINE_PER_LANGUAGE}, lang
 
-    version = _ingest_real_corpus(db, tmp_path)
+    version = ingest_candidate(db, tmp_path / "data", REAL_CORPUS)
     documents = _doc_keys(db, version)
     expected = {
         f"{name}/{case.id}": set(case.expect.sources)

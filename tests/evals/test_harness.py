@@ -23,7 +23,7 @@ from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, run_evals, run_ingest
+from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
@@ -157,10 +157,7 @@ def fake() -> FakeOpenRouter:
 
 
 def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
-    result = run_ingest(db, tmp_path / "data", "--source", str(source))
-    assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
+    return ingest_candidate(db, tmp_path / "data", source)
 
 
 def evals(
