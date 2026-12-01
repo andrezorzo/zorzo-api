@@ -1,0 +1,141 @@
+---
+doc_key: faq-pt
+title: Perguntas frequentes — fatos e números da carreira
+kind: faq
+lang: pt
+authority: 3
+source_url: https://zorzo.dev.br/dash/sources#faq-pt
+updated: 2026-11-28
+reviewed_by_owner: true
+---
+# Perguntas frequentes — fatos e números da carreira
+
+## Quantos anos de experiência o André tem?
+
+Mais de 20 anos: ele trabalha como desenvolvedor de software desde março de 2002, quando começou o primeiro
+emprego, no Governo do Estado do Rio Grande do Sul. Desse primeiro emprego até 2016, cerca de 14 anos, ele
+construiu sistemas web em PHP com MySQL; em 2016 passou para o Python, e desde então são cerca de dez anos
+construindo sistemas backend em Python.
+
+## Desde quando ele trabalha remoto para empresas dos EUA?
+
+Desde abril de 2006, quando entrou na Alert Logic. Desde então trabalha remotamente, a maior parte para
+empresas dos Estados Unidos: 18 anos na Alert Logic, depois a Aleo Network Foundation e a Titan Shark
+Technology Group.
+
+## Onde ele mora, e em que fuso horário?
+
+Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição
+com o horário comercial dos Estados Unidos e da Europa.
+
+## Que tipo de trabalho ele procura?
+
+Ele prefere contratos de longo prazo com empresas do exterior e também aceita projetos menores como
+freelancer: backends em Python, APIs e integrações com LLM.
+
+## Como ele trabalha com empresas de fora do Brasil?
+
+Como prestador de serviços (PJ), a partir do Brasil.
+
+## Quais idiomas ele fala?
+
+Português (nativo) e inglês (C1).
+
+## Quanto tempo ele ficou em cada empresa?
+
+| Empresa | Cargo | Período |
+| --- | --- | --- |
+| Titan Shark Technology Group Inc | Senior Software Engineer (contrato) | março de 2024 a novembro de 2026 (meio período até março de 2025) |
+| Aleo Network Foundation | Software Developer (contrato) | abril de 2024 a março de 2025 |
+| Alert Logic | Software Developer (contrato) | abril de 2006 a abril de 2024 (18 anos) |
+| InStrodi | Software Developer | abril de 2003 a março de 2006 |
+| Governo do Estado do RS | Software Developer | março a dezembro de 2002 |
+
+## Quanto tempo ele ficou na Alert Logic e o que fez lá?
+
+18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas
+ferramentas internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com
+Python e AWS (de 2016 a 2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do
+Reino Unido e num pipeline ETL de correlação de ameaças.
+
+## Ele já liderou times?
+
+Não liderou times como gestor. Na Alert Logic foi contratado como desenvolvedor, sem outro cargo oficial, e
+trabalhou em vários times, o maior com cerca de 8 a 10 desenvolvedores; foi mentor de alguns
+desenvolvedores quando eles entraram na empresa. Na Titan Shark, num time de três desenvolvedores, liderou
+os code reviews do time e foi mentor de engenheiros juniores. Na Aleo era o único desenvolvedor de um time
+de quatro pessoas.
+
+## O que ele construiu sozinho?
+
+Na Alert Logic criou do zero o HUD de incidentes em tempo real do SOC, como único desenvolvedor, e depois o
+migrou de EC2 para ECS; também entregou sozinho um pipeline ETL de correlação de ameaças depois de assumi-lo.
+Na Aleo era o único desenvolvedor do time e construiu sozinho o explorador da blockchain inteiro, da ingestão
+de dados à API e à interface web. Na Titan Shark desenhou sozinho toda a infraestrutura da plataforma na AWS e
+construiu, também sozinho, a API serverless multi-tenant, o servidor MCP para agentes de IA e o pipeline que
+faz o build e o deploy dos sites dos clientes com Astro no AWS CodeBuild. Também construiu sozinho toda a base
+do front-end do CMS em React, apoiado em ferramentas de código assistido por IA para o código React: login com
+Cognito, integração com a API e o editor WYSIWYG. Só depois um segundo desenvolvedor, web designer, entrou
+para melhorar a UI e a UX, e mais tarde assumiu essa parte.
+
+## Qual foi a escala do trabalho dele?
+
+O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD de incidentes em tempo real que ele
+construiu atendia dezenas de analistas consultando dados ao vivo. Na Titan Shark ele
+trabalhou em 8 repositórios de produção, num pipeline que publicava em produção várias vezes por sprint.
+
+## Qual foi o cargo mais recente dele?
+
+Senior Software Engineer na Titan Shark Technology Group Inc, de março de 2024 a novembro de 2026 (algumas
+horas por semana até março de 2025, em tempo integral a partir de abril de 2025), como engenheiro backend de
+um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
+
+## Com quais linguagens ele já trabalhou?
+
+- **Python**, a linguagem principal dele desde 2016: na Alert Logic (com Tornado), na Aleo (com FastAPI) e
+  na Titan Shark.
+- **PHP**, de 2002 a 2016: no Governo do Estado do Rio Grande do Sul, na InStrodi e na Alert Logic.
+- **JavaScript e TypeScript**: AngularJS na Alert Logic; React na Aleo e na Titan Shark, escrito com
+  ferramentas de código assistido por IA; Astro na Titan Shark, num gerador de sites que outro
+  desenvolvedor fundou.
+- **Java**, na InStrodi, na plataforma open source Cyclos.
+- **SQL**, em MySQL e PostgreSQL.
+
+## Quais serviços da AWS ele já usou?
+
+Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge,
+Kinesis, EC2, ECS, ElastiCache, CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a
+infraestrutura. Na Titan Shark construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o
+HUD de EC2 para ECS.
+
+## Ele já trabalhou com IA em produção?
+
+Sim. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP (Model Context Protocol) que
+permite a agentes de IA editar e publicar os sites dos clientes. O assistente deste site é outro exemplo: um
+agente construído por ele que responde perguntas a partir dos documentos dele e confere cada afirmação nas
+fontes.
+
+## Como ele usa IA para desenvolver software?
+
+Ele trabalha com ferramentas de código assistido por IA todos os dias. Na Titan Shark usou o Claude Code
+intensamente, muitas vezes em várias sessões em paralelo com git worktrees, dividindo o trabalho entre
+implementação e revisão; a produção dele cresceu várias vezes sem perder qualidade. Na Aleo usou o Cursor
+para construir a interface em React do explorador.
+
+## Por que ele se interessa por IA?
+
+O interesse começou anos atrás, quando ele estudou o básico de redes neurais. Ele vê as empresas adotando IA
+nos seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de IA. Para isso
+cursa duas graduações: tecnólogo em IA e Machine Learning na UNIASSELVI e uma pós-graduação (especialização)
+em Engenharia de Software com IA na Full Cycle Tech.
+
+## O que ele está estudando?
+
+Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e uma
+pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto
+de 2027). Os dois cursos estão em andamento.
+
+## Como falar com ele?
+
+Pelo LinkedIn (linkedin.com/in/andrezorzo), pelo GitHub (github.com/andrezorzo), por e-mail
+(andre_zorzo@yahoo.com) ou pelo Instagram (@zorzo.dev.br).

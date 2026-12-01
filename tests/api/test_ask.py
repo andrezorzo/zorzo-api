@@ -66,7 +66,8 @@ def test_streams_search_only_passages(client: TestClient, corpus_database: str) 
 
     done = stream.only("done")[0].data
     assert done["cached"] is False and done["outcome"] == "degraded" and done["suggestion"] is None
-    assert [o["label"] for o in done["contact"]] == ["LinkedIn", "GitHub", "Email"]  # every `done` carries it
+    # every `done` carries it
+    assert [o["label"] for o in done["contact"]] == ["LinkedIn", "GitHub", "Email", "Instagram"]
 
 
 def test_streams_no_hits_when_nothing_matches(client: TestClient) -> None:

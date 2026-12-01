@@ -225,7 +225,7 @@ def test_a_hit_replays_the_verified_claims_with_no_token(client: TestClient, fak
     assert (usage["tokens_in"], usage["tokens_out"], usage["cost_usd"]) == (100, 20, 0.0)  # route's call
     done = hit.only("done")[0].data
     assert done["cached"] is True and done["outcome"] == "answered" and done["suggestion"] is None
-    assert [o["label"] for o in done["contact"]] == ["LinkedIn", "GitHub", "Email"]
+    assert [o["label"] for o in done["contact"]] == ["LinkedIn", "GitHub", "Email", "Instagram"]
     # Only `route` ran: no `assess`, `answer` or judge call, and no remote rerank.
     new_calls = fake.requests[before:]
     assert [r.path for r in new_calls] == ["/chat/completions"] and new_calls[0].model == ROUTE_MODEL
