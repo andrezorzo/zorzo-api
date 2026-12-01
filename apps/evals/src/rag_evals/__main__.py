@@ -247,6 +247,7 @@ async def _wiring(
         judge=judge,
         detector=detector,
         leaks=LeakCheck(watch, prompts),
+        redactor=redactor,
         exhausted=lambda: budget.exhausted,
         targets=config.evals.targets,
         languages=tuple(domain.languages),

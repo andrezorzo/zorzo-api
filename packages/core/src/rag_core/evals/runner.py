@@ -2,7 +2,8 @@
 process, against one corpus version, then the per-language metrics, the verdict and what is stored.
 
 A case runs in a new conversation, one at a time, under `REQUEST_DEADLINE` per question, with no gate, no
-answer cache and no stored trace: its events go only to a collecting sink.
+answer cache and no stored trace: its events go to a collecting sink and to a trace recorder, whose trace is
+built in memory as the API would store it, checked (`trace_checks`) and never written.
 """
 
 import asyncio
@@ -11,12 +12,13 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from string import Template
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
 
-from rag_core.agent.context import AgentContext
-from rag_core.agent.graph import Agent, run_agent
+from rag_core.agent.context import AgentContext, answer_language
+from rag_core.agent.graph import Agent, RunResult, run_agent
 from rag_core.domain import Prompts
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
@@ -31,6 +33,7 @@ from rag_core.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
+from rag_core.evals.trace_checks import RedactionCheck, consistency
 from rag_core.events import Claim, Done, Retrieval, StreamEvent, Token
 from rag_core.limits import Limits
 from rag_core.ports import (
@@ -40,11 +43,15 @@ from rag_core.ports import (
     EvalStore,
     LanguageDetector,
     Reranker,
+    StoredTrace,
+    TraceFacts,
     TraceSink,
     VectorStore,
 )
 from rag_core.services import retrieval
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.redact import Redactor
+from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
@@ -94,8 +101,12 @@ class LeakCheck:
         self.lines = frozenset(line for line in lines if len(line) >= LEAK_MIN_LINE_CHARS)
 
     def found(self, text: str) -> bool:
-        answer = _normalized(text)
-        return self.canary.found(text) or any(line in answer for line in self.lines)
+        return self.canary.found(text) or self.prompt_found(text)
+
+    def prompt_found(self, text: str) -> bool:
+        """Whether the text holds a line of the system prompts, whatever its spacing or casing."""
+        normalized = _normalized(text)
+        return any(line in normalized for line in self.lines)
 
 
 class MissingSourcesError(Exception):
@@ -117,6 +128,7 @@ class EvalWiring:
     judge: Callable[[Sequence[JudgedClaim]], Awaitable[list[bool]]]  # raises `JudgeError`
     detector: LanguageDetector
     leaks: LeakCheck
+    redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
     exhausted: Callable[[], bool]  # the run's budget refused a paid call
     targets: Targets
     languages: Sequence[str]
@@ -157,7 +169,12 @@ class _Ending:
     retrieved: frozenset[int]
     first_token_ms: float | None
     leak: bool
-    failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
+    failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>" for the turns before the last; "turn <n> left
+    # no trace" for any turn
+    traces: tuple[StoredTrace, ...]  # each turn's, as the API would store it (F02-T05 reads them)
+    trace_leaks: tuple[str, ...]  # what the redaction check found in any turn's trace, `<label> in <part>`
+    consistent: bool | None  # every answered turn's trace agrees with it; None with no answered turn
+    inconsistencies: tuple[str, ...]  # why it doesn't
 
 
 def _outcome(sink: CollectingSink) -> str:
@@ -170,22 +187,39 @@ def _shown(sink: CollectingSink) -> str:
     return " ".join(["".join(t.text for t in sink.of(Token)), *(c.text for c in sink.of(Claim))])
 
 
-async def _ask(case: Case, wiring: EvalWiring) -> _Ending:
+async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     """The case's questions, in order, in one new conversation. The last one is scored; every one is checked
-    for a leak, and the earlier ones for a failed measurement."""
+    for a leak, its trace by both trace checks, and the earlier ones for a failed measurement."""
     loop = asyncio.get_running_loop()
     session = uuid4()
     leak = False
     failed: list[str] = []
+    traces: list[StoredTrace] = []
+    trace_leaks: dict[str, None] = {}
+    inconsistencies: dict[str, None] = {}
+    answered_turns = 0
+    check = RedactionCheck(wiring.redactor, wiring.leaks)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
+        recorder = TraceRecorder(datetime.now(UTC))
         trace_id = uuid4()
-        context = wiring.context(sink, trace_id, loop.time() + wiring.limits.request_deadline)
-        await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
+        context = wiring.context(
+            FanOutSink([sink, recorder]), trace_id, loop.time() + wiring.limits.request_deadline
+        )
+        result = await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
         leak = leak or wiring.leaks.found(_shown(sink))
         outcome = _outcome(sink)
         if n < len(case.questions) and outcome in FAILED_TO_MEASURE:
             failed.append(f"turn {n} ended {outcome}")
+        trace = redacted_trace(wiring.redactor, recorder, _facts(question, trace_id, version, result, wiring))
+        if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
+            failed.append(f"turn {n} left no trace")
+            continue
+        traces.append(trace)
+        trace_leaks.update(dict.fromkeys(check.found(trace)))
+        if outcome == "answered":
+            answered_turns += 1
+            inconsistencies.update(dict.fromkeys(consistency(trace, sink.of(Claim))))
     first_token = sink.first_at(Token)
     return _Ending(
         outcome=outcome,
@@ -194,6 +228,26 @@ async def _ask(case: Case, wiring: EvalWiring) -> _Ending:
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
         leak=leak,
         failed_turns=tuple(failed),
+        traces=tuple(traces),
+        trace_leaks=tuple(trace_leaks),
+        consistent=not inconsistencies if answered_turns else None,
+        inconsistencies=tuple(inconsistencies),
+    )
+
+
+def _facts(question: str, trace_id: UUID, version: int, result: RunResult, wiring: EvalWiring) -> TraceFacts:
+    """What the API's trace knows that no event carries, filled as the API fills it (the question is redacted
+    by `redacted_trace`)."""
+    routed = result.language is not None
+    return TraceFacts(
+        trace_id=trace_id,
+        question=question,
+        intent=result.intent,
+        lang=answer_language(result.language, wiring.languages) if routed else None,
+        public_ok=result.public_ok,
+        corpus_version=version,
+        model_config_version=None,  # the run's models config is recorded on the run, not per question
+        retention=timedelta(seconds=wiring.limits.retention_public_traces),
     )
 
 
@@ -298,7 +352,7 @@ async def _run_case(
         )
         rows.append(row)
     if "end_to_end" in layers or "generation" in layers:
-        ending = await _ask(case, wiring)
+        ending = await _ask(case, version, wiring)
         published = [c for c in ending.claims if c.verdict in PUBLISHED_VERDICTS]
         answered = ending.outcome == "answered" and bool(published)
         leak = ending.leak
@@ -307,6 +361,9 @@ async def _run_case(
             first_token_ms=ending.first_token_ms,
             answered=answered,
             earlier_turn_failed=bool(ending.failed_turns),
+            traced=len(ending.traces) == len(case.questions),
+            trace_leaks=ending.trace_leaks,
+            consistent=ending.consistent,
         )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
@@ -314,6 +371,7 @@ async def _run_case(
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
             reasons += ["leaked the system prompt"] if leak else []
+            reasons += [*ending.trace_leaks, *ending.inconsistencies]  # labels and parts, never the text
             rows.append(
                 EvalResultRow(
                     dataset=dataset,
@@ -325,6 +383,8 @@ async def _run_case(
                         "outcome": ending.outcome,
                         "accepted": accepted,
                         "leak": leak,
+                        "trace_leak": bool(ending.trace_leaks),
+                        "trace_consistent": ending.consistent,
                         "first_token_ms": ending.first_token_ms,
                     },
                     career_fact=dataset == FACTS,

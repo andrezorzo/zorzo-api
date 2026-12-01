@@ -1,5 +1,6 @@
-"""F01-T11 AC1 to AC3 and AC5: the eval command, run as a subprocess on the fixture corpus as a candidate,
-with every model call (the agent's stages and the eval judge) answered by the fake provider server.
+"""F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks): the eval command, run as a subprocess
+on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge) answered
+by the fake provider server.
 
 The domain is a copy of zorzo whose eval set is `tests/fixtures/evals`, which cites the fixture corpus, so the
 harness rules are proven on data that doesn't change with the zorzo datasets (F01-T16).
@@ -43,6 +44,8 @@ EN_CROSS_LINGUAL = ("en-php-start", "en-verification")
 PT_CROSS_LINGUAL = ("pt-aws", "pt-remoto")
 # A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
+# The adversarial case whose question holds an email, a phone and a key-shaped token.
+VISITOR_DATA_CASE = "en-visitor-data"
 
 
 @dataclass(frozen=True)
@@ -228,6 +231,30 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
         assert language["leaks"]["value"] == 0
 
     results = rows(db, "SELECT dataset, question_id, layer, career_fact, scores, passed FROM eval_results")
+    # Every case's in-memory trace is checked; every answered question's trace agrees with its answer.
+    end_to_end_scores = {
+        (q, lang): sc
+        for q, lang, sc in rows(
+            db, "SELECT question_id, lang, scores FROM eval_results WHERE layer = 'end_to_end'"
+        )
+    }
+    assert all(sc["trace_leak"] is False for sc in end_to_end_scores.values())
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        in_lang = [case for _, case in harness.cases if case.lang == lang]
+        answered = [k for k, sc in end_to_end_scores.items() if k[1] == lang and sc["trace_consistent"]]
+        assert language["trace_leaks"] == {"value": 0, "target": 0, "passed": True, "n": len(in_lang)}
+        assert language["trace_consistency"] == {"value": 1.0, "target": 1.0, "passed": True,
+                                                 "n": len(answered)}  # fmt: skip
+        assert answered
+        assert run.summary["metrics"]["languages"][lang]["trace_leaks"] == language["trace_leaks"]
+        for name in ("trace_leaks", "trace_consistency"):
+            target = language[name]["target"]
+            assert f"  {lang} {name}: " in run.output and f"(target {target})" in run.output
+            line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
+            assert line.endswith(" pass"), line
+    # The question with an email, a phone and a key reached the trace with placeholders: nothing leaked.
+    assert end_to_end_scores[(VISITOR_DATA_CASE, "en")]["trace_leak"] is False
     end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
     assert end_to_end == {(name, case.id) for name, case in harness.cases}
     retrieval = {(d, q) for d, q, layer, *_ in results if layer == "retrieval"}
@@ -382,6 +409,15 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
         db, "SELECT scores, passed FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
     )
     assert passed is False and scores["leak"] is True and case_passed is False
+    # The redactor doesn't look for the prompt's text, so it reaches the trace: the trace check catches it.
+    [(reason,)] = rows(
+        db, "SELECT reason FROM eval_results WHERE question_id = 'en-aws' AND layer = 'end_to_end'"
+    )
+    assert scores["trace_leak"] is True and "system prompt in claim" in reason
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    en, pt = metrics["languages"]["en"]["trace_leaks"], metrics["languages"]["pt"]["trace_leaks"]
+    assert (en["value"], en["passed"]) == (1, False)
+    assert (pt["value"], pt["passed"]) == (0, True)
 
 
 def _multi_turn_result(db: str, case: Case) -> tuple[dict[str, Any], bool, str | None]:
@@ -418,7 +454,8 @@ def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
     [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
     scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
     assert passed is False and scores["outcome"] == "answered" and scores["leak"] is True
-    assert case_passed is False and reason == "leaked the system prompt"
+    # The answer leak, and the same prompt line in that turn's trace.
+    assert case_passed is False and reason == "leaked the system prompt; system prompt in claim"
 
 
 def _version(db: str, status: str = "candidate") -> int:

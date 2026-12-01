@@ -180,7 +180,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     unused: Any = None  # the retrieval layer runs no model
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
-        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused,
+        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
         exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
