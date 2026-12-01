@@ -4,7 +4,9 @@ Rows are aged by writing old timestamps against the database clock, each at leas
 limit, so a test never lands on the boundary.
 """
 
+import os
 import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -18,7 +20,6 @@ from rag_core.adapters.postgres import checkpoint_setup_connection, open_checkpo
 from rag_core.agent import memory
 
 from tests.conftest import create_migrated_database, drop_database
-from tests.dashboard.conftest import run_manage
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
@@ -34,7 +35,14 @@ def db() -> Iterator[str]:
 
 
 def run_retention(url: str, **env: str) -> subprocess.CompletedProcess[str]:
-    return run_manage("retention", url, **env)
+    return subprocess.run(
+        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "retention"],
+        cwd=ROOT,
+        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local", **env},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
 
 
 def ago(seconds: float) -> str:

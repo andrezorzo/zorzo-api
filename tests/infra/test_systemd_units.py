@@ -1,15 +1,11 @@
-"""The systemd units of the background jobs (LLD "7. Background processes"): the nightly retention job
-(F01-T15 AC6) and the snapshot pull (F02-T03 AC4)."""
+"""F01-T15 AC6: the systemd units that run the retention job nightly (LLD "7. Background processes")."""
 
 import configparser
 import shlex
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
-COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -33,6 +29,21 @@ def test_the_retention_timer_runs_the_command_nightly() -> None:
     assert timer["Timer"]["Unit"] == "zorzo-retention.service"
 
 
+def test_the_retention_service_fails_without_a_compose_file() -> None:
+    """No default: without a drop-in naming the production compose file, the unit would otherwise start the
+    local one, find an empty database and exit 0 having deleted nothing."""
+    service = parse(UNITS / "zorzo-retention.service")["Service"]
+
+    assert "COMPOSE_FILE" not in service.get("Environment", "")
+    check = shlex.split(service["ExecStartPre"])
+    assert check[:2] == ["/bin/sh", "-c"]
+    assert check[2] == 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+
+
+# F02-T03 AC4: the snapshot pull every SNAPSHOT_INTERVAL.
+SNAPSHOT_COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+
+
 def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
     service = parse(UNITS / "zorzo-snapshots.service")["Service"]
     timer = parse(UNITS / "zorzo-snapshots.timer")["Timer"]
@@ -48,13 +59,12 @@ def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
     assert timer["Unit"] == "zorzo-snapshots.service"
 
 
-@pytest.mark.parametrize("unit", ["zorzo-retention.service", "zorzo-snapshots.service"])
-def test_the_service_fails_without_a_compose_file(unit: str) -> None:
-    """No default: without a drop-in naming the production compose file, the unit would otherwise start the
-    local one and work on its empty database (retention would exit 0 having deleted nothing)."""
-    service = parse(UNITS / unit)["Service"]
+def test_the_snapshot_service_fails_without_a_compose_file() -> None:
+    """Without a drop-in naming the production compose file, the pull would write into the local one's
+    database."""
+    service = parse(UNITS / "zorzo-snapshots.service")["Service"]
 
     assert "COMPOSE_FILE" not in service.get("Environment", "")
     check = shlex.split(service["ExecStartPre"])
     assert check[:2] == ["/bin/sh", "-c"]
-    assert check[2] == COMPOSE_FILE_CHECK
+    assert check[2] == SNAPSHOT_COMPOSE_FILE_CHECK

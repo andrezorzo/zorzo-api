@@ -6,8 +6,9 @@ document (`https://cdn.uptimerobot.com/api/openapi.yaml`, read on 2026-12-01). I
 (path, query, `Authorization`), so a test can assert what was sent.
 
 `mode` makes it fail: "server_error" (500, `000-013`), "unauthorized" (401, `000-005`), "rate_limited" (429,
-`000-014`), "hang", "garbage" (a 200 that isn't JSON), "no_uptime" (a 200 without `uptime`) or
-"out_of_range" (a 200 whose `uptime` is above 100).
+`000-014`), "hang", "garbage" (a 200 that isn't JSON), "no_uptime" (a 200 without `uptime`), a 200 whose
+`uptime` is wrong ("out_of_range", "negative", "huge", "boolean", "string"), or a 200 whose window is wrong
+("bad_dates": not ISO 8601; "reversed": `from` after `to`).
 """
 
 import asyncio
@@ -17,7 +18,11 @@ import httpx
 from tests.fakes.server import FakeServer, start
 
 UPTIME = 99.93  # the figure an "ok" answer reports
-OUT_OF_RANGE_UPTIME = 100.5
+# The other fields of an "ok" answer, which the pull ignores.
+TOTAL_DOWNTIME_S = 1814
+INCIDENT_COUNT = 2
+MTBF_S = 1_295_000
+HTTP_OK = 200
 HANG_S = 60  # far past SNAPSHOT_TIMEOUT
 # Failures answered with an error status: (HTTP status, UptimeRobot code).
 ERRORS = {
@@ -25,6 +30,15 @@ ERRORS = {
     "unauthorized": (401, "000-005"),
     "rate_limited": (429, "000-014"),
 }
+# Wrong figures a 200 can carry; "huge" is past what a float holds, so it can't be checked as one.
+BAD_UPTIMES: dict[str, object] = {
+    "out_of_range": 100.5,
+    "negative": -0.5,
+    "huge": 10**400,
+    "boolean": True,
+    "string": "99.93",
+}
+BAD_DATE = "last month"
 
 
 class FakeUptimeRobot:
@@ -42,18 +56,23 @@ class FakeUptimeRobot:
         if self.mode == "hang":
             await asyncio.sleep(HANG_S)
         if self.mode == "garbage":
-            return httpx.Response(200, text="<html>")
+            return httpx.Response(HTTP_OK, text="<html>")
+        start_at, end_at = request.url.params.get("from", ""), request.url.params.get("to", "")
+        if self.mode == "bad_dates":
+            start_at = BAD_DATE
+        if self.mode == "reversed":
+            start_at, end_at = end_at, start_at
         stats: dict[str, object] = {
-            "uptime": OUT_OF_RANGE_UPTIME if self.mode == "out_of_range" else UPTIME,
-            "total_downtime_seconds": 1814,
-            "incident_count": 2,
-            "mtbf": 1_295_000,
-            "from": request.url.params.get("from", ""),
-            "to": request.url.params.get("to", ""),
+            "uptime": BAD_UPTIMES.get(self.mode, UPTIME),
+            "total_downtime_seconds": TOTAL_DOWNTIME_S,
+            "incident_count": INCIDENT_COUNT,
+            "mtbf": MTBF_S,
+            "from": start_at,
+            "to": end_at,
         }
         if self.mode == "no_uptime":
             del stats["uptime"]
-        return httpx.Response(200, json=stats)
+        return httpx.Response(HTTP_OK, json=stats)
 
     def serve(self) -> str:
         """Start serving (once) and return the base URL `UPTIMEROBOT_ENDPOINT` takes (`…/v3`). Stopped by

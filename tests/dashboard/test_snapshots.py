@@ -2,23 +2,37 @@
 UptimeRobot server (spec "Testing decisions", seam 3). No test calls the real API."""
 
 import json
+import os
+import socket
 import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import psycopg
 import pytest
 
 from tests.conftest import create_migrated_database, drop_database
-from tests.dashboard.conftest import run_manage
 from tests.fakes.uptimerobot import UPTIME, FakeUptimeRobot
 
+ROOT = Path(__file__).resolve().parents[2]
+COMMAND_TIMEOUT_S = 60
 TEST_KEY = "test-uptimerobot-key-0123456789abcdef"  # never a real key
 MONITOR_ID = "801234567"
 UPTIME_WINDOW = timedelta(days=30)  # the window the plan names (LLD "9. Values and configuration")
 CLOCK_SLACK = timedelta(seconds=1)  # `to` is sent to the second
-REFUSED_ENDPOINT = "http://127.0.0.1:9/v3"  # the discard port: nothing listens, the connection is refused
 EARLIER_PAYLOAD = {"uptime_percent": 98.5, "from": "2026-10-01T00:00:00Z", "to": "2026-10-31T00:00:00Z"}
+
+
+def closed_port() -> int:
+    """A port the system just handed out and nothing listens on any more, so a connection is refused."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+REFUSED_ENDPOINT = f"http://127.0.0.1:{closed_port()}/v3"
 
 
 @pytest.fixture
@@ -29,7 +43,17 @@ def db() -> Iterator[str]:
 
 
 def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
-    return run_manage("pull_snapshots", url, **env)
+    """The command as a subprocess. A key of the developer's own shell (`UPTIMEROBOT_*`) never reaches it: a
+    test passes what it needs in `env`."""
+    base = {k: v for k, v in os.environ.items() if not k.startswith("UPTIMEROBOT_")}
+    return subprocess.run(
+        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"],
+        cwd=ROOT,
+        env={**base, "DATABASE_URL": url, "APP_ENV": "local", **env},
+        capture_output=True,
+        text=True,
+        timeout=COMMAND_TIMEOUT_S,
+    )
 
 
 def seed_earlier_snapshot(url: str) -> tuple[int, datetime]:
@@ -103,8 +127,15 @@ FAILURES = [
     pytest.param("garbage", {}, "InvalidResponse", 200, None, id="garbage"),
     pytest.param("no_uptime", {}, "InvalidResponse", 200, None, id="no_uptime"),
     pytest.param("out_of_range", {}, "InvalidResponse", 200, None, id="out_of_range"),
+    pytest.param("negative", {}, "InvalidResponse", 200, None, id="negative"),
+    pytest.param("huge", {}, "InvalidResponse", 200, None, id="huge"),
+    pytest.param("boolean", {}, "InvalidResponse", 200, None, id="boolean"),
+    pytest.param("string", {}, "InvalidResponse", 200, None, id="string"),
+    pytest.param("bad_dates", {}, "InvalidResponse", 200, None, id="bad_dates"),
+    pytest.param("reversed", {}, "InvalidResponse", 200, None, id="reversed"),
     pytest.param("ok", {"UPTIMEROBOT_ENDPOINT": REFUSED_ENDPOINT}, "ConnectError", None, None, id="refused"),
     pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": None}, "ConfigError", None, None, id="no_monitor"),
+    pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": "../account"}, "ConfigError", None, None, id="bad_monitor"),
 ]
 
 
@@ -130,7 +161,7 @@ def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
     assert stored_snapshots == [(*earlier, "uptimerobot", "uptime", EARLIER_PAYLOAD)]
     fields = {"source": "uptimerobot", "error": error, "status": status, "code": code}
     assert stored_logs == [("warning", "app", "snapshot", "snapshot_failed", None, fields)]
-    if "UPTIMEROBOT_MONITOR_ID" in overrides:  # no id, no call
+    if "UPTIMEROBOT_MONITOR_ID" in overrides:  # no valid id, no call
         assert fake.requests == []
     stored = json.dumps([stored_logs, stored_snapshots], default=str)
     assert TEST_KEY not in stored + result.stdout + result.stderr

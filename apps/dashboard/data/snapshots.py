@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from django.conf import settings
+from django.db import transaction
 
 from data.models import ExternalSnapshot, LogEvent
 
@@ -20,8 +21,9 @@ UPTIME_WINDOW = timedelta(days=30)  # the window of the uptime figure (LLD "9. V
 UPTIMEROBOT = "uptimerobot"
 UPTIME_KIND = "uptime"
 UPTIME_MIN, UPTIME_MAX = 0, 100  # percent
-OK = 200
+HTTP_OK = 200
 ERROR_CODE = re.compile(r"\d{3}-\d{3}")  # UptimeRobot's error codes; anything else is not logged
+MONITOR_ID = re.compile(r"[0-9]+")  # UptimeRobot's monitor ids are numbers; nothing else reaches the URL
 
 
 # The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
@@ -34,7 +36,8 @@ class InvalidResponse(Exception):  # noqa: N818
 
 
 class ConfigError(Exception):
-    """A key without its monitor id: the pull is wanted, so a half configuration fails instead of skipping."""
+    """A key without a valid monitor id: the pull is wanted, so a half configuration fails instead of
+    skipping."""
 
 
 @dataclass(frozen=True)
@@ -56,11 +59,12 @@ def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
     key = settings.UPTIMEROBOT_API_KEY
     if key is None:
         return None
-    if settings.UPTIMEROBOT_MONITOR_ID is None:
-        raise ConfigError("UPTIMEROBOT_MONITOR_ID is required with UPTIMEROBOT_API_KEY")
+    monitor_id = settings.UPTIMEROBOT_MONITOR_ID
+    if monitor_id is None or not MONITOR_ID.fullmatch(monitor_id):
+        raise ConfigError("UPTIMEROBOT_MONITOR_ID must be a monitor's number when UPTIMEROBOT_API_KEY is set")
     to = datetime.now(UTC).replace(microsecond=0)
     response = client.get(
-        f"{settings.UPTIMEROBOT_ENDPOINT}/monitors/{settings.UPTIMEROBOT_MONITOR_ID}/stats/uptime",
+        f"{settings.UPTIMEROBOT_ENDPOINT}/monitors/{monitor_id}/stats/uptime",
         params={"from": _iso(to - UPTIME_WINDOW), "to": _iso(to)},
         headers={"Authorization": f"Bearer {key}"},
     )
@@ -68,20 +72,35 @@ def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
     body = _json(response)
     stats = body if isinstance(body, dict) else {}
     uptime, start, end = stats.get("uptime"), stats.get("from"), stats.get("to")
-    window = (start, end)
-    if response.status_code != OK or not _is_uptime(uptime) or not all(isinstance(x, str) for x in window):
+    if response.status_code != HTTP_OK or not _is_uptime(uptime) or not _is_window(start, end):
         raise InvalidResponse(response)
     return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": start, "to": end})]
 
 
 def _is_uptime(value: object) -> bool:
-    """A finite number from 0 to 100; `bool` is an `int`, but a true/false figure is not an uptime."""
+    """A finite number from 0 to 100; `bool` is an `int`, but a true/false figure is not an uptime. The range
+    is checked first: `math.isfinite` overflows on an int too large for a float."""
     return (
         isinstance(value, int | float)
         and not isinstance(value, bool)
-        and math.isfinite(value)
         and UPTIME_MIN <= value <= UPTIME_MAX
+        and math.isfinite(value)
     )
+
+
+def _is_window(start: object, end: object) -> bool:
+    """Two ISO 8601 times (the `Z` form too), `from` before `to`; a time without an offset is UTC."""
+    if not isinstance(start, str) or not isinstance(end, str):
+        return False
+    try:
+        start_at, end_at = (datetime.fromisoformat(value) for value in (start, end))
+    except ValueError:
+        return False
+    return _utc(start_at) < _utc(end_at)
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def _json(response: httpx.Response) -> object:
@@ -114,8 +133,9 @@ def _pull_one(name: str, pull: Puller, client: httpx.Client) -> PullResult:
         rows = pull(client)
         if rows is None:
             return PullResult(name, 0, skipped=True)
-        for row in rows:
-            ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
+        with transaction.atomic():  # a failure mid-source leaves none of its rows
+            for row in rows:
+                ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
     except Exception as exc:  # any failure of one source; the others still run
         return PullResult(name, 0, skipped=False, error=exc)
     return PullResult(name, len(rows), skipped=False)
