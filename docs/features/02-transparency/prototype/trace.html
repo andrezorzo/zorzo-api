@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trace · zorzo.dev.br</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<main class="stage stage--trace" id="stage">
+
+  <svg class="light" viewBox="0 0 1536 864" preserveAspectRatio="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="ribbon-grad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#8E8BBE"/>
+        <stop offset=".45" stop-color="#78E9CD"/>
+        <stop offset=".8" stop-color="#67BDE0"/>
+        <stop offset="1" stop-color="#C0C0E0"/>
+      </linearGradient>
+      <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+      <filter id="beam-blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    </defs>
+    <path class="ribbon" d="M -120 200 C 200 120, 380 520, 520 470 S 900 380, 1100 450 S 1400 700, 1660 560" stroke="url(#ribbon-grad)" filter="url(#soft)"/>
+    <path class="ribbon ribbon--thin" d="M -120 760 C 220 700, 420 860, 700 820 S 1200 600, 1660 820" stroke="url(#ribbon-grad)" filter="url(#soft)"/>
+    <path id="beam-path-a" class="beam" pathLength="1000" d="M -120 200 C 200 120, 380 520, 520 470 S 900 380, 1100 450 S 1400 700, 1660 560" filter="url(#beam-blur)"/>
+    <path id="beam-path-b" class="beam beam--b" pathLength="1000" d="M -120 760 C 220 700, 420 860, 700 820 S 1200 600, 1660 820" filter="url(#beam-blur)"/>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">painel</span></div>
+    <nav class="tabs" aria-label="Páginas do painel">
+      <a class="tab" href="index.html">Visão geral</a>
+      <a class="tab" href="#">Fontes</a>
+      <span class="crumb" aria-current="page"><span aria-hidden="true">›</span> Trace <span class="mono">a91f3c</span></span>
+    </nav>
+    <div class="meta">
+      <span class="mono">01/12 13:58 · o link expira em 29 dias</span>
+      <div class="lang" role="group" aria-label="Língua">
+        <button type="button" class="is-active" aria-pressed="true">PT</button>
+        <button type="button" aria-pressed="false">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="col col-a">
+  <section class="panel t-head" aria-labelledby="h-head">
+    <div class="panel-head"><h2 id="h-head">Trace de uma resposta</h2><span class="chip chip--answered">respondida</span></div>
+    <p class="question">What kind of distributed systems has he built on AWS?</p>
+    <dl class="facts" id="facts"></dl>
+    <p class="defense"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v4c0 3-2.2 5.3-5 6.2C5.2 13.3 3 11 3 8V4z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg>
+      <span><b>Defesas:</b> o guard deixou passar, nada foi bloqueado.</span></p>
+  </section>
+
+  <section class="panel t-claims" aria-labelledby="h-claims">
+    <div class="panel-head"><h2 id="h-claims">Claims da resposta</h2><span class="hint" id="claims-sum"></span></div>
+    <ol class="claims" id="claims"></ol>
+  </section>
+
+  </div>
+
+  <div class="col col-b">
+  <section class="panel t-steps" aria-labelledby="h-steps">
+    <div class="panel-head">
+      <h2 id="h-steps">Linha do tempo dos passos</h2>
+      <span class="hint mono" id="steps-sum"></span>
+    </div>
+    <div class="wf" id="wf">
+      <div class="wf-head">
+        <span>passo</span><span class="wf-scale" id="wf-scale"></span><span class="r">tempo</span><span>modelo</span><span class="r">tokens in / out</span><span class="r">custo</span>
+      </div>
+      <ol class="wf-rows" id="wf-rows"></ol>
+      <div class="tip" id="wf-tip" hidden></div>
+    </div>
+  </section>
+
+  <section class="panel t-sources" aria-labelledby="h-sources">
+    <div class="panel-head"><h2 id="h-sources">Fontes encontradas</h2><span class="hint">6 depois do rerank · as citadas levam o número</span></div>
+    <table class="found">
+      <thead><tr><th>#</th><th>documento</th><th>trecho</th><th>similaridade</th><th>rerank</th><th><span class="sr">abrir</span></th></tr></thead>
+      <tbody id="found"></tbody>
+    </table>
+  </section>
+
+  </div>
+</main>
+<script type="module" src="assets/trace.js"></script>
+</body>
+</html>

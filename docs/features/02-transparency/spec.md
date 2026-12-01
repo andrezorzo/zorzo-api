@@ -22,7 +22,7 @@ Public pages show the system's activity (questions per day, outcomes, response t
 topics, recent questions), its status (uptime, providers available, degraded mode) and its budget (today's
 spending against the cap, recent days), plus the list of sources the agent answers from. Questions not fit
 for public view are hidden automatically, and the owner can take any trace off the public pages in one
-action. Everything is in English and Portuguese.
+action. Everything is in English and Portuguese, and readable on a phone, a tablet or a desktop.
 
 ## User stories
 
@@ -89,8 +89,8 @@ action. Everything is in English and Portuguese.
     site, so that I read them in my language.
 31. As a visitor, I want to switch the language of a public page, so that a link shared in the other
     language is still readable to me.
-32. As a technical evaluator, I want the pages to render without JavaScript, so that they load fast and work
-    in any browser.
+32. As a technical evaluator, I want every figure and text of the pages readable without JavaScript, with
+    the charts' interaction and the motion added on top, so that they load fast and work in any browser.
 33. As the owner, I want the eval set to check that traces leak no personal data, secrets or hidden
     instructions, so that a redaction regression is caught before release.
 34. As the owner, I want the eval set to measure how many offensive questions are hidden and how many
@@ -98,6 +98,16 @@ action. Everything is in English and Portuguese.
 35. As the owner, I want the eval set to check that the sources cited in an answer appear among the sources
     in its trace and that the trace's cost matches the recorded spending, so that the trace is consistent
     with the answer.
+36. As a visitor on a phone or a tablet, I want the pages laid out for my screen, so that I read the trace and
+    the figures without zooming or scrolling sideways.
+37. As a technical evaluator, I want the time per step across the last days as a 3D chart I can turn, so
+    that I see where the time goes and how it changes.
+38. As a technical evaluator, I want the sources a claim cites highlighted in the trace's sources list, and
+    the other way round, so that I check each claim against its sources.
+39. As an evaluator, I want the headline figures for the last 7 or 30 days, including the fallback rate, the
+    tokens and the average cost per answer, so that I see both recent and monthly behaviour.
+40. As a visitor who prefers reduced motion, I want the pages' animated light off, so that the pages stay
+    still.
 
 ## Implementation decisions
 
@@ -128,6 +138,10 @@ action. Everything is in English and Portuguese.
   `log_events` and `external_snapshots`. The recent questions list applies the filter of LLD "Dashboard
   pages" (outcome `answered`, `abstained` or `cached`, `public_ok` true, no `removed_at`, not expired).
   Topics are the intent distribution; most cited sources come from the claims' citations in the payloads.
+  The headline figures (conversations, questions, median and p95 time, success and fallback rates, input
+  and output tokens) cover a window of 7 or 30 days, chosen by a `window` query parameter (`7` or `30`; 30
+  when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
+  edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
 - **Status:** provider availability is the latest `cooldown_started` / `cooldown_ended` state per entry in
   `log_events` (LLD "6.6 Circuit breaker"); degraded mode comes from `budget_daily.degraded_at` and the
   budget states of LLD "6.2 Daily budget"; uptime is the latest UptimeRobot snapshot, shown with its time.
@@ -135,26 +149,47 @@ action. Everything is in English and Portuguese.
   already reads `limits.yaml` for the values it needs (a reader that takes only the names it uses, without
   importing `core`).
 - **Budget:** today's paid spending in US dollars against `DAILY_BUDGET_USD`, and the recent days, from
-  `budget_daily` (UTC days, LLD "6.2 Daily budget").
+  `budget_daily` (UTC days, LLD "6.2 Daily budget"); with the average cost per answer over the headline window, from the traces'
+  cost.
 - **Sources page** (`/dash/sources`): the documents of the active corpus version with title, kind and date;
   a document with `source_url` links to it, and the FAQ and the career narrative link to their sections on
   the site (below).
-- **Rendering:** server-rendered Django templates, no JavaScript needed to read any page; charts are SVG
-  produced on the server. The plan of the task that draws the first chart looks for a maintained library
-  that renders SVG charts on the server before writing one, and records the verdict. The pages follow the
-  site's visual identity (colors and type of `zorzo-site`), with their own vendored assets served from the
-  dashboard under `/dash/`.
 - **Caching:** the pages are cached at the edge for `DASH_CACHE_TTL` (LLD "Dashboard pages"); that is the
   only cache, so a removal shows within it and the VPS never invalidates the edge. Responses send the
   matching `Cache-Control`. The edge itself is production infrastructure, outside this spec (see "Out of
   scope").
+
+**Visual layer and rendering** (reference: the approved [prototype](prototype/), with screenshots at each
+width; its data is invented)
+
+- **Progressive enhancement:** server-rendered Django templates put every figure, text, table and 2D chart
+  in the HTML, so a page reads in full without JavaScript. JavaScript only adds on top: the 3D chart,
+  tooltips, the highlight between claims and sources, and the light. Anything it draws has its numbers in
+  the HTML already.
+- **2D charts** are SVG produced on the server. The plan of the task that draws the first chart looks for a
+  maintained library that renders SVG charts on the server before writing one, and records the verdict
+  (LLD "Libraries", "Dashboard charts").
+- **3D chart:** the time per step × day uses three.js (the version `zorzo-site` vendors). The server renders
+  the same figures as a table; with WebGL the chart replaces the table, and without JavaScript or WebGL the
+  table stays. A mouse drag turns the chart; on touch a tap shows the value and the page keeps scrolling.
+  The other charts (budget gauge, questions per day, daily spending, the trace's timeline) stay flat.
+- **Light:** a soft ribbon behind the panels and a beam of light that travels along it and lights the rim
+  of the panel it passes. It is decorative only: hidden from assistive technology, not clickable, carries
+  no data, and is off with `prefers-reduced-motion`.
+- **Identity:** the site's colors and JetBrains Mono for figures, with Roboto for text; no brain. Fonts and
+  three.js are vendored and served from the dashboard under `/dash/`, with no request to a CDN.
+- **Layout per width:** from 1280 px, the desktop columns of the prototype (three on `/dash/`, two on the
+  trace); from 720 px, two columns, wide panels spanning both; below 720 px, one column, in the prototype's
+  order (headline figures and status first on `/dash/`; header, then timeline on the trace). Tables become
+  one card per row on narrow screens, and the trace's timeline puts each bar on its own line with model,
+  tokens and cost under it. No page scrolls sideways at 360 px.
 
 **Language**
 
 - The language of a public page is in its URL, as a `lang` query parameter (`en` or `pt`); with it missing
   or invalid the page is in English. A URL key, unlike a cookie or `Accept-Language`, keeps each language a
   separate edge cache entry and keeps shared links in the language they were sent in. The edge cache key
-  includes `lang`.
+  includes `lang` and, on `/dash/`, `window`.
 - The site's trace link carries the visitor's interface language (LLD "Front against the API", "Interface
   language"), and each page has a toggle to the other language. The LLD line about the interface language
   gains the dashboard rule in the task that builds it.
@@ -233,7 +268,8 @@ action. Everything is in English and Portuguese.
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut
   steps; cost zero for free and cached; the activity figures, the recent questions filter, status and
   budget; the sources page with its links, including the FAQ and narrative anchors; both languages and the
-  fallback to English.
+  fallback to English; the `window` parameter and its fallback to 30 days; and the figures of the 3D chart
+  present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
   the removal and records who; afterwards the trace returns 410 and leaves the recent questions list; no
   other admin write is allowed.
@@ -246,6 +282,9 @@ action. Everything is in English and Portuguese.
 - **Seam 5: the browser, in `zorzo-site`**: Playwright tests that the trace link carries the interface
   language, and that the FAQ and narrative sections show the text of the selected language with JavaScript
   off.
+- **The visual layer** (layout at 390, 820 and 1536 px, the 3D chart with mouse and touch, the light and its
+  reduced-motion switch) is checked by a human against the prototype, with a manual script and screenshots
+  in the task folder. The repository has no browser tests on the dashboard, and they aren't added for this.
 - **The FAQ generator** is tested through its command: given fixture Markdown files it writes the expected
   sections, refuses an unreviewed file, escapes HTML in the text, drops links to hosts outside the
   allowlist, and its check mode fails when the committed sections are stale.
@@ -265,11 +304,9 @@ action. Everything is in English and Portuguese.
 
 ## Notes
 
-- F02 depends on F01, which is still in progress (F01-T16 and the real corpus). The pages can be built and
-  tested on the fixture corpus; the public-view eval cases need the eval set that F01-T16 brings in real
-  cases.
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
-- Decisions a task may settle: the server-side chart library, how the dashboard serves its static assets,
+- Decisions a task may settle: the server-side chart library, how the dashboard serves its static assets
+  and vendors three.js and the fonts,
   the Markdown library of the FAQ generator and where its check runs, and whether the new eval checks gate
   activation.
 - A build step for the site (for example, regenerating the FAQ section when a corpus version is activated)
