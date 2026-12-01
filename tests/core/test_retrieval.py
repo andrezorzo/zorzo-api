@@ -28,7 +28,13 @@ class Store:
         return None
 
     async def search(
-        self, vector: list[float], text: str, k: int, version: int, kinds: Sequence[str] | None = None
+        self,
+        vector: list[float],
+        text: str,
+        k: int,
+        version: int,
+        kinds: Sequence[str] | None = None,
+        lang: str | None = None,
     ) -> list[SearchHit]:
         self.calls.append((text, k, version))
         return FUSED

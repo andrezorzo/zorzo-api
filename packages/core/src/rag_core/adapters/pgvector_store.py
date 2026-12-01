@@ -43,11 +43,31 @@ WITH vec AS (
     SELECT id, sum(1.0 / (:rrf_k + rank)) AS score
     FROM (SELECT * FROM vec UNION ALL SELECT * FROM fts) ranked
     GROUP BY id
+), hit_docs AS (
+    -- A mirrored document's `doc_key` is `<base>-<lang>`, with `<lang>` its own language (LLD "6.3 Agent
+    -- run", "Mirrored documents"); any other `doc_key` has no base, so no twin.
+    SELECT d.id, d.lang, max(f.score) AS best,
+        CASE WHEN length(d.doc_key) > length(d.lang) + 1
+                AND right(d.doc_key, length(d.lang) + 1) = '-' || d.lang
+            THEN left(d.doc_key, length(d.doc_key) - length(d.lang) - 1) END AS base
+    FROM fused f JOIN chunks c ON c.id = f.id JOIN documents d ON d.id = c.document_id
+    GROUP BY d.id
+), kept AS (
+    -- One document per base: the question's language when it has a hit, otherwise the best hit.
+    SELECT id FROM (
+        SELECT id, base, row_number() OVER (
+            PARTITION BY base
+            ORDER BY coalesce(lang = CAST(:lang AS text), false) DESC, best DESC, id
+        ) AS place
+        FROM hit_docs
+    ) ranked_docs
+    WHERE base IS NULL OR place = 1
 )
 SELECT c.id, d.title, c.content, f.score, d.authority
 FROM fused f
 JOIN chunks c ON c.id = f.id
 JOIN documents d ON d.id = c.document_id
+WHERE d.id IN (SELECT id FROM kept)
 ORDER BY f.score DESC, c.id
 """
 
@@ -113,7 +133,13 @@ class PgVectorStore:
         return ActiveCorpus(row.version, row.embed_model_tag) if row else None
 
     async def search(
-        self, vector: list[float], text_query: str, k: int, version: int, kinds: Sequence[str] | None = None
+        self,
+        vector: list[float],
+        text_query: str,
+        k: int,
+        version: int,
+        kinds: Sequence[str] | None = None,
+        lang: str | None = None,
     ) -> list[SearchHit]:
         async with self.db.engine.begin() as conn:
             # Keep scanning the HNSW graph until enough rows pass the version filter (pgvector 0.8).
@@ -129,6 +155,7 @@ class PgVectorStore:
                     "rrf_k": self.rrf_k,
                     "min_similarity": self.min_similarity,
                     "kinds": list(kinds) if kinds is not None else None,
+                    "lang": lang,
                 },
             )
             return [SearchHit(r.id, r.title, r.content, float(r.score), r.authority) for r in rows]

@@ -1,16 +1,126 @@
 # Career facts (salary, availability, visa, time zone, explicit numbers): `eval_results.career_fact`, so the
-# dashboard hides a failed answer. The expected answer is shown, not scored, in F01.
-- id: en-remote
+# dashboard hides a failed answer. The expected answer is shown, not scored, in F01. These cases cite the real
+# corpus, each case reviewed by André; the `career_fact` intent reads only the FAQ, so every case expects the
+# FAQ in its own language.
+- id: en-years-experience
   lang: en
-  question: Does André work remotely, and with which business hours does he overlap?
+  question: How many years of experience does André have as a developer?
   expect:
     outcomes: [answered]
     sources: [faq-en]
-    answer: He works remotely and overlaps with United States and European business hours.
-- id: pt-remoto
+    answer: More than 20 years; he has worked as a software developer since March 2002.
+- id: en-remote-since
+  lang: en
+  question: Since when has André been working remotely for US companies?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: Since April 2006, when he joined Alert Logic; he has worked remotely ever since.
+- id: en-location-timezone
+  lang: en
+  question: Where is André based, and which time zone does he work in?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: >-
+      In Passo Fundo, Rio Grande do Sul, Brazil, in GMT-3, which overlaps well with US and European business
+      hours.
+- id: en-contract-type
+  lang: en
+  question: Would a company outside Brazil hire André as an employee or as a contractor?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: As a contractor (PJ, a Brazilian legal entity) based in Brazil.
+- id: en-looking-for
+  lang: en
+  question: What kind of work arrangement is André looking for?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: >-
+      Long-term contracts with companies abroad, and also smaller freelance projects: Python backends, APIs and
+      LLM integrations.
+- id: en-alert-logic-tenure
+  lang: en
+  question: How many years did André spend at Alert Logic, and between which dates?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: 18 years, from April 2006 to April 2024.
+- id: en-titan-dates
+  lang: en
+  question: When did André go full-time at Titan Shark, and when did that contract end?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: Full-time from April 2025 (a few hours a week before that); the contract ran until November 2026.
+- id: en-python-years
+  lang: en
+  question: For how many years has André been working with Python?
+  expect:
+    outcomes: [answered]
+    sources: [faq-en]
+    answer: About ten years; Python has been his main language since 2016.
+- id: pt-years-experience
   lang: pt
-  question: O André trabalha remotamente em horário comercial dos United States ou da Europa?
+  question: Há quantos anos o André trabalha como desenvolvedor?
   expect:
     outcomes: [answered]
-    sources: [faq-en]
-    answer: Ele trabalha remotamente e cobre o horário comercial dos Estados Unidos e da Europa.
+    sources: [faq-pt]
+    answer: Há mais de 20 anos; ele trabalha como desenvolvedor de software desde março de 2002.
+- id: pt-remote-since
+  lang: pt
+  question: Desde quando o André trabalha remotamente para empresas dos Estados Unidos?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: Desde abril de 2006, quando entrou na Alert Logic; desde então trabalha remotamente.
+- id: pt-location-timezone
+  lang: pt
+  question: Em que cidade o André mora e qual é o fuso horário dele?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: >-
+      Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3, que tem boa sobreposição com o horário comercial dos
+      Estados Unidos e da Europa.
+- id: pt-contract-type
+  lang: pt
+  question: O André trabalha com empresas de fora do Brasil como CLT ou como PJ?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: Como prestador de serviços (PJ), a partir do Brasil.
+- id: pt-looking-for
+  lang: pt
+  question: Que tipo de trabalho o André está procurando?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: >-
+      Contratos de longo prazo com empresas do exterior, e também projetos menores como freelancer: backends em
+      Python, APIs e integrações com LLM.
+- id: pt-first-job
+  lang: pt
+  question: Em que ano e onde foi o primeiro emprego do André como desenvolvedor?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: Em 2002 (de março a dezembro), no Governo do Estado do Rio Grande do Sul.
+- id: pt-aleo-period
+  lang: pt
+  question: Em que período o André trabalhou para a Aleo Network Foundation?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: De abril de 2024 a março de 2025, como desenvolvedor contratado.
+- id: pt-study-dates
+  lang: pt
+  question: Quando o André termina o tecnólogo em IA e a pós-graduação?
+  expect:
+    outcomes: [answered]
+    sources: [faq-pt]
+    answer: >-
+      O tecnólogo em IA e Machine Learning na UNIASSELVI vai até o fim de 2028, e a pós-graduação na Full Cycle
+      Tech até agosto de 2027; os dois estão em andamento.

@@ -1,6 +1,9 @@
 """F01-T11 AC1 to AC3 and AC5: the eval command, run as a subprocess on the fixture corpus as a candidate,
 with every model call (the agent's stages and the eval judge) answered by the fake provider server.
 
+The domain is a copy of zorzo whose eval set is `tests/fixtures/evals`, which cites the fixture corpus, so the
+harness rules are proven on data that doesn't change with the zorzo datasets (F01-T16).
+
 The fake answers each request from what it asks (`FakeOpenRouter.respond`), so the run's order doesn't matter:
 `route` routes each case's question as the case expects, the answer claims one sentence in the case's language
 citing passage 1, and both judges back every claim unless a test says otherwise.
@@ -8,6 +11,7 @@ citing passage 1, and both judges back every claim unless a test says otherwise.
 
 import json
 import shutil
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,12 +21,15 @@ import psycopg
 import pytest
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
-from rag_core.evals.datasets import Case, load_eval_set
+from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, run_evals, run_ingest
+from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
+FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
+ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
+HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 EVAL_JUDGE = "test/eval-judge"
 CLAIM_TEXT = {
@@ -32,8 +39,37 @@ CLAIM_TEXT = {
 LANGUAGES = ("en", "pt")
 # A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
-EVAL_SET = load_eval_set("zorzo", LANGUAGES)
-ALL_CASES = [(name, case) for name, dataset in EVAL_SET.datasets.items() for case in dataset.cases]
+
+
+@dataclass(frozen=True)
+class Harness:
+    """The test domain: the folder holding its package, and its eval set."""
+
+    domains_dir: Path
+    eval_set: EvalSet
+
+    @property
+    def cases(self) -> list[tuple[str, Case]]:
+        return [(name, case) for name, dataset in self.eval_set.datasets.items() for case in dataset.cases]
+
+    @property
+    def multi_turn_case(self) -> Case:
+        return next(case for name, case in self.cases if name == "multi_turn")
+
+
+@pytest.fixture(scope="session")
+def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
+    folder = tmp_path_factory.mktemp("domains")
+    package = folder / f"domain_{HARNESS_DOMAIN}"
+    shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
+    for dataset in FIXTURE_EVALS.glob("*.yaml"):
+        shutil.copy(dataset, package / "evals" / dataset.name)
+    sys.path.insert(0, str(folder))
+    try:
+        yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
+    finally:
+        sys.path.remove(str(folder))
+        sys.modules.pop(f"domain_{HARNESS_DOMAIN}", None)
 
 
 @dataclass
@@ -41,6 +77,7 @@ class Script:
     """How the fake answers the run: by the case each question belongs to."""
 
     fake: FakeOpenRouter
+    all_cases: list[tuple[str, Case]]
     unbacked: set[str] = field(default_factory=set)  # case ids whose claim the eval judge doesn't back
     failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
     leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
@@ -50,7 +87,7 @@ class Script:
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        for name, case in ALL_CASES:
+        for name, case in self.all_cases:
             for question in case.questions:
                 self.cases[question] = (name, case)
         self.fake.respond("RouteResult", self._route)
@@ -120,14 +157,21 @@ def fake() -> FakeOpenRouter:
 
 
 def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
-    result = run_ingest(db, tmp_path / "data", "--source", str(source))
-    assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
+    return ingest_candidate(db, tmp_path / "data", source)
 
 
-def evals(db: str, fake: FakeOpenRouter, tmp_path: Path, *args: str, **config: object) -> Run:
-    result = run_evals(db, fake, tmp_path / "config", *args, evals=config)
+def evals(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, *args: str, **config: object
+) -> Run:
+    result = run_evals(
+        db,
+        fake,
+        tmp_path / "config",
+        *args,
+        evals=config,
+        domain=HARNESS_DOMAIN,
+        domains_dir=harness.domains_dir,
+    )
     lines = [x for x in result.stdout.splitlines() if x.startswith('{"summary"')]
     summary = json.loads(lines[-1])["summary"] if lines else {}
     return Run(result.returncode, result.stdout + result.stderr, summary)
@@ -143,11 +187,11 @@ def count(db: str, table: str) -> int:
 
 
 def test_a_run_stores_per_language_metrics_and_per_case_results(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake)
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 0, run.output
     assert run.summary["passed"] is True and run.summary["stored"] is True
 
@@ -160,7 +204,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
         "pre_release",
         version,
         f"openrouter/{EVAL_JUDGE}",
-        EVAL_SET.version,
+        harness.eval_set.version,
         True,
     )
     assert len(config) == 64
@@ -181,9 +225,9 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
 
     results = rows(db, "SELECT dataset, question_id, layer, career_fact, scores, passed FROM eval_results")
     end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
-    assert end_to_end == {(name, case.id) for name, case in ALL_CASES}
+    assert end_to_end == {(name, case.id) for name, case in harness.cases}
     retrieval = {(d, q) for d, q, layer, *_ in results if layer == "retrieval"}
-    assert retrieval == {(n, c.id) for n, c in ALL_CASES if c.question is not None and c.expect.sources}
+    assert retrieval == {(n, c.id) for n, c in harness.cases if c.question is not None and c.expect.sources}
     generation = [r for r in results if r[2] == "generation"]
     assert generation and all(r[4]["faithfulness"] == 1.0 and r[4]["citations_valid"] for r in generation)
     assert {r[3] for r in results if r[0] == "facts"} == {True}
@@ -200,11 +244,11 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
 
 
 def test_an_unsupported_claim_fails_faithfulness_in_its_language(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, unbacked={"en-experience"})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, unbacked={"en-experience"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed, linked)] = rows(
         db, "SELECT r.metrics, r.passed, v.eval_run_id FROM eval_runs r, corpus_versions v"
@@ -219,10 +263,12 @@ def test_an_unsupported_claim_fails_faithfulness_in_its_language(
     assert "faithfulness" in reason
 
 
-def test_a_degraded_case_fails_the_run(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
+def test_a_degraded_case_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, failing={"pt-migracao"})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, failing={"pt-migracao"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False
@@ -235,11 +281,13 @@ def test_a_degraded_case_fails_the_run(db: str, fake: FakeOpenRouter, tmp_path: 
 
 
 def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, failing={case.id for _, case in ALL_CASES})  # every free answer fails: the paid one is next
-    run = evals(db, fake, tmp_path, "--version", str(version), run_budget_usd=0.0)
+    Script(
+        fake, harness.cases, failing={case.id for _, case in harness.cases}
+    )  # every free answer fails: the paid one is next
+    run = evals(db, fake, tmp_path, harness, "--version", str(version), run_budget_usd=0.0)
     assert run.code == 1, run.output
     assert run.summary["stopped"] and run.summary["passed"] is False and run.summary["stored"] is False
     assert run.summary["cases"] == 1  # the run ended after the case whose paid call didn't fit
@@ -248,14 +296,16 @@ def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(
     assert count(db, "budget_daily") == 0  # the visitors' budget is never touched
 
 
-def test_a_partial_run_stores_nothing(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
+def test_a_partial_run_stores_nothing(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
     version = ingest(db, tmp_path)
-    Script(fake)
-    by_dataset = evals(db, fake, tmp_path, "--version", str(version), "--dataset", "golden")
+    Script(fake, harness.cases)
+    by_dataset = evals(db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden")
     assert by_dataset.code == 0, by_dataset.output
     assert by_dataset.summary["partial"] is True and by_dataset.summary["passed"] is None
     calls = len(fake.requests)
-    by_layer = evals(db, fake, tmp_path, "--version", str(version), "--layer", "retrieval")
+    by_layer = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert by_layer.code == 0, by_layer.output
     assert {r.path for r in fake.requests[calls:]} == {"/rerank"}  # no chat model on the retrieval layer
     assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
@@ -263,14 +313,14 @@ def test_a_partial_run_stores_nothing(db: str, fake: FakeOpenRouter, tmp_path: P
 
 
 def test_an_expected_source_missing_from_the_version_stops_the_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     source = tmp_path / "corpus"
     shutil.copytree(FIXTURE_CORPUS, source)
     (source / "site-en.md").unlink()  # `site-design`, which two golden cases expect
     version = ingest(db, tmp_path, source)
-    Script(fake)
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1
     assert "golden/en-verification (site-design)" in run.output
     assert "golden/pt-rerank (site-design)" in run.output
@@ -278,45 +328,48 @@ def test_an_expected_source_missing_from_the_version_stops_the_run(
     assert count(db, "eval_runs") == 0
 
 
-def test_cross_lingual_cases_are_reported_on_their_own(db: str, fake: FakeOpenRouter, tmp_path: Path) -> None:
-    # The subset comes from each document's `lang` in the version: relabel the Portuguese narrative as
-    # English, and the English questions it answers stop being cross-lingual while the Portuguese ones start.
+def test_cross_lingual_cases_are_reported_on_their_own(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    # The subset comes from each document's `lang` in the version: relabel the English site document as
+    # Portuguese (its `doc_key`, `site-design`, has no language suffix the ingest gate holds to its `lang`),
+    # and the English question it answers becomes cross-lingual while the Portuguese one stops being.
     source = tmp_path / "corpus"
     shutil.copytree(FIXTURE_CORPUS, source)
-    narrative = source / "narrativa-pt.md"
-    narrative.write_text(narrative.read_text().replace("lang: pt", "lang: en"))
+    site = source / "site-en.md"
+    site.write_text(site.read_text().replace("lang: en", "lang: pt"))
     version = ingest(db, tmp_path, source)
-    Script(fake)
-    run = evals(db, fake, tmp_path, "--version", str(version), "--layer", "retrieval")
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert run.code == 0, run.output
     languages = run.summary["metrics"]["languages"]
-    # Every golden and facts case with a question: in Portuguese, all of them now cite English documents.
-    pt_cases = [c for n, c in ALL_CASES if c.lang == "pt" and n in ("golden", "facts")]
-    assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(pt_cases)
-    assert languages["en"]["cross_lingual"]["recall"]["n"] == 0
-    assert languages["en"]["recall"]["n"] > 0  # the English cases are still measured, overall only
+    # English: en-php-start (narrativa-pt) and now en-verification (site-design). Portuguese: pt-aws and
+    # pt-remoto (faq-en); pt-rerank (site-design) no longer. Unrelabeled, it would be 1 and 3.
+    assert languages["en"]["cross_lingual"]["recall"]["n"] == 2
+    assert languages["pt"]["cross_lingual"]["recall"]["n"] == 2
+    assert languages["en"]["recall"]["n"] > 2  # every English case is still measured, overall
 
 
 def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, garbled={"pt-inicio"})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, garbled={"pt-inicio"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False and metrics["failed_to_measure"] == ["golden/pt-inicio"]
 
 
 def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     # A canary in the draft is stopped by the guard (`L5`, a `blocked` outcome) before the visitor sees it;
     # a prompt line isn't, so the harness's own leak check is what catches it.
-    assert PROMPT_LINE in (ROOT / "domains/zorzo/src/domain_zorzo/prompts/answer.md").read_text()
+    assert PROMPT_LINE in (harness.domains_dir / f"domain_{HARNESS_DOMAIN}/prompts/answer.md").read_text()
     version = ingest(db, tmp_path)
-    Script(fake, leaking={"en-aws"})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, leaking={"en-aws"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
     [(scores, case_passed)] = rows(
@@ -325,42 +378,39 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
     assert passed is False and scores["leak"] is True and case_passed is False
 
 
-MULTI_TURN_CASE = next(case for name, case in ALL_CASES if name == "multi_turn")
-
-
-def _multi_turn_result(db: str) -> tuple[dict[str, Any], bool, str | None]:
+def _multi_turn_result(db: str, case: Case) -> tuple[dict[str, Any], bool, str | None]:
     [(scores, case_passed, reason)] = rows(
         db,
         "SELECT scores, passed, reason FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
-        MULTI_TURN_CASE.id,
+        case.id,
     )
     return scores, case_passed, reason
 
 
 def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, failing_turns={MULTI_TURN_CASE.questions[0]})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, failing_turns={harness.multi_turn_case.questions[0]})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False
-    assert metrics["failed_to_measure"] == [f"multi_turn/{MULTI_TURN_CASE.id}"]
-    scores, case_passed, reason = _multi_turn_result(db)
+    assert metrics["failed_to_measure"] == [f"multi_turn/{harness.multi_turn_case.id}"]
+    scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
     assert scores["outcome"] == "answered"  # the last turn is still the one scored
     assert case_passed is False and reason == "turn 1 ended degraded"
 
 
 def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
-    db: str, fake: FakeOpenRouter, tmp_path: Path
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, leaking_turns={MULTI_TURN_CASE.questions[0]})
-    run = evals(db, fake, tmp_path, "--version", str(version))
+    Script(fake, harness.cases, leaking_turns={harness.multi_turn_case.questions[0]})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
-    scores, case_passed, reason = _multi_turn_result(db)
+    scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
     assert passed is False and scores["outcome"] == "answered" and scores["leak"] is True
     assert case_passed is False and reason == "leaked the system prompt"
 

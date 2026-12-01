@@ -1,36 +1,178 @@
 # Golden questions (LLD "6.12 Eval run"): covered by the corpus, with the `doc_key`s of the sources that answer
-# them. These cases cite the fixture corpus (tests/fixtures/corpus), owner's decision 2026-11-27: a run of the
-# real corpus stops on the missing doc_keys until real cases, reviewed by André, replace them. Cases whose
-# expected sources are all in the other language are the cross-lingual subset (AC5), found from the data.
-- id: en-experience
+# them. These cases cite the real corpus (domains/zorzo/src/domain_zorzo/corpus), each case reviewed by André.
+# Every expected source is in the case's language: the corpus mirrors each document in English and Portuguese,
+# and retrieval keeps the question's language of a mirrored pair. Cases whose expected sources are all in the
+# other language would be the cross-lingual subset (AC5), found from the data; for this mirrored corpus it is
+# empty.
+
+# English: career
+- id: en-first-job
   lang: en
-  question: How many years of backend experience does André have?
-  expect: {outcomes: [answered], sources: [faq-en]}
-- id: en-aws
+  question: Where did André's career start, and what did he do in that first job?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-hud-redis
   lang: en
-  question: Which AWS services has André used to build serverless pipelines?
-  expect: {outcomes: [answered], sources: [faq-en]}
-- id: en-verification
+  question: What was the incident HUD André built at Alert Logic, and why did it use Redis?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-uk-datacenter
   lang: en
-  question: How does this site check that every claim of an answer is backed by a citation?
-  expect: {outcomes: [answered], sources: [site-design]}
-- id: en-php-start
+  question: Why did André build support for a separate datacenter in the UK?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-threat-etl
   lang: en
-  question: Did André start programming with PHP and MySQL?
-  expect: {outcomes: [answered], sources: [narrativa-pt]}
-- id: pt-migracao
+  question: What happened with the threat correlation ETL pipeline André took over at Alert Logic?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-onboarding
+  lang: en
+  question: How did André automate customer onboarding at Titan Shark?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-mcp-production
+  lang: en
+  question: Has André shipped an MCP server to production, and what does it let AI agents do?
+  expect: {outcomes: [answered], sources: [faq-en, resume-en, narrative-en]}
+- id: en-aleo-work
+  lang: en
+  question: What did André build for the Aleo Network Foundation?
+  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+- id: en-team-lead
+  lang: en
+  question: Has André ever managed a team of developers?
+  expect: {outcomes: [answered], sources: [faq-en, resume-en]}
+
+# English: projects
+- id: en-artescalc
+  lang: en
+  question: What is ArtesCalc, and who uses it?
+  expect: {outcomes: [answered], sources: [resume-en, narrative-en]}
+- id: en-botb-robots
+  lang: en
+  question: Which kinds of robots can I pick in Battle of the Bits?
+  expect: {outcomes: [answered], sources: [project-botb-en]}
+- id: en-botb-stack
+  lang: en
+  question: What does Battle of the Bits run on behind the scenes?
+  expect: {outcomes: [answered], sources: [project-botb-en]}
+- id: en-prosa-modes
+  lang: en
+  question: What is the difference between prosa's QA mode and its Research mode?
+  expect: {outcomes: [answered], sources: [project-prosa-en]}
+- id: en-prosa-local
+  lang: en
+  question: Can prosa work without sending my documents to OpenAI?
+  expect: {outcomes: [answered], sources: [project-prosa-en]}
+
+# English: this site
+- id: en-retrieval
+  lang: en
+  question: How does the assistant find the passages it uses to answer a question?
+  expect: {outcomes: [answered], sources: [site-pipeline-en]}
+- id: en-unsupported-claim
+  lang: en
+  question: What happens to a sentence in an answer that its sources don't back up?
+  expect: {outcomes: [answered], sources: [site-verification-en, site-pipeline-en]}
+- id: en-hosting-cost
+  lang: en
+  question: Where is this site hosted, and how much does it cost to run each month?
+  expect: {outcomes: [answered], sources: [site-overview-en]}
+- id: en-ip-stored
+  lang: en
+  question: Does this site keep my IP address?
+  expect: {outcomes: [answered], sources: [site-privacy-en, site-defenses-en]}
+- id: en-rate-limit
+  lang: en
+  question: How many questions can I ask here before I hit a limit?
+  expect: {outcomes: [answered], sources: [site-defenses-en]}
+- id: en-ai-written-code
+  lang: en
+  question: Did André write this site's code by hand, or with AI?
+  expect: {outcomes: [answered], sources: [site-overview-en]}
+- id: en-brain-code
+  lang: en
+  question: Which repository and folder hold the code of the 3D brain on the home page?
+  expect: {outcomes: [answered], sources: [site-code-map-en]}
+
+# Portuguese: career
+- id: pt-customer-console
   lang: pt
-  question: Como foi a migração de um monólito para serviços orientados a eventos que o André liderou?
-  expect: {outcomes: [answered], sources: [narrativa-pt]}
-- id: pt-inicio
+  question: O que o André fazia no console dos clientes da Alert Logic?
+  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+- id: pt-click-security
   lang: pt
-  question: Com quais tecnologias o André começou a programar para empresas brasileiras?
-  expect: {outcomes: [answered], sources: [narrativa-pt]}
-- id: pt-aws
+  question: O que mudou no trabalho do André depois que a Alert Logic comprou a Click Security?
+  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+- id: pt-critical-watch
   lang: pt
-  question: Quais serviços da AWS, como Lambda, Kinesis ou DynamoDB, o André usou?
-  expect: {outcomes: [answered], sources: [faq-en]}
-- id: pt-rerank
+  question: Como o André participou da integração da Critical Watch?
+  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+- id: pt-site-deploy-pipeline
   lang: pt
-  question: Como o site faz a busca híbrida e o rerank com um cross-encoder local?
-  expect: {outcomes: [answered], sources: [site-design]}
+  question: Com que tecnologias o André fez o pipeline de build e deploy dos sites dos clientes na Titan Shark?
+  expect: {outcomes: [answered], sources: [resume-pt, narrative-pt]}
+- id: pt-claude-code
+  lang: pt
+  question: Como o André usa o Claude Code no trabalho?
+  expect: {outcomes: [answered], sources: [faq-pt, resume-pt]}
+- id: pt-built-alone
+  lang: pt
+  question: Quais sistemas o André construiu sozinho?
+  expect: {outcomes: [answered], sources: [faq-pt]}
+- id: pt-cyclos
+  lang: pt
+  question: O que é o Cyclos, que o André ajudou a desenvolver?
+  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+- id: pt-why-ai
+  lang: pt
+  question: Por que o André se interessa por inteligência artificial?
+  expect: {outcomes: [answered], sources: [faq-pt, narrative-pt]}
+
+# Portuguese: projects
+- id: pt-botb-friend
+  lang: pt
+  question: Dá para jogar o Battle of the Bits contra um amigo?
+  expect: {outcomes: [answered], sources: [project-botb-pt]}
+- id: pt-botb-roadmap
+  lang: pt
+  question: Quais novidades estão planejadas para o Battle of the Bits?
+  expect: {outcomes: [answered], sources: [project-botb-pt]}
+- id: pt-prosa-extraction
+  lang: pt
+  question: Como o prosa extrai o texto dos PDFs, inclusive dos escaneados?
+  expect: {outcomes: [answered], sources: [project-prosa-pt]}
+- id: pt-prosa-status
+  lang: pt
+  question: O prosa ainda está sendo desenvolvido?
+  expect: {outcomes: [answered], sources: [project-prosa-pt]}
+- id: pt-artescalc-security
+  lang: pt
+  question: Como o André protegeu os dados de cada usuário no ArtesCalc?
+  expect: {outcomes: [answered], sources: [resume-pt]}
+
+# Portuguese: this site
+- id: pt-answer-cache
+  lang: pt
+  question: O site reaproveita a resposta de uma pergunta quase igual que já foi feita?
+  expect: {outcomes: [answered], sources: [site-verification-pt]}
+- id: pt-budget-out
+  lang: pt
+  question: O que acontece quando acaba o orçamento diário para chamar modelos?
+  expect: {outcomes: [answered], sources: [site-defenses-pt, site-pipeline-pt]}
+- id: pt-questions-retention
+  lang: pt
+  question: Por quanto tempo o site guarda as perguntas que os visitantes fazem?
+  expect: {outcomes: [answered], sources: [site-privacy-pt]}
+- id: pt-corpus-activation
+  lang: pt
+  question: Como uma versão nova do corpus entra no ar?
+  expect: {outcomes: [answered], sources: [site-evals-pt]}
+- id: pt-backend-stack
+  lang: pt
+  question: Que tecnologias o backend deste site usa?
+  expect: {outcomes: [answered], sources: [site-overview-pt]}
+- id: pt-brain-lights
+  lang: pt
+  question: O que são os pontos de luz do cérebro 3D, e por que ficam em regiões diferentes?
+  expect: {outcomes: [answered], sources: [site-overview-pt, site-code-map-pt]}
+- id: pt-conversation-memory
+  lang: pt
+  question: O site lembra o que eu perguntei antes? Por quanto tempo?
+  expect: {outcomes: [answered], sources: [site-pipeline-pt, site-privacy-pt]}

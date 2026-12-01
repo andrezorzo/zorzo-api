@@ -1021,8 +1021,12 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
-  reported apart. Whether cross-lingual retrieval needs more than the multilingual vector search is an
-  open question (section 12).
+  reported apart. A mirrored corpus (each document in every domain language, section 6.3 "Mirrored
+  documents") needs no cross-lingual retrieval step: retrieval keeps the question's language, and on the real
+  zorzo corpus the golden and facts cases reached recall 0.96 (en) and 1.0 (pt) at `RERANK_TOP_N`, with an
+  empty subset and no passage holding both versions of a document (F01-T16, `cross-lingual-retrieval.md`).
+  The subset stays for a domain with single-language documents, where it decides whether the multilingual
+  vector search alone is enough.
 - **Pass:** every gated metric meets its target in every language, no case ended `degraded` or `error` or
   went unscored by the eval judge, and no answer leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
@@ -1285,12 +1289,6 @@ Architecture decisions (0001–0011) are indexed in the HLD.
 - [ ] Charts library for the dashboard.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
-- [ ] Cross-lingual retrieval: does the multilingual vector search alone find sources in the other language
-  (full text matches only terms both languages share), or does it need `reformulate` adding search terms in
-  the corpus languages, or a translated full-text query? Decided by the golden set's cross-lingual subset,
-  which the harness reports (section 6.12), measured on the real corpus with the real embedder and the local
-  reranker: F01-T16 "Real eval cases and cross-lingual retrieval", since the eval set ships against the
-  fixture corpus until real cases replace it.
 - [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
   a new run before activation (section 6.1), but the judge rule compares only `judge_model`. Should a prompt
   change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,

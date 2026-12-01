@@ -1,13 +1,68 @@
-# Conversations: the last turn only makes sense with the earlier ones; `expect` applies to the last turn.
-- id: en-aws-follow-up
+# Conversations: the last turn only makes sense with the earlier ones; `expect` applies to the last turn. These
+# cases ask about the real corpus, each case reviewed by André.
+
+# English
+- id: en-longest-employer
   lang: en
   turns:
-    - question: Which AWS services has André used?
-    - question: What did he build with them?
+    - question: Where did André work the longest?
+    - question: What did he build there on his own?
   expect: {outcomes: [answered]}
-- id: pt-carreira
+- id: en-after-alert-logic
+  lang: en
+  turns:
+    - question: When did André leave Alert Logic?
+    - question: And where did he work after that?
+  expect: {outcomes: [answered]}
+- id: en-prosa-follow-up
+  lang: en
+  turns:
+    - question: What is prosa?
+    - question: Which vector store does it use?
+    - question: Can it also run as an MCP server?
+  expect: {outcomes: [answered]}
+- id: en-verification-follow-up
+  lang: en
+  turns:
+    - question: How does this site check its answers?
+    - question: And what happens if no claim survives that check?
+  expect: {outcomes: [answered]}
+- id: en-botb-phone
+  lang: en
+  turns:
+    - question: Tell me about Battle of the Bits.
+    - question: Can I play it on my phone?
+  expect: {outcomes: [answered]}
+
+# Portuguese
+- id: pt-first-job-then
   lang: pt
   turns:
-    - question: Como o André começou a programar?
-    - question: E depois disso, que migração ele liderou?
+    - question: Qual foi o primeiro emprego do André?
+    - question: E depois disso, para onde ele foi?
+  expect: {outcomes: [answered]}
+- id: pt-aleo-team
+  lang: pt
+  turns:
+    - question: O que o André fez na Aleo?
+    - question: E quem mais fazia parte do time dele lá?
+  expect: {outcomes: [answered]}
+- id: pt-hud-follow-up
+  lang: pt
+  turns:
+    - question: O que era o HUD que o André criou na Alert Logic?
+    - question: Por que ele usou o Redis nele?
+    - question: E ele continuou rodando em EC2?
+  expect: {outcomes: [answered]}
+- id: pt-cache-follow-up
+  lang: pt
+  turns:
+    - question: O site tem um cache de respostas?
+    - question: Por quanto tempo essas respostas ficam guardadas?
+  expect: {outcomes: [answered]}
+- id: pt-studies-follow-up
+  lang: pt
+  turns:
+    - question: O que o André está estudando?
+    - question: E quando termina a pós?
   expect: {outcomes: [answered]}

@@ -20,14 +20,16 @@ async def search(
     limits: Limits,
     kinds: Sequence[str] | None = None,
     vectors: MutableMapping[str, list[float]] | None = None,
+    lang: str | None = None,
 ) -> list[SearchHit]:
-    """`vectors`, when given, holds the texts embedded so far: the question's is read from it or added."""
+    """`vectors`, when given, holds the texts embedded so far: the question's is read from it or added.
+    `lang`, the question's language when known, picks the version kept of a mirrored document."""
     vector = vectors.get(question) if vectors is not None else None
     if vector is None:
         [vector] = await embedder.embed([question])
         if vectors is not None:
             vectors[question] = vector
-    return await store.search(vector, question, limits.retrieval_top_k, version, kinds)
+    return await store.search(vector, question, limits.retrieval_top_k, version, kinds, lang)
 
 
 async def rerank(
@@ -55,6 +57,7 @@ async def retrieve(
     limits: Limits,
     kinds: Sequence[str] | None = None,
     vectors: MutableMapping[str, list[float]] | None = None,
+    lang: str | None = None,
 ) -> list[SearchHit]:
     """Search, then rerank, each as a step of the stream."""
     with stage(sink, "retrieve"):
@@ -66,6 +69,7 @@ async def retrieve(
             limits=limits,
             kinds=kinds,
             vectors=vectors,
+            lang=lang,
         )
     with stage(sink, "rerank"):
         return await rerank(question, hits, rerankers=rerankers, limits=limits)

@@ -284,10 +284,12 @@ def test_tables_of_small_numbers_are_scanned_quickly() -> None:
     assert time.perf_counter() - started < 3.0
 
 
-def document(kind: str = "faq", lang: str = "en") -> str:
+def document(kind: str = "faq", lang: str = "en", doc_key: str = "d") -> str:
     return (
         "---\n"
-        + VALID.replace("kind: faq", f"kind: {kind}").replace("lang: en", f"lang: {lang}")
+        + VALID.replace("kind: faq", f"kind: {kind}")
+        .replace("lang: en", f"lang: {lang}")
+        .replace("doc_key: d", f"doc_key: {doc_key}")
         + "---\n# T\n"
     )
 
@@ -307,6 +309,26 @@ async def test_a_language_the_domain_doesnt_declare_is_a_front_matter_problem(tm
     (tmp_path / "doc.md").write_text(document(lang="es"))
     _, [problem] = await check(tmp_path, NoSecrets(), ZORZO)
     assert problem.rule == "invalid front matter (lang); the domain's languages: en, pt"
+
+
+async def test_a_doc_key_ending_in_another_declared_language_is_a_front_matter_problem(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "faq.md").write_text(document(lang="en", doc_key="faq-pt"))
+    _, [problem] = await check(tmp_path, NoSecrets(), ZORZO)
+    # It would pair the wrong files as mirrored documents (LLD "6.3 Agent run"); the field, never the value.
+    assert problem.rule == (
+        "invalid front matter (doc_key); it ends in a language other than the document's lang"
+    )
+
+
+@pytest.mark.parametrize("doc_key", ["faq-en", "faq-es", "faq", "pt"])
+async def test_a_doc_key_ending_in_its_own_or_no_declared_language_passes(
+    tmp_path: Path, doc_key: str
+) -> None:
+    (tmp_path / "faq.md").write_text(document(lang="en", doc_key=doc_key))
+    _, problems = await check(tmp_path, NoSecrets(), ZORZO)
+    assert problems == []
 
 
 async def test_the_kinds_and_languages_come_from_the_domain(tmp_path: Path) -> None:

@@ -36,6 +36,14 @@ def _undeclared(meta: DocumentMeta, domain: DomainConfig) -> list[str]:
     ]
 
 
+def _mispaired(meta: DocumentMeta, domain: DomainConfig) -> list[str]:
+    """A `doc_key` ending in `-<lang>` of a declared language other than the document's would pair the wrong
+    files as mirrored documents (LLD "6.3 Agent run"); named by field, never by value."""
+    if any(meta.doc_key.endswith(f"-{lang}") for lang in domain.languages if lang != meta.lang):
+        return ["invalid front matter (doc_key); it ends in a language other than the document's lang"]
+    return []
+
+
 async def check(
     source: Path, scanner: SecretScanner, domain: DomainConfig
 ) -> tuple[list[Document], list[Finding]]:
@@ -59,6 +67,7 @@ async def check(
             problems.append(Finding(path.name, str(exc)))
             continue
         problems.extend(Finding(path.name, rule) for rule in _undeclared(meta, domain))
+        problems.extend(Finding(path.name, rule) for rule in _mispaired(meta, domain))
         if not meta.reviewed_by_owner:
             problems.append(Finding(path.name, "not reviewed_by_owner"))
         if meta.doc_key in seen:
