@@ -90,6 +90,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
 | Lint and types | ruff + mypy | mypy has the Django plugin |
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
+| Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp) |
 
 ## 2. Components and dependencies
 
@@ -451,7 +452,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `budget_daily` | existing | Day in UTC |
 | `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
-| `external_snapshots` | existing | |
+| `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). LangSmith kinds come with F03. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `entities`, `facts` | to detail | Phase 2, career graph |
 
@@ -1082,7 +1083,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Task | Trigger | What it does | On failure | Status |
 | --- | --- | --- | --- | --- |
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
-| Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` → Django command | LangSmith stats and experiments plus UptimeRobot uptime into `external_snapshots`; a repeat only adds a newer point | `log_event`; pages show the last snapshot with its time | planned |
+| Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith stats and experiments (F03) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | planned |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
@@ -1231,7 +1232,9 @@ endpoints and per-environment switches.
 | `SHORT_STATEMENT_TIMEOUT` / `POOL_WAIT` | 2 s / 5 s | Database bounds (section 3 "Configuration") | Code (`adapters/postgres.py`) |
 | `CHECKPOINT_SETUP` | 60 s | The checkpointer's schema and migrations at startup, as a whole (section 4 "Data", conventions) | Code (`rag_api/main.py`) |
 | `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes, answer cache writes and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
-| `SNAPSHOT_INTERVAL` | 15 min | Snapshot pull timer | systemd timer |
+| `SNAPSHOT_INTERVAL` | 15 min | Snapshot pull timer, on the quarter hour (UTC) | systemd timer |
+| `SNAPSHOT_TIMEOUT` | 5 s | Each phase (connect, write, read, pool) of a snapshot pull's HTTP call; the unit's `TimeoutStartSec` bounds the whole run | Code (`data/snapshots.py`) |
+| `UPTIME_WINDOW` | 30 days | The window of the uptime figure the pull asks UptimeRobot for (the status shows "uptime 30 d") | Code (`data/snapshots.py`) |
 | `GITHUB_CACHE_TTL` | 10 min | `github_activity` | `limits.yaml` |
 | `GITHUB_COMMITS_MAX` | 3 | `github_activity` | `limits.yaml` |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
@@ -1272,7 +1275,9 @@ endpoints and per-environment switches.
 | `ORIGIN_SECRET` | caddy | CloudFront origin header | secret |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt | secret |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, timers | Alerts; required by the API in production | secret |
-| `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull | secret |
+| `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
+| `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
+| `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
 | `AWS_DATA_WRITER_*`, `S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID` | ingest | Writes `data/` and invalidates the manifest | secret / env file |
 | `AWS_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
 | `GITHUB_TOKEN` (optional, read-only) | api, ingest | `github_activity`, repo fetch | secret |
