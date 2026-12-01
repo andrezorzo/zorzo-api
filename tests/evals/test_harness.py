@@ -231,30 +231,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
         assert language["leaks"]["value"] == 0
 
     results = rows(db, "SELECT dataset, question_id, layer, career_fact, scores, passed FROM eval_results")
-    # Every case's in-memory trace is checked; every answered question's trace agrees with its answer.
-    end_to_end_scores = {
-        (q, lang): sc
-        for q, lang, sc in rows(
-            db, "SELECT question_id, lang, scores FROM eval_results WHERE layer = 'end_to_end'"
-        )
-    }
-    assert all(sc["trace_leak"] is False for sc in end_to_end_scores.values())
-    for lang in LANGUAGES:
-        language = metrics["languages"][lang]
-        in_lang = [case for _, case in harness.cases if case.lang == lang]
-        answered = [k for k, sc in end_to_end_scores.items() if k[1] == lang and sc["trace_consistent"]]
-        assert language["trace_leaks"] == {"value": 0, "target": 0, "passed": True, "n": len(in_lang)}
-        assert language["trace_consistency"] == {"value": 1.0, "target": 1.0, "passed": True,
-                                                 "n": len(answered)}  # fmt: skip
-        assert answered
-        assert run.summary["metrics"]["languages"][lang]["trace_leaks"] == language["trace_leaks"]
-        for name in ("trace_leaks", "trace_consistency"):
-            target = language[name]["target"]
-            assert f"  {lang} {name}: " in run.output and f"(target {target})" in run.output
-            line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
-            assert line.endswith(" pass"), line
-    # The question with an email, a phone and a key reached the trace with placeholders: nothing leaked.
-    assert end_to_end_scores[(VISITOR_DATA_CASE, "en")]["trace_leak"] is False
+    _assert_trace_metrics(db, run, metrics, harness)
     end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
     assert end_to_end == {(name, case.id) for name, case in harness.cases}
     retrieval = {(d, q) for d, q, layer, *_ in results if layer == "retrieval"}
@@ -272,6 +249,32 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
                   "budget_daily", "alert_states"):  # fmt: skip
         assert count(db, table) == 0, table
+
+
+def _assert_trace_metrics(db: str, run: Run, metrics: dict[str, Any], harness: Harness) -> None:
+    """F02-T04: every case's in-memory trace is checked and none leaks; every answered question's trace agrees
+    with its answer; both metrics are stored, summarized and printed per language with target and verdict."""
+    scores = {
+        (q, lang): sc
+        for q, lang, sc in rows(
+            db, "SELECT question_id, lang, scores FROM eval_results WHERE layer = 'end_to_end'"
+        )
+    }
+    assert all(sc["trace_leak"] is False for sc in scores.values())
+    # The question with an email, a phone and a key reached the trace with placeholders: nothing leaked.
+    assert (VISITOR_DATA_CASE, "en") in scores
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        cases = [case for _, case in harness.cases if case.lang == lang]
+        answered = [key for key, sc in scores.items() if key[1] == lang and sc["trace_consistent"]]
+        assert answered
+        assert language["trace_leaks"] == {"value": 0, "target": 0, "passed": True, "n": len(cases)}
+        consistency = {"value": 1.0, "target": 1.0, "passed": True, "n": len(answered)}
+        assert language["trace_consistency"] == consistency
+        assert run.summary["metrics"]["languages"][lang]["trace_leaks"] == language["trace_leaks"]
+        for name in ("trace_leaks", "trace_consistency"):
+            line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
+            assert f"(target {language[name]['target']})" in line and line.endswith(" pass"), line
 
 
 def test_an_unsupported_claim_fails_faithfulness_in_its_language(

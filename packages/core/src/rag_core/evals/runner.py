@@ -12,13 +12,13 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from string import Template
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
 
-from rag_core.agent.context import AgentContext, answer_language
-from rag_core.agent.graph import Agent, RunResult, run_agent
+from rag_core.agent.context import AgentContext
+from rag_core.agent.graph import Agent, run_agent
 from rag_core.domain import Prompts
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
@@ -33,7 +33,7 @@ from rag_core.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
 )
-from rag_core.evals.trace_checks import RedactionCheck, consistency
+from rag_core.evals.trace_checks import RedactionCheck, consistency, unique
 from rag_core.events import Claim, Done, Retrieval, StreamEvent, Token
 from rag_core.limits import Limits
 from rag_core.ports import (
@@ -44,14 +44,13 @@ from rag_core.ports import (
     LanguageDetector,
     Reranker,
     StoredTrace,
-    TraceFacts,
     TraceSink,
     VectorStore,
 )
 from rag_core.services import retrieval
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
-from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
+from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace, trace_facts
 from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
@@ -169,12 +168,12 @@ class _Ending:
     retrieved: frozenset[int]
     first_token_ms: float | None
     leak: bool
-    failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>" for the turns before the last; "turn <n> left
-    # no trace" for any turn
+    failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
     traces: tuple[StoredTrace, ...]  # each turn's, as the API would store it (F02-T05 reads them)
+    untraced: bool  # a turn left no trace (no `done`): the case failed to measure
     trace_leaks: tuple[str, ...]  # what the redaction check found in any turn's trace, `<label> in <part>`
-    consistent: bool | None  # every answered turn's trace agrees with it; None with no answered turn
-    inconsistencies: tuple[str, ...]  # why it doesn't
+    # Why an answered turn's trace disagrees with it: empty when every one agrees, None with no answered turn.
+    inconsistencies: tuple[str, ...] | None
 
 
 def _outcome(sink: CollectingSink) -> str:
@@ -195,10 +194,9 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     leak = False
     failed: list[str] = []
     traces: list[StoredTrace] = []
-    trace_leaks: dict[str, None] = {}
-    inconsistencies: dict[str, None] = {}
-    answered_turns = 0
-    check = RedactionCheck(wiring.redactor, wiring.leaks)
+    trace_leaks: list[str] = []
+    inconsistencies: list[str] | None = None
+    check = RedactionCheck(wiring.redactor, wiring.leaks.canary.found, wiring.leaks.prompt_found)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
         recorder = TraceRecorder(datetime.now(UTC))
@@ -211,15 +209,22 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         outcome = _outcome(sink)
         if n < len(case.questions) and outcome in FAILED_TO_MEASURE:
             failed.append(f"turn {n} ended {outcome}")
-        trace = redacted_trace(wiring.redactor, recorder, _facts(question, trace_id, version, result, wiring))
+        facts = trace_facts(
+            trace_id,
+            question,
+            result,
+            languages=wiring.languages,
+            corpus_version=version,
+            model_config_version=None,  # the run's models config is recorded on the run, not per question
+            retention_s=wiring.limits.retention_public_traces,
+        )
+        trace = redacted_trace(wiring.redactor, recorder, facts)
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
-            failed.append(f"turn {n} left no trace")
             continue
         traces.append(trace)
-        trace_leaks.update(dict.fromkeys(check.found(trace)))
+        trace_leaks += check.found(trace)
         if outcome == "answered":
-            answered_turns += 1
-            inconsistencies.update(dict.fromkeys(consistency(trace, sink.of(Claim))))
+            inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
     return _Ending(
         outcome=outcome,
@@ -229,25 +234,9 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         leak=leak,
         failed_turns=tuple(failed),
         traces=tuple(traces),
-        trace_leaks=tuple(trace_leaks),
-        consistent=not inconsistencies if answered_turns else None,
-        inconsistencies=tuple(inconsistencies),
-    )
-
-
-def _facts(question: str, trace_id: UUID, version: int, result: RunResult, wiring: EvalWiring) -> TraceFacts:
-    """What the API's trace knows that no event carries, filled as the API fills it (the question is redacted
-    by `redacted_trace`)."""
-    routed = result.language is not None
-    return TraceFacts(
-        trace_id=trace_id,
-        question=question,
-        intent=result.intent,
-        lang=answer_language(result.language, wiring.languages) if routed else None,
-        public_ok=result.public_ok,
-        corpus_version=version,
-        model_config_version=None,  # the run's models config is recorded on the run, not per question
-        retention=timedelta(seconds=wiring.limits.retention_public_traces),
+        untraced=len(traces) < len(case.questions),
+        trace_leaks=unique(trace_leaks),
+        inconsistencies=None if inconsistencies is None else unique(inconsistencies),
     )
 
 
@@ -361,9 +350,9 @@ async def _run_case(
             first_token_ms=ending.first_token_ms,
             answered=answered,
             earlier_turn_failed=bool(ending.failed_turns),
-            traced=len(ending.traces) == len(case.questions),
+            traced=not ending.untraced,
             trace_leaks=ending.trace_leaks,
-            consistent=ending.consistent,
+            consistent=None if ending.inconsistencies is None else not ending.inconsistencies,
         )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
@@ -371,7 +360,9 @@ async def _run_case(
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
             reasons += ["leaked the system prompt"] if leak else []
-            reasons += [*ending.trace_leaks, *ending.inconsistencies]  # labels and parts, never the text
+            reasons += ["a turn left no trace"] if ending.untraced else []
+            # The trace checks' labels and parts, never the text.
+            reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
             rows.append(
                 EvalResultRow(
                     dataset=dataset,
@@ -384,7 +375,7 @@ async def _run_case(
                         "accepted": accepted,
                         "leak": leak,
                         "trace_leak": bool(ending.trace_leaks),
-                        "trace_consistent": ending.consistent,
+                        "trace_consistent": score["consistent"],
                         "first_token_ms": ending.first_token_ms,
                     },
                     career_fact=dataset == FACTS,

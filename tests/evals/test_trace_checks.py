@@ -26,7 +26,8 @@ PROMPTS = Prompts(
     repair="p",
 )
 REDACTOR = Redactor(secrets=[SECRET, CANARY])
-CHECK = RedactionCheck(REDACTOR, LeakCheck(CanaryWatch(CANARY), PROMPTS))
+LEAK_CHECK = LeakCheck(CanaryWatch(CANARY), PROMPTS)
+CHECK = RedactionCheck(REDACTOR, LEAK_CHECK.canary.found, LEAK_CHECK.prompt_found)
 PLAIN = "André built backend platforms."
 # Each kind of leak, the label the check reports for it, and whether the redactor replaces it.
 LEAKS = {

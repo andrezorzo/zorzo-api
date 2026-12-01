@@ -162,34 +162,28 @@ def test_abstention_and_decline_count_only_cases_the_end_to_end_layer_ran() -> N
     assert en["decline"] == {"value": None, "target": 0.9, "passed": False, "n": 0}
 
 
+def _metric(value: float, target: float, ok: bool, n: int) -> dict[str, object]:
+    return {"value": value, "target": target, "passed": ok, "n": n}
+
+
 def test_an_inconsistent_answer_fails_its_language_only() -> None:
     en = _full("en")
     en[0] = replace(en[0], consistent=False)  # the only answered case in English
     scores = [*en, *_full("pt")]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_consistency"] == {
-        "value": 0.0,
-        "target": 1.0,
-        "passed": False,
-        "n": 1,
-    }
-    assert metrics["languages"]["pt"]["trace_consistency"] == {
-        "value": 1.0,
-        "target": 1.0,
-        "passed": True,
-        "n": 1,
-    }
+    assert metrics["languages"]["en"]["trace_consistency"] == _metric(0.0, 1.0, False, 1)
+    assert metrics["languages"]["pt"]["trace_consistency"] == _metric(1.0, 1.0, True, 1)
     assert passed(metrics, scores) is False
 
 
 def test_a_trace_leak_fails_the_run() -> None:
     clean = [*_full("en"), *_full("pt")]
     metrics = aggregate(clean, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == {"value": 0, "target": 0, "passed": True, "n": 4}
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 4)
     assert passed(metrics, clean) is True
     leaky = replace(clean[1], trace_leaks=("system prompt in claim",))  # an English abstention
     scores = [leaky, *clean[:1], *clean[2:]]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == {"value": 1, "target": 0, "passed": False, "n": 4}
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 4)
     assert metrics["languages"]["pt"]["trace_leaks"]["passed"] is True
     assert passed(metrics, scores) is False

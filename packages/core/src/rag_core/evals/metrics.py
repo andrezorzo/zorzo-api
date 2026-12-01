@@ -82,7 +82,9 @@ class CaseScore:
     language_match: bool | None = None
     leak: bool = False  # in any turn of the case
     earlier_turn_failed: bool = False  # a `multi_turn` turn before the last ended `degraded` or `error`
-    traced: bool = False  # every question of the case got its in-memory trace
+    # Every question of the case got its in-memory trace; False when one didn't (no `done`), which fails to
+    # measure; None when no question ran (the retrieval layer only).
+    traced: bool | None = None
     trace_leaks: tuple[str, ...] = ()  # what the redaction check found, `<label> in <part>`, in any turn
     consistent: bool | None = None  # every answered question's trace agrees with it; None with none answered
     first_token_ms: float | None = None
@@ -167,7 +169,12 @@ def aggregate(
 
 
 def _failed_to_measure(score: CaseScore) -> bool:
-    return score.outcome in FAILED_TO_MEASURE or score.unscored or score.earlier_turn_failed
+    return (
+        score.outcome in FAILED_TO_MEASURE
+        or score.unscored
+        or score.earlier_turn_failed
+        or score.traced is False
+    )
 
 
 def passed(metrics: dict[str, Any], scores: Sequence[CaseScore]) -> bool:

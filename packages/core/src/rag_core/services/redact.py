@@ -28,7 +28,7 @@ It fails closed: a long token that isn't a key is replaced too.
 import html
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from rag_core import pii
@@ -149,6 +149,18 @@ class Redactor:
             for start, end, label in spans
             if label == SECRET_MARK or not any(lo <= start and end <= hi for lo, hi in allowed_at)
         ]
+
+
+def strings(value: Any) -> Iterator[str]:
+    """Every string inside a JSON-like value (dict values, not keys), in order: what `walk` redacts."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from strings(item)
 
 
 def _nfkc(value: str) -> str:

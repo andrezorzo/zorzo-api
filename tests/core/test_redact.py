@@ -8,6 +8,7 @@ import json
 import time
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from rag_core.services.redact import Redactor
@@ -27,9 +28,10 @@ KEY_SHAPES = [
 
 
 @pytest.fixture(autouse=True)
-def the_redactor_finds_nothing_in_its_own_output(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def the_redactor_finds_nothing_in_its_own_output() -> Iterator[None]:
     """Around every test of this module: each text the redactor returned, read back by the same redactor's
-    `findings`, holds nothing it would replace. Checked after the test, so a timed test isn't slowed."""
+    `findings`, holds nothing it would replace. Checked after the test, so a timed test isn't slowed; the
+    patch is its own, so it restores only `text`."""
     outputs: list[tuple[Redactor, str]] = []
     text = Redactor.text
 
@@ -38,9 +40,8 @@ def the_redactor_finds_nothing_in_its_own_output(monkeypatch: pytest.MonkeyPatch
         outputs.append((self, redacted))
         return redacted
 
-    monkeypatch.setattr(Redactor, "text", recording)
-    yield
-    monkeypatch.undo()
+    with patch.object(Redactor, "text", autospec=True, side_effect=recording):
+        yield
     for redactor, redacted in outputs:
         assert redactor.findings(redacted) == [], redacted
 
