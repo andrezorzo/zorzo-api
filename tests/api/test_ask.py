@@ -20,6 +20,7 @@ from tests.conftest import (
     create_migrated_database,
     doc_keys_by_chunk,
     drop_database,
+    found_keys,
 )
 from tests.contract.sse import Stream, read
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -30,6 +31,8 @@ HUNG_DEADLINE_S, HUNG_RESERVE_S, FAST_PING_S = 0.2, 0.1, 0.05
 HANG_S = 60  # far past the deadline: only the deadline ends the wait
 # Every `done` carries the domain's contact options, in its order; `tests/core/test_intents.py` pins the list.
 CONTACT_LABELS = [o.label for o in load_domain("zorzo").contact]
+# Closer to `faq-pt` than to `faq-en`: with no language, the Portuguese twin is kept.
+CLOUD_PT = "Na nuvem ele trabalhou com quais serviços da AWS?"
 QUESTION = {
     "q": "Which AWS services has he used?",
     "session": "7b9e5c1e-6f0a-4a43-9a51-2d1f1c3b8a10",
@@ -333,3 +336,23 @@ def test_a_mirrored_document_reaches_the_answer_once(mirrored_database: str) -> 
     for event in retrievals:
         cited = {keys[h["id"]] for h in event.data["hits"]}
         assert "faq-pt" in cited and "faq-en" not in cited  # the question's language
+
+
+def test_a_language_the_domain_doesnt_declare_keeps_the_mirrored_document_in_the_answer_language(
+    mirrored_database: str,
+) -> None:
+    # Routed as Spanish, a language the domain doesn't declare: the answer is written in the default language,
+    # so its twin is kept, though the Portuguese one has the better fused hit with no language.
+    fake = FakeOpenRouter()
+    route = {"intent": "about_andre", "standalone_question": CLOUD_PT, "language": "es",
+             "follow_up": False, "public_ok": True}  # fmt: skip
+    fake.script_schema("RouteResult", Reply(json.dumps(route)))
+    with TestClient(build_app(api_settings(mirrored_database), openrouter=fake)) as client:
+        assert "faq-pt" in found_keys(client, mirrored_database, CLOUD_PT)  # the premise
+        stream = ask(client, {**QUESTION, "q": CLOUD_PT})
+    keys = doc_keys_by_chunk(mirrored_database)
+    retrievals = stream.only("retrieval")
+    assert retrievals
+    for event in retrievals:
+        cited = {keys[h["id"]] for h in event.data["hits"]}
+        assert "faq-en" in cited and "faq-pt" not in cited

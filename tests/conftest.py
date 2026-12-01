@@ -26,6 +26,8 @@ from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
+from rag_core.ports import SearchHit
+from rag_core.services import retrieval
 from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
@@ -277,6 +279,27 @@ def mirrored_database(tmp_path: Path) -> Iterator[str]:
     assert result.returncode == 0, result.stdout + result.stderr
     yield url
     drop_database(url)
+
+
+def found_keys(client: Any, url: str, question: str, lang: str | None = None) -> set[str]:
+    """The documents the app under `client` finds for `question` in its active corpus, searched with `lang`;
+    with none, the best hit picks the version kept of a mirrored document."""
+    state = client.app.state
+
+    async def hits() -> list[SearchHit]:
+        corpus = await state.vector_store.active_corpus()
+        assert corpus is not None
+        return await retrieval.search(
+            question,
+            corpus.version,
+            embedder=state.embedder,
+            store=state.vector_store,
+            limits=state.limits,
+            lang=lang,
+        )
+
+    keys = doc_keys_by_chunk(url)
+    return {keys[hit.id] for hit in client.portal.call(hits)}
 
 
 def doc_keys_by_chunk(url: str) -> dict[int, str]:

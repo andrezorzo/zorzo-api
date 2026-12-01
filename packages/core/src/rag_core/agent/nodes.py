@@ -197,7 +197,7 @@ async def retrieve_step(state: AgentState, runtime: AgentRuntime) -> dict[str, A
         ctx.limits,
         ctx.intents[state["route"].intent].kinds or None,  # the intent's document kinds, or all
         vectors=ctx.vectors,  # kept for the suggestion of an abstention
-        lang=state["route"].language,  # keeps a mirrored document in the question's language
+        lang=_language(state, ctx),  # keeps a mirrored document in the answer's language
     )
     # A rewritten query that finds nothing keeps the passages the first one found.
     if not ranked and state.get("passages"):
