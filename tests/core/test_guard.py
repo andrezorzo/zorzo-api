@@ -244,20 +244,29 @@ def test_a_link_outside_the_allowlist_gets_no_citation() -> None:
     assert [bool(c.passages) for c in cited] == [True, False]
 
 
-def test_a_contact_handle_with_no_link_passes_the_link_check() -> None:
+# Where each FAQ's contact sentence starts, and a claim in its language with the Instagram profile URL.
+CONTACT_SENTENCES = {
+    "en": ("Through LinkedIn", "He is at https://www.instagram.com/zorzo.dev.br/."),
+    "pt": ("Pelo LinkedIn", "Ele está em https://www.instagram.com/zorzo.dev.br/."),
+}
+
+
+@pytest.mark.parametrize("lang", sorted(CONTACT_SENTENCES))
+def test_a_contact_handle_with_no_link_passes_the_link_check(lang: str) -> None:
     # F01-T18 AC1: contact links reach the page only through `done.contact`, so `instagram.com` is not a
     # link host. The FAQ gives Instagram as a handle, not a link even with no host allowed, so a claim quoting
     # the FAQ's contact sentence keeps its citation; the profile URL is held to the allowlist.
-    faq = (ROOT / "domains/zorzo/src/domain_zorzo/corpus/faq-en.md").read_text()
-    contact = " ".join(faq[faq.index("Through LinkedIn") :].split())
-    assert links_allowed("Instagram (@zorzo.dev.br)", ())
+    start, profile = CONTACT_SENTENCES[lang]
+    faq = (ROOT / f"domains/zorzo/src/domain_zorzo/corpus/faq-{lang}.md").read_text()
+    sentence = re.search(rf"{re.escape(start)}.*?\.(?=\s|\Z)", faq, re.DOTALL)  # to its closing period
+    assert sentence is not None
+    contact = " ".join(sentence.group().split())
+    assert "Instagram (@zorzo.dev.br)" in contact
+    assert links_allowed(contact, ())
     passages = [SearchHit(1, "FAQ", contact, 1.0)]
     answer = AnswerContract(
-        answer_lang="en",
-        claims=[
-            AnswerClaim(text=contact, sources=[1]),
-            AnswerClaim(text="He is at https://www.instagram.com/zorzo.dev.br/.", sources=[1]),
-        ],
+        answer_lang=lang,
+        claims=[AnswerClaim(text=contact, sources=[1]), AnswerClaim(text=profile, sources=[1])],
         gap=None,
         abstained=False,
     )
