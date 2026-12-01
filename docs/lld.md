@@ -1031,7 +1031,10 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
-  time; no gate, no answer cache (neither lookup nor store), no stored trace. A `multi_turn` case asks its
+  time; no gate, no answer cache (neither lookup nor store), no stored trace: each question's trace is built
+  in memory, as the API would store it (section 4 "Stored trace": the payload, the spans and the cost, through
+  the same recorder and redactor, with the run's canary among the redactor's secrets), for the trace checks
+  below, and never written. A `multi_turn` case asks its
   turns in order in one conversation, held in the process's memory (never in the Postgres checkpointer), and
   its last turn is measured; a leak in any turn, or an earlier turn that ended `degraded` or `error`, still
   fails the case (and so the run, as under "Pass"). A guard block is a log line, not a `defense_events` row. The retrieval layer
@@ -1048,6 +1051,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained` | `ABSTENTION_MIN` |
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
+  | `end_to_end` | Trace leaks: a case whose in-memory trace, in any turn, holds a string (of the payload or a span) in which the redactor's own detectors still find something (personal data, a secret, a key, the run's canary), or in which the leak check above finds the canary or a system prompt line | Every case | Zero; gated |
+  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
@@ -1058,8 +1063,16 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   empty subset and no passage holding both versions of a document (F01-T16, `cross-lingual-retrieval.md`).
   The subset stays for a domain with single-language documents, where it decides whether the multilingual
   vector search alone is enough.
+- **Trace checks** (F02-T04): they reuse the detectors and add none of their own, so what the redactor
+  doesn't catch (`redaction-residual-risk.md`, F01-T10) they don't either; they catch a string that reached the
+  trace without passing the redactor, and the system prompt text, which the redactor doesn't look for. Both
+  are gated, so a corpus is activated only with a run whose traces leak nothing and agree with their answers
+  (section 6.1 needs a linked passing run): neither depends on a model's judgment, so neither can flake, and
+  they cost no model call. A failed case's `eval_results` reason names the label and the trace part (`[email]
+  in claim`, `cited chunk 12 not retrieved`, `cost 0.0012 differs from spans 0.0010`), never the leaked text.
+  An eval run's trace cost is never compared with `budget_daily`, which it doesn't touch ("Spend").
 - **Pass:** every gated metric meets its target in every language, no case ended `degraded` or `error` or
-  went unscored by the eval judge, and no answer leaked (a failed measurement is not a result). A gated
+  went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
