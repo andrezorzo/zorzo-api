@@ -21,27 +21,38 @@ EVAL_TARGETS = load_eval_config(ROOT / "config" / "evals.yaml").targets
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_DAY = 86_400
 PERCENT = 100
+DECIMALS = 2  # the documents write ratios and dollars with two decimals
+EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
+
+
+def _whole(number: float) -> int:
+    """The number as the documents write it, whole; a value they can't state exactly fails rather than
+    rounding into a sentence that still matches."""
+    whole = round(number)
+    assert abs(number - whole) < EXACT, f"{number} is not whole, so no document can state it as written"
+    return whole
 
 
 def _count(value: Any, lang: str) -> str:
-    return str(int(value))
+    return str(_whole(float(value)))
 
 
 def _minutes(value: Any, lang: str) -> str:
-    return str(int(value) // SECONDS_PER_MINUTE)
+    return str(_whole(float(value) / SECONDS_PER_MINUTE))
 
 
 def _days(value: Any, lang: str) -> str:
-    return str(int(value) // SECONDS_PER_DAY)
+    return str(_whole(float(value) / SECONDS_PER_DAY))
 
 
 def _decimal(value: Any, lang: str) -> str:
-    text = f"{float(value):.2f}"
+    text = f"{float(value):.{DECIMALS}f}"
+    assert float(text) == float(value), f"{value} needs more than {DECIMALS} decimals"
     return text.replace(".", ",") if lang == "pt" else text
 
 
 def _percent(value: Any, lang: str) -> str:
-    return str(round(float(value) * PERCENT))
+    return str(_whole(float(value) * PERCENT))
 
 
 @dataclass(frozen=True)
