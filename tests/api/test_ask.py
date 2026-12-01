@@ -9,6 +9,7 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from rag_core.domain import load_domain
 from rag_core.events import StreamEvent
 from rag_core.limits import Limits
 
@@ -27,6 +28,8 @@ from tests.fakes.turnstile import DUMMY_TOKEN
 # A hung search: a short request deadline, a reserve within it, and pings while it waits.
 HUNG_DEADLINE_S, HUNG_RESERVE_S, FAST_PING_S = 0.2, 0.1, 0.05
 HANG_S = 60  # far past the deadline: only the deadline ends the wait
+# Every `done` carries the domain's contact options, in its order; `tests/core/test_intents.py` pins the list.
+CONTACT_LABELS = [o.label for o in load_domain("zorzo").contact]
 QUESTION = {
     "q": "Which AWS services has he used?",
     "session": "7b9e5c1e-6f0a-4a43-9a51-2d1f1c3b8a10",
@@ -75,7 +78,7 @@ def test_streams_search_only_passages(client: TestClient, corpus_database: str) 
     done = stream.only("done")[0].data
     assert done["cached"] is False and done["outcome"] == "degraded" and done["suggestion"] is None
     # every `done` carries it
-    assert [o["label"] for o in done["contact"]] == ["LinkedIn", "GitHub", "Email", "Instagram"]
+    assert [o["label"] for o in done["contact"]] == CONTACT_LABELS
 
 
 def test_streams_no_hits_when_nothing_matches(client: TestClient) -> None:
