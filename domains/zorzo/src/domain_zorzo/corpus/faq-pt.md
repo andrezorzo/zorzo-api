@@ -6,15 +6,16 @@ lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/dash/sources#faq-pt
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Perguntas frequentes — fatos e números da carreira
 
 ## Quantos anos de experiência o André tem?
 
 Mais de 20 anos: ele trabalha como desenvolvedor de software desde março de 2002, quando começou o primeiro
-emprego, no Governo do Estado do Rio Grande do Sul. Cerca de dez desses anos foram construindo sistemas
-backend em Python.
+emprego, no Governo do Estado do Rio Grande do Sul. Desse primeiro emprego até 2016, cerca de 14 anos, ele
+construiu sistemas web em PHP com MySQL; em 2016 passou para o Python, e desde então são cerca de dez anos
+construindo sistemas backend em Python.
 
 ## Desde quando ele trabalha remoto para empresas dos EUA?
 
@@ -29,7 +30,8 @@ com o horário comercial dos Estados Unidos e da Europa.
 
 ## Que tipo de trabalho ele procura?
 
-Ele prefere contratos de longo prazo com empresas do exterior.
+Ele prefere contratos de longo prazo com empresas do exterior e também aceita projetos menores como
+freelancer: backends em Python, APIs e integrações com LLM.
 
 ## Como ele trabalha com empresas de fora do Brasil?
 
@@ -68,7 +70,13 @@ de quatro pessoas.
 
 Na Alert Logic criou do zero o HUD de incidentes em tempo real do SOC, como único desenvolvedor, e depois o
 migrou de EC2 para ECS; também entregou sozinho um pipeline ETL de correlação de ameaças depois de assumi-lo.
-Na Aleo era o único desenvolvedor do time.
+Na Aleo era o único desenvolvedor do time e construiu sozinho o explorador da blockchain inteiro, da ingestão
+de dados à API e à interface web. Na Titan Shark desenhou sozinho toda a infraestrutura da plataforma na AWS e
+construiu, também sozinho, a API serverless multi-tenant, o servidor MCP para agentes de IA e o pipeline que
+faz o build e o deploy dos sites dos clientes com Astro no AWS CodeBuild. Também construiu sozinho toda a base
+do front-end do CMS em React, apoiado em ferramentas de código assistido por IA para o código React: login com
+Cognito, integração com a API e o editor WYSIWYG. Só depois um segundo desenvolvedor, web designer, entrou
+para melhorar a UI e a UX, e mais tarde assumiu essa parte.
 
 ## Qual foi a escala do trabalho dele?
 
@@ -84,34 +92,48 @@ um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvo
 
 ## Com quais linguagens ele já trabalhou?
 
-Python (na Alert Logic a partir de 2016, na Aleo e na Titan Shark), PHP, TypeScript e JavaScript com React,
-Astro e AngularJS, Java (na InStrodi, no Cyclos) e Perl, com SQL em PostgreSQL e MySQL. Entre os frameworks
-Python estão o FastAPI e o Tornado.
+- **Python**, a linguagem principal dele desde 2016: na Alert Logic (com Tornado), na Aleo (com FastAPI) e
+  na Titan Shark.
+- **PHP**, de 2002 a 2016: no Governo do Estado do Rio Grande do Sul, na InStrodi e na Alert Logic.
+- **JavaScript e TypeScript**: AngularJS na Alert Logic; React na Aleo e na Titan Shark, escrito com
+  ferramentas de código assistido por IA; Astro na Titan Shark, num gerador de sites que outro
+  desenvolvedor fundou.
+- **Java**, na InStrodi, na plataforma open source Cyclos.
+- **SQL**, em MySQL e PostgreSQL.
 
 ## Quais serviços da AWS ele já usou?
 
-Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge, Kinesis, EC2, ECS, ElastiCache,
-CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a infraestrutura. Na Titan Shark
-construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o HUD de EC2 para ECS.
+Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge,
+Kinesis, EC2, ECS, ElastiCache, CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a
+infraestrutura. Na Titan Shark construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o
+HUD de EC2 para ECS.
 
 ## Ele já trabalhou com IA em produção?
 
-Sim. Na Titan Shark colocou em produção um servidor MCP (Model Context Protocol) que permite a agentes de IA
-editar e publicar os sites dos clientes, com acesso em níveis que separa a edição dos deploys em produção.
-Lá também usou o Claude Code intensamente, muitas vezes em sessões paralelas, e a produção dele cresceu
-várias vezes sem perder qualidade.
+Sim. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP (Model Context Protocol) que
+permite a agentes de IA editar e publicar os sites dos clientes. O assistente deste site é outro exemplo: um
+agente construído por ele que responde perguntas a partir dos documentos dele e confere cada afirmação nas
+fontes.
+
+## Como ele usa IA para desenvolver software?
+
+Ele trabalha com ferramentas de código assistido por IA todos os dias. Na Titan Shark usou o Claude Code
+intensamente, muitas vezes em várias sessões em paralelo com git worktrees, dividindo o trabalho entre
+implementação e revisão; a produção dele cresceu várias vezes sem perder qualidade. Na Aleo usou o Cursor
+para construir a interface em React do explorador.
 
 ## Por que ele se interessa por IA?
 
-O interesse cresceu depois que ele conheceu as redes neurais. Ele vê as empresas adotando IA nos seus
-sistemas e automatizando tarefas com ela, e o objetivo dele é seguir estudando para se tornar um arquiteto
-de IA.
+O interesse começou anos atrás, quando ele estudou o básico de redes neurais. Ele vê as empresas adotando IA
+nos seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de IA. Para isso
+cursa duas graduações: tecnólogo em IA e Machine Learning na UNIASSELVI e uma pós-graduação (especialização)
+em Engenharia de Software com IA na Full Cycle Tech.
 
 ## O que ele está estudando?
 
 Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e uma
-pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle (de agosto de 2026 a agosto de
-2027). Os dois cursos estão em andamento.
+pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto
+de 2027). Os dois cursos estão em andamento.
 
 ## Como falar com ele?
 

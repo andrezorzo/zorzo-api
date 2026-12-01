@@ -6,16 +6,39 @@ lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/hld.md
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # How this site works — overview, stack and hosting
 
-zorzo.dev.br is André's professional site. Visitors ask questions about his work, and an AI agent answers
-from a curated corpus of documents he reviewed himself, citing a source for every claim. The known risks of
-an AI on a public page (hallucination, prompt injection, abuse and cost) are not hidden: they are contained
-with defenses that the site measures. André builds the site alone, and its code is written in an
-AI-assisted workflow, with the rule that he can explain every part of it. All the code is public on GitHub under the MIT license, in two
-repositories: zorzo-api (the backend and the design documents) and zorzo-site (the static front).
+zorzo.dev.br is André's professional site. Visitors ask questions about his work, and an AI agent answers from
+a curated corpus of documents he reviewed himself, citing a source for every claim. The known risks of an AI
+on a public page (hallucination, prompt injection, abuse and cost) are not hidden: they are contained with
+defenses that the site measures. André builds the site alone, and its code is written in an AI-assisted
+workflow, described below. All the code is public on GitHub under the MIT license, in two repositories:
+zorzo-api (the backend and the design documents) and zorzo-site (the static front).
+
+## How the code is written
+
+André decides what to build and AI coding agents (Claude Code) write most of the code, inside a fixed
+workflow that keeps him in control of every change. The workflow follows what he is learning in his
+postgraduate specialization in Software Engineering with AI at Full Cycle Tech:
+
+1. **Documents first.** The product brief, the high-level and low-level designs (HLD and LLD) and the
+   decision records (ADRs) come before code. Each feature gets a PRD and a spec, and the spec is broken into
+   small tasks.
+2. **A plan per task.** Before any code, each task gets a plan with its acceptance criteria and how each one
+   will be proven. André approves the plan, and it is committed and frozen.
+3. **Tests first.** The agents implement the plan with test-driven development, often several tasks in
+   parallel, each in its own git worktree.
+4. **Review before push.** Every change goes through a simplification pass, a code review and, when it
+   touches logs, secrets, configuration, errors or authentication, a security review. Fixes are reviewed
+   again until a round comes back clean. André also reviews the generated code himself and questions it:
+   why this approach, what happens in a given edge case, whether a library already does it. A question
+   without a good answer becomes a fix, a new test or a change to the design documents.
+5. **Full verification and merge.** Lint, type checks, the unit and end-to-end tests and CI must pass, and
+   only André merges a pull request.
+6. **Study.** After each merged change, André studies how the new code works and why it was built that way,
+   so he can explain every part of the site.
 
 ## Three parts
 

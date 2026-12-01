@@ -6,7 +6,7 @@ lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Currículo — André de Castro Zorzo
 
@@ -48,15 +48,21 @@ Engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, em 
 sites sem programar, num time de três desenvolvedores. Trabalhou em 8 repositórios de produção, num pipeline
 que publicava em produção várias vezes por sprint.
 
-- **Base da plataforma:** construiu a base do backend da plataforma, uma API serverless e multi-tenant em
-  Python no AWS Lambda, com autenticação Cognito e controle de acesso por usuário.
+- **Base da plataforma:** desenhou sozinho a infraestrutura na AWS e construiu a base do backend da
+  plataforma, uma API serverless e multi-tenant em Python no AWS Lambda, com autenticação Cognito e controle
+  de acesso por usuário.
+- **Base do front-end do CMS:** construiu sozinho a base do CMS em React, com ferramentas de código
+  assistido por IA: login com Cognito, integração com a API e o editor WYSIWYG, antes de um web designer
+  entrar e assumir a UI e a UX.
+- **Pipeline de build e deploy dos sites:** construiu sozinho o pipeline que faz o build e o deploy dos
+  sites dos clientes quando eles publicam, com Astro numa imagem Docker no AWS CodeBuild, S3 e CloudFront.
 - **Onboarding self-service:** automatizou um processo de configuração manual, feito cliente a cliente.
   Depois de um pagamento no Stripe, a plataforma provisiona sozinha hospedagem, CDN, DNS e TLS, e o cliente
   só precisa apontar o próprio domínio para ela.
-- **Acesso de agentes de IA (MCP):** colocou em produção um servidor MCP que permite a agentes de IA editar
-  e publicar sites, com acesso em níveis que separa a edição dos deploys em produção.
-- **Uploads de agentes:** corrigiu uploads de agentes de IA que falhavam ou chegavam corrompidos, trocando a
-  transferência em base64 por URLs pré-assinadas do S3, de escopo restrito e vida curta.
+- **Acesso de agentes de IA (MCP):** construiu sozinho e colocou em produção um servidor MCP que permite a
+  agentes de IA editar e publicar sites.
+- **Uploads de agentes:** corrigiu uploads de arquivos de agentes de IA que falhavam ou chegavam
+  corrompidos, redesenhando o fluxo de upload no S3.
 - **Produtividade assistida por IA:** usou o Claude Code intensamente; depois que o time o adotou, a
   produção dele cresceu várias vezes sem perder qualidade, sem aumento de mudanças revertidas.
 - **Desenvolvimento agêntico em paralelo:** rodou várias sessões do Claude Code em paralelo com git
@@ -75,11 +81,11 @@ Construiu ferramentas para a Aleo Network, um protocolo Layer 1 de criptografia 
 (zero-knowledge), num time pequeno, totalmente remoto, num ambiente open source: um time de quatro pessoas
 em que André era o único desenvolvedor (os outros eram de DevOps e um gerente).
 
-- **Ingestão de dados:** desenvolveu em Python um pipeline por polling que coletava dados on-chain em
-  intervalos regulares e os armazenava no PostgreSQL.
-- **Explorador da blockchain:** construiu a API REST do explorador com FastAPI e PostgreSQL, além de uma
-  interface web em React feita com assistência de IA (Cursor), expondo dados da rede e dos blocos para
-  usuários internos e externos.
+- **Ingestão de dados:** desenvolveu em Python um pipeline por polling, rodando em cron jobs agendados, que
+  coletava dados on-chain em intervalos regulares e os armazenava no PostgreSQL.
+- **Explorador da blockchain:** construiu sozinho o explorador inteiro: a API REST com FastAPI e
+  PostgreSQL, além de uma interface web em React feita com assistência de IA (Cursor), expondo dados da rede
+  e dos blocos para usuários internos e externos.
 - **Monitoramento:** desenvolveu ferramentas internas de monitoramento da rede, usadas pelo time principal.
 
 Principais tecnologias: Python, FastAPI, PostgreSQL, APIs REST, React, Cursor.
@@ -110,8 +116,8 @@ alguns desenvolvedores quando eles entraram na Alert Logic.
 
 - **Integração da Click Security:** depois da aquisição da Click Security, em 2016, ajudou a definir a
   migração das ferramentas do SOC de PHP para Python.
-- **Ferramentas do SOC em Python:** reconstruiu em Python as ferramentas do SOC, dando aos analistas uma
-  visão única dos incidentes de todos os produtos e clientes.
+- **Ferramentas do SOC em Python:** ajudou o time a reconstruir em Python as ferramentas do SOC, dando aos
+  analistas uma visão única dos incidentes de todos os produtos e clientes.
 - **HUD de incidentes em tempo real:** criou o HUD do zero, sozinho, como único desenvolvedor: o painel de
   incidentes em tempo real projetado na sala do SOC. Usou o Redis como armazenamento principal para dezenas
   de analistas consultarem dados ao vivo sem sobrecarregar os bancos de dados nem aumentar os custos na AWS.
@@ -123,7 +129,7 @@ alguns desenvolvedores quando eles entraram na Alert Logic.
   Elasticsearch para os analistas enxergarem ameaças que atingiam vários clientes ao mesmo tempo.
 
 Principais tecnologias: Python, Tornado, Redis, AWS (EC2, ECS, Lambda, Kinesis, SQS, S3, DynamoDB),
-Elasticsearch, Kibana, PHP, AngularJS, Perl, MySQL.
+Elasticsearch, Kibana, PHP, AngularJS, MySQL.
 
 ## Experiência: InStrodi
 
@@ -154,7 +160,7 @@ Principais tecnologias: React 19, TypeScript, Vite, Tailwind CSS, Supabase (Auth
 
 - **UNIASSELVI:** Tecnólogo em Inteligência Artificial e Machine Learning, de maio de 2026 a 2028,
   em andamento.
-- **Full Cycle:** Pós-graduação (especialização) em Engenharia de Software com IA, de agosto de 2026 a
+- **Full Cycle Tech:** Pós-graduação (especialização) em Engenharia de Software com IA, de agosto de 2026 a
   agosto de 2027, em andamento.
 
 ## Contato

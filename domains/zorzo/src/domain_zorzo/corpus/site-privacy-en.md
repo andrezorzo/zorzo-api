@@ -6,13 +6,13 @@ lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # How this site works — what is stored and for how long
 
 Visitors are anonymous: there are no accounts and no logins. LGPD and GDPR apply, since André is in Brazil
-and visitors come from the US and Europe, and the design stores no visitor personal data that its scrubbing
-can find.
+and visitors can come from anywhere in the world, the US and Europe included. The design stores no visitor
+personal data that its scrubbing can find.
 
 ## What is never stored
 

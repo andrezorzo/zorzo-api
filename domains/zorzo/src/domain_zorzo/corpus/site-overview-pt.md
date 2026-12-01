@@ -6,17 +6,40 @@ lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/hld.md
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Como este site funciona — visão geral, stack e hospedagem
 
-O zorzo.dev.br é o site profissional do André. O visitante faz perguntas sobre o trabalho dele e um agente
-de IA responde a partir de um corpus de documentos que o próprio André revisou, citando uma fonte para cada
+O zorzo.dev.br é o site profissional do André. O visitante faz perguntas sobre o trabalho dele e um agente de
+IA responde a partir de um corpus de documentos que o próprio André revisou, citando uma fonte para cada
 afirmação. Os riscos conhecidos de uma IA numa página pública (alucinação, prompt injection, abuso e custo)
 não ficam escondidos: são contidos por defesas que o site mede. André constrói o site sozinho, e o código é
-escrito num fluxo de trabalho assistido por IA, com a regra de que ele saiba explicar cada parte. Todo o código é público no GitHub, sob
-licença MIT, em dois repositórios: o zorzo-api (o backend e os documentos de projeto) e o zorzo-site (o
-front estático).
+escrito num fluxo de trabalho assistido por IA, descrito abaixo. Todo o código é público no GitHub, sob
+licença MIT, em dois repositórios: o zorzo-api (o backend e os documentos de projeto) e o zorzo-site (o front
+estático).
+
+## Como o código é escrito
+
+André decide o que construir e agentes de IA de código (Claude Code) escrevem a maior parte do código, dentro
+de um fluxo fixo que o mantém no controle de cada mudança. O fluxo segue o que ele aprende na pós-graduação
+em Engenharia de Software com IA da Full Cycle Tech:
+
+1. **Documentos primeiro.** O product brief, os designs de alto e de baixo nível (HLD e LLD) e os registros
+   de decisão (ADRs) vêm antes do código. Cada feature ganha um PRD e uma spec, e a spec é quebrada em
+   tarefas pequenas.
+2. **Um plano por tarefa.** Antes de qualquer código, cada tarefa ganha um plano com os critérios de aceite e
+   como cada um será provado. André aprova o plano, que entra em commit e fica congelado.
+3. **Testes primeiro.** Os agentes implementam o plano com desenvolvimento guiado por testes (TDD), muitas
+   vezes várias tarefas em paralelo, cada uma na sua git worktree.
+4. **Revisão antes do push.** Toda mudança passa por uma rodada de simplificação, um code review e, quando
+   mexe com logs, segredos, configuração, erros ou autenticação, uma revisão de segurança. As correções são
+   revisadas de novo até uma rodada voltar limpa. André também revisa pessoalmente o código gerado e o
+   questiona: por que essa abordagem, o que acontece num caso de borda, se uma biblioteca já faz isso. Uma
+   pergunta sem boa resposta vira uma correção, um teste novo ou uma mudança nos documentos de projeto.
+5. **Verificação completa e merge.** Lint, checagem de tipos, os testes unitários e end-to-end e a CI
+   precisam passar, e só o André faz o merge de um pull request.
+6. **Estudo.** Depois de cada mudança integrada, André estuda como o código novo funciona e por que foi
+   construído assim, para saber explicar cada parte do site.
 
 ## Três partes
 

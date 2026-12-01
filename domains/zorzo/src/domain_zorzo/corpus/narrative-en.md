@@ -6,7 +6,7 @@ lang: en
 authority: 3
 source_url: https://zorzo.dev.br/dash/sources#narrative-en
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Career narrative
 
@@ -46,8 +46,8 @@ engineer, and the work changed with the technology:
 - **SOC tooling, 2012 to 2016:** he built internal web applications in PHP and AngularJS that SOC
   analysts used to monitor and investigate incidents.
 - **SOC backend and cloud, 2016 to 2024:** after the 2016 acquisition of Click Security, he helped define
-  the migration of the SOC tooling from PHP to Python, and rebuilt that tooling in Python so analysts had a
-  single view of incidents across all products and customers.
+  the migration of the SOC tooling from PHP to Python, and, with the team, rebuilt that tooling in Python
+  so analysts had a single view of incidents across all products and customers.
 
 The HUD is the work most his own from that last phase. He created it from scratch, on his own: a real-time
 incident HUD projected on the SOC floor, with
@@ -62,32 +62,34 @@ analysts could spot one threat hitting several customers at the same time.
 
 From April 2024 to March 2025 he had a remote contract with the Aleo Network Foundation, building tooling
 for the Aleo Network, a zero-knowledge cryptography Layer 1 protocol. The team had four people and he was
-the only developer; the others were DevOps and a manager. He built a Python pipeline that polled on-chain
-data and stored it in PostgreSQL, the blockchain explorer's REST API with FastAPI and PostgreSQL, a React
-web interface built with AI assistance (Cursor), and internal network monitoring tools.
+the only developer; the others were DevOps and a manager. He built a Python pipeline, run as cron jobs,
+that polled on-chain data and stored it in PostgreSQL; the whole blockchain explorer on top of it, with a
+REST API in FastAPI and PostgreSQL and a React web interface built with AI assistance (Cursor); and internal
+network monitoring tools.
 
 ## A SaaS backend at Titan Shark (2024 to 2026)
 
 From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group, on a
 remote contract: a few hours a week until March 2025, then full-time from April 2025. The product is an
 early-stage SaaS web builder and CMS that lets people publish sites without coding. In a team of three
-developers, working across 8 production repositories, he built the backend foundation: a serverless,
-multi-tenant API in Python on AWS Lambda with Cognito authentication and per-user access control. He
-automated customer onboarding, so that after a Stripe payment the platform provisions hosting, CDN, DNS and
-TLS on its own, and shipped an MCP server to production that lets AI agents edit and publish sites, with
-tiered access separating editing from production deploys. He also led the team's code reviews and mentored
+developers, working across 8 production repositories, he designed the AWS infrastructure and built the
+backend foundation on his own: a serverless, multi-tenant API in Python on AWS Lambda with Cognito
+authentication and per-user access control. Also on his own, he built the pipeline that builds and deploys
+customer sites with Astro on AWS CodeBuild, and an MCP server, shipped to production, that lets AI agents
+edit and publish sites. He automated customer onboarding, so that after a Stripe payment the platform
+provisions hosting, CDN, DNS and TLS on its own. He also led the team's code reviews and mentored
 junior engineers. Working with Claude Code, often in several parallel sessions with git worktrees, his
 output grew several times over while quality held.
 
 ## Why AI, and what he studies
 
-His interest in AI grew after he learned about neural networks. He sees companies adopting AI in their
-systems and automating tasks with it, and his goal is to keep studying to become an AI architect. His site
-presents him as a senior backend engineer working on applied AI: connecting AI agents to real backends, as
-with the MCP server at Titan Shark.
+His interest in AI began years ago, when he studied the basics of neural networks. He sees companies adopting
+AI in their systems and automating tasks with it, and his goal is to become an AI architect, which is why he
+is pursuing two degrees. His site presents him as a senior backend engineer working on applied AI: connecting
+AI agents to real backends, as with the MCP server at Titan Shark.
 
 He is studying for a Technologist Degree in Artificial Intelligence and Machine Learning at UNIASSELVI (May
-2026 to late 2028) and a Postgraduate Specialization in Software Engineering with AI at Full Cycle (August
+2026 to late 2028) and a Postgraduate Specialization in Software Engineering with AI at Full Cycle Tech (August
 2026 to August 2027); both are in progress.
 
 ## Personal projects

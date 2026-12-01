@@ -6,13 +6,13 @@ lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Como este site funciona — o que fica guardado e por quanto tempo
 
 Os visitantes são anônimos: não há contas nem login. A LGPD e o GDPR se aplicam, já que o André está no
-Brasil e os visitantes vêm dos Estados Unidos e da Europa, e o projeto não guarda nenhum dado pessoal de
-visitante que a sua limpeza consiga encontrar.
+Brasil e os visitantes podem vir de qualquer lugar do mundo, inclusive dos Estados Unidos e da Europa. O
+projeto não guarda nenhum dado pessoal de visitante que a sua limpeza consiga encontrar.
 
 ## O que nunca fica guardado
 

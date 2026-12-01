@@ -6,7 +6,7 @@ lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/hld.md
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # How this site works — the path of a question
 

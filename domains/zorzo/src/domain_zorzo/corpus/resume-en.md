@@ -6,7 +6,7 @@ lang: en
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Résumé — André de Castro Zorzo
 
@@ -46,15 +46,21 @@ Backend engineer on an early-stage SaaS web builder and CMS platform that lets u
 websites without coding, in a team of three developers. He worked across 8 production repositories, in a
 pipeline releasing to production several times per sprint.
 
-- **Platform foundation:** built the backend foundation of the platform, a serverless, multi-tenant API in
-  Python on AWS Lambda, with Cognito authentication and per-user access control.
+- **Platform foundation:** designed the AWS infrastructure and built the backend foundation of the platform
+  on his own, a serverless, multi-tenant API in Python on AWS Lambda, with Cognito authentication and
+  per-user access control.
+- **CMS front-end foundation:** built on his own the React foundation of the CMS, with AI-assisted coding
+  tools: Cognito sign-in, API integration and the WYSIWYG editor, before a web designer joined and took
+  over the UI and UX.
+- **Site build and deploy pipeline:** built on his own the pipeline that builds and deploys customer sites
+  when they publish, with Astro in a Docker image on AWS CodeBuild, S3 and CloudFront.
 - **Self-service onboarding:** automated a manual, per-customer setup process. After a Stripe payment, the
   platform provisions hosting, CDN, DNS and TLS on its own, leaving customers only to point their domain to
   the platform.
-- **AI agent access (MCP):** shipped an MCP server to production that lets AI agents edit and publish sites,
-  with tiered access separating editing from production deploys.
-- **Agent file uploads:** fixed failed and corrupted uploads from AI agents by replacing base64 transfer
-  with scoped, short-lived S3 pre-signed URLs.
+- **AI agent access (MCP):** built on his own and shipped to production an MCP server that lets AI agents
+  edit and publish sites.
+- **Agent file uploads:** fixed failed and corrupted file uploads from AI agents by redesigning the upload
+  flow on S3.
 - **AI-assisted productivity:** used Claude Code extensively; after the team adopted it, his output grew
   several times over while quality held, with no increase in reverted changes.
 - **Parallel agentic development:** ran multiple Claude Code sessions in parallel with git worktrees,
@@ -73,11 +79,11 @@ Built tooling for the Aleo Network, a zero-knowledge cryptography Layer 1 protoc
 remote team in an open-source environment: a team of four in which André was the only developer (the
 others were DevOps and a manager).
 
-- **Data ingestion:** developed a polling-based pipeline in Python to collect on-chain data at regular
-  intervals and store it in PostgreSQL.
-- **Blockchain explorer:** built the explorer's REST API with FastAPI and PostgreSQL, plus a React web
-  interface built with AI assistance (Cursor), exposing network and block data to internal and external
-  users.
+- **Data ingestion:** developed a polling-based pipeline in Python, run as scheduled cron jobs, to collect
+  on-chain data at regular intervals and store it in PostgreSQL.
+- **Blockchain explorer:** built the whole explorer on his own: the REST API with FastAPI and PostgreSQL,
+  plus a React web interface built with AI assistance (Cursor), exposing network and block data to internal
+  and external users.
 - **Monitoring:** developed internal network monitoring tools used by the core team.
 
 Key technologies: Python, FastAPI, PostgreSQL, REST APIs, React, Cursor.
@@ -108,8 +114,8 @@ when they joined Alert Logic.
 
 - **Click Security integration:** after the 2016 acquisition of Click Security, helped define the migration
   of the SOC tooling from PHP to Python.
-- **SOC tooling in Python:** rebuilt the SOC tooling in Python, giving analysts a single view of incidents
-  across all products and customers.
+- **SOC tooling in Python:** helped the team rebuild the SOC tooling in Python, giving analysts a single
+  view of incidents across all products and customers.
 - **Real-time incident HUD:** created the HUD from scratch, on his own, as its sole developer: the
   real-time incident HUD projected on the SOC floor. He used Redis as the primary data store so dozens of
   analysts could poll live data without overloading the databases or driving up AWS costs.
@@ -120,7 +126,7 @@ when they joined Alert Logic.
   analysts could spot threats hitting multiple customers at once.
 
 Key technologies: Python, Tornado, Redis, AWS (EC2, ECS, Lambda, Kinesis, SQS, S3, DynamoDB),
-Elasticsearch, Kibana, PHP, AngularJS, Perl, MySQL.
+Elasticsearch, Kibana, PHP, AngularJS, MySQL.
 
 ## Experience: InStrodi
 
@@ -150,7 +156,7 @@ Key technologies: React 19, TypeScript, Vite, Tailwind CSS, Supabase (Auth, Post
 
 - **UNIASSELVI, Brazil:** Technologist Degree in Artificial Intelligence and Machine Learning, May 2026 to
   2028, in progress.
-- **Full Cycle, Brazil:** Postgraduate Specialization in Software Engineering with AI, August 2026 to
+- **Full Cycle Tech, Brazil:** Postgraduate Specialization in Software Engineering with AI, August 2026 to
   August 2027, in progress.
 
 ## Contact

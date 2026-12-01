@@ -6,7 +6,7 @@ lang: en
 authority: 2
 source_url: https://github.com/battle-of-the-bits
 updated: 2026-11-28
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # Battle of the Bits — robot combat game in the browser
 
