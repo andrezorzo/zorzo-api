@@ -96,8 +96,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
 34. As the owner, I want the eval set to measure how many offensive questions are hidden and how many
     legitimate ones are hidden by mistake, so that the public-view judgment has numbers.
 35. As the owner, I want the eval set to check that the sources cited in an answer appear among the sources
-    in its trace, and the page tests to check that the trace's cost matches the recorded spending where the
-    two agree (see "Notes"), so that the trace is consistent with the answer and the budget.
+    in its trace, and the page tests to check that the trace's cost matches the recorded spending on the
+    paths "Testing decisions" names (seam 1), so that the trace is consistent with the answer and the budget.
 36. As a visitor on a phone or a tablet, I want the pages laid out for my screen, so that I read the trace and
     the figures without zooming or scrolling sideways.
 37. As a technical evaluator, I want the time per step across the last days as a 3D chart I can turn, so
@@ -288,10 +288,12 @@ width; its data is invented)
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut steps;
   cost zero for free and cached; the activity figures, the recent questions filter, status and budget; the
   sources page with its links, including the FAQ and narrative anchors; both languages and the fallback to
-  English; the trace's cost equals what the request settled in `budget_daily` when the answer of each of its
-  paid calls was used, with the fake provider, on each settle path of LLD "6.2 Daily budget" where that holds
-  (the task's plan lists them); the status, and the unknown state when it is old or missing; the `window`
-  parameter and its fallback to 30 days; and the figures of the 3D chart present as a table in the HTML.
+  English; the trace's cost equals what the request settled in `budget_daily` when each of its paid calls
+  either returned a reply to the agent (a gateway success, used or not) or was refused by the provider, with
+  the fake provider, on these settle paths of LLD "6.2 Daily budget": a reply at its reported cost, at usage ×
+  price, at the estimate, at the cap over the estimate, and a refusal at 0; the status, and the unknown state
+  when it is old or missing; the `window` parameter and its fallback to 30 days; and the figures of the 3D
+  chart present as a table in the HTML.
 - **Seam 2: the owner's removal**, through the Django admin with a logged-in staff user: the action sets
   the removal and records who; afterwards the trace returns 410 and leaves the recent questions list; no
   other admin write is allowed.
@@ -327,10 +329,9 @@ width; its data is invented)
 ## Notes
 
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
-- Known difference, accepted: a paid call whose answer isn't used (it failed in a way the provider may have
-  billed, it was cut, or its reply couldn't be used) still settles in `budget_daily` by LLD "6.2 Daily
-  budget", but the trace counts only the answers it used, so that trace shows less than the budget spent.
-  Closing it changes how the API accounts cost, which F02 doesn't do.
+- Known difference, accepted: a paid call that settles above 0 in `budget_daily` without returning a reply
+  to the agent (LLD "6.2 Daily budget") records no cost on the trace, so that trace shows less than the
+  budget spent. Closing it changes how the API accounts cost, which F02 doesn't do.
 - Decisions a task may settle: how the API makes its status readable to the dashboard (see "Status"), the
   server-side chart library, how the dashboard serves its static assets
   and vendors three.js and the fonts,
