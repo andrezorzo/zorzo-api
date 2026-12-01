@@ -718,10 +718,10 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   search keeps the chunks of one document per pair: the one in the question's language when it has a fused
   hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
   language is the answer language in the agent (`route`'s `language`, or the domain's default when it isn't
-  one of the domain's), the local detector's in a degraded mode (section 6.9) and the case's `lang` in the
-  eval retrieval layer; the best hit decides on the agent's search-only step after a failed `route`, and for a
-  language that matches no document. So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on
-  one fact.
+  one of the domain's), the local detector's in a degraded mode (section 6.9; one the domain doesn't declare
+  becomes the default, as in the agent) and the case's `lang` in the eval retrieval layer; the best hit
+  decides on the agent's search-only step after a failed `route`, and for a language that matches no document.
+  So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on one fact.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
   calibrated on the eval set at M3 and off until then (always `assess`). `assess` saying the evidence is

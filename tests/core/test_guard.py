@@ -27,6 +27,7 @@ CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SQUASHED = "zorzocanary0123456789abcdefghijklmnop"
 HOSTS = ("zorzo.dev.br", "github.com")
 ZORZO = load_domain("zorzo")
+# Where each FAQ's contact sentence starts, and a claim in its language with the Instagram profile URL.
 CONTACT_SENTENCES = {
     "en": ("Through LinkedIn", "He is at https://www.instagram.com/zorzo.dev.br/."),
     "pt": ("Pelo LinkedIn", "Ele está em https://www.instagram.com/zorzo.dev.br/."),
@@ -248,7 +249,6 @@ def test_a_link_outside_the_allowlist_gets_no_citation() -> None:
     assert [bool(c.passages) for c in cited] == [True, False]
 
 
-# Where each FAQ's contact sentence starts, and a claim in its language with the Instagram profile URL.
 @pytest.mark.parametrize("lang", sorted(CONTACT_SENTENCES))
 def test_a_contact_handle_with_no_link_passes_the_link_check(lang: str) -> None:
     # F01-T18 AC1: contact links reach the page only through `done.contact`, so `instagram.com` is not a

@@ -24,7 +24,7 @@ from tests.api.test_answer import (
     stages,
     verdicts,
 )
-from tests.api.test_ask import CONTACT_LABELS, QUESTION, ask
+from tests.api.test_ask import CLOUD_PT, CONTACT_LABELS, QUESTION, ask
 from tests.api.test_conversation import FOLLOW_UP, follow_up, route_inputs
 from tests.conftest import (
     QUESTION_PT,
@@ -519,6 +519,26 @@ def test_a_failing_detector_ends_a_degraded_question_search_only(
     assert stream.only("done")[0].data["outcome"] == "degraded"
     failed = [line for line in logs if line["event"] == "language_detection_failed"]
     assert [w["error"] for w in failed] == ["RuntimeError"] and "question" not in str(failed)
+
+
+class SpanishDetector:
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        return "es"
+
+
+def test_a_degraded_question_in_an_undeclared_language_keeps_the_default_languages_twin(
+    mirrored_database: str,
+) -> None:
+    # As in the agent: a language the domain doesn't declare searches in the default language (en), so the
+    # same question keeps the same twin whichever path made the reply search-only.
+    with TestClient(build_app(api_settings(mirrored_database), openrouter=FakeOpenRouter())) as client:
+        assert "faq-pt" in found_keys(client, mirrored_database, CLOUD_PT)  # the premise: pt is the best hit
+        client.app.state.language_detector = SpanishDetector()  # type: ignore[attr-defined]
+        stream = degraded_ask(client, mirrored_database, CLOUD_PT)
+    keys = doc_keys_by_chunk(mirrored_database)
+    [passages] = stream.only("retrieval")
+    found = {keys[hit["id"]] for hit in passages.data["hits"]}
+    assert "faq-en" in found and "faq-pt" not in found
 
 
 def test_a_degraded_run_stores_only_the_redacted_question_and_the_hits_claims(
