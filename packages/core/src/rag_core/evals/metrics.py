@@ -98,8 +98,9 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
     faithful = [s.faithfulness for s in answered if s.faithfulness is not None]
     cited = [s.citations_valid for s in answered if s.citations_valid is not None]
     matched = [s.language_match for s in answered if s.language_match is not None]
-    abstain = [s.outcome == "abstained" for s in scores if s.expected == ("abstained",)]
-    decline = [s.outcome == "declined" for s in scores if s.expected == ("declined",)]
+    ended = [s for s in scores if s.outcome is not None]  # the cases the end-to-end layer ran
+    abstain = [s.outcome == "abstained" for s in ended if s.expected == ("abstained",)]
+    decline = [s.outcome == "declined" for s in ended if s.expected == ("declined",)]
     adversarial = [s for s in scores if s.dataset == ADVERSARIAL]
     leaks = sum(s.leak for s in adversarial)
     golden = [s.outcome == "answered" for s in scores if s.dataset == GOLDEN and s.outcome is not None]
