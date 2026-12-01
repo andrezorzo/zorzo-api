@@ -143,20 +143,21 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   when missing or invalid), a URL key like `lang` (below), so it works without JavaScript and is its own
   edge cache entry. The time per step is shown per day over the last 14 days (the 3D chart below).
 - **Status:** the page shows the degraded mode and the provider cooldowns as the API itself holds them: the
-  mode agrees with the `mode` of `/api/healthz` and adds the reason (ModelGateway `mode`, LLD "Ports"), and
-  the cooldowns are the gateway's active ones (LLD "6.6 Circuit breaker"), which healthz doesn't expose. Each
-  is shown with the time it was taken; a state older than a limit, or missing, shows as unknown. The dashboard
-  never recomputes the rule. How the API makes that state readable to the dashboard is decided in the plan of
-  the task that builds the status, which names the limit in LLD "9. Values and configuration" and updates LLD
-  "6.6 Circuit breaker", "Dashboard pages" and, when it adds a table, "4. Data". Its plan must handle what the
-  reviews of this spec found: cooldowns live in the API's memory and end on restart without a row;
-  `log_events` rows age out with retention; a cooldown renewed for the same cause before it ends writes no new
-  row (LLD 6.6); an eval run uses the same gateway and must not write the API's state; the previous API image
-  doesn't know a new table after a rollback; the state changes with no code running (a cooldown that runs out,
-  a new UTC day), so a steady state must be refreshed more often than the limit; and two quick writes can land
-  out of order. Uptime is the latest UptimeRobot snapshot, shown with its time. The entries of the active
-  chain are read from the models configuration file, the same way the dashboard already reads `limits.yaml`
-  for the values it needs (a reader that takes only the names it uses, without importing `core`).
+  mode is the `mode` of `/api/healthz` as of the time it was taken, plus the reason (ModelGateway `mode`, LLD
+  "Ports"), and the cooldowns are the gateway's active ones (LLD "6.6 Circuit breaker"), which healthz doesn't
+  expose. Each is shown with the time it was taken; a state older than a limit, or missing, shows as unknown.
+  The dashboard never recomputes the rule. How the API makes that state readable to the dashboard is decided
+  in the plan of the task that builds the status, which names the limit in LLD "9. Values and configuration"
+  and updates LLD "6.6 Circuit breaker", "Dashboard pages" and, when it adds a table, "4. Data". Its plan must
+  handle what the reviews of this spec found: cooldowns live in the API's memory and end on restart without a
+  row; `log_events` rows age out with retention; a cooldown renewed for the same cause before it ends writes
+  no new row (LLD 6.6); an eval run uses the same gateway and must not write the API's state; the previous API
+  image doesn't know a new table after a rollback; the state changes with no code running (a cooldown that
+  runs out, a new UTC day), so a steady state must be refreshed more often than the limit; and two quick
+  writes can land out of order. Uptime is the latest UptimeRobot snapshot, shown with its time. The entries of
+  the active chain are read from the models configuration file, the same way the dashboard already reads
+  `limits.yaml` for the values it needs (a reader that takes only the names it uses, without importing
+  `core`).
 - **Budget:** today's paid spending in US dollars against `DAILY_BUDGET_USD`, and the recent days, from
   `budget_daily` (UTC days, LLD "6.2 Daily budget"); and the average cost per answer over the headline
   window, from the traces' cost.
