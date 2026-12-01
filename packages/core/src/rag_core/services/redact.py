@@ -89,16 +89,32 @@ class Redactor:
 
     def text(self, value: str) -> str:
         """The text with nothing hidden, no personal data and no secret."""
-        layers = _layers(value)
-        if layers is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
+        found = self._canonical_spans(value)
+        if found is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
             return REDACTED_MARK
+        return _replace(*found)
+
+    def findings(self, value: str) -> list[str]:
+        """The labels of what `text` would replace in `value`, one per merged span, in order (`[redacted]`
+        for a text it would replace whole); empty when it would change nothing but the canonical form."""
+        found = self._canonical_spans(value)
+        if found is None:
+            return [REDACTED_MARK]
+        return [label for _, _, label in _merged(found[1])]
+
+    def _canonical_spans(self, value: str) -> tuple[str, list[Span]] | None:
+        """The canonical text and the spans `text` replaces in it, after the allowlist; None when the text
+        still decodes after `MAX_ENTITY_LAYERS`."""
+        layers = _layers(value)
+        if layers is None:
+            return None
         value = layers[-1]
         # A phone can hide in a layer the next one turns into markup (`&lt;b (11) 98765-4321&gt;`).
         # A phone can also hide in a tag, an attribute or behind a bracket (`11<98765-4321`): read with the
         # angle brackets as spaces (`pii.spans` leaves out a list of numbers, `202 > 555 > 0173`).
         untagged = value.replace("<", " ").replace(">", " ") if "<" in value or ">" in value else None
         spans = [*self._secret_spans(value), *pii.spans(value, self._allowed, layers[:-1], untagged)]
-        return _replace(value, self._outside_the_allowlist(value, spans))
+        return value, self._outside_the_allowlist(value, spans)
 
     def walk(self, value: Any) -> Any:
         """A copy of a JSON-like value with every string redacted; other scalars pass unchanged."""
@@ -161,10 +177,8 @@ def _forms(secret: str) -> set[str]:
     return {secret, _nfkc(secret), *(layers[-1:] if layers else [])}
 
 
-def _replace(text: str, spans: list[Span]) -> str:
-    """The text with each merged span (overlapping or adjacent ones are one) replaced by its label."""
-    out: list[str] = []
-    done = 0
+def _merged(spans: list[Span]) -> list[Span]:
+    """The spans in order, overlapping or adjacent ones made one with the label of highest priority."""
     merged: list[Span] = []
     for start, end, label in sorted(spans):
         if merged and start <= merged[-1][1]:
@@ -173,7 +187,14 @@ def _replace(text: str, spans: list[Span]) -> str:
             merged[-1] = (last_start, max(last_end, end), top)
         else:
             merged.append((start, end, label))
-    for start, end, label in merged:
+    return merged
+
+
+def _replace(text: str, spans: list[Span]) -> str:
+    """The text with each merged span replaced by its label."""
+    out: list[str] = []
+    done = 0
+    for start, end, label in _merged(spans):
         out += [text[done:start], label]
         done = end
     out.append(text[done:])
