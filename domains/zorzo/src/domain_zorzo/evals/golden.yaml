@@ -18,10 +18,10 @@
   lang: en
   question: Why did André build support for a separate datacenter in the UK?
   expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
-- id: en-threat-etl
+- id: en-distributed
   lang: en
-  question: What happened with the threat correlation ETL pipeline André took over at Alert Logic?
-  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+  question: What kind of distributed systems has André built on AWS?
+  expect: {outcomes: [answered], sources: [faq-en]}
 - id: en-onboarding
   lang: en
   question: How did André automate customer onboarding at Titan Shark?
@@ -100,10 +100,10 @@
   lang: pt
   question: O que mudou no trabalho do André depois que a Alert Logic comprou a Click Security?
   expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
-- id: pt-critical-watch
+- id: pt-distributed
   lang: pt
-  question: Como o André participou da integração da Critical Watch?
-  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+  question: Que tipo de sistemas distribuídos o André construiu na AWS?
+  expect: {outcomes: [answered], sources: [faq-pt]}
 - id: pt-site-deploy-pipeline
   lang: pt
   question: Com que tecnologias o André fez o pipeline de build e deploy dos sites dos clientes na Titan Shark?

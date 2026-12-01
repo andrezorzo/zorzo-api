@@ -5,7 +5,7 @@ kind: faq
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/dash/sources#faq-pt
-updated: 2026-11-28
+updated: 2026-12-01
 reviewed_by_owner: true
 ---
 # Perguntas frequentes — fatos e números da carreira
@@ -83,6 +83,13 @@ para melhorar a UI e a UX, e mais tarde assumiu essa parte.
 O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD de incidentes em tempo real que ele
 construiu atendia dezenas de analistas consultando dados ao vivo. Na Titan Shark ele
 trabalhou em 8 repositórios de produção, num pipeline que publicava em produção várias vezes por sprint.
+
+## Que tipo de sistemas distribuídos ele construiu na AWS?
+
+Na Alert Logic, de 2016 a 2024, a maior parte do backend do SOC em que ele trabalhou era distribuída: serviços
+que escalavam em EC2 conforme a carga de incidentes, e processamento orientado a eventos, com filas e funções
+Lambda que enriqueciam incidentes de segurança em paralelo, como no pipeline de ETL de correlação de ameaças
+que ele entregou. Na Titan Shark ele construiu uma API serverless e multi-tenant em Lambda.
 
 ## Qual foi o cargo mais recente dele?
 
