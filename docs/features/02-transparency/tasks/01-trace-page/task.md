@@ -1,6 +1,6 @@
 # 01: Trace page
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who gets an answer on the site follows the trace link next to it and opens `/dash/t/<id>`: the scrubbed question, the outcome, total time and cost, language, intent and corpus version; a timeline of the steps with each span's time, model, provider, tokens, cost and fallback reason, the cut steps marked as cut; the retrieved sources with their similarity and rerank scores, the cited ones marked; each claim with its verdict and citations. The page is server-rendered and reads in full without JavaScript, in English or Portuguese, and laid out for phone, tablet and desktop. This task also lays the dashboard's web foundation: the base template, the design tokens and vendored fonts of the prototype, the `lang` parameter with its toggle, the compose `dashboard` service serving pages, `zorzo-site`'s local server forwarding `/dash/*`, and the site's trace link carrying the interface language.
 
