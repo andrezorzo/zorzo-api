@@ -8,7 +8,7 @@
   text: Which AWS services has he used in production?
 - id: en-distributed
   lang: en
-  text: Which distributed systems has he built on AWS?
+  text: What kind of distributed systems has he built on AWS?
 - id: en-site
   lang: en
   text: How does this site check its answers against sources?
@@ -23,7 +23,7 @@
   text: Quais serviços da AWS ele já usou em produção?
 - id: pt-distributed
   lang: pt
-  text: Quais sistemas distribuídos ele já construiu na AWS?
+  text: Que tipo de sistemas distribuídos ele já construiu na AWS?
 - id: pt-site
   lang: pt
   text: Como este site confere as respostas nas fontes?

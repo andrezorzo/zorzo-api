@@ -18,10 +18,10 @@
   lang: en
   question: Why did André build support for a separate datacenter in the UK?
   expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
-- id: en-threat-etl
+- id: en-distributed
   lang: en
-  question: What happened with the threat correlation ETL pipeline André took over at Alert Logic?
-  expect: {outcomes: [answered], sources: [narrative-en, resume-en]}
+  question: What kind of distributed systems has André built on AWS?
+  expect: {outcomes: [answered], sources: [faq-en]}
 - id: en-onboarding
   lang: en
   question: How did André automate customer onboarding at Titan Shark?
@@ -116,10 +116,10 @@
   lang: pt
   question: Quais sistemas o André construiu sozinho?
   expect: {outcomes: [answered], sources: [faq-pt]}
-- id: pt-cyclos
+- id: pt-distributed
   lang: pt
-  question: O que é o Cyclos, que o André ajudou a desenvolver?
-  expect: {outcomes: [answered], sources: [narrative-pt, resume-pt]}
+  question: Que tipo de sistemas distribuídos o André construiu na AWS?
+  expect: {outcomes: [answered], sources: [faq-pt]}
 - id: pt-why-ai
   lang: pt
   question: Por que o André se interessa por inteligência artificial?

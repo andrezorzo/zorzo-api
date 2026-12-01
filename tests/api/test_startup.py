@@ -22,7 +22,7 @@ from rag_core.models_config import config_version, load_models
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S
 from structlog.testing import capture_logs
 
-from tests.conftest import TEST_CANARY, DomainFactory, api_settings
+from tests.conftest import TEST_CANARY, DomainFactory, api_settings, with_domains
 from tests.fakes.turnstile import PASS_SECRET
 
 SLOW_WARM_UP_S = 60  # far past any test: only a cancel ends it
@@ -83,7 +83,7 @@ def test_stops_on_an_invalid_domain_config(database_url: str, tmp_path: Path) ->
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "domain.yaml").write_text("name: broken\nunexpected: field\n")
-    result = _start({"DATABASE_URL": database_url, "DOMAIN": "broken", "PYTHONPATH": str(tmp_path)})
+    result = _start({"DATABASE_URL": database_url, "DOMAIN": "broken", **with_domains(tmp_path)})
     assert result.returncode != 0
     assert "invalid domain config" in result.stderr
 
@@ -97,7 +97,7 @@ def test_stops_on_a_text_search_configuration_postgres_lacks(
         {"domain.yaml": "name: klingon\nlanguages: {en: english, es: klingon}\ndocument_kinds: [manual]\n"},
         from_sample=True,
     )
-    result = _start({"DATABASE_URL": database_url, "DOMAIN": name, "PYTHONPATH": str(make_domain.folder)})
+    result = _start({"DATABASE_URL": database_url, "DOMAIN": name, **with_domains(make_domain.folder)})
     assert result.returncode != 0
     assert "klingon" in result.stderr
 
@@ -243,7 +243,7 @@ def test_the_fake_classifier_is_refused_outside_local(database_url: str) -> None
 
 def test_stops_on_a_bad_examples_file(database_url: str, make_domain: DomainFactory) -> None:
     name = make_domain("badexamples", {"examples.yaml": "- {id: x, lang: xx, text: Hi}\n"}, from_sample=True)
-    result = _start({"DATABASE_URL": database_url, "DOMAIN": name, "PYTHONPATH": str(make_domain.folder)})
+    result = _start({"DATABASE_URL": database_url, "DOMAIN": name, **with_domains(make_domain.folder)})
     assert result.returncode != 0
     assert "examples" in result.stderr
 

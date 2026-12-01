@@ -1,17 +1,32 @@
 """F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface."""
 
 from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
 
 import pytest
 from rag_core.domain import Prompts
-from rag_core.evals.runner import LEAK_MIN_LINE_CHARS, LeakCheck, RunReport, report_lines, save
-from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow
+from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
+from rag_core.evals.runner import (
+    LEAK_MIN_LINE_CHARS,
+    EvalWiring,
+    LeakCheck,
+    RunReport,
+    report_lines,
+    run_eval,
+    save,
+)
+from rag_core.limits import load_limits
+from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow, SearchHit
 from rag_core.services.guard import CanaryWatch
+
+from tests.evals.test_metrics import TARGETS
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
+LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
 class RecordingStore:
@@ -113,3 +128,62 @@ def test_the_report_flattens_cross_lingual_metrics_in_place() -> None:
         "  en cross_lingual.recall: 0.5 n=1",
         "  en leaks: 0 n=1",
     ]
+
+
+class MirroredStore(RecordingStore):
+    """The EvalStore port over one mirrored document, `faq` in English (chunk 1) and Portuguese (chunk 2)."""
+
+    async def sources(self, version: int, chunk_ids: Sequence[int]) -> dict[int, ChunkSource]:
+        known = {1: ChunkSource("faq-en", "en", "On AWS."), 2: ChunkSource("faq-pt", "pt", "Na AWS.")}
+        return {i: known[i] for i in chunk_ids if i in known}
+
+    async def document_langs(self, version: int, doc_keys: Sequence[str]) -> dict[str, str]:
+        return {"faq-en": "en", "faq-pt": "pt"}
+
+
+class MirroredVectors:
+    """A vector store that keeps the twin in the language it is given, and records that language."""
+
+    def __init__(self) -> None:
+        self.langs: list[str | None] = []
+
+    async def active_corpus(self) -> None:
+        return None
+
+    async def search(
+        self,
+        vector: list[float],
+        text: str,
+        k: int,
+        version: int,
+        kinds: Sequence[str] | None = None,
+        lang: str | None = None,
+    ) -> list[SearchHit]:
+        self.langs.append(lang)
+        return [SearchHit(2 if lang == "pt" else 1, "FAQ", text, 1.0)]
+
+
+class OneVector:
+    tag = "t"
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0] for _ in texts]
+
+
+async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
+    expect = Expect(outcomes=("answered",), sources=("faq-pt",))
+    case = Case(id="pt-aws", lang="pt", question="Quais serviços da AWS?", expect=expect)
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompt=""
+    )
+    vectors = MirroredVectors()
+    unused: Any = None  # the retrieval layer runs no model
+    wiring = EvalWiring(
+        agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
+        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused,
+        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+    )  # fmt: skip
+    report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
+    assert vectors.langs == ["pt"]
+    [score] = report.scores
+    assert score.recall == 1.0

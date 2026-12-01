@@ -79,6 +79,7 @@ async def run_degraded(
     link_hosts: Sequence[str],
     canary: CanaryWatch,
     contact: Sequence[ContactOption] = (),
+    languages: Sequence[str] = (),
 ) -> list[Claim] | None:
     """A question asked in a degraded mode (LLD "6.9 Answer cache", in degraded mode): the first question of
     a conversation is looked up in the answer cache with no model call, and a hit is served as a cached
@@ -110,9 +111,18 @@ async def run_degraded(
         deadline_at=deadline_at,
         contact=contact,
         vectors=vectors,
-        lang=lang,
+        lang=_searched_in(lang, languages),
     )
     return None
+
+
+def _searched_in(lang: str | None, languages: Sequence[str]) -> str | None:
+    """The language the search keeps a mirrored document in: a detected language the domain doesn't declare
+    becomes its default (the first), as the agent's answer language does (LLD "6.3 Agent run"); with no
+    detection, none, so the best hit decides."""
+    if lang is None or not languages or lang in languages:
+        return lang
+    return languages[0]
 
 
 def _detected(detector: LanguageDetector, question: str, min_score: float) -> str | None:

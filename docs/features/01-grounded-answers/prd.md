@@ -112,7 +112,7 @@ daily budget cap is reached, so that a visit is never a dead end.
 **S9. Reach André.** As a client or evaluator, I want contact links right after an answer, so that I can
 reach out while I'm convinced.
 
-- Contact links (LinkedIn, GitHub and email, in this order) are visible after every answer and in
+- André's contact links, in the order he sets, are visible after every answer and in
   abstentions, declines and degraded-mode replies.
 
 **S10. Fair use.** As a visitor, I want a clear message when I'm sending too many questions, so that I know

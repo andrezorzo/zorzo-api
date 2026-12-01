@@ -197,7 +197,7 @@ async def retrieve_step(state: AgentState, runtime: AgentRuntime) -> dict[str, A
         ctx.limits,
         ctx.intents[state["route"].intent].kinds or None,  # the intent's document kinds, or all
         vectors=ctx.vectors,  # kept for the suggestion of an abstention
-        lang=state["route"].language,  # keeps a mirrored document in the question's language
+        lang=_language(state, ctx),  # keeps a mirrored document in the answer's language
     )
     # A rewritten query that finds nothing keeps the passages the first one found.
     if not ranked and state.get("passages"):
@@ -396,7 +396,7 @@ async def search_only_step(state: AgentState, runtime: AgentRuntime) -> dict[str
         ctx.store,
         ctx.rerankers,
         ctx.limits,
-        lang=routed.language if routed is not None else None,
+        lang=_language(state, ctx) if routed is not None else None,  # the answer's language, as in retrieve
     )
     ctx.settled = "degraded"  # first: only passages and `done` may follow `degraded`, never `error`
     emit_degraded(ctx.sink, hits, ctx.corpus_version, state["degraded"], ctx.limits.degraded_max_passages)

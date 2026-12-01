@@ -46,4 +46,4 @@ guard_threshold: 0.5  # the L2 classifier's malicious probability at which a que
 # relevance_floor and assess_skip_score: off until calibrated at M3 (LLD "6.3 Agent run")
 cache_similarity: 0.95  # cosine; a stored answer is reused at or above it (LLD "6.9 Answer cache")
 cache_ttl: 5184000  # seconds (60 days); an entry's expires_at is its write time plus this
-language_detect_min: 0.5  # degraded mode: a detection below it is no language ("e o S3?" reads en at 0.12)
+language_detect_min: 0.5  # degraded mode: a detection below it is no language (LLD "6.9 Answer cache")

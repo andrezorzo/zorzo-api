@@ -202,6 +202,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                             link_hosts=state.domain.link_hosts,
                             canary=state.canary_watch,
                             contact=state.domain.contact,
+                            languages=tuple(state.domain.languages),
                         )
                         if conversation is not None:  # unreadable: the turns are unknown, nothing is written
                             degraded_turn = (conversation, hit)  # written after the trace, in the background

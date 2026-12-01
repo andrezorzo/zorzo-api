@@ -76,7 +76,7 @@ answer.
     failure.
 29. As a visitor, I want a clear message saying when I can ask again if I send too many questions, so that
     I know what happened.
-30. As a client, I want contact links (LinkedIn, GitHub, email) after every answer, abstention, decline and
+30. As a client, I want André's contact links after every answer, abstention, decline and
     degraded reply, so that I can reach André while convinced.
 31. As a visitor on a phone or a device without 3D graphics, I want the full question-and-answer
     experience, so that the site works for me too.

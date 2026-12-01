@@ -23,6 +23,8 @@ SECONDS_PER_DAY = 86_400
 PERCENT = 100
 DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
+ALL = 1.0  # a rate met by every case
+EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
 
 
 def _whole(number: float) -> int:
@@ -53,6 +55,12 @@ def _decimal(value: Any, lang: str) -> str:
 
 def _percent(value: Any, lang: str) -> str:
     return str(_whole(float(value) * PERCENT))
+
+
+def _every(value: Any, lang: str) -> str:
+    """A rate the documents state as "every": only a target of one is written that way."""
+    assert float(value) == ALL, f"{value} is not {ALL}, so no document can state it as every one"
+    return EVERY[lang]
 
 
 @dataclass(frozen=True)
@@ -107,6 +115,8 @@ STATED = [
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
     Stated("site-evals", EVAL_TARGETS, ("faithfulness",), _decimal,
            "faithfulness of at least {}", "fidelidade de pelo menos {}"),
+    Stated("site-evals", EVAL_TARGETS, ("citation_validity",), _every,
+           "{} citation valid", "{} citações válidas"),
     Stated("site-evals", EVAL_TARGETS, ("abstention",), _percent,
            "abstention on at least {}%", "abstenção em pelo menos {}%"),
 ]  # fmt: skip
@@ -120,7 +130,11 @@ def _document(doc: str, lang: str) -> str:
 @pytest.mark.parametrize("lang", ["en", "pt"])
 @pytest.mark.parametrize("stated", STATED, ids=lambda s: f"{s.doc}:{'+'.join(s.keys)}")
 def test_the_site_documents_state_the_configured_rule_values(stated: Stated, lang: str) -> None:
-    [value] = {getattr(stated.owner, key) for key in stated.keys}  # keys stated as one value hold one value
+    values = {getattr(stated.owner, key) for key in stated.keys}
+    assert len(values) == 1, (
+        f"{stated.doc}-{lang}.md states {', '.join(stated.keys)} as one value, but they hold {sorted(values)}"
+    )
+    [value] = values
     sentence = getattr(stated, lang).format(stated.written(value, lang))
     assert sentence in _document(stated.doc, lang), (
         f"{stated.doc}-{lang}.md doesn't say {sentence!r} ({', '.join(stated.keys)} = {value})"

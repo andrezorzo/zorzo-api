@@ -26,6 +26,8 @@ from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
+from rag_core.ports import SearchHit
+from rag_core.services import retrieval
 from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
@@ -110,6 +112,13 @@ def database_url() -> Iterator[str]:
     drop_database(url)
 
 
+def with_domains(domains_dir: Path | None) -> dict[str, str]:
+    """`PYTHONPATH` with `domains_dir` put before the inherited one, or nothing to change."""
+    if domains_dir is None:
+        return {}
+    return {"PYTHONPATH": os.pathsep.join(filter(None, [str(domains_dir), os.environ.get("PYTHONPATH")]))}
+
+
 def run_ingest(
     url: str,
     data_dir: Path,
@@ -121,7 +130,7 @@ def run_ingest(
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
     folder of test domain packages on the path."""
-    path = {"PYTHONPATH": str(domains_dir)} if domains_dir else {}
+    path = with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
         cwd=ROOT,
@@ -155,7 +164,7 @@ def run_evals(
     every model (the eval judge too) on the fake provider server; `evals` replaces keys of the test eval
     config. The configs are written to `folder` with the server's address; `domains_dir` puts a folder of
     test domain packages on the path."""
-    path = {"PYTHONPATH": str(domains_dir)} if domains_dir else {}
+    path = with_domains(domains_dir)
     models = yaml.safe_load((ROOT / "tests/fixtures/models.test.yaml").read_text())
     models["providers"]["openrouter"]["base_url"] = fake.serve()
     config = {**yaml.safe_load((ROOT / "tests/fixtures/evals.test.yaml").read_text()), **(evals or {})}
@@ -270,6 +279,27 @@ def mirrored_database(tmp_path: Path) -> Iterator[str]:
     assert result.returncode == 0, result.stdout + result.stderr
     yield url
     drop_database(url)
+
+
+def found_keys(client: Any, url: str, question: str, lang: str | None = None) -> set[str]:
+    """The documents the app under `client` finds for `question` in its active corpus, searched with `lang`;
+    with none, the best hit picks the version kept of a mirrored document."""
+    state = client.app.state
+
+    async def hits() -> list[SearchHit]:
+        corpus = await state.vector_store.active_corpus()
+        assert corpus is not None
+        return await retrieval.search(
+            question,
+            corpus.version,
+            embedder=state.embedder,
+            store=state.vector_store,
+            limits=state.limits,
+            lang=lang,
+        )
+
+    keys = doc_keys_by_chunk(url)
+    return {keys[hit.id] for hit in client.portal.call(hits)}
 
 
 def doc_keys_by_chunk(url: str) -> dict[int, str]:

@@ -139,3 +139,14 @@ def test_cross_lingual_retrieval_is_reported_apart() -> None:
     assert en["recall"]["value"] == 0.5 and en["recall"]["target"] is None
     assert en["cross_lingual"]["recall"] == {"value": 0.0, "target": None, "passed": None, "n": 1}
     assert en["cross_lingual"]["mrr"]["value"] == 0.0
+
+
+def test_abstention_and_decline_count_only_cases_the_end_to_end_layer_ran() -> None:
+    # A `--layer retrieval` run: the cases expect an abstention or a decline, but none has an outcome.
+    unrun = [
+        CaseScore(dataset="unanswerable", case_id=f"en-{expected}", lang="en", expected=(expected,))
+        for expected in ("abstained", "declined")
+    ]
+    en = aggregate(unrun, LANGUAGES, TARGETS, None)["languages"]["en"]
+    assert en["abstention"] == {"value": None, "target": 0.9, "passed": False, "n": 0}
+    assert en["decline"] == {"value": None, "target": 0.9, "passed": False, "n": 0}
