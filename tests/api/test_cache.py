@@ -32,6 +32,7 @@ from tests.conftest import (
     api_settings,
     build_app,
     doc_keys_by_chunk,
+    found_keys,
     reset_tables,
     seed_budget,
     wait_for_cache_writes,
@@ -43,6 +44,7 @@ ROUTE_MODEL = "test/route:free"
 DOMAIN_LANGUAGES = {"en", "pt"}
 SPANISH = "¿Qué servicios de AWS ha usado él?"
 SMALL_BURST = 2
+SHORT_PT = "e o S3 da AWS?"  # a Portuguese follow-up too short for the detector to tell
 
 
 @pytest.fixture
@@ -479,6 +481,44 @@ def test_a_degraded_question_keeps_the_mirrored_document_in_its_own_language(mir
         [passages] = stream.only("retrieval")
         found = {keys[hit["id"]] for hit in passages.data["hits"]}
         assert "faq-pt" in found and "faq-en" not in found
+
+
+def test_a_short_degraded_follow_up_below_the_detection_floor_keeps_the_best_hit(mirrored_database: str) -> None:
+    # The detector reads `SHORT_PT` as Portuguese, but below `language_detect_min`; with no language `faq-en`
+    # has the better fused hit. Only the floor keeps the Portuguese twin from being forced on a reading this
+    # weak (the accepted gap of short questions, LLD "6.9 Answer cache").
+    with TestClient(build_app(api_settings(mirrored_database), openrouter=FakeOpenRouter())) as client:
+        app: Any = client.app
+        assert app.state.language_detector.detect(SHORT_PT) == "pt"
+        assert app.state.language_detector.detect(SHORT_PT, app.state.limits.language_detect_min) is None
+        assert "faq-en" in found_keys(client, mirrored_database, SHORT_PT)
+        assert "faq-pt" in found_keys(client, mirrored_database, SHORT_PT, "pt")
+        session = str(uuid.uuid4())
+        degraded_ask(client, mirrored_database, QUESTION_PT, session)
+        follow = degraded_ask(client, mirrored_database, SHORT_PT, session)
+    assert "cache" not in stages(follow) and follow.only("degraded")
+    keys = doc_keys_by_chunk(mirrored_database)
+    [passages] = follow.only("retrieval")
+    found = {keys[hit["id"]] for hit in passages.data["hits"]}
+    assert "faq-en" in found and "faq-pt" not in found
+
+
+class FailingDetector:
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        raise RuntimeError("the language model is gone, with the question in its message")
+
+
+def test_a_failing_detector_ends_a_degraded_question_search_only(
+    client: TestClient, corpus_database: str, at_the_cap: None
+) -> None:
+    client.app.state.language_detector = FailingDetector()  # type: ignore[attr-defined]
+    with capture_logs() as logs:
+        stream = degraded_ask(client, corpus_database, QUESTION["q"])
+    assert "cache" not in stages(stream)
+    assert stream.only("degraded") and stream.names()[-1] == "done"
+    assert stream.only("done")[0].data["outcome"] == "degraded"
+    failed = [line for line in logs if line["event"] == "language_detection_failed"]
+    assert [w["error"] for w in failed] == ["RuntimeError"] and "question" not in str(failed)
 
 
 def test_a_degraded_run_stores_only_the_redacted_question_and_the_hits_claims(
