@@ -21,7 +21,7 @@ import psycopg
 import pytest
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
-from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.datasets import WITH_SOURCES, Case, EvalSet, load_eval_set
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -37,6 +37,10 @@ CLAIM_TEXT = {
     "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
 }
 LANGUAGES = ("en", "pt")
+# The cross-lingual subsets once `site-en.md` is relabeled Portuguese: `en-php-start` (narrativa-pt) and
+# `en-verification` (site-design) in English; `pt-aws` and `pt-remoto` (faq-en) in Portuguese.
+EN_CROSS_LINGUAL = ("en-php-start", "en-verification")
+PT_CROSS_LINGUAL = ("pt-aws", "pt-remoto")
 # A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 
@@ -343,11 +347,15 @@ def test_cross_lingual_cases_are_reported_on_their_own(
     run = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert run.code == 0, run.output
     languages = run.summary["metrics"]["languages"]
-    # English: en-php-start (narrativa-pt) and now en-verification (site-design). Portuguese: pt-aws and
-    # pt-remoto (faq-en); pt-rerank (site-design) no longer. Unrelabeled, it would be 1 and 3.
-    assert languages["en"]["cross_lingual"]["recall"]["n"] == 2
-    assert languages["pt"]["cross_lingual"]["recall"]["n"] == 2
-    assert languages["en"]["recall"]["n"] > 2  # every English case is still measured, overall
+    # Unrelabeled, `en-verification` would not be cross-lingual and `pt-rerank` (site-design) would.
+    assert languages["en"]["cross_lingual"]["recall"]["n"] == len(EN_CROSS_LINGUAL)
+    assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(PT_CROSS_LINGUAL)
+    measured = [
+        case
+        for name, case in harness.cases
+        if name in WITH_SOURCES and case.lang == "en" and case.question and case.expect.sources
+    ]
+    assert languages["en"]["recall"]["n"] == len(measured)  # every English case is still measured, overall
 
 
 def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
