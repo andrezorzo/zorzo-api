@@ -9,13 +9,15 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-import yaml
+from pydantic import BaseModel
+from rag_core.evals.config import load_eval_config
+from rag_core.limits import load_limits
 
 from tests.conftest import ROOT
 
 CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
-LIMITS = yaml.safe_load((ROOT / "config" / "limits.yaml").read_text())
-EVAL_TARGETS = yaml.safe_load((ROOT / "config" / "evals.yaml").read_text())["targets"]
+LIMITS = load_limits(ROOT / "config" / "limits.yaml")
+EVAL_TARGETS = load_eval_config(ROOT / "config" / "evals.yaml").targets
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_DAY = 86_400
 PERCENT = 100
@@ -48,7 +50,7 @@ class Stated:
     how the owner's value is written, and the sentence in each language with `{}` where the value goes."""
 
     doc: str
-    owner: dict[str, Any]
+    owner: BaseModel
     keys: tuple[str, ...]
     written: Callable[[Any, str], str]
     en: str
@@ -107,7 +109,7 @@ def _document(doc: str, lang: str) -> str:
 @pytest.mark.parametrize("lang", ["en", "pt"])
 @pytest.mark.parametrize("stated", STATED, ids=lambda s: f"{s.doc}:{'+'.join(s.keys)}")
 def test_the_site_documents_state_the_configured_rule_values(stated: Stated, lang: str) -> None:
-    [value] = {stated.owner[key] for key in stated.keys}  # keys stated as one value hold one value
+    [value] = {getattr(stated.owner, key) for key in stated.keys}  # keys stated as one value hold one value
     sentence = getattr(stated, lang).format(stated.written(value, lang))
     assert sentence in _document(stated.doc, lang), (
         f"{stated.doc}-{lang}.md doesn't say {sentence!r} ({', '.join(stated.keys)} = {value})"
