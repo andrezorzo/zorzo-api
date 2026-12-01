@@ -86,3 +86,18 @@ class FakeServer:
     def __exit__(self, *exc: object) -> None:
         self._server.should_exit = self._server.force_exit = True
         self._thread.join(STARTUP_TIMEOUT_S)
+
+
+_RUNNING: list[FakeServer] = []  # one registry of running fakes, stopped after each test
+
+
+def start(server: FakeServer) -> str:
+    """Start `server` until the test ends (`stop_all`, which the tests' autouse fixture calls); its URL."""
+    url = server.__enter__()
+    _RUNNING.append(server)
+    return url
+
+
+def stop_all() -> None:
+    while _RUNNING:
+        _RUNNING.pop().__exit__(None, None, None)

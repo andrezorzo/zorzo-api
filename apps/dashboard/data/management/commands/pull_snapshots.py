@@ -13,14 +13,15 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         results = snapshots.run()
+        failures = [result for result in results if result.error is not None]
         for result in results:
-            if result.error is not None:
+            if result in failures:
                 # The class only: an error's text could quote the request.
                 self.stderr.write(f"{result.source}: failed ({type(result.error).__name__})")
             elif result.skipped:
                 self.stdout.write(f"{result.source}: skipped (no key)")
             else:
                 self.stdout.write(f"{result.source}: added")
-        if any(result.error for result in results):
-            snapshots.record_failures(results)
+        if failures:
+            snapshots.record_failures(failures)
             raise CommandError("snapshot pull failed")

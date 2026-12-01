@@ -14,8 +14,7 @@ import asyncio
 
 import httpx
 
-from tests.fakes.openrouter import _RUNNING
-from tests.fakes.server import FakeServer
+from tests.fakes.server import FakeServer, start
 
 UPTIME = 99.93  # the figure an "ok" answer reports
 OUT_OF_RANGE_UPTIME = 100.5
@@ -61,6 +60,5 @@ class FakeUptimeRobot:
         `stop_all`, which the tests' autouse fixture calls."""
         if self._server is None:
             self._server = FakeServer(self.handle)
-            self._base = self._server.__enter__()
-            _RUNNING.append(self._server)
+            self._base = start(self._server)
         return f"{self._base}/v3"

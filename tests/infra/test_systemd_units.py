@@ -5,11 +5,11 @@ import configparser
 import shlex
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
-SNAPSHOT_INTERVAL_S = 15 * 60  # LLD "9. Values and configuration"
 COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
-SECONDS = {"s": 1, "min": 60, "h": 3600}
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -33,23 +33,6 @@ def test_the_retention_timer_runs_the_command_nightly() -> None:
     assert timer["Timer"]["Unit"] == "zorzo-retention.service"
 
 
-def test_the_retention_service_fails_without_a_compose_file() -> None:
-    """No default: without a drop-in naming the production compose file, the unit would otherwise start the
-    local one, find an empty database and exit 0 having deleted nothing."""
-    service = parse(UNITS / "zorzo-retention.service")["Service"]
-
-    assert "COMPOSE_FILE" not in service.get("Environment", "")
-    check = shlex.split(service["ExecStartPre"])
-    assert check[:2] == ["/bin/sh", "-c"]
-    assert check[2] == 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
-
-
-def seconds(span: str) -> int:
-    """A systemd time span with one unit (`5min`, `90s`) in seconds."""
-    number = span.rstrip("abcdefghijklmnopqrstuvwxyz")
-    return int(number) * SECONDS[span[len(number) :]]
-
-
 def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
     service = parse(UNITS / "zorzo-snapshots.service")["Service"]
     timer = parse(UNITS / "zorzo-snapshots.timer")["Timer"]
@@ -59,14 +42,17 @@ def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
     # `--no-deps`: a pull never starts the services the dashboard depends on (the migrations among them).
     assert command[1:7] == ["compose", "run", "--rm", "--no-deps", "-T", "dashboard"]
     assert command[7:] == ["python", "apps/dashboard/manage.py", "pull_snapshots"]
-    assert seconds(service["TimeoutStartSec"]) < SNAPSHOT_INTERVAL_S
+    assert service["TimeoutStartSec"] == "5min"  # below SNAPSHOT_INTERVAL (15 min)
     assert timer["OnCalendar"] == "*-*-* *:00/15:00 UTC"  # SNAPSHOT_INTERVAL, on the quarter hour
     assert timer["Persistent"] == "true"
     assert timer["Unit"] == "zorzo-snapshots.service"
 
 
-def test_the_snapshot_service_fails_without_a_compose_file() -> None:
-    service = parse(UNITS / "zorzo-snapshots.service")["Service"]
+@pytest.mark.parametrize("unit", ["zorzo-retention.service", "zorzo-snapshots.service"])
+def test_the_service_fails_without_a_compose_file(unit: str) -> None:
+    """No default: without a drop-in naming the production compose file, the unit would otherwise start the
+    local one and work on its empty database (retention would exit 0 having deleted nothing)."""
+    service = parse(UNITS / unit)["Service"]
 
     assert "COMPOSE_FILE" not in service.get("Environment", "")
     check = shlex.split(service["ExecStartPre"])

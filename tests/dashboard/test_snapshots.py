@@ -2,20 +2,17 @@
 UptimeRobot server (spec "Testing decisions", seam 3). No test calls the real API."""
 
 import json
-import os
 import subprocess
-import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import psycopg
 import pytest
 
 from tests.conftest import create_migrated_database, drop_database
+from tests.dashboard.conftest import run_manage
 from tests.fakes.uptimerobot import UPTIME, FakeUptimeRobot
 
-ROOT = Path(__file__).resolve().parents[2]
 TEST_KEY = "test-uptimerobot-key-0123456789abcdef"  # never a real key
 MONITOR_ID = "801234567"
 UPTIME_WINDOW = timedelta(days=30)  # the window the plan names (LLD "9. Values and configuration")
@@ -32,15 +29,7 @@ def db() -> Iterator[str]:
 
 
 def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
-    base = {k: v for k, v in os.environ.items() if not k.startswith("UPTIMEROBOT_")}
-    return subprocess.run(
-        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"],
-        cwd=ROOT,
-        env={**base, "DATABASE_URL": url, "APP_ENV": "local", **env},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    return run_manage("pull_snapshots", url, **env)
 
 
 def seed_earlier_snapshot(url: str) -> tuple[int, datetime]:
@@ -105,23 +94,23 @@ def test_a_good_pull_adds_a_snapshot_with_its_time(db: str) -> None:
     assert log_rows(db) == []
 
 
-# (fake mode, error class, HTTP status, UptimeRobot code); "refused" and "no_monitor" aren't fake modes.
+# (fake mode, env overrides, error class, HTTP status, UptimeRobot code); a `None` override unsets it.
 FAILURES = [
-    ("server_error", "HTTPStatusError", 500, "000-013"),
-    ("unauthorized", "HTTPStatusError", 401, "000-005"),
-    ("rate_limited", "HTTPStatusError", 429, "000-014"),
-    ("hang", "ReadTimeout", None, None),
-    ("garbage", "InvalidResponse", 200, None),
-    ("no_uptime", "InvalidResponse", 200, None),
-    ("out_of_range", "InvalidResponse", 200, None),
-    ("refused", "ConnectError", None, None),
-    ("no_monitor", "ConfigError", None, None),
+    pytest.param("server_error", {}, "HTTPStatusError", 500, "000-013", id="server_error"),
+    pytest.param("unauthorized", {}, "HTTPStatusError", 401, "000-005", id="unauthorized"),
+    pytest.param("rate_limited", {}, "HTTPStatusError", 429, "000-014", id="rate_limited"),
+    pytest.param("hang", {}, "ReadTimeout", None, None, id="hang"),
+    pytest.param("garbage", {}, "InvalidResponse", 200, None, id="garbage"),
+    pytest.param("no_uptime", {}, "InvalidResponse", 200, None, id="no_uptime"),
+    pytest.param("out_of_range", {}, "InvalidResponse", 200, None, id="out_of_range"),
+    pytest.param("ok", {"UPTIMEROBOT_ENDPOINT": REFUSED_ENDPOINT}, "ConnectError", None, None, id="refused"),
+    pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": None}, "ConfigError", None, None, id="no_monitor"),
 ]
 
 
-@pytest.mark.parametrize(("mode", "error", "status", "code"), FAILURES, ids=[f[0] for f in FAILURES])
+@pytest.mark.parametrize(("mode", "overrides", "error", "status", "code"), FAILURES)
 def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
-    db: str, mode: str, error: str, status: int | None, code: str | None
+    db: str, mode: str, overrides: dict[str, str | None], error: str, status: int | None, code: str | None
 ) -> None:
     earlier = seed_earlier_snapshot(db)
     fake = FakeUptimeRobot()
@@ -131,22 +120,19 @@ def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
         "UPTIMEROBOT_MONITOR_ID": MONITOR_ID,
         "UPTIMEROBOT_ENDPOINT": fake.serve(),
     }
-    if mode == "refused":
-        env["UPTIMEROBOT_ENDPOINT"] = REFUSED_ENDPOINT
-    if mode == "no_monitor":
-        del env["UPTIMEROBOT_MONITOR_ID"]
+    env = {k: v for k, v in {**env, **overrides}.items() if v is not None}
 
     result = run_pull(db, **env)
 
     assert result.returncode != 0, result.stdout + result.stderr
     assert f"uptimerobot: failed ({error})" in result.stderr.splitlines()
-    assert [(r[0], r[1]) for r in snapshots(db)] == [earlier]
-    assert snapshots(db)[0][4] == EARLIER_PAYLOAD
+    stored_snapshots, stored_logs = snapshots(db), log_rows(db)
+    assert stored_snapshots == [(*earlier, "uptimerobot", "uptime", EARLIER_PAYLOAD)]
     fields = {"source": "uptimerobot", "error": error, "status": status, "code": code}
-    assert log_rows(db) == [("warning", "app", "snapshot", "snapshot_failed", None, fields)]
-    if mode == "no_monitor":
+    assert stored_logs == [("warning", "app", "snapshot", "snapshot_failed", None, fields)]
+    if "UPTIMEROBOT_MONITOR_ID" in overrides:  # no id, no call
         assert fake.requests == []
-    stored = json.dumps([log_rows(db), snapshots(db)], default=str)
+    stored = json.dumps([stored_logs, stored_snapshots], default=str)
     assert TEST_KEY not in stored + result.stdout + result.stderr
 
 

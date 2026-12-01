@@ -22,9 +22,7 @@ LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
 # env file; unset or blank skips the pull. Django's error reporter masks settings whose name holds `KEY`.
 UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None
 UPTIMEROBOT_MONITOR_ID = os.environ.get("UPTIMEROBOT_MONITOR_ID", "").strip() or None
-UPTIMEROBOT_ENDPOINT = (
-    os.environ.get("UPTIMEROBOT_ENDPOINT", "").strip().rstrip("/") or "https://api.uptimerobot.com/v3"
-)
+UPTIMEROBOT_ENDPOINT = os.environ.get("UPTIMEROBOT_ENDPOINT", "").strip() or "https://api.uptimerobot.com/v3"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = ["django.contrib.postgres", "data"]
 ALLOWED_HOSTS = (

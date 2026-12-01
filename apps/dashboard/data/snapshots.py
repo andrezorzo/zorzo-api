@@ -66,15 +66,22 @@ def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
     )
     response.raise_for_status()
     body = _json(response)
-    if response.status_code != OK or not isinstance(body, dict):
-        raise InvalidResponse(response)
-    uptime, start, end = body.get("uptime"), body.get("from"), body.get("to")
-    # `bool` is an `int`; a true/false figure is not an uptime.
-    if isinstance(uptime, bool) or not isinstance(uptime, int | float) or not math.isfinite(uptime):
-        raise InvalidResponse(response)
-    if not UPTIME_MIN <= uptime <= UPTIME_MAX or not isinstance(start, str) or not isinstance(end, str):
+    stats = body if isinstance(body, dict) else {}
+    uptime, start, end = stats.get("uptime"), stats.get("from"), stats.get("to")
+    window = (start, end)
+    if response.status_code != OK or not _is_uptime(uptime) or not all(isinstance(x, str) for x in window):
         raise InvalidResponse(response)
     return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": start, "to": end})]
+
+
+def _is_uptime(value: object) -> bool:
+    """A finite number from 0 to 100; `bool` is an `int`, but a true/false figure is not an uptime."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and UPTIME_MIN <= value <= UPTIME_MAX
+    )
 
 
 def _json(response: httpx.Response) -> object:
@@ -97,22 +104,21 @@ class PullResult:
 
 def run() -> list[PullResult]:
     """Run every source with one HTTP client; each writes its own rows."""
-    results = []
     # No redirects (httpx's default) and no retries: the next run is the retry.
     with httpx.Client(timeout=httpx.Timeout(SNAPSHOT_TIMEOUT), follow_redirects=False) as client:
-        for name, pull in SOURCES:
-            try:
-                rows = pull(client)
-                if rows is None:
-                    results.append(PullResult(name, 0, skipped=True))
-                    continue
-                for row in rows:
-                    ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
-            except Exception as exc:  # any failure of one source; the others still run
-                results.append(PullResult(name, 0, skipped=False, error=exc))
-                continue
-            results.append(PullResult(name, len(rows), skipped=False))
-    return results
+        return [_pull_one(name, pull, client) for name, pull in SOURCES]
+
+
+def _pull_one(name: str, pull: Puller, client: httpx.Client) -> PullResult:
+    try:
+        rows = pull(client)
+        if rows is None:
+            return PullResult(name, 0, skipped=True)
+        for row in rows:
+            ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
+    except Exception as exc:  # any failure of one source; the others still run
+        return PullResult(name, 0, skipped=False, error=exc)
+    return PullResult(name, len(rows), skipped=False)
 
 
 def record_failures(results: Iterable[PullResult]) -> None:
@@ -122,7 +128,9 @@ def record_failures(results: Iterable[PullResult]) -> None:
         if result.error is None:
             continue
         error = result.error
-        response = error.response if isinstance(error, httpx.HTTPStatusError | InvalidResponse) else None
+        status, code = None, None
+        if isinstance(error, httpx.HTTPStatusError | InvalidResponse):
+            status, code = error.response.status_code, _error_code(error.response)
         LogEvent.objects.create(
             level="warning",
             source="app",
@@ -131,8 +139,8 @@ def record_failures(results: Iterable[PullResult]) -> None:
             fields={
                 "source": result.source,
                 "error": type(error).__name__,
-                "status": response.status_code if response is not None else None,
-                "code": _error_code(response) if response is not None else None,
+                "status": status,
+                "code": code,
             },
         )
 

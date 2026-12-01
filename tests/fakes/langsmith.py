@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import httpx
 
-from tests.fakes.server import FakeServer
+from tests.fakes.server import FakeServer, start
 
 HANG_S = 60
 
@@ -43,12 +43,9 @@ class FakeLangSmith:
 
     def serve(self) -> str:
         """Start serving (once); the URL to give the SDK as its endpoint. `stop_all` stops it."""
-        from tests.fakes.openrouter import _RUNNING  # one registry of running fakes, stopped after each test
-
         if self._server is None:
             self._server = FakeServer(self.handle)
-            self.url = self._server.__enter__()
-            _RUNNING.append(self._server)
+            self.url = start(self._server)
         return self.url
 
     def text(self) -> str:
