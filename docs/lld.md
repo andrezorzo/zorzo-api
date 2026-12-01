@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-11-28 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-01 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -142,7 +142,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 
 | Port | Operation | Receives | Returns | Guarantees |
 | --- | --- | --- | --- | --- |
-| VectorStore | `search` | Query vector, query text, k, filters, corpus version | Hits with ids and scores | Hybrid in one query (vector + full-text + RRF); reads only the given version; a vector hit counts only at `SEARCH_MIN_SIMILARITY` or above; full text matches any term of the question (OR), in each of the domain's languages |
+| VectorStore | `search` | Query vector, query text, k, filters, corpus version, question language (optional) | Hits with ids and scores | Hybrid in one query (vector + full-text + RRF); reads only the given version; a vector hit counts only at `SEARCH_MIN_SIMILARITY` or above; full text matches any term of the question (OR), in each of the domain's languages; keeps one document of a mirrored pair (section 6.3) |
 | VectorStore | `upsert` | Chunks, candidate version | Written count | Idempotent by content hash |
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
@@ -569,7 +569,9 @@ States of a corpus version; arrows carry the event that causes the transition.
   judge is accepted. The judge is the eval judge of section 6.12, not the `judge` stage. The rule is the
   core's (`rag_core.ingest.pipeline`); the corpus store only reads the two linked runs.
 - Documents without `reviewed_by_owner: true`, with missing or invalid front matter (a `kind` or `lang`
-  the domain doesn't declare is invalid; the finding names the field, never the value), or with a scan hit
+  the domain doesn't declare is invalid, and so is a `doc_key` ending in `-<lang>` of a declared language
+  other than the document's, which would pair the wrong files, section 6.3; the finding names the field, never
+  the value), or with a scan hit
   (gitleaks or the PII pass: emails, phone numbers, CPF, card numbers; entries of the domain's
   `pii_allowlist` pass; a symlinked file is refused, since gitleaks doesn't follow links: an exact string, case-insensitively, or a phone written with its +country code,
   which covers its international and national renderings), fail the run. The PII pass fails closed: text shaped like an
@@ -708,6 +710,13 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   After that a tool result becomes `{"status": "unavailable"}` and the answer says which source was missing.
 - **Repeats:** a tool call whose key was already seen returns the memoized result; a second repeat forces
   `answer` or `abstain`. A step that adds no new chunk ids ends the loop.
+- **Mirrored documents:** two documents of a version form a pair when their `doc_key`s are `<base>-<lang>`
+  with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion,
+  the search keeps the chunks of one document per pair: the one in the question's language when it has a
+  fused hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
+  language is `route`'s `language` in the agent and the case's `lang` in the eval retrieval layer; the
+  search-only path has no `route`, so the best hit decides. So a mirrored corpus never spends two of the
+  `RERANK_TOP_N` passages on one fact.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
   calibrated on the eval set at M3 and off until then (always `assess`). `assess` saying the evidence is
