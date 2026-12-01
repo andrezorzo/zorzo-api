@@ -1,6 +1,6 @@
 # 04: Eval redaction and consistency checks
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The eval set catches a trace that leaks or disagrees with its answer before a release: for every case of the F01 prompt-injection and personal-data datasets, the run's trace holds no personal data, secret, canary or system prompt text; for every answer, each cited source is among the trace's retrieved sources and the trace's cost equals the sum of its spans' cost. The checks run in the existing harness and are reported per language.
 
