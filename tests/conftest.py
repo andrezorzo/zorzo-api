@@ -110,6 +110,13 @@ def database_url() -> Iterator[str]:
     drop_database(url)
 
 
+def _with_domains(domains_dir: Path | None) -> dict[str, str]:
+    """`PYTHONPATH` with `domains_dir` put before the inherited one, or nothing to change."""
+    if domains_dir is None:
+        return {}
+    return {"PYTHONPATH": os.pathsep.join(filter(None, [str(domains_dir), os.environ.get("PYTHONPATH")]))}
+
+
 def run_ingest(
     url: str,
     data_dir: Path,
@@ -121,7 +128,7 @@ def run_ingest(
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
     folder of test domain packages on the path."""
-    path = {"PYTHONPATH": str(domains_dir)} if domains_dir else {}
+    path = _with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
         cwd=ROOT,
@@ -155,7 +162,7 @@ def run_evals(
     every model (the eval judge too) on the fake provider server; `evals` replaces keys of the test eval
     config. The configs are written to `folder` with the server's address; `domains_dir` puts a folder of
     test domain packages on the path."""
-    path = {"PYTHONPATH": str(domains_dir)} if domains_dir else {}
+    path = _with_domains(domains_dir)
     models = yaml.safe_load((ROOT / "tests/fixtures/models.test.yaml").read_text())
     models["providers"]["openrouter"]["base_url"] = fake.serve()
     config = {**yaml.safe_load((ROOT / "tests/fixtures/evals.test.yaml").read_text()), **(evals or {})}
