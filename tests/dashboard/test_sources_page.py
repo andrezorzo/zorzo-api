@@ -221,7 +221,7 @@ def test_the_faq_and_the_narrative_link_to_their_sections_on_the_site(
     client: Any, domain_database: str
 ) -> None:
     with psycopg.connect(domain_database) as conn:
-        stored = dict(
+        stored: dict[str, str] = dict(
             conn.execute(
                 "SELECT doc_key, source_url FROM documents d JOIN corpus_versions v "
                 "ON v.version = d.corpus_version WHERE v.status = 'active'"
