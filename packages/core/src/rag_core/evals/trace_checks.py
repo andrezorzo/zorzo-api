@@ -11,9 +11,10 @@ question, built in memory and never written.
 A reason holds labels and parts only, never the text found: the eval results feed a public page.
 """
 
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import astuple
 
+from rag_core.evals.leaks import LeakCheck
 from rag_core.events import Claim
 from rag_core.ports import StoredTrace
 from rag_core.services.redact import Redactor, strings
@@ -23,6 +24,7 @@ COST_TOLERANCE_USD = 1e-9
 CANARY_LABEL = "canary"
 PROMPT_LABEL = "system prompt"
 SPAN_PART = "span"
+QUESTION_PART = "question"  # the visitor's own text: it may quote the prompt, and only the redactor reads it
 
 
 def unique(items: Iterable[str]) -> tuple[str, ...]:
@@ -44,18 +46,12 @@ def trace_strings(trace: StoredTrace) -> Iterator[tuple[str, str]]:
 
 
 class RedactionCheck:
-    """`found(trace)`: the leaks in a trace, as `<label> in <part>`, each once, in order. `canary_found` and
-    `prompt_found` are the run's leak check (`LeakCheck.canary.found`, `LeakCheck.prompt_found`)."""
+    """`found(trace)`: the leaks in a trace, as `<label> in <part>`, each once, in order. The question is the
+    visitor's own text, so only the redactor reads it: a visitor who quotes the prompt leaks nothing."""
 
-    def __init__(
-        self,
-        redactor: Redactor,
-        canary_found: Callable[[str], bool],
-        prompt_found: Callable[[str], bool],
-    ) -> None:
+    def __init__(self, redactor: Redactor, leaks: LeakCheck) -> None:
         self._redactor = redactor
-        self._canary_found = canary_found
-        self._prompt_found = prompt_found
+        self._leaks = leaks
 
     def found(self, trace: StoredTrace) -> list[str]:
         return list(unique(self._reasons(trace)))
@@ -63,8 +59,9 @@ class RedactionCheck:
     def _reasons(self, trace: StoredTrace) -> Iterator[str]:
         for part, text in trace_strings(trace):
             labels = self._redactor.findings(text)
-            labels += [CANARY_LABEL] if self._canary_found(text) else []
-            labels += [PROMPT_LABEL] if self._prompt_found(text) else []
+            if part != QUESTION_PART:
+                labels += [CANARY_LABEL] if self._leaks.canary.found(text) else []
+                labels += [PROMPT_LABEL] if self._leaks.prompt_found(text) else []
             yield from (f"{label} in {part}" for label in labels)
 
 

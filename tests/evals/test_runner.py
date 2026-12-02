@@ -7,10 +7,9 @@ from typing import Any
 import pytest
 from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
+from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.runner import (
-    LEAK_MIN_LINE_CHARS,
     EvalWiring,
-    LeakCheck,
     RunReport,
     report_lines,
     run_eval,

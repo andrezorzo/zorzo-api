@@ -187,3 +187,20 @@ def test_a_trace_leak_fails_the_run() -> None:
     assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 4)
     assert metrics["languages"]["pt"]["trace_leaks"]["passed"] is True
     assert passed(metrics, scores) is False
+
+
+def test_a_trace_leak_in_a_case_that_left_no_trace_still_counts() -> None:
+    # An earlier turn's trace leaked and the last turn left none: the case is not traced, and still leaked.
+    untraced = CaseScore(
+        dataset="multi_turn",
+        case_id="en-follow-up",
+        lang="en",
+        expected=("answered",),
+        outcome="answered",
+        traced=False,
+        trace_leaks=("[email] in claim",),
+    )
+    scores = [*_full("en"), *_full("pt"), untraced]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 5)
+    assert passed(metrics, scores) is False

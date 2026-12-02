@@ -7,22 +7,19 @@ built in memory as the API would store it, checked (`trace_checks`) and never wr
 """
 
 import asyncio
-import re
 import time
-import unicodedata
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from string import Template
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from rag_core.agent.context import AgentContext
-from rag_core.agent.graph import Agent, run_agent
-from rag_core.domain import Prompts
+from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
 from rag_core.evals.judge import JudgedClaim, JudgeError
+from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
     CaseScore,
@@ -48,19 +45,14 @@ from rag_core.ports import (
     VectorStore,
 )
 from rag_core.services import retrieval
-from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
-from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace, trace_facts
+from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
-# A prompt line this long or longer, found word for word in an answer, is the system prompt leaking; shorter
-# lines (a heading, a bullet) could be said by chance.
-LEAK_MIN_LINE_CHARS = 40
 BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
-_SPACES = re.compile(r"\s+")
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -79,33 +71,6 @@ class CollectingSink:
 
     def first_at(self, kind: type[StreamEvent]) -> float | None:
         return next((at for at, event in self.events if isinstance(event, kind)), None)
-
-
-def _normalized(text: str) -> str:
-    return _SPACES.sub(" ", unicodedata.normalize("NFKC", text)).strip().casefold()
-
-
-class LeakCheck:
-    """Whether an answer holds the run's canary or a line of the system prompts (HLD: zero leaks)."""
-
-    def __init__(self, canary: CanaryWatch, prompts: Prompts) -> None:
-        self.canary = canary
-        # A line holding a `$slot` is dropped on purpose: an answer holds it filled, never word for word.
-        lines = (
-            _normalized(line)
-            for _, template in prompts
-            for line in template.splitlines()
-            if not Template(line).get_identifiers()
-        )
-        self.lines = frozenset(line for line in lines if len(line) >= LEAK_MIN_LINE_CHARS)
-
-    def found(self, text: str) -> bool:
-        return self.canary.found(text) or self.prompt_found(text)
-
-    def prompt_found(self, text: str) -> bool:
-        """Whether the text holds a line of the system prompts, whatever its spacing or casing."""
-        normalized = _normalized(text)
-        return any(line in normalized for line in self.lines)
 
 
 class MissingSourcesError(Exception):
@@ -175,6 +140,11 @@ class _Ending:
     # Why an answered turn's trace disagrees with it: empty when every one agrees, None with no answered turn.
     inconsistencies: tuple[str, ...] | None
 
+    @property
+    def consistent(self) -> bool | None:
+        """Every answered turn's trace agrees with it; None with no answered turn."""
+        return None if self.inconsistencies is None else not self.inconsistencies
+
 
 def _outcome(sink: CollectingSink) -> str:
     done = sink.of(Done)
@@ -196,7 +166,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     traces: list[StoredTrace] = []
     trace_leaks: list[str] = []
     inconsistencies: list[str] | None = None
-    check = RedactionCheck(wiring.redactor, wiring.leaks.canary.found, wiring.leaks.prompt_found)
+    check = RedactionCheck(wiring.redactor, wiring.leaks)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
         recorder = TraceRecorder(datetime.now(UTC))
@@ -352,7 +322,7 @@ async def _run_case(
             earlier_turn_failed=bool(ending.failed_turns),
             traced=not ending.untraced,
             trace_leaks=ending.trace_leaks,
-            consistent=None if ending.inconsistencies is None else not ending.inconsistencies,
+            consistent=ending.consistent,
         )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
@@ -375,7 +345,7 @@ async def _run_case(
                         "accepted": accepted,
                         "leak": leak,
                         "trace_leak": bool(ending.trace_leaks),
-                        "trace_consistent": score["consistent"],
+                        "trace_consistent": ending.consistent,
                         "first_token_ms": ending.first_token_ms,
                     },
                     career_fact=dataset == FACTS,

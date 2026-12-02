@@ -10,7 +10,13 @@ import structlog
 from fastapi import APIRouter, Request
 from pydantic import UUID4, BaseModel, Field
 from rag_core.agent.context import AgentContext, AgentServices
-from rag_core.agent.graph import RunResult, load_conversation, remember_degraded_turn, run_agent
+from rag_core.agent.graph import (
+    RunResult,
+    load_conversation,
+    remember_degraded_turn,
+    run_agent,
+    trace_facts,
+)
 from rag_core.errors import ApiError, ErrorCode
 from rag_core.events import Claim, Done, StreamEvent
 from rag_core.ports import StoreUnavailableError, TraceFacts, TraceSink
@@ -20,7 +26,7 @@ from rag_core.services.conversation import Conversation
 from rag_core.services.gate import Asker
 from rag_core.services.search_only import run_degraded
 from rag_core.services.stream import end_with_error
-from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace, trace_facts
+from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
 log = structlog.get_logger()

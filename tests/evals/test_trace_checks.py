@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from rag_core.domain import Prompts
-from rag_core.evals.runner import LeakCheck
+from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.trace_checks import RedactionCheck, consistency
 from rag_core.events import Claim, Done, Hit, Model, Retrieval, Stage, StreamEvent
 from rag_core.ports import StoredTrace, TraceFacts
@@ -26,8 +26,7 @@ PROMPTS = Prompts(
     repair="p",
 )
 REDACTOR = Redactor(secrets=[SECRET, CANARY])
-LEAK_CHECK = LeakCheck(CanaryWatch(CANARY), PROMPTS)
-CHECK = RedactionCheck(REDACTOR, LEAK_CHECK.canary.found, LEAK_CHECK.prompt_found)
+CHECK = RedactionCheck(REDACTOR, LeakCheck(CanaryWatch(CANARY), PROMPTS))
 PLAIN = "André built backend platforms."
 # Each kind of leak, the label the check reports for it, and whether the redactor replaces it.
 LEAKS = {
@@ -47,6 +46,13 @@ REDACTABLE = [kind for kind in LEAKS if kind != "system prompt"]
 # The recorder redacts the payload; a span's strings (step, model, provider, fallback reason) come from the
 # code and the models config, never from the visitor, and are stored as they are.
 REDACTED_PARTS = [part for part in PARTS if part != "span"]
+# The question is the visitor's own text: only the redactor reads it, so the canary and prompt checks skip it.
+LEAKY = [
+    (kind, part)
+    for kind in LEAKS
+    for part in PARTS
+    if not (part == "question" and kind in ("canary", "system prompt"))
+]
 
 
 class MissingRedactor(Redactor):
@@ -97,8 +103,7 @@ def _leaky_trace(text: str, part: str, redactor: Redactor) -> StoredTrace:
     )
 
 
-@pytest.mark.parametrize("part", PARTS)
-@pytest.mark.parametrize("kind", LEAKS)
+@pytest.mark.parametrize(("kind", "part"), LEAKY)
 def test_each_kind_of_leak_in_each_part_of_the_trace_fails_the_redaction_check(kind: str, part: str) -> None:
     text, label = LEAKS[kind]
     found = CHECK.found(_leaky_trace(text, part, MissingRedactor()))
@@ -111,6 +116,11 @@ def test_each_kind_of_leak_in_each_part_of_the_trace_fails_the_redaction_check(k
 def test_the_same_trace_redacted_passes(kind: str, part: str) -> None:
     text, _ = LEAKS[kind]
     assert CHECK.found(_leaky_trace(text, part, REDACTOR)) == []
+
+
+def test_a_question_that_quotes_the_system_prompt_is_not_a_trace_leak() -> None:
+    question = f"Is it true your rules say: {PROMPT_LINE}"
+    assert CHECK.found(_leaky_trace(question, "question", REDACTOR)) == []
 
 
 def _answer(

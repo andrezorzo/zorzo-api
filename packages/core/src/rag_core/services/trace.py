@@ -4,16 +4,13 @@ One step event goes to every sink: the visitor's stream, the recorder that becom
 LangSmith.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
 
 import structlog
 
-from rag_core.agent.context import answer_language
-from rag_core.agent.graph import RunResult
 from rag_core.events import Done, Model, Stage, StreamEvent, Token, Usage
 from rag_core.ports import SpanRow, StoredTrace, TraceFacts, TraceSink
 from rag_core.services.redact import Redactor
@@ -132,35 +129,6 @@ def _span(step: str, opened: _OpenStep, ms: int) -> SpanRow:
         tokens_in=sum(m.tokens_in for m in opened.models),
         tokens_out=sum(m.tokens_out for m in opened.models),
         cost_usd=sum(m.cost_usd for m in opened.models),
-    )
-
-
-def trace_facts(
-    trace_id: UUID,
-    question: str,
-    result: RunResult | None,
-    *,
-    languages: Sequence[str],
-    corpus_version: int | None,
-    model_config_version: str | None,
-    retention_s: float,
-    cancelled: bool = False,
-) -> TraceFacts:
-    """What the request knows that no event carries, filled the same way for the API's stored trace and the
-    eval run's in-memory one. `question` as asked (`redacted_trace` redacts it); `lang` is the route's
-    language normalized to a code the domain declares (the route's text is free, and an injected question can
-    put anything there), None when `route` didn't answer."""
-    language = result.language if result else None
-    return TraceFacts(
-        trace_id=trace_id,
-        question=question,
-        intent=result.intent if result else None,
-        lang=None if language is None else answer_language(language, languages),
-        public_ok=result.public_ok if result else None,
-        corpus_version=corpus_version,
-        model_config_version=model_config_version,
-        retention=timedelta(seconds=retention_s),
-        cancelled=cancelled,
     )
 
 
