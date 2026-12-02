@@ -1,5 +1,9 @@
 # Models config (LLD "Configuration", models config). Provisional chains until the M3 eval matrix: free
 # entries picked from OpenRouter's model list (structured output for route and judge), then one paid entry.
+# Nemotron Super and ERNIE reason before they answer, and reasoning counts toward `max_tokens`: Nemotron
+# spends about 450 reasoning tokens on a one-line route, so under route's and judge's caps it often ends
+# empty, and ERNIE, which spends about 50, goes first there. Rerank models are absent from the default model
+# list, which shows text output only: see `GET /api/v1/models?output_modalities=rerank`.
 # Groq, NVIDIA NIM and Google entries join by config once their keys exist (ADR 0007).
 providers:
   openrouter:
@@ -9,8 +13,8 @@ stages:
   route:
     max_tokens: 200
     chain:
+      - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
       - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
-      - {provider: openrouter, model: "inclusionai/ling-3.2-flash:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
   rerank:
@@ -22,12 +26,13 @@ stages:
     chain:
       - {provider: openrouter, model: "google/gemma-4-31b-it:free"}
       - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
+      - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
   judge:
     max_tokens: 300
     chain:
+      - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
       - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
-      - {provider: openrouter, model: "inclusionai/ling-3.2-flash:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
