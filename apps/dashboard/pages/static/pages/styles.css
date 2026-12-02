@@ -21,6 +21,7 @@
   --lilac-bar: #A99BE6;
   --lilac-dim: #8E8BBE;
   --rose: #C98A92;
+  --sky: #5FA8E8;
   --amber: #F5D58A;
   --sans: "Roboto", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
@@ -137,13 +138,13 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .claim-mark::after { font-size: calc(12 * var(--px)); font-weight: 500; }
 .claim--supported .claim-mark { background: rgba(159, 225, 203, .14); color: var(--mint); }
 .claim--supported .claim-mark::after { content: "✓"; }
-.claim--partial .claim-mark, .claim--unsupported .claim-mark, .claim--gap .claim-mark { background: rgba(245, 213, 138, .14); color: var(--amber); }
-.claim--partial .claim-mark::after, .claim--unsupported .claim-mark::after, .claim--gap .claim-mark::after { content: "!"; }
+.claim--warn .claim-mark { background: rgba(245, 213, 138, .14); color: var(--amber); }
+.claim--warn .claim-mark::after { content: "!"; }
 .claim-body { min-width: 0; }
 .claim-body p { margin: 0; font-size: calc(13.5 * var(--px)); line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 .claim--unsupported .claim-body p { text-decoration: line-through; color: var(--text-dim); }
 .claim-meta { margin-top: calc(5 * var(--px)); display: flex; flex-wrap: wrap; gap: calc(6 * var(--px)); align-items: center; font-size: calc(11.5 * var(--px)); color: var(--mint); }
-.claim--partial .claim-meta, .claim--unsupported .claim-meta, .claim--gap .claim-meta { color: var(--amber); }
+.claim--warn .claim-meta { color: var(--amber); }
 .ref { font-family: var(--mono); font-size: calc(11 * var(--px)); color: var(--lilac); padding: 0 calc(4 * var(--px)); border-radius: calc(4 * var(--px)); }
 .ref.solid { background: rgba(192, 192, 224, .14); }
 
@@ -158,14 +159,14 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .wf-step .fb { margin-left: calc(6 * var(--px)); font-size: calc(10.5 * var(--px)); color: var(--amber); border: 1px solid rgba(245, 213, 138, .4); border-radius: calc(4 * var(--px)); padding: 0 calc(4 * var(--px)); }
 .wf-track { display: block; width: 100%; height: calc(12 * var(--px)); overflow: visible; }
 .wf-bar { fill: var(--lilac-dim); }
-.step-guard .wf-bar { fill: #8E8BBE; }
-.step-route .wf-bar { fill: #A99BE6; }
-.step-cache .wf-bar { fill: #5D6A7E; }
-.step-retrieve .wf-bar { fill: #67BDE0; }
-.step-rerank .wf-bar { fill: #5FA8E8; }
-.step-assess .wf-bar, .step-reformulate .wf-bar { fill: #78E9CD; }
-.step-answer .wf-bar, .step-repair .wf-bar { fill: #9FE1CB; }
-.step-verify .wf-bar, .step-finish .wf-bar { fill: #C0C0E0; }
+.step-guard .wf-bar { fill: var(--lilac-dim); }
+.step-route .wf-bar { fill: var(--lilac-bar); }
+.step-cache .wf-bar { fill: var(--text-faint); }
+.step-retrieve .wf-bar { fill: var(--blue); }
+.step-rerank .wf-bar { fill: var(--sky); }
+.step-assess .wf-bar, .step-reformulate .wf-bar { fill: var(--mint-bar); }
+.step-answer .wf-bar, .step-repair .wf-bar { fill: var(--mint); }
+.step-verify .wf-bar, .step-finish .wf-bar { fill: var(--lilac); }
 .wf-cut { font-family: var(--mono); font-size: calc(11 * var(--px)); color: var(--amber); white-space: nowrap; }
 .is-cut .wf-step, .is-cut .mono, .is-cut .wf-model { color: var(--text-faint); }
 .is-cut .wf-track { height: auto; }
@@ -199,9 +200,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .wf-head { grid-template-columns: 1fr; }
   .wf-head > :not(.wf-scale) { display: none; }
   .wf-row { grid-template-columns: 1fr 80px 96px; grid-template-areas: "step time cost" "track track track" "model model tokens"; gap: 4px 12px; padding: 8px 0; }
-  .wf-row > :nth-child(1) { grid-area: step; } .wf-row > :nth-child(2) { grid-area: track; }
-  .wf-row > :nth-child(3) { grid-area: time; } .wf-row > :nth-child(4) { grid-area: model; }
-  .wf-row > :nth-child(5) { grid-area: tokens; } .wf-row > :nth-child(6) { grid-area: cost; }
+  .wf-step { grid-area: step; } .wf-track { grid-area: track; } .wf-time { grid-area: time; }
+  .wf-model { grid-area: model; } .wf-tokens { grid-area: tokens; } .wf-cost { grid-area: cost; }
 }
 
 /* Phone: one column, header then timeline; tables become one card per row */

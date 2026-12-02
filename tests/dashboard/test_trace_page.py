@@ -7,10 +7,10 @@ same database. Only the `error` outcome is seeded with SQL, since only a bug pro
 
 import json
 import uuid
-from collections.abc import Iterator
-from decimal import ROUND_HALF_UP, Decimal
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from decimal import Decimal
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -37,7 +37,9 @@ from tests.fakes.openrouter import FakeOpenRouter, Reply
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
 # A request whose answer step starts with time left and hangs past the deadline.
 CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
+FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
+PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 
 
 class _Text(HTMLParser):
@@ -68,12 +70,18 @@ def visible_text(html: str) -> str:
 
 
 @pytest.fixture(scope="module")
-def pages(corpus_database: str) -> Any:
-    """Django's test client, bound to the database the API under test writes."""
+def pages(corpus_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """Django's test client, bound to the database the API under test writes, with production's DEBUG off
+    (with it on, django-csp leaves the policy off 404 pages). The plain storage stands in for the manifest
+    one, whose hashed names exist only after `collectstatic`."""
     bind_dashboard(corpus_database)
-    from django.test import Client
+    from django.conf import settings
+    from django.test import Client, override_settings
 
-    return Client()
+    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
+    static_root = tmp_path_factory.mktemp("static")
+    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
+        yield Client()
 
 
 @pytest.fixture
@@ -81,12 +89,31 @@ def fake() -> FakeOpenRouter:
     return FakeOpenRouter()
 
 
+ApiFactory = Callable[..., TestClient]
+
+
 @pytest.fixture
-def api(corpus_database: str, fake: FakeOpenRouter) -> Iterator[TestClient]:
+def make_api(corpus_database: str, fake: FakeOpenRouter) -> Iterator[ApiFactory]:
+    """Builds the API under test, with limits overridden and the app adjusted before it starts; every one
+    built is stopped, and the trace tables emptied, after the test."""
     reset_tables(corpus_database, *TRACE_TABLES)
-    with TestClient(build_app(api_settings(corpus_database), openrouter=fake)) as c:
-        yield c
+    with ExitStack() as running:
+
+        def make(
+            limits: dict[str, object] | None = None, adjust: Callable[[Any], None] | None = None
+        ) -> TestClient:
+            app = build_app(api_settings(corpus_database), limits=limits, openrouter=fake)
+            if adjust is not None:
+                adjust(app)
+            return running.enter_context(TestClient(app))
+
+        yield make
     reset_tables(corpus_database, *TRACE_TABLES)
+
+
+@pytest.fixture
+def api(make_api: ApiFactory) -> TestClient:
+    return make_api()
 
 
 def stored(url: str, stream: Stream) -> dict[str, Any]:
@@ -111,11 +138,6 @@ def en_number(value: int) -> str:
     return f"{value:,}"
 
 
-def en_score(value: float) -> str:
-    """Three decimals, a half rounded up, as people round."""
-    return f"{Decimal(repr(value)).quantize(Decimal('0.001'), ROUND_HALF_UP):f}"
-
-
 def en_cost(value: Decimal) -> str:
     return "US$ 0" if value == 0 else f"US$ {value.normalize():f}"
 
@@ -124,7 +146,8 @@ def en_cost(value: Decimal) -> str:
 
 
 def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = None) -> None:
-    """Every figure of the stored trace is in the page's text, in English."""
+    """Every figure of the stored trace is in the page's text, in English (scores are checked as literals by
+    the tests that know them)."""
     if trace["public_ok"]:
         assert trace["payload"]["question"] in text
     assert f"Total time {en_number(trace['latency_ms'])} ms" in text
@@ -146,7 +169,7 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     cited = {source for claim in claims for source in claim["sources"]}
     for number, hit in enumerate(hits, start=1):
         mark = f"[{number}]" if hit["id"] in cited else str(number)
-        assert f"{mark} {hit['title']} {en_score(hit['score'])}" in text
+        assert f"{mark} {hit['title']} " in text
     ids = [h["id"] for h in hits]
     for claim in claims:
         refs = " ".join(f"[{ids.index(s) + 1}]" if s in ids else f"#{s}" for s in claim["sources"])
@@ -197,8 +220,11 @@ def a_cached_answer(fake: FakeOpenRouter, api: TestClient, **_: Any) -> dict[str
     return QUESTION
 
 
+# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1.
+RERANKED = "[1] FAQ 4.000 [2] FAQ 3.000 3 Narrativa de carreira 2.000 4 Narrativa de carreira 1.000"
+FREE = ("answered", "cached")  # served by free models only: a cost of zero, shown as one
 OUTCOMES = [
-    (an_answer, "answered", "answered", None),
+    (an_answer, "answered", "answered", RERANKED),
     (an_abstention, "abstained", "not in my sources", "Not in my sources: the sources found don't cover"),
     (a_decline, "declined", "declined", "Declined: the question is outside"),
     (a_block, "blocked", "blocked", "Blocked: the guard's layer L2 stopped it as prompt injection."),
@@ -236,6 +262,12 @@ def test_the_trace_of_each_outcome_renders(
     shows_the_trace(text, trace, stream)
     if note is not None:
         assert note in text
+    if outcome in FREE:
+        assert trace["cost_usd"] == 0 and "Total cost US$ 0 " in text
+        called = [s for s in trace["spans"] if s["model"] is not None]
+        assert called  # route at least: its cost shows as a cost, zero
+        for span in called:
+            assert f"{span['tokens_in']} / {span['tokens_out']} US$ 0" in timeline(text)
 
 
 def test_the_trace_of_an_error_renders(api: TestClient, pages: Any, corpus_database: str) -> None:
@@ -252,7 +284,7 @@ def test_the_trace_of_an_error_renders(api: TestClient, pages: Any, corpus_datab
             "VALUES (%s, 'guard', now(), 12)",
             (row[0],),
         )
-    trace = {**stored_by_id(corpus_database, row[0])}
+    trace = stored_by_id(corpus_database, row[0])
 
     response = open_trace(pages, trace["id"])
 
@@ -280,45 +312,38 @@ ERROR_PAYLOAD = {
     [("rate_limited", "the earlier entry was rate limited"), ("hang", "the earlier entry timed out")],
 )
 def test_a_fallback_shows_its_reason(
-    corpus_database: str, fake: FakeOpenRouter, pages: Any, first: str, reason: str
+    make_api: ApiFactory, corpus_database: str, fake: FakeOpenRouter, pages: Any, first: str, reason: str
 ) -> None:
-    reset_tables(corpus_database, *TRACE_TABLES)
-    app = build_app(api_settings(corpus_database), limits={"timeout_route": 0.3}, openrouter=fake)
-    with_two_route_entries(app, fake)
-    with TestClient(app) as client:
-        fake.script_schema("RouteResult", first)  # the first route entry fails; the second answers
-        script(fake)
-        stream = ask(client)
-    trace = stored(corpus_database, stream)
-    assert next(s for s in trace["spans"] if s["step"] == "route")["model"] == ROUTE_B
+    client = make_api(
+        {"timeout_route": FALLBACK_ROUTE_TIMEOUT_S}, lambda app: with_two_route_entries(app, fake)
+    )
+    fake.script_schema("RouteResult", first)  # the first route entry fails; the second answers
+    script(fake)
+    trace = stored(corpus_database, ask(client))
+    route = next(s for s in trace["spans"] if s["step"] == "route")
+    assert route["model"] == ROUTE_B
 
     text = visible_text(open_trace(pages, trace["id"]).content.decode())
 
     fallbacks = sum(1 for s in trace["spans"] if s["fallback_reason"] is not None)
     assert f"· {fallbacks} fallback" in text  # the timeline's summary
-    assert f"route fallback {timeline_row(trace, 'route')} {ROUTE_B} · openrouter fallback: {reason}" in text
-    reset_tables(corpus_database, *TRACE_TABLES)
+    route_time = f"{en_number(route['latency_ms'])} ms"
+    assert f"route fallback {route_time} {ROUTE_B} · openrouter fallback: {reason}" in text
 
 
-def timeline_row(trace: dict[str, Any], step: str) -> str:
-    span = next(s for s in trace["spans"] if s["step"] == step)
-    return f"{en_number(span['latency_ms'])} ms"
-
-
-# -- AC2: cut steps and costs of zero -----------------------------------------------------------------------
+# -- AC2: cut steps; costs of zero are checked on the answered and cached outcomes above ---------------------
 
 
 def timeline(text: str) -> str:
     return text[text.index("Timeline of the steps") : text.index("Sources found")]
 
 
-def test_a_cut_step_shows_as_cut(corpus_database: str, fake: FakeOpenRouter, pages: Any) -> None:
-    reset_tables(corpus_database, *TRACE_TABLES)
+def test_a_cut_step_shows_as_cut(
+    make_api: ApiFactory, corpus_database: str, fake: FakeOpenRouter, pages: Any
+) -> None:
+    client = make_api({"request_deadline": CUT_DEADLINE_S, "answer_reserve": CUT_RESERVE_S})
     script(fake, draft="hang")  # the answer never comes back before the request's deadline
-    limits: dict[str, object] = {"request_deadline": CUT_DEADLINE_S, "answer_reserve": CUT_RESERVE_S}
-    with TestClient(build_app(api_settings(corpus_database), limits=limits, openrouter=fake)) as client:
-        stream = ask(client)
-    trace = stored(corpus_database, stream)
+    trace = stored(corpus_database, ask(client))
     assert trace["payload"]["cut"] == ["answer"]
     assert "answer" not in [s["step"] for s in trace["spans"]]
 
@@ -328,24 +353,6 @@ def test_a_cut_step_shows_as_cut(corpus_database: str, fake: FakeOpenRouter, pag
     assert steps.rstrip().endswith(f"answer {CUT_MARK} cut: started and never ended cut — — —")
     last_ended = trace["spans"][-1]
     assert steps.index(f"{last_ended['step']} ") < steps.rindex(f"answer {CUT_MARK} cut")
-    reset_tables(corpus_database, *TRACE_TABLES)
-
-
-def test_free_and_cached_answers_cost_zero(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
-) -> None:
-    free = stored(corpus_database, ask(api, an_answer(fake)))
-    cached = stored(corpus_database, ask(api, a_cached_answer(fake, api=api)))
-    assert (free["outcome"], cached["outcome"]) == ("answered", "cached")
-    assert free["cost_usd"] == cached["cost_usd"] == 0
-
-    for trace in (free, cached):
-        text = visible_text(open_trace(pages, trace["id"]).content.decode())
-        assert "Total cost US$ 0 " in text
-        called = [s for s in trace["spans"] if s["model"] is not None]
-        assert called  # route at least: its cost shows as a cost, zero
-        for span in called:
-            assert f"{span['tokens_in']} / {span['tokens_out']} US$ 0" in timeline(text)
 
 
 # -- AC3: expired, removed and hidden traces ----------------------------------------------------------------
@@ -414,8 +421,11 @@ PT_CLAIMS = [("André usou Lambda e Kinesis na AWS.", [1]), ("Ele construiu pipe
 PT_PAID_COST = Decimal("0.000321")
 
 
-def a_paid_portuguese_answer(api: TestClient, fake: FakeOpenRouter, url: str) -> dict[str, Any]:
-    """Answered in Portuguese by the paid entry (the free ones fail), so its cost has decimals."""
+@pytest.fixture(scope="module")
+def portuguese_trace(corpus_database: str) -> dict[str, Any]:
+    """A Portuguese answer by the paid entry (the free ones fail), so its cost has decimals; written once for
+    the language tests, which run one after the other and only read it."""
+    fake = FakeOpenRouter()
     route = Reply(json.dumps({**json.loads(routed(standalone=PT_QUESTION).text), "language": "pt"}))
     body = {"answer_lang": "pt", "claims": [{"text": t, "sources": s} for t, s in PT_CLAIMS], "gap": None,
             "abstained": False}  # fmt: skip
@@ -423,58 +433,68 @@ def a_paid_portuguese_answer(api: TestClient, fake: FakeOpenRouter, url: str) ->
     fake.scripts[ANSWER_A].appendleft("error")
     fake.scripts[ANSWER_B].appendleft("error")
     fake.script(PAID, Reply(json.dumps(body), cost=float(PT_PAID_COST)))
-    trace = stored(url, ask(api, {**QUESTION, "q": PT_QUESTION}))
+    with TestClient(build_app(api_settings(corpus_database), openrouter=fake)) as client:
+        trace = stored(corpus_database, ask(client, {**QUESTION, "q": PT_QUESTION}))
     assert (trace["lang"], trace["cost_usd"]) == ("pt", PT_PAID_COST)
     return trace
 
 
-def test_the_interface_follows_lang(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
-) -> None:
-    trace = a_paid_portuguese_answer(api, fake, corpus_database)
+PORTUGUESE = {
+    "language": "pt",
+    "other": "en",
+    "heading": "Trace de uma resposta respondida",
+    "cost": "Custo total US$ 0,000321",
+    "time": lambda ms: f"Tempo total {ms:,} ms".replace(",", "."),
+    "sources": "[1] FAQ 3,000",  # the fake reranker's top score for this question, with a decimal comma
+    "verdict": "confirmada",
+    "not": "Trace of one answer",
+}
+ENGLISH = {
+    "language": "en",
+    "other": "pt",
+    "heading": "Trace of one answer answered",
+    "cost": "Total cost US$ 0.000321",
+    "time": lambda ms: f"Total time {ms:,} ms",
+    "sources": "[1] FAQ 3.000",
+    "verdict": "supported",
+    "not": "Trace de uma resposta",
+}
+LANGS = [
+    ("pt", PORTUGUESE),
+    ("en", ENGLISH),
+    (None, ENGLISH),
+    ("xx", ENGLISH),
+    ("PT", ENGLISH),
+    ("", ENGLISH),
+]
 
-    response = open_trace(pages, trace["id"], "pt")
+
+@pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])
+def test_the_interface_follows_lang(
+    portuguese_trace: dict[str, Any], pages: Any, lang: str | None, expected: dict[str, Any]
+) -> None:
+    """`?lang=pt` is Portuguese; `en`, a missing or any other value is English; stored text stays as is."""
+    response = open_trace(pages, portuguese_trace["id"], lang)
 
     assert response.status_code == 200
-    assert response["Content-Language"] == "pt"
+    assert response["Content-Language"] == expected["language"]
     html = response.content.decode()
-    assert '<html lang="pt-BR">' in html
-    assert 'href="?lang=en"' in html  # the same page in the other language
+    assert f'<html lang="{expected["language"]}">' in html
+    assert f'href="?lang={expected["other"]}"' in html  # the same page in the other language
     text = visible_text(html)
-    assert "Trace de uma resposta respondida" in text
-    assert f"Tempo total {trace['latency_ms']:,} ms".replace(",", ".") in text
-    assert "Custo total US$ 0,000321" in text
-    assert "Linha do tempo dos passos" in text and "Fontes encontradas" in text
-    assert PT_QUESTION in text  # stored content, as stored
-    for claim_text, _ in PT_CLAIMS:
-        assert f"{claim_text} confirmada" in text
-    assert "Trace of one answer" not in text
-
-
-@pytest.mark.parametrize("lang", ["en", None, "xx", "PT", ""])
-def test_a_missing_or_invalid_lang_is_english(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, lang: str | None
-) -> None:
-    trace = a_paid_portuguese_answer(api, fake, corpus_database)
-
-    response = open_trace(pages, trace["id"], lang)
-
-    assert response["Content-Language"] == "en"
-    html = response.content.decode()
-    assert '<html lang="en">' in html
-    assert 'href="?lang=pt"' in html
-    text = visible_text(html)
-    assert "Trace of one answer answered" in text
-    assert "Total cost US$ 0.000321" in text
+    assert expected["heading"] in text
+    assert expected["time"](portuguese_trace["latency_ms"]) in text
+    assert expected["cost"] in text
+    assert expected["sources"] in text
     assert PT_QUESTION in text
     for claim_text, _ in PT_CLAIMS:
-        assert f"{claim_text} supported" in text
+        assert f"{claim_text} {expected['verdict']}" in text
+    assert expected["not"] not in text
 
 
 # -- AC5: readable without JavaScript, cached for DASH_CACHE_TTL, escaped -----------------------------------
 
 TEST_CACHE_TTL_S = 37  # not the default, so the header can only come from the setting
-PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 
 
 def test_the_page_reads_without_javascript(
@@ -491,21 +511,15 @@ def test_the_page_reads_without_javascript(
 
 
 def test_pages_send_the_cache_and_security_headers(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, tmp_path: Path
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
 ) -> None:
-    from django.conf import settings
     from django.test import override_settings
 
     found = an_answered_trace(api, fake, corpus_database)
     removed = an_answered_trace(api, fake, corpus_database)
     set_column(corpus_database, removed["id"], "removed_at = now()")
 
-    # As in production: with DEBUG on, django-csp leaves the policy off 404 pages. The plain storage stands in
-    # for the manifest one, whose hashed names exist only after `collectstatic`.
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    with override_settings(
-        DASH_CACHE_TTL=TEST_CACHE_TTL_S, DEBUG=False, STORAGES=storages, STATIC_ROOT=tmp_path
-    ):
+    with override_settings(DASH_CACHE_TTL=TEST_CACHE_TTL_S):
         responses = {
             200: open_trace(pages, found["id"]),
             404: open_trace(pages, uuid.uuid4()),

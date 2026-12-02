@@ -435,20 +435,10 @@ def bind_dashboard(url: str) -> None:
     from django.db import connections
 
     if not apps.ready:
-        overrides = {
-            "DJANGO_SETTINGS_MODULE": "rag_dashboard.settings",
-            "DATABASE_URL": url,
-            "APP_ENV": "local",
-        }
-        saved = {key: os.environ.get(key) for key in overrides}
-        os.environ.update(overrides)
-        try:
+        with pytest.MonkeyPatch.context() as env:  # the rest of the session keeps its own environment
+            env.setenv("DJANGO_SETTINGS_MODULE", "rag_dashboard.settings")
+            env.setenv("DATABASE_URL", url)
+            env.setenv("APP_ENV", "local")
             django.setup()  # reads the settings module, which reads the environment
-        finally:  # the rest of the session keeps its own environment
-            for key, value in saved.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
     connections.close_all()
     connections["default"].settings_dict["NAME"] = make_url(url).database

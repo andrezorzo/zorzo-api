@@ -59,7 +59,7 @@ STORAGES = {
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
 LANGUAGE_CODE = "en"
-LANGUAGES = [("en", "English"), ("pt", "Português")]
+LANGUAGES = [("pt", "Português"), ("en", "English")]  # the switcher's order, as in the prototype
 USE_I18N = True
 LOCALE_PATHS = [BASE_DIR / "pages" / "locale"]
 

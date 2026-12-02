@@ -1,5 +1,5 @@
-{% load i18n static %}<!doctype html>
-<html lang="{% if lang == 'pt' %}pt-BR{% else %}en{% endif %}">
+{% load i18n static %}{% get_current_language as lang %}{% get_available_languages as languages %}<!doctype html>
+<html lang="{{ lang }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,7 +20,7 @@
     <div class="meta">
       {% block meta %}{% endblock %}
       <nav class="lang" aria-label="{% translate 'Language' %}">
-        {% if lang == "pt" %}<span class="is-active" aria-current="true">PT</span><a href="?lang=en" hreflang="en" lang="en">EN</a>{% else %}<a href="?lang=pt" hreflang="pt-BR" lang="pt-BR">PT</a><span class="is-active" aria-current="true">EN</span>{% endif %}
+        {% for code, name in languages %}{% if code == lang %}<span class="is-active" aria-current="true">{{ code|upper }}</span>{% else %}<a href="?lang={{ code }}" hreflang="{{ code }}" lang="{{ code }}" title="{{ name }}">{{ code|upper }}</a>{% endif %}{% endfor %}
       </nav>
     </div>
   </header>
