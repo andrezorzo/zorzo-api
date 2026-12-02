@@ -1172,7 +1172,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a removal shows within that time;
 no cache invalidation from the VPS for `/dash/*`. Every page response, the 404 and 410 pages included, sends
 `Cache-Control: public, max-age=<DASH_CACHE_TTL>`; the static files under `/dash/static/` have hashed names and
-are cached for a year.
+are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
 - **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
   means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,
