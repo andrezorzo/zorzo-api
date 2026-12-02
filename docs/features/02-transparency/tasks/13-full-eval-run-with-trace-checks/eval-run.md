@@ -33,3 +33,12 @@ These are not AC1's result: the run is not complete.
 under Gemini's per-minute limit (a case calls the same model in `route`, `assess`, `reformulate` and `judge`).
 If the eval judge on OpenRouter's free Gemma answers 429 again, the next step is moving the eval judge to a
 Google model, with its agreement check.
+
+**Changes for run 2 (owner's decisions, 2026-12-02), departing from the frozen plan:**
+- The eval judge moves from OpenRouter's free Gemma to Groq's free `qwen/qwen3.8-27b` (JSON mode, 300 tokens).
+  A probe of 10 calls, EN and PT, gave valid and correct verdicts in 17-29 tokens, 0.3-1.4 s, no reasoning.
+  The activation gate accepts any judge while no version is active with a linked run (LLD 6.1).
+- `run_budget_usd` goes from 0 to 0.50: the chains' paid entry covers the free entries' 429s. A full run on
+  the paid entry alone costs about US$0.10-0.15. The key's usage after the run may now exceed the usage
+  before by at most the run's budget; the record states both.
+- `--pause 30`, and the local database is migrated to `main` before the run (it was at migration 0003).

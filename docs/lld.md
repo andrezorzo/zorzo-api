@@ -396,7 +396,8 @@ domain pieces, not ports (section 6.5).
   JSON mode instead of a schema) and its measured `agreement`), the gated
   targets, `EVAL_RUN_BUDGET_USD` and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`, so
   changing a target or the judge neither invalidates the answer cache nor counts as a models change
-  (section 6.1). The eval judge's `provider` is one of the run's models config; an invalid file stops the eval
+  (section 6.1), unless the judge moves to a provider the models config doesn't list yet: adding that
+  provider to the models config changes `model_config_version`. The eval judge's `provider` is one of the run's models config; an invalid file stops the eval
   command, and the ingest reads `JUDGE_AGREEMENT_MIN` from it before a production activation (with the
   models file, `MODELS_FILE`, whose version it compares with the run's, section 6.1).
 - **Shutdown:** the independent closes run at once, and the database closes last. The gateway drains its
@@ -1119,7 +1120,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
-  never against `budget_daily`; at 0, a run never spends, and a case that needs a paid entry is refused it.
+  never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
+  budget is refused it.
   The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events` or

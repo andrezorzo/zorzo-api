@@ -1,5 +1,6 @@
 # Eval config (LLD "Configuration", eval config; "6.12 Eval run"). Not part of `model_config_version`: a
-# target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1").
+# target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1"), unless
+# the judge's provider must be added to the models config, which changes that version.
 # The eval judge: one pinned free model, with no fallback: Qwen 3.8 on Groq's free tier (owner's decision,
 # 2026-12-02, replacing OpenRouter's free Gemma, whose queue answered 429 at the first call of F02-T13's run).
 # In JSON mode it answers without reasoning: a probe of 10 calls, EN and PT, gave valid, correct verdicts in

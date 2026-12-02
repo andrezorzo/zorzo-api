@@ -1,4 +1,4 @@
-"""F01-T11: an eval run's budget (`EVAL_RUN_BUDGET_USD`, 0 by the owner's decision): it never spends."""
+"""F01-T11: an eval run's budget (`EVAL_RUN_BUDGET_USD`): a budget of 0 never spends."""
 
 from datetime import date
 
