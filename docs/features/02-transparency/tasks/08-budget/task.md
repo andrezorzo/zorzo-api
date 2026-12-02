@@ -14,4 +14,4 @@
 - [x] **AC1** · With `budget_daily` rows seeded, the gauge shows today's spending against the cap with the cutoff mark, also above half the cap and above the cap.
 - [x] **AC2** · The daily spending chart shows the recent UTC days against the cap; the average cost per answer follows `?window=`.
 - [x] **AC3** · With the fake provider, a trace's cost equals what its request settled in `budget_daily` on each settle path spec "Testing decisions" (seam 1) lists.
-- [ ] **AC4** · Human review: the budget panels match the prototype at the three widths.
+- [x] **AC4** · Human review: the budget panels match the prototype at the three widths.

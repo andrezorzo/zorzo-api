@@ -34,3 +34,9 @@ file; screenshots by headless Chrome at each width, in Portuguese, in `screens/`
 - The two panels sit in their prototype cells and order at each width; at 360 px nothing is cut at the right
   edge (seen on the screenshot).
 - Left for the owner's verdict: the comparison with the prototype screens. AC4 is not marked passed.
+
+## Owner's verdict, 2026-12-02
+
+Approved: the budget panels match the prototype at the three widths (screenshots above). The single spending
+series and the absence of a state label are the plan's decisions; the empty space beside the panels at 1536
+and 820 px is F02-T06's grid, which F02-T07's status panel fills.
