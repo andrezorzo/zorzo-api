@@ -157,12 +157,19 @@ PRODUCTION: dict[str, Any] = {
     "reranker": "local",
     "guard_classifier": "prompt_guard",
     "canary": "a-production-canary-that-is-long-enough-0123",
+    "google_ai_api_key": "test-google-key",  # config/models.yaml has Google entries
 }
 
 
-def test_refuses_a_provider_without_its_key_in_production(database_url: str) -> None:
-    settings = api_settings(database_url, **{**PRODUCTION, "openrouter_api_key": None})
-    with pytest.raises(ConfigError, match="OPENROUTER_API_KEY"):
+@pytest.mark.parametrize(
+    ("setting", "variable"),
+    [("openrouter_api_key", "OPENROUTER_API_KEY"), ("google_ai_api_key", "GOOGLE_AI_API_KEY")],
+)
+def test_refuses_a_provider_without_its_key_in_production(
+    database_url: str, setting: str, variable: str
+) -> None:
+    settings = api_settings(database_url, **{**PRODUCTION, setting: None})
+    with pytest.raises(ConfigError, match=variable):
         create_app(settings)
     assert create_app(api_settings(database_url, **PRODUCTION)).state.gateway  # with the key, it starts
 
