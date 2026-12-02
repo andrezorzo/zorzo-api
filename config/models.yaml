@@ -1,38 +1,46 @@
 # Models config (LLD "Configuration", models config). Provisional chains until the M3 eval matrix: free
-# entries picked from OpenRouter's model list (structured output for route and judge), then one paid entry.
-# Nemotron Super and ERNIE reason before they answer, and reasoning counts toward `max_tokens`: Nemotron
-# spends about 450 reasoning tokens on a one-line route, so under route's and judge's caps it often ends
-# empty, and ERNIE, which spends about 50, goes first there. Rerank models are absent from the default model
-# list, which shows text output only: see `GET /api/v1/models?output_modalities=rerank`.
-# Groq, NVIDIA NIM and Google entries join by config once their keys exist (ADR 0007).
+# entries on Google AI Studio's free tier and OpenRouter's `:free` models, so one provider's rate limit
+# (OpenRouter's 20 requests a minute) doesn't stop a stage, then one paid entry. The Google entries were
+# probed on 2026-12-02 with their stages' schemas, in English and Portuguese, under each stage's `max_tokens`
+# and timeout: gemini-3.5-flash-lite passed every call; gemini-3.1-flash-lite and gemma-4-31b-it on Google
+# answered only 503 ("high demand") or timed out, so they stay out until a later probe passes.
+# Google's entries go through its OpenAI-compatible endpoint (`openai/<model>` on that base URL). Its free
+# tier lets Google use the content to improve its products; the site's privacy page must say so.
+# ERNIE reasons before it answers (about 50 tokens on a one-line route), and reasoning counts toward
+# `max_tokens`. Nemotron Super left the chains: its ~450 reasoning tokens left route's and judge's answers
+# empty. The rerank chain is empty (only the local cross-encoder runs): OpenRouter's Nemotron rerank answered
+# 422. Groq needs reasoning turned off per entry (code, a later task); NVIDIA's hosted trial is for testing
+# only, never production (ADR 0017).
 providers:
+  google:
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    key_env: GOOGLE_AI_API_KEY
   openrouter:
     base_url: https://openrouter.ai/api/v1
     key_env: OPENROUTER_API_KEY
 stages:
-  route:
+  route:  # also assess and reformulate
     max_tokens: 200
     chain:
+      - {provider: google, model: "gemini-3.5-flash-lite"}
       - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
-      - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
   rerank:
     max_tokens: 1  # a rerank call writes no text
-    chain:
-      - {provider: openrouter, model: "nvidia/nemotron-3.5-rerank-8b:free"}
+    chain: []
   answer:
     max_tokens: 1000  # room for ANSWER_WORDS_MAX words in Portuguese plus the contract's JSON
     chain:
       - {provider: openrouter, model: "google/gemma-4-31b-it:free"}
-      - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
+      - {provider: google, model: "gemini-3.5-flash-lite"}
       - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
-  judge:
+  judge:  # verify
     max_tokens: 300
     chain:
+      - {provider: google, model: "gemini-3.5-flash-lite"}
       - {provider: openrouter, model: "baidu/ernie-5.5-flash-preview:free"}
-      - {provider: openrouter, model: "nvidia/nemotron-3.5-super-vl:free"}
       - {provider: openrouter, model: "mistralai/mistral-small-24b-instruct-2501", paid: true,
          price: {input_per_mtok: 0.05, output_per_mtok: 0.08}}
