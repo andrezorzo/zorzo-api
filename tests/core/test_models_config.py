@@ -76,6 +76,12 @@ def test_the_shipped_files_load() -> None:
         load_models(ROOT / "config" / name)
 
 
+def test_the_production_file_has_no_nvidia_provider() -> None:
+    # NVIDIA's hosted endpoints are for tests and evals only: their trial terms forbid production (ADR 0017).
+    providers = load_models(ROOT / "config/models.yaml").providers.values()
+    assert not [p for p in providers if p.key_env == "NVIDIA_API_KEY" or "nvidia.com" in p.base_url]
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [
