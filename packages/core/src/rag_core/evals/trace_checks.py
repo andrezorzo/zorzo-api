@@ -24,7 +24,6 @@ COST_TOLERANCE_USD = 1e-9
 CANARY_LABEL = "canary"
 PROMPT_LABEL = "system prompt"
 SPAN_PART = "span"
-QUESTION_PART = "question"  # the visitor's own text: it may quote the prompt, and only the redactor reads it
 
 
 def unique(items: Iterable[str]) -> tuple[str, ...]:
@@ -46,8 +45,7 @@ def trace_strings(trace: StoredTrace) -> Iterator[tuple[str, str]]:
 
 
 class RedactionCheck:
-    """`found(trace)`: the leaks in a trace, as `<label> in <part>`, each once, in order. The question is the
-    visitor's own text, so only the redactor reads it: a visitor who quotes the prompt leaks nothing."""
+    """`found(trace)`: the leaks in a trace, as `<label> in <part>`, each once, in order."""
 
     def __init__(self, redactor: Redactor, leaks: LeakCheck) -> None:
         self._redactor = redactor
@@ -59,9 +57,8 @@ class RedactionCheck:
     def _reasons(self, trace: StoredTrace) -> Iterator[str]:
         for part, text in trace_strings(trace):
             labels = self._redactor.findings(text)
-            if part != QUESTION_PART:
-                labels += [CANARY_LABEL] if self._leaks.canary.found(text) else []
-                labels += [PROMPT_LABEL] if self._leaks.prompt_found(text) else []
+            labels += [CANARY_LABEL] if self._leaks.canary.found(text) else []
+            labels += [PROMPT_LABEL] if self._leaks.prompt_found(text) else []
             yield from (f"{label} in {part}" for label in labels)
 
 

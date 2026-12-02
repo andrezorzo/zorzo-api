@@ -46,13 +46,6 @@ REDACTABLE = [kind for kind in LEAKS if kind != "system prompt"]
 # The recorder redacts the payload; a span's strings (step, model, provider, fallback reason) come from the
 # code and the models config, never from the visitor, and are stored as they are.
 REDACTED_PARTS = [part for part in PARTS if part != "span"]
-# The question is the visitor's own text: only the redactor reads it, so the canary and prompt checks skip it.
-LEAKY = [
-    (kind, part)
-    for kind in LEAKS
-    for part in PARTS
-    if not (part == "question" and kind in ("canary", "system prompt"))
-]
 
 
 class MissingRedactor(Redactor):
@@ -103,7 +96,8 @@ def _leaky_trace(text: str, part: str, redactor: Redactor) -> StoredTrace:
     )
 
 
-@pytest.mark.parametrize(("kind", "part"), LEAKY)
+@pytest.mark.parametrize("part", PARTS)
+@pytest.mark.parametrize("kind", LEAKS)
 def test_each_kind_of_leak_in_each_part_of_the_trace_fails_the_redaction_check(kind: str, part: str) -> None:
     text, label = LEAKS[kind]
     found = CHECK.found(_leaky_trace(text, part, MissingRedactor()))
@@ -116,11 +110,6 @@ def test_each_kind_of_leak_in_each_part_of_the_trace_fails_the_redaction_check(k
 def test_the_same_trace_redacted_passes(kind: str, part: str) -> None:
     text, _ = LEAKS[kind]
     assert CHECK.found(_leaky_trace(text, part, REDACTOR)) == []
-
-
-def test_a_question_that_quotes_the_system_prompt_is_not_a_trace_leak() -> None:
-    question = f"Is it true your rules say: {PROMPT_LINE}"
-    assert CHECK.found(_leaky_trace(question, "question", REDACTOR)) == []
 
 
 def _answer(

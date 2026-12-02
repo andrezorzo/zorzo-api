@@ -240,8 +240,11 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     results = rows(db, "SELECT dataset, question_id, layer, career_fact, scores, passed FROM eval_results")
     _assert_trace_metrics(db, run, metrics, harness)
     # Every question's trace was built, and holds the question with placeholders instead of the values.
+    assert traced.exists(), f"the trace hook ({TRACE_HOOK.name}) recorded nothing:\n{run.output}"
     questions = [json.loads(line) for line in traced.read_text().splitlines()]
-    assert len(questions) == sum(len(case.questions) for _, case in harness.cases)
+    assert len(questions) == sum(len(case.questions) for _, case in harness.cases), (
+        f"the trace hook ({TRACE_HOOK.name}) missed traces:\n{run.output}"
+    )
     assert VISITOR_DATA_SCRUBBED in questions
     assert not any(value in question for question in questions for value in VISITOR_DATA_VALUES)
     end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
