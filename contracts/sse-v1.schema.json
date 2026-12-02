@@ -391,8 +391,35 @@
           "type": "string"
         },
         "score": {
+          "description": "The rerank score of the level that answered, or the fused (RRF) score when no rerank level answered",
           "title": "Score",
           "type": "number"
+        },
+        "similarity": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Cosine similarity between the question's vector and the passage's, when the vector side of the fusion matched the passage (at `SEARCH_MIN_SIMILARITY` or above, among the nearest); null when only the full-text search found it",
+          "title": "Similarity"
+        },
+        "excerpt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The start of the passage's stored text (Markdown marks included), whitespace runs as one space, at most `EXCERPT_CHARS` characters; a longer text is cut at its last space within `EXCERPT_CHARS` - 3 characters, or inside its first word when that alone is longer, and ends with `...` (three ASCII dots). The API always sends a string; null only in streams recorded before the field",
+          "title": "Excerpt"
         }
       },
       "required": [

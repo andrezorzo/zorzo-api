@@ -2,9 +2,10 @@
 
 import json
 
+import jsonschema
 from rag_core.events import sse_schema
 
-from tests.contract.sse import SCHEMA_PATH
+from tests.contract.sse import SCHEMA_PATH, schema
 
 # Written out from LLD "Stream events" and the spec's API contract, not derived from the models.
 F01_EVENTS = {
@@ -34,3 +35,26 @@ def test_schema_covers_every_f01_event() -> None:
         defs[ref["$ref"].rsplit("/", 1)[1]]["properties"]["event"]["const"] for ref in committed["oneOf"]
     }
     assert names == F01_EVENTS
+
+
+# -- F02-T12 AC1: the hit's similarity and excerpt ----------------------------------------------------------
+
+OLD_HIT = {"id": 3, "title": "FAQ", "score": 0.5}  # a hit recorded before F02-T12
+
+
+def _retrieval(hit: dict[str, object]) -> dict[str, object]:
+    return {"event": "retrieval", "data": {"hits": [hit], "corpus_version": 1}}
+
+
+def test_the_hits_similarity_and_excerpt_are_optional() -> None:
+    hit = json.loads(SCHEMA_PATH.read_text())["$defs"]["Hit"]
+    assert {"similarity", "excerpt"} <= set(hit["properties"])
+    assert {"similarity", "excerpt"}.isdisjoint(hit["required"])
+    assert hit["additionalProperties"] is False
+    full = {**OLD_HIT, "similarity": 0.61, "excerpt": "On AWS he has used Lambda..."}
+    jsonschema.validate(_retrieval(full), schema())
+    jsonschema.validate(_retrieval({**full, "similarity": None}), schema())  # found by full text only
+
+
+def test_a_hit_recorded_before_them_still_validates() -> None:
+    jsonschema.validate(_retrieval(OLD_HIT), schema())

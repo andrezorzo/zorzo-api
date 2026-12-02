@@ -284,3 +284,23 @@ msgstr "data"
 
 msgid "The agent has no sources right now."
 msgstr "O agente está sem fontes no momento."
+
+msgid "excerpt"
+msgstr "trecho"
+
+msgid "similarity"
+msgstr "similaridade"
+
+msgid "rerank"
+msgstr "rerank"
+
+msgid ""
+"<b>similarity:</b> how close the passage is to the question in meaning (the "
+"cosine of their vectors); — means only the word search found it. "
+"<b>rerank:</b> the reranker's score, or the search's fused score when no "
+"rerank level answered."
+msgstr ""
+"<b>similaridade:</b> quão perto o trecho está da pergunta no sentido (o "
+"cosseno dos vetores); — quer dizer que só a busca por palavras o encontrou. "
+"<b>rerank:</b> o score do reranker, ou o score combinado da busca quando "
+"nenhum nível de rerank respondeu."
