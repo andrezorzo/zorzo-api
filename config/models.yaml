@@ -10,7 +10,7 @@
 # `max_tokens`. Nemotron Super left the chains: its ~450 reasoning tokens left route's and judge's answers
 # empty. The rerank chain is empty (only the local cross-encoder runs): OpenRouter's Nemotron rerank answered
 # 422. Groq needs reasoning turned off per entry (code, a later task); NVIDIA's hosted trial is for testing
-# only, never production (ADR 0007).
+# only, never production (ADR 0017).
 providers:
   google:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
