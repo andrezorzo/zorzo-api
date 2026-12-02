@@ -81,3 +81,14 @@ def test_the_reader_refuses_a_malformed_file(tmp_path: Path, text: str) -> None:
 def test_the_reader_refuses_a_missing_file(tmp_path: Path) -> None:
     with pytest.raises(ModelsFileError):
         read_chains(tmp_path / "missing.yaml")
+
+
+def test_a_changed_file_is_read_again(tmp_path: Path) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(MODELS)
+    assert [stage.name for stage in read_chains(path).stages] == ["route", "rerank", "answer"]
+    changed = MODELS.replace("  rerank:\n    max_tokens: 1\n    chain: []\n", "")
+    path.write_text(changed)  # another size: a new read even within the same mtime tick
+    chains = read_chains(path)
+    assert [stage.name for stage in chains.stages] == ["route", "answer"]
+    assert chains.sha256 == hashlib.sha256(changed.encode()).hexdigest()

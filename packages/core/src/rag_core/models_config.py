@@ -10,7 +10,7 @@ import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, get_args
 from urllib.parse import urlparse
 
 import yaml
@@ -20,6 +20,7 @@ from rag_core.domain import Intent, Prompts
 from rag_core.limits import Limits
 
 StageName = Literal["route", "rerank", "answer", "judge"]
+STAGES: tuple[StageName, ...] = get_args(StageName)  # in the models file's order
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 # `${NAME}` or `${NAME:-default}` in a provider's base URL, read from the environment at load.
@@ -115,7 +116,7 @@ class ModelsConfig(BaseModel):
 
     @model_validator(mode="after")
     def _chains_are_usable(self) -> Self:
-        for name in ("route", "rerank", "answer", "judge"):
+        for name in STAGES:
             stage = self.stage(name)
             if not stage.chain and name != "rerank":  # rerank alone may be local-only
                 raise ValueError(f"stage {name} needs at least one chain entry")

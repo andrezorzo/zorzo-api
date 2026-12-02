@@ -14,7 +14,6 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
-from typing import get_args
 
 import structlog
 from langchain_core.utils.json import parse_json_markdown
@@ -23,7 +22,7 @@ from pydantic import BaseModel, ValidationError
 from rag_core.background import BackgroundTasks
 from rag_core.events import DegradedReason
 from rag_core.limits import Limits
-from rag_core.models_config import Entry, ModelsConfig, StageName, entry_id
+from rag_core.models_config import STAGES, Entry, ModelsConfig, StageName, entry_id
 from rag_core.ports import (
     ActiveCooldown,
     Budget,
@@ -41,7 +40,6 @@ from rag_core.services.alerts import Alerts
 
 log = structlog.get_logger()
 
-STAGES: tuple[StageName, ...] = get_args(StageName)  # in the models file's order
 CHARS_PER_TOKEN = 3  # conservative for English and Portuguese, no tokenizer (LLD "6.2 Daily budget")
 # An empty answer or a schema miss is the model's, not the provider's: a free entry gets one more try before
 # the chain moves on, and a miss never cools an entry (LLD "6.6 Circuit breaker").

@@ -321,7 +321,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(8 * var(--px));
   min-height: calc(30 * var(--px)); border-top: 1px solid var(--rule-soft); font-size: calc(13.5 * var(--px));
 }
-.providers .state { display: flex; align-items: center; gap: calc(7 * var(--px)); font-size: calc(12.5 * var(--px)); color: var(--mint); }
+.providers .state { display: flex; align-items: center; gap: calc(7 * var(--px)); font-size: calc(12.5 * var(--px)); }
+.providers .state--ok { color: var(--mint); }
 .providers .state--unknown { color: var(--text-faint); }
 .cooling { grid-column: 1 / -1; padding-bottom: calc(6 * var(--px)); }
 .cooling li { display: flex; flex-wrap: wrap; gap: calc(4 * var(--px)) calc(8 * var(--px)); align-items: baseline; font-size: calc(12 * var(--px)); color: var(--amber); }

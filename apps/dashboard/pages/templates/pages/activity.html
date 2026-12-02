@@ -100,7 +100,7 @@
     {% else %}<p class="uptime">{% translate "Uptime unavailable" %}</p>
     {% endif %}
     <ul class="providers">
-      {% for provider in providers %}<li><span class="name">{{ provider.name }}</span>{% if provider.cooling %}<ul class="cooling">{% for line in provider.cooling %}<li><span class="entry mono">{{ line.entry }}</span> <span class="until">{% blocktranslate with time=line.until %}until {{ time }} UTC{% endblocktranslate %}</span> <span class="code mono">{{ line.status }}</span></li>{% endfor %}</ul>{% else %}<span class="state state--{{ provider.state }}"><i class="dot dot--{% if provider.state == "available" %}ok{% else %}unknown{% endif %}" aria-hidden="true"></i>{{ provider.label }}</span>{% endif %}</li>
+      {% for provider in providers %}<li><span class="name">{{ provider.name }}</span>{% if provider.cooling %}<ul class="cooling">{% for line in provider.cooling %}<li><span class="entry mono">{{ line.entry }}</span> <span class="until">{% blocktranslate with time=line.until %}until {{ time }} UTC{% endblocktranslate %}</span> <span class="code mono">{{ line.status }}</span></li>{% endfor %}</ul>{% else %}<span class="state state--{{ provider.tone }}"><i class="dot dot--{{ provider.tone }}" aria-hidden="true"></i>{{ provider.label }}</span>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>

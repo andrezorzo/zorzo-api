@@ -24,7 +24,8 @@ UPTIMEROBOT, UPTIME_KIND = "uptimerobot", "uptime"
 DAY_S = 86400
 COOLDOWN_FIELDS = ("stage", "provider", "model", "status", "started_at", "until")
 
-Unknown = Literal["missing", "stale", "unreadable"]
+# shown: the dashboard's models file is the one the API wrote it ran
+ChainState = Literal["shown", "unknown", "unavailable"]
 
 
 @dataclass(frozen=True)
@@ -54,43 +55,40 @@ class Uptime:
 
 @dataclass(frozen=True)
 class Status:
-    state: State | None
-    unknown: Unknown | None  # why the state is None
+    state: State | None  # None: unknown (no row, a stale one, or one that can't be read)
+    missing: bool  # no row at all
     last_taken_at: datetime | None  # a stale state's time
     uptime: Uptime | None
     stages: list[StageChain]  # the dashboard's models file; empty when it can't be read
-    chain: Literal["shown", "unknown", "unavailable"]  # shown: the file is the one the API wrote it ran
+    chain: ChainState
 
 
 def status() -> Status:
     row = GatewayState.objects.annotate(
         fresh=ExpressionWrapper(Q(fresh_until__gt=Now()), output_field=BooleanField())
     ).first()
-    state: State | None = None
-    unknown: Unknown | None = None
-    last_taken_at = None
-    if row is None:
-        unknown = "missing"
-    elif not row.fresh:
-        unknown, last_taken_at = "stale", row.taken_at
-    else:
-        state = _state(row)
-        unknown = None if state is not None else "unreadable"
     stages, chain = _chain(row)
-    return Status(state, unknown, last_taken_at, _uptime(), stages, chain)
+    uptime = _uptime()
+    if row is None:
+        return Status(None, True, None, uptime, stages, chain)
+    if not row.fresh:
+        return Status(None, False, row.taken_at, uptime, stages, chain)
+    return Status(_state(row), False, None, uptime, stages, chain)
 
 
 def _state(row: GatewayState) -> State | None:
     """The row's state, or None when what it holds can't be read."""
     if row.mode not in GATEWAY_MODES or (row.reason is not None and row.reason not in GATEWAY_REASONS):
         return None
-    cooldowns = row.cooldowns
-    if not isinstance(cooldowns, list):
+    if not isinstance(row.cooldowns, list):
         return None
-    read = [_cooling(item) for item in cooldowns]
-    if any(c is None for c in read):
-        return None
-    return State(row.mode, row.reason, row.taken_at, [c for c in read if c is not None])
+    cooldowns = []
+    for item in row.cooldowns:
+        cooling = _cooling(item)
+        if cooling is None:
+            return None
+        cooldowns.append(cooling)
+    return State(row.mode, row.reason, row.taken_at, cooldowns)
 
 
 def _cooling(item: Any) -> Cooling | None:
@@ -125,7 +123,7 @@ def _uptime() -> Uptime | None:
     return Uptime(float(percent), round(window.total_seconds() / DAY_S), snapshot.taken_at)
 
 
-def _chain(row: GatewayState | None) -> tuple[list[StageChain], Literal["shown", "unknown", "unavailable"]]:
+def _chain(row: GatewayState | None) -> tuple[list[StageChain], ChainState]:
     """The dashboard's models file, shown when it is the one the last API process ran (fresh row or stale):
     a mismatch is never shown as the truth."""
     try:

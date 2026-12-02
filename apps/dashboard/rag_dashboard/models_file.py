@@ -37,7 +37,26 @@ class Chains:
     sha256: str
 
 
+# The last read of each file, by its stat key (path, mtime, size): a render costs one `stat()`, and the file
+# is parsed again only when it changes. A failed read is never kept.
+_read: dict[Path, tuple[tuple[int, int], Chains]] = {}
+
+
 def read_chains(path: Path) -> Chains:
+    try:
+        info = path.stat()
+    except OSError as exc:
+        raise ModelsFileError(f"cannot read {path}: {type(exc).__name__}") from exc
+    key = (info.st_mtime_ns, info.st_size)
+    cached = _read.get(path)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    chains = _parse(path)
+    _read[path] = (key, chains)
+    return chains
+
+
+def _parse(path: Path) -> Chains:
     try:
         raw = path.read_bytes()
         content = yaml.safe_load(raw)

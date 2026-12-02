@@ -54,6 +54,11 @@ class Rig:
         with psycopg.connect(self.url, row_factory=dict_row) as conn:
             return conn.execute("SELECT * FROM gateway_states").fetchone()
 
+    def row_required(self) -> dict[str, Any]:
+        row = self.row()
+        assert row is not None, "no gateway state written"
+        return row
+
     def events(self) -> list[str]:
         with psycopg.connect(self.url) as conn:
             return [r[0] for r in conn.execute("SELECT event FROM log_events ORDER BY id")]
@@ -109,8 +114,7 @@ async def test_the_state_holds_the_mode_and_the_cooldowns_as_taken(rig: Rig) -> 
     scripted(gateway, {ENTRY: Cooldown("429", 1000.0, 30.0)})
     reporter = rig.reporter(gateway)
     await reporter.report()
-    row = rig.row()
-    assert row is not None
+    row = rig.row_required()
     assert (row["process_id"], row["seq"], row["mode"], row["reason"]) == (
         reporter.process_id,
         1,
@@ -139,8 +143,7 @@ async def test_a_new_processs_first_state_replaces_the_old_ones(rig: Rig) -> Non
         await old_reporter.report()
     new_reporter = rig.reporter(rig.gateway())
     await new_reporter.report()  # its first state: sequence 1, below the old process's 3
-    row = rig.row()
-    assert row is not None
+    row = rig.row_required()
     assert (row["process_id"], row["seq"], row["cooldowns"]) == (new_reporter.process_id, 1, [])
 
 
@@ -152,8 +155,7 @@ async def test_a_cooldown_renewed_for_the_same_cause_shows_its_new_end(rig: Rig)
     await reporter.report()
     await reporter.report()
     await gateway.drain()
-    row = rig.row()
-    assert row is not None
+    row = rig.row_required()
     assert [(c["started_at"], c["until"]) for c in row["cooldowns"]] == [(at(1010.0), at(1040.0))]
     assert rig.events() == ["cooldown_started"]  # no new row for the renewal (LLD "6.6 Circuit breaker")
 
@@ -207,12 +209,12 @@ async def test_a_new_utc_day_ends_the_budgets_degraded_mode_in_the_next_state(ri
     gateway.clock = lambda: today
     reporter = rig.reporter(gateway)
     await reporter.report()
-    row = rig.row()
-    assert row is not None and (row["mode"], row["reason"]) == ("degraded", "budget_exhausted")
+    row = rig.row_required()
+    assert (row["mode"], row["reason"]) == ("degraded", "budget_exhausted")
     gateway.clock = lambda: today + timedelta(days=1)  # past 00:00 UTC: tomorrow has no row yet
     await reporter.report()
-    row = rig.row()
-    assert row is not None and (row["mode"], row["reason"]) == ("normal", None)
+    row = rig.row_required()
+    assert (row["mode"], row["reason"]) == ("normal", None)
 
 
 async def test_a_late_write_never_replaces_a_newer_one_of_the_same_process(rig: Rig) -> None:
@@ -229,12 +231,12 @@ async def test_a_late_write_never_replaces_a_newer_one_of_the_same_process(rig: 
     )
     await rig.store.write(first)
     await rig.store.write(replace(first, seq=1, mode="degraded", reason="models_unavailable"))
-    row = rig.row()
-    assert row is not None and (row["seq"], row["mode"]) == (2, "normal")
+    row = rig.row_required()
+    assert (row["seq"], row["mode"]) == (2, "normal")
     other = replace(first, process_id=uuid.uuid4(), seq=1, mode="degraded", reason="quota_exhausted")
     await rig.store.write(other)  # another process always replaces the row
-    row = rig.row()
-    assert row is not None and (row["process_id"], row["seq"], row["reason"]) == (
+    row = rig.row_required()
+    assert (row["process_id"], row["seq"], row["reason"]) == (
         other.process_id,
         1,
         "quota_exhausted",
