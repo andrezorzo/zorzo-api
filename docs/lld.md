@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-01 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-02 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -75,7 +75,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Conversation state | langgraph-checkpoint-postgres `AsyncPostgresSaver` (pinned to an exact version) over a psycopg pool opened by the Postgres adapter, with LangGraph's serializer limited to plain types | State in Postgres, not process memory (ADR 0001); only the conversation is stored (section 6.3); a stored value never names a class to rebuild |
 | Database access (API, ingest) | psycopg 3 + SQLAlchemy Core with schema reflection, no ORM | Django owns the schema; no second copy of the columns |
 | Dashboard | Django 5.2 LTS | HLD constraint; LTS keeps security fixes to April 2028 with one jump to the next LTS. Move to 6.2 LTS (April 2027) for native CSP and template partials |
-| Dashboard charts | TBD | Candidates: Chart.js, Apache ECharts, uPlot, Observable Plot, server-rendered SVG |
+| Dashboard charts | None: SVG written by the page templates, its geometry computed in the `pages` app | The 2D charts must be in the HTML without JavaScript (F02 spec, "Visual layer and rendering") and pass a Content Security Policy with no inline style or script. Discarded (checked in the installed code, 2026-12-02): pygal (an inline `<style>`, `style` attributes and an inline `<script>` in every chart, even with `js=[]`), matplotlib (`style` attributes on every element, and about 90 MB of dependencies in the image), leather (no stacked columns, alpha), Vega-Altair and Plotly (a JS engine or a headless browser to render on the server), Chart.js, Apache ECharts, uPlot and Observable Plot (drawn in the browser) |
 | Dashboard serving | gunicorn (sync workers) + WhiteNoise for the static files under `/dash/static/`, both pinned | The pages are plain WSGI views with no async work; WhiteNoise serves the hashed, compressed files from the same process, so the VPS needs no second static server |
 | Dashboard security headers | django-csp (pinned) for the Content Security Policy, plus Django's `SecurityMiddleware` and `XFrameOptionsMiddleware` | Django 5.2 has no native CSP (6.2 LTS brings it); the policy allows only the dashboard's own files |
 | Embeddings | langchain-ollama `OllamaEmbeddings`; pinned tag starts at `bge-m3:567m`, 1024 dimensions | ADR 0008; 1024 fits every candidate model (section 12), so changing model is a re-ingest, not a migration |
@@ -443,7 +443,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's |
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9) |
-| `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below |
+| `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
 | `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts |
 | `trace_removals` | existing | Private record of the owner's manual removals; never shown in public |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's |
@@ -1163,7 +1163,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, log events | KPIs (questions and sessions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true and no `removed_at`), each linking to its trace; status (uptime, budget used today, active chain, cooldowns) | planned |
+| `/dash/` | Public | Traces, spans, budget, snapshots, log events | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (uptime, budget used today, active chain, cooldowns) | planned |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with scores, tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
@@ -1178,7 +1178,22 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
 - **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
   means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,
-  source titles) is shown as stored. Each page links to itself in the other language.
+  source titles) is shown as stored. Each page links to itself in the other language, keeping its other
+  parameters (`window` on `/dash/`).
+- **Window:** on `/dash/`, the `window` query parameter picks the activity figures' window among
+  `DASH_WINDOWS`; missing or invalid (any other value) means the default. Like `lang`, it is a URL key, so it
+  works without JavaScript and each value is its own edge cache entry: the edge cache key of `/dash/*` holds
+  `lang` and, on `/dash/`, `window` (the CloudFront behavior is production infrastructure, outside F02).
+- **Activity figures:** the window's rows are those created from 00:00 UTC of the day `window` − 1 days
+  before today and not past `expires_at`, hidden and removed ones included (a count shows no question).
+  Questions are every such trace; median and p95 are `percentile_disc` of `latency_ms` over the traces that
+  have one; success is the share of questions ending `answered`, `cached` or `abstained`; fallback is the
+  share of questions with a model call in which at least one span has a `fallback_reason`; tokens are the
+  sums of the window's spans. The questions-per-day chart has one series per stored outcome, `cached`
+  counted as answered. Topics are each intent's share of the window's questions that have one, and the most
+  cited documents count the window's answers whose published claims cite one of their chunks, the top
+  `CITED_SOURCES_MAX`. The recent questions are the newest `RECENT_QUESTIONS_MAX` allowed rows, whatever the
+  window. Intents and document kinds show as stored.
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
   "Visual layer and rendering").
 - **Stored text:** payload strings are the redactor's decoded text and are always escaped by the templates,
@@ -1255,6 +1270,9 @@ endpoints and per-environment switches.
 | `GITHUB_COMMITS_MAX` | 3 | `github_activity` | `limits.yaml` |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
 | `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
+| `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days | Code (`pages/activity.py`) |
+| `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
+| `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` | `limits.yaml` |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
@@ -1289,7 +1307,7 @@ endpoints and per-environment switches.
 | `LANGSMITH_ENDPOINT` | api | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
 | `ORIGIN_SECRET` | caddy | CloudFront origin header | secret |
-| `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt | secret |
+| `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, timers | Alerts; required by the API in production | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
 | `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
@@ -1353,7 +1371,6 @@ Architecture decisions (0001–0011) are indexed in the HLD.
 - [ ] Nemotron rerank (`nvidia/nemotron-3.5-rerank-8b:free`): limits and Portuguese quality (M5). The request
   shape (Cohere-style `query`, `documents`, `top_n` → `results[{index, relevance_score}]`) was confirmed live on
   2026-11-25; the response carries no rate-limit headers.
-- [ ] Charts library for the dashboard.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
 - [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
