@@ -1,0 +1,25 @@
+{% extends "pages/base.html" %}{% load i18n %}
+{% block title %}{% translate "Sources" %}{% endblock %}
+{% block stage_class %}stage--sources{% endblock %}
+{% block content %}
+<section class="panel s-list" aria-labelledby="h-sources">
+  <div class="panel-head"><h1 id="h-sources">{% translate "What the agent answers from" %}</h1>{% if sources %}<span class="hint">{% blocktranslate count total=sources|length %}{{ total }} source{% plural %}{{ total }} sources{% endblocktranslate %} · {% blocktranslate %}corpus version {{ version }}{% endblocktranslate %}</span>{% endif %}</div>
+  {% if sources %}
+  <table class="catalog">
+    <thead><tr><th>{% translate "document" %}</th><th>{% translate "kind" %}</th><th>{% translate "language" %}</th><th>{% translate "date" %}</th></tr></thead>
+    <tbody>
+      {% for source in sources %}
+      <tr id="{{ source.doc_key }}">
+        <td class="doc">{% if source.url %}<a href="{{ source.url }}">{{ source.title }}</a>{% else %}{{ source.title }}{% endif %}</td>
+        <td class="kind mono">{{ source.kind }}</td>
+        <td class="lang-code mono">{{ source.lang }}</td>
+        <td class="date mono">{{ source.updated }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{% translate "The agent has no sources right now." %}</p>
+  {% endif %}
+</section>
+{% endblock %}

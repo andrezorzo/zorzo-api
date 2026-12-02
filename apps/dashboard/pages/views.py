@@ -11,17 +11,16 @@ from decimal import Decimal
 from typing import Any
 
 from data.models import PublicTrace, TraceSpan
-from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
-from django.utils.cache import patch_cache_control
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from pages import format as fmt
+from pages.http import public_page
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -122,9 +121,7 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
             response = render(request, "pages/notice.html", context, status=status)
         else:
             response = render(request, "pages/trace.html", _trace_context(trace))
-    response["Content-Language"] = lang
-    patch_cache_control(response, public=True, max_age=settings.DASH_CACHE_TTL)
-    return response
+    return public_page(response, lang)
 
 
 def _find(trace_id: str) -> PublicTrace | None:
