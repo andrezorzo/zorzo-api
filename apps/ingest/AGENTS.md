@@ -52,6 +52,9 @@ eval run and `--activate-version` (locally, `--activate` in one run).
 
 - Corpus files are Markdown with YAML front matter (`doc_key`, `title`, `kind`, `lang`, `authority`,
   `source_url`, `updated`, `reviewed_by_owner`); they live in the domain package's `corpus/` folder.
+- After changing the FAQ or the career narrative (`faq-<lang>.md`, `narrative-<lang>.md`), regenerate the
+  site's sections once the change is on `main`: in `zorzo-site`, `uv run tools/build_sections.py`, then commit
+  `index.html` (zorzo-site `docs/lld.md`, "Corpus sections"); its CI check fails until then.
 - Never log a gate match: a problem names the file and the rule only.
 - Test documents with a secret or personal data are generated at test time, never committed.
 

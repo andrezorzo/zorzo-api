@@ -537,7 +537,7 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
 
-**FAQ and career narrative on the site** (planned). They are not published data: `zorzo-site` copies them
+**FAQ and career narrative on the site** (existing, F02-T02). They are not published data: `zorzo-site` copies them
 into `index.html` as static sections, `#faq` and `#narrative`, with a tool of its own run by hand and committed
 (zorzo-site LLD, "Corpus sections"), so the site keeps its no-build rule (F02 spec, "FAQ and career narrative
 on the site"). The rules the tool keeps, whatever its code:
