@@ -1,0 +1,306 @@
+"""F02-T09: the public sources page `/dash/sources` (spec, seam 1).
+
+Each database is its own, made by `create_migrated_database()` and filled by the real ingest command with the
+fake embedder: activating a version would break the session's shared `corpus_database`. The page is read over
+HTTP through the dashboard, in-process with Django's test client, as on the trace page.
+"""
+
+import re
+import shutil
+from collections.abc import Iterator
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+
+from tests.conftest import (
+    ROOT,
+    bind_dashboard,
+    create_migrated_database,
+    drop_database,
+    ingest_candidate,
+    ingest_fixture_corpus,
+    run_ingest,
+)
+from tests.dashboard.test_trace_page import PLAIN_STATIC_STORAGE, visible_text
+
+FIXTURE_CORPUS = ROOT / "tests/fixtures/corpus"
+REMOVED_FILE, REMOVED_KEY = "site-en.md", "site-design"  # the fixture document the second ingest leaves out
+TEST_CACHE_TTL_S = 41  # not the default, so the header can only come from the setting
+NO_DATE = "—"
+SITE = "https://zorzo.dev.br/"
+# The fixture corpus as stored: doc_key, title, kind, language, `updated` ("—" without one), `source_url`.
+FIXTURE_SOURCES = [
+    ("faq-en", "FAQ", "faq", "en", "2026-11-20", "https://zorzo.dev.br/dash/sources#faq-en"),
+    ("narrativa-pt", "Narrativa de carreira", "narrative", "pt", NO_DATE, None),
+    ("site-design", "How this site works", "site_doc", "en", NO_DATE, None),
+]
+SECTION_LINKS = {
+    "faq-en": f"{SITE}?lang=en#faq",
+    "faq-pt": f"{SITE}?lang=pt#faq",
+    "narrative-en": f"{SITE}?lang=en#narrative",
+    "narrative-pt": f"{SITE}?lang=pt#narrative",
+}
+
+
+class _Rows(HTMLParser):
+    """The table rows that are link targets: each row's id, its first link (or None) and its text."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: list[dict[str, Any]] = []
+        self._row: dict[str, Any] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = dict(attrs)
+        if tag == "tr" and found.get("id"):
+            self._row = {"id": found["id"], "href": None, "text": []}
+            self.rows.append(self._row)
+        elif tag == "a" and self._row is not None and self._row["href"] is None:
+            self._row["href"] = found.get("href")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "tr" and self._row is not None:
+            self._row["text"] = " ".join(" ".join(self._row["text"]).split())
+            self._row = None
+
+    def handle_data(self, data: str) -> None:
+        if self._row is not None:
+            self._row["text"].append(data)
+
+
+def source_rows(html: str) -> list[dict[str, Any]]:
+    parser = _Rows()
+    parser.feed(html)
+    return parser.rows
+
+
+@pytest.fixture(scope="module")
+def fixture_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """The fixture corpus ingested and active, read only by the tests that use it."""
+    url = create_migrated_database()
+    ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture
+def fresh_database() -> Iterator[str]:
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture(scope="module")
+def client(fixture_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """Django's test client with production's DEBUG off and the plain static storage, as on the trace page;
+    each request binds it to the database it reads (`open_sources`)."""
+    bind_dashboard(fixture_database)
+    from django.conf import settings
+    from django.test import Client, override_settings
+
+    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
+    static_root = tmp_path_factory.mktemp("static")
+    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
+        yield Client()
+
+
+def open_sources(client: Any, url: str, lang: str | None = None) -> Any:
+    bind_dashboard(url)
+    query = {"lang": lang} if lang is not None else {}
+    return client.get("/dash/sources", query)
+
+
+def active_version(url: str) -> int:
+    with psycopg.connect(url) as conn:
+        row = conn.execute("SELECT version FROM corpus_versions WHERE status = 'active'").fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+# -- AC1: the active version's sources --------------------------------------------------------------------
+
+
+def test_the_page_lists_the_active_versions_sources(client: Any, fixture_database: str) -> None:
+    response = open_sources(client, fixture_database)
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "text/html; charset=utf-8"
+    html = response.content.decode()
+    text = visible_text(html)
+    version = active_version(fixture_database)
+    assert f"{len(FIXTURE_SOURCES)} sources · corpus version {version}" in text
+    rows = source_rows(html)
+    assert [row["id"] for row in rows] == [key for key, *_ in FIXTURE_SOURCES]  # ordered by doc_key
+    for row, (_, title, kind, lang, updated, _) in zip(rows, FIXTURE_SOURCES, strict=True):
+        assert row["text"] == f"{title} {kind} {lang} {updated}"
+
+
+def test_a_removed_source_disappears_once_its_version_is_active(
+    client: Any, fresh_database: str, tmp_path: Path
+) -> None:
+    ingest_fixture_corpus(fresh_database, tmp_path / "data")
+    before = open_sources(client, fresh_database).content.decode()
+    smaller = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, smaller)
+    (smaller / REMOVED_FILE).unlink()
+
+    candidate = ingest_candidate(fresh_database, tmp_path / "data", smaller)
+
+    while_candidate = open_sources(client, fresh_database).content.decode()
+    assert while_candidate == before  # a candidate is not what the agent answers from
+    activated = run_ingest(fresh_database, tmp_path / "data", "--activate-version", str(candidate))
+    assert activated.returncode == 0, activated.stdout + activated.stderr
+    html = open_sources(client, fresh_database).content.decode()
+    assert [row["id"] for row in source_rows(html)] == [
+        key for key, *_ in FIXTURE_SOURCES if key != REMOVED_KEY
+    ]
+    assert f"{len(FIXTURE_SOURCES) - 1} sources · corpus version {candidate}" in visible_text(html)
+
+
+def test_no_active_version_shows_no_sources(client: Any, fresh_database: str) -> None:
+    response = open_sources(client, fresh_database)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert source_rows(html) == []
+    assert "The agent has no sources right now." in visible_text(html)
+
+
+def test_the_sources_page_keeps_the_rules_of_every_page(
+    client: Any, fresh_database: str, tmp_path: Path
+) -> None:
+    from django.test import override_settings
+
+    ingest_fixture_corpus(fresh_database, tmp_path / "data")
+    with psycopg.connect(fresh_database) as conn:
+        conn.execute("UPDATE documents SET title = 'How <b>x</b> works' WHERE doc_key = %s", (REMOVED_KEY,))
+    empty = create_migrated_database()
+    try:
+        with override_settings(DASH_CACHE_TTL=TEST_CACHE_TTL_S):
+            responses = {"sources": open_sources(client, fresh_database), "none": open_sources(client, empty)}
+    finally:
+        drop_database(empty)
+
+    for state, response in responses.items():
+        assert response.status_code == 200, state
+        assert response["Cache-Control"] == f"public, max-age={TEST_CACHE_TTL_S}", state
+        assert response["X-Content-Type-Options"] == "nosniff"
+        assert response["X-Frame-Options"] == "DENY"
+        assert response["Referrer-Policy"] == "same-origin"
+        policy = dict(
+            (d.split()[0], d.split()[1:]) for d in response["Content-Security-Policy"].split(";") if d.strip()
+        )
+        for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
+            assert policy[directive] == ["'self'"], (state, directive)
+        html = response.content.decode().lower()
+        assert "<script" not in html
+        assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+    html = responses["sources"].content.decode()
+    assert "How &lt;b&gt;x&lt;/b&gt; works" in html
+    assert "<b>x</b>" not in html
+    assert "How <b>x</b> works" in visible_text(html)  # shown as text
+
+
+# -- AC2: links by source_url -----------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def domain_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """The domain's real corpus, ingested by the real command (fake embedder) and active."""
+    url = create_migrated_database()
+    result = run_ingest(url, tmp_path_factory.mktemp("data"), "--activate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    yield url
+    drop_database(url)
+
+
+def test_the_faq_and_the_narrative_link_to_their_sections_on_the_site(
+    client: Any, domain_database: str
+) -> None:
+    with psycopg.connect(domain_database) as conn:
+        stored: dict[str, str] = dict(
+            conn.execute(
+                "SELECT doc_key, source_url FROM documents d JOIN corpus_versions v "
+                "ON v.version = d.corpus_version WHERE v.status = 'active'"
+            ).fetchall()
+        )
+    assert {key: stored[key] for key in SECTION_LINKS} == SECTION_LINKS
+
+    rows = {row["id"]: row for row in source_rows(open_sources(client, domain_database).content.decode())}
+
+    assert set(rows) == set(stored)  # each row is the target of `#<doc_key>`
+    for key, source_url in stored.items():
+        assert rows[key]["href"] == source_url, key
+
+
+def test_a_source_without_a_web_link_shows_no_link(client: Any, fresh_database: str, tmp_path: Path) -> None:
+    ingest_fixture_corpus(fresh_database, tmp_path / "data")
+    with psycopg.connect(fresh_database) as conn:
+        conn.execute("UPDATE documents SET source_url = 'javascript:alert(1)' WHERE doc_key = 'site-design'")
+
+    html = open_sources(client, fresh_database).content.decode()
+
+    links = {row["id"]: row["href"] for row in source_rows(html)}
+    assert links == {key: url for key, *_, url in FIXTURE_SOURCES}  # faq-en links; the other two don't
+    assert "javascript:" not in html
+
+
+# -- AC3: the interface follows `lang` --------------------------------------------------------------------
+
+PORTUGUESE = {
+    "language": "pt",
+    "other": "en",
+    "heading": "O que o agente usa para responder",
+    "columns": "documento tipo língua data",
+    "count": "3 fontes · versão do corpus",
+    "not": "What the agent answers from",
+}
+ENGLISH = {
+    "language": "en",
+    "other": "pt",
+    "heading": "What the agent answers from",
+    "columns": "document kind language date",
+    "count": "3 sources · corpus version",
+    "not": "O que o agente usa para responder",
+}
+LANGS = [
+    ("pt", PORTUGUESE),
+    ("en", ENGLISH),
+    (None, ENGLISH),
+    ("xx", ENGLISH),
+    ("PT", ENGLISH),
+    ("", ENGLISH),
+]
+
+
+@pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])
+def test_the_interface_follows_lang(
+    client: Any, fixture_database: str, lang: str | None, expected: dict[str, str]
+) -> None:
+    """`?lang=pt` is Portuguese; `en`, a missing or any other value is English; titles and kinds stay as
+    stored."""
+    response = open_sources(client, fixture_database, lang)
+
+    assert response.status_code == 200
+    assert response["Content-Language"] == expected["language"]
+    html = response.content.decode()
+    assert f'<html lang="{expected["language"]}">' in html
+    assert f'href="?lang={expected["other"]}"' in html  # the same page in the other language
+    text = visible_text(html)
+    assert expected["heading"] in text
+    assert expected["columns"] in text
+    assert expected["count"] in text
+    assert expected["not"] not in text
+    for row, (_, title, kind, *_) in zip(source_rows(html), FIXTURE_SOURCES, strict=True):
+        assert row["text"].startswith(f"{title} {kind} ")
+
+
+def test_the_sources_tab_shows_as_active(client: Any, fixture_database: str) -> None:
+    html = open_sources(client, fixture_database).content.decode()
+
+    tabs = re.findall(r'<a class="tab[^"]*"[^>]*>', html)
+    current = [tab for tab in tabs if 'aria-current="page"' in tab]
+    assert len(current) == 1 and "is-active" in current[0] and "/dash/sources" in current[0]

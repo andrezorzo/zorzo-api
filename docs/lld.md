@@ -556,9 +556,9 @@ on the site"). The rules the tool keeps, whatever its code:
   zorzo-api's `main`, fails when the committed sections differ from the corpus files.
 - A link to a section carries the language as `?lang=<en|pt>`, which the site reads before the first paint:
   `https://zorzo.dev.br/?lang=pt#faq`.
-- Planned change (F02-T09): the FAQ and narrative documents' `source_url` is their section's link in the
-  document's own language (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's
-  citations and `/dash/sources` open the text on the site.
+- The FAQ and narrative documents' `source_url` is their section's link in the document's own language
+  (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's citations and `/dash/sources`
+  open the text on the site. Visitors get it with the next active corpus version (F02-T13's full eval run).
 
 ## 6. States and rules
 
@@ -1183,7 +1183,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
-| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | planned |
+| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
 | `/dash/admin` | Owner, SSH tunnel only | All tables | Read-only Django admin, except the "remove from public view" action on traces; the only place with a link to the full LangSmith trace | planned |
 

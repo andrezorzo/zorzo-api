@@ -4,7 +4,7 @@ title: FAQ — career facts and numbers
 kind: faq
 lang: en
 authority: 3
-source_url: https://zorzo.dev.br/dash/sources#faq-en
+source_url: https://zorzo.dev.br/?lang=en#faq
 updated: 2026-12-01
 reviewed_by_owner: true
 ---

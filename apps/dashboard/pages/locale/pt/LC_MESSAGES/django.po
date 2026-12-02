@@ -260,6 +260,31 @@ msgid_plural "%(supported)s of %(total)s supported"
 msgstr[0] "%(supported)s de %(total)s confirmada"
 msgstr[1] "%(supported)s de %(total)s confirmadas"
 
+msgid "What the agent answers from"
+msgstr "O que o agente usa para responder"
+
+#, python-format
+msgid "%(total)s source"
+msgid_plural "%(total)s sources"
+msgstr[0] "%(total)s fonte"
+msgstr[1] "%(total)s fontes"
+
+#, python-format
+msgid "corpus version %(version)s"
+msgstr "versão do corpus %(version)s"
+
+msgid "kind"
+msgstr "tipo"
+
+msgid "language"
+msgstr "língua"
+
+msgid "date"
+msgstr "data"
+
+msgid "The agent has no sources right now."
+msgstr "O agente está sem fontes no momento."
+
 msgid "excerpt"
 msgstr "trecho"
 

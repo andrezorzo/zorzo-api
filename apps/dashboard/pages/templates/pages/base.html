@@ -13,8 +13,8 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
     <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
-      <a class="tab" href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
-      <a class="tab" href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
+      <a class="tab{% if active_tab == "overview" %} is-active{% endif %}"{% if active_tab == "overview" %} aria-current="page"{% endif %} href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
+      <a class="tab{% if active_tab == "sources" %} is-active{% endif %}"{% if active_tab == "sources" %} aria-current="page"{% endif %} href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
       {% block crumb %}{% endblock %}
     </nav>
     <div class="meta">
