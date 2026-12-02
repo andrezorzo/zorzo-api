@@ -40,7 +40,7 @@ expected source missing from the version (before any model call) or any other fa
 - The datasets live in the domain package (`domains/<name>/src/domain_<name>/evals/`); a case's expected
   sources are `doc_key`s of the version evaluated.
 - An eval run never writes `public_traces`, `questions_log`, `answer_cache`, `defense_events`, `log_events`,
-  `budget_daily`, `alert_states` or the conversation checkpoints.
+  `budget_daily`, `alert_states`, `gateway_states` or the conversation checkpoints.
 
 ## Full verification
 

@@ -501,3 +501,25 @@ def test_an_invalid_limits_file_stops_the_run(db: str, tmp_path: Path, values: d
     ]
     assert old_log in ids(db, "log_events")
     assert recent_question in ids(db, "questions_log")
+
+
+# -- F02-T07 AC2: the gateway state is never retention's ---------------------------------------------------
+
+
+def test_retention_leaves_the_gateway_state(db: str) -> None:
+    with psycopg.connect(db) as conn:
+        old_log = seed_log(conn, past(LIMITS["retention_logs"]))
+        # A state taken long ago (a process that never came back): stale on the page, but still the row.
+        conn.execute(
+            "INSERT INTO gateway_states (process_id, seq, taken_at, fresh_until, mode, models_sha256) "
+            f"VALUES (gen_random_uuid(), 1, {past(LIMITS['retention_logs'])}, "
+            f"{past(LIMITS['retention_logs'])}, 'normal', 'sha')"
+        )
+        before = conn.execute("SELECT * FROM gateway_states").fetchall()
+
+    result = run_retention(db)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert old_log not in ids(db, "log_events")
+    with psycopg.connect(db) as conn:
+        assert conn.execute("SELECT * FROM gateway_states").fetchall() == before

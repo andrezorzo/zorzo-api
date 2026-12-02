@@ -106,6 +106,18 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
     },
     "external_snapshots": {"id", "taken_at", "source", "kind", "payload"},
     "alert_states": {"kind", "open_since", "last_sent_at", "closed_at"},
+    # F02-T07: the gateway state the API keeps current for the dashboard.
+    "gateway_states": {
+        "id",
+        "process_id",
+        "seq",
+        "taken_at",
+        "fresh_until",
+        "mode",
+        "reason",
+        "cooldowns",
+        "models_sha256",
+    },
 }
 
 

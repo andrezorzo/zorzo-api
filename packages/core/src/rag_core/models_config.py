@@ -136,7 +136,14 @@ def entry_id(stage: StageName, entry: Entry) -> str:
 
 
 def load_models(path: Path) -> ModelsConfig:
-    return ModelsConfig.model_validate(yaml.safe_load(path.read_text()))
+    return load_models_file(path)[0]
+
+
+def load_models_file(path: Path) -> tuple[ModelsConfig, str]:
+    """The config and the SHA-256 (lowercase hex) of the bytes it was read from, which the API writes with its
+    gateway state so the dashboard can tell whether its own file is the one running (F02-T07)."""
+    raw = path.read_bytes()
+    return ModelsConfig.model_validate(yaml.safe_load(raw)), hashlib.sha256(raw).hexdigest()
 
 
 def config_version(

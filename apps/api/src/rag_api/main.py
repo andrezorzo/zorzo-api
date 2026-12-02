@@ -26,6 +26,7 @@ from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgVectorStore, check_text_search
 from rag_core.adapters.postgres import Database, checkpoint_setup_connection, open_checkpoint_pool
 from rag_core.adapters.rate_limit import PostgresRateLimiter
+from rag_core.adapters.status_store import PostgresStatusStore
 from rag_core.adapters.trace_store import PostgresTraceStore
 from rag_core.adapters.turnstile import TurnstileBotCheck
 from rag_core.agent import memory
@@ -41,13 +42,14 @@ from rag_core.domain import (
     load_prompts,
 )
 from rag_core.limits import Limits, load_limits
-from rag_core.models_config import config_version, load_models
+from rag_core.models_config import config_version, load_models_file
 from rag_core.ports import Alerter
 from rag_core.services.answer_cache import AnswerCacheService
 from rag_core.services.gate import Gate
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S, ModelGateway
 from rag_core.services.guard import CanaryWatch, with_canary
 from rag_core.services.redact import Redactor
+from rag_core.services.status import StatusReporter
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
 
@@ -160,14 +162,16 @@ def _alerter(settings: ApiSettings) -> Alerter:
 
 def _gateway(
     settings: ApiSettings, limits: Limits, db: Database, prompts: Prompts, intents: Mapping[str, Intent]
-) -> tuple[ModelGateway, str]:
-    """The model gateway and the `model_config_version` of what it loaded (LLD "Configuration"); `prompts`
-    are the domain's, without the canary."""
-    models = load_models(settings.models_path)
+) -> tuple[ModelGateway, str, str]:
+    """The model gateway, the `model_config_version` of what it loaded (LLD "Configuration") and the SHA-256
+    of the models file's bytes (the gateway state's `models_sha256`); `prompts` are the domain's, without the
+    canary."""
+    models, models_sha256 = load_models_file(settings.models_path)
     keys = provider_keys(models, settings.provider_keys(), settings.app_env)
     return (
         build_gateway(models, keys, db, _alerter(settings), limits),
         config_version(models, limits, prompts, intents),
+        models_sha256,
     )
 
 
@@ -196,6 +200,13 @@ def create_app(settings: ApiSettings) -> FastAPI:
             shutdown.push_async_callback(pool.close, CHECKPOINT_POOL_CLOSE_S)
             app.state.agent = build_graph(memory.checkpointer(pool))
             await _warm_up(app)
+            # The gateway state for the dashboard, from the gateway the app serves with (the tests replace
+            # it before start). Stopped first at shutdown, before the gateway it reads closes.
+            app.state.status = StatusReporter(
+                app.state.gateway, PostgresStatusStore(db), app.state.models_sha256
+            )
+            app.state.status.start()
+            shutdown.push_async_callback(app.state.status.stop, SHUTDOWN_DRAIN_S)
             yield
 
     app = FastAPI(title="rag-api", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -215,7 +226,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.defenses = PostgresDefenseLog(db)
     # A bad examples.yaml stops the API too.
     app.state.suggestions = Suggestions(load_examples(settings.domain, domain.languages), app.state.embedder)
-    app.state.gateway, app.state.model_config_version = _gateway(
+    app.state.gateway, app.state.model_config_version, app.state.models_sha256 = _gateway(
         settings, limits, db, loaded_prompts, app.state.intents
     )
     # Degraded questions use the local levels only, so they make no model call.

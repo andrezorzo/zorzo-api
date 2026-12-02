@@ -315,3 +315,38 @@ class AlertState(models.Model):
                 name="alert_states_kind_check",
             )
         ]
+
+
+GATEWAY_MODES = ("normal", "degraded")
+GATEWAY_REASONS = ("models_unavailable", "budget_exhausted", "quota_exhausted")
+
+
+class GatewayState(models.Model):
+    """The API's gateway state as it last wrote it (F02-T07; LLD "4. Data"): one row, rewritten in place by
+    the API, read by `/dash/`. Never deleted by retention."""
+
+    id = models.SmallIntegerField(primary_key=True, db_default=1)
+    process_id = models.UUIDField()
+    seq = models.BigIntegerField()
+    taken_at = models.DateTimeField()
+    fresh_until = models.DateTimeField()
+    mode = models.TextField()
+    reason = models.TextField(null=True)
+    cooldowns = models.JSONField(db_default=[])
+    models_sha256 = models.TextField()
+
+    class Meta:
+        db_table = "gateway_states"
+        constraints = [
+            models.CheckConstraint(condition=Q(id=1), name="gateway_states_single_row"),
+            models.CheckConstraint(condition=_in("mode", GATEWAY_MODES), name="gateway_states_mode_check"),
+            models.CheckConstraint(
+                condition=Q(reason__isnull=True) | _in("reason", GATEWAY_REASONS),
+                name="gateway_states_reason_check",
+            ),
+            models.CheckConstraint(
+                condition=Q(mode="normal", reason__isnull=True)
+                | (~Q(mode="normal") & Q(reason__isnull=False)),
+                name="gateway_states_reason_iff_degraded",
+            ),
+        ]
