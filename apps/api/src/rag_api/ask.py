@@ -26,7 +26,7 @@ from rag_core.services.conversation import Conversation
 from rag_core.services.gate import Asker
 from rag_core.services.search_only import run_degraded
 from rag_core.services.stream import end_with_error
-from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
+from rag_core.services.trace import FanOutSink, TraceRecorder, hashed_session, redacted_trace
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
 log = structlog.get_logger()
@@ -217,6 +217,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                     model_config_version=state.model_config_version,
                     retention_s=state.limits.retention_public_traces,
                     cancelled=cancelled,
+                    session_hash=hashed_session(body.session, state.session_key),
                 )
                 write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts))
                 if degraded_turn is not None:  # after the trace: the visitor leaving never cancels it

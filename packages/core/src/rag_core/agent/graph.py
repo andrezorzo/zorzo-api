@@ -203,6 +203,7 @@ def trace_facts(
     model_config_version: str | None,
     retention_s: float,
     cancelled: bool = False,
+    session_hash: str | None = None,
 ) -> TraceFacts:
     """What the request knows that no event carries, filled the same way for the API's stored trace and the
     eval run's in-memory one. `question` as asked (`redacted_trace` redacts it); `lang` is the route's
@@ -219,6 +220,7 @@ def trace_facts(
         model_config_version=model_config_version,
         retention=timedelta(seconds=retention_s),
         cancelled=cancelled,
+        session_hash=session_hash,
     )
 
 

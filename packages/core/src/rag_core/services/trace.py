@@ -4,10 +4,13 @@ One step event goes to every sink: the visitor's stream, the recorder that becom
 LangSmith.
 """
 
+import hashlib
+import hmac
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import structlog
 
@@ -17,6 +20,13 @@ from rag_core.services.redact import Redactor
 from rag_core.units import MS_PER_S
 
 log = structlog.get_logger()
+
+
+def hashed_session(session: UUID, key: bytes) -> str:
+    """HMAC-SHA256(key, session) as lowercase hex, over the canonical UUID form (lowercase, with hyphens): the
+    stored trace's `session_hash`, so `/dash/` counts conversations without the raw id (LLD "4. Data",
+    `public_traces`). Not daily-salted, so a conversation that crosses midnight UTC counts once."""
+    return hmac.new(key, str(session).encode(), hashlib.sha256).hexdigest()
 
 
 class FanOutSink:

@@ -100,6 +100,9 @@ class PublicTrace(models.Model):
     public_ok = models.BooleanField(db_default=False)
     removed_at = models.DateTimeField(null=True)
     payload = models.JSONField(db_default={})
+    # HMAC-SHA256(SALT_SEED, session) as lowercase hex, written by the API; null on rows written before it
+    # (LLD "4. Data", `public_traces`).
+    session_hash = models.TextField(null=True)
 
     class Meta:
         db_table = "public_traces"

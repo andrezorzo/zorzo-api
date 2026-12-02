@@ -491,6 +491,9 @@ class TraceFacts:
     retention: timedelta  # how long the trace lives (`RETENTION_PUBLIC_TRACES`)
     # Cancelled: the visitor left or the server stopped. LangSmith shows it apart from an error.
     cancelled: bool = False
+    # HMAC-SHA256(SALT_SEED, session), so `/dash/` counts conversations; None when nothing stores it (the eval
+    # run). Stored only, never sent to LangSmith (LLD "4. Data", `public_traces`).
+    session_hash: str | None = None
 
 
 @dataclass(frozen=True)

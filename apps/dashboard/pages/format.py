@@ -1,19 +1,42 @@
 """How figures read on the pages, with the decimal mark of the active language (F02-T01, "Costs")."""
 
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.utils.formats import number_format
 
 SCORE_DECIMALS = 3
 SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
+ONE_DECIMAL = Decimal("0.1")
+TWO_DECIMALS = Decimal("0.01")
+MS_PER_S = 1000
+PERCENT = 100
+THOUSAND = 1_000
+MILLION = 1_000_000
+GROUPED_TOKENS_BELOW = 10_000  # fewer tokens show grouped (`9,876`), more in thousands (`15.3 k`)
+
+
+@dataclass(frozen=True)
+class Measure:
+    """A figure and its unit, so a page can set the unit smaller (`2.1` `s`); as text, both together."""
+
+    number: str
+    unit: str = ""
+    spaced: bool = True  # "2.1 s", but "94%"
+
+    def __str__(self) -> str:
+        if not self.unit:
+            return self.number
+        return f"{self.number} {self.unit}" if self.spaced else f"{self.number}{self.unit}"
 
 
 def _number(value: int | float | Decimal, decimals: int | None = None) -> str:
     return number_format(value, decimals, use_l10n=True, force_grouping=True)
 
 
-def count(value: int) -> str:
-    return _number(value)
+def count(value: float) -> str:
+    """Grouped (`1,240`); an axis tick between whole numbers keeps its decimals (`0.25`)."""
+    return _number(int(value) if value == int(value) else value)
 
 
 def milliseconds(value: int) -> str:
@@ -31,3 +54,30 @@ def score(value: float) -> str:
     """Rounded half up first: Django's number format cuts the extra decimals instead of rounding them."""
     rounded = Decimal(repr(value)).quantize(SCORE_STEP, ROUND_HALF_UP)
     return _number(rounded, SCORE_DECIMALS)
+
+
+def _half_up(value: Decimal, step: Decimal) -> Decimal:
+    return value.quantize(step, ROUND_HALF_UP)
+
+
+def seconds(ms: int) -> Measure:
+    """A time in seconds with one decimal, half up (`2.1 s`)."""
+    return Measure(_number(_half_up(Decimal(ms) / MS_PER_S, ONE_DECIMAL), 1), "s")
+
+
+def percent(ratio: float) -> Measure:
+    """A ratio in percent with one decimal, half up, a trailing `.0` dropped (`94%`, `6.2%`)."""
+    value = _half_up(Decimal(repr(ratio)) * PERCENT, ONE_DECIMAL)
+    decimals = 0 if value == value.to_integral_value() else 1
+    return Measure(_number(value, decimals), "%", spaced=False)
+
+
+def tokens(total: int) -> Measure:
+    """Grouped below 10,000 (`9,876`), then in thousands with one decimal (`15.3 k`), then in millions with
+    two (`4.10 M`)."""
+    if total < GROUPED_TOKENS_BELOW:
+        return Measure(_number(total))
+    thousands = _half_up(Decimal(total) / THOUSAND, ONE_DECIMAL)
+    if thousands < THOUSAND:
+        return Measure(_number(thousands, 1), "k")
+    return Measure(_number(_half_up(Decimal(total) / MILLION, TWO_DECIMALS), 2), "M")

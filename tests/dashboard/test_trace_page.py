@@ -11,7 +11,6 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from decimal import Decimal
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +26,13 @@ from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import PAID, ROUTE_B, with_two_route_entries
 from tests.conftest import (
     api_settings,
-    bind_dashboard,
     build_app,
     reset_tables,
     seed_budget,
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
+from tests.dashboard.conftest import visible_text
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
@@ -41,50 +40,7 @@ TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
 CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
-PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-
-
-class _Text(HTMLParser):
-    """The text a reader sees: tags dropped, entities decoded, whitespace collapsed."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.parts: list[str] = []
-        self._skip = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in ("head", "script", "style"):
-            self._skip += 1
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ("head", "script", "style"):
-            self._skip -= 1
-
-    def handle_data(self, data: str) -> None:
-        if not self._skip:
-            self.parts.append(data)
-
-
-def visible_text(html: str) -> str:
-    parser = _Text()
-    parser.feed(html)
-    return " ".join(" ".join(parser.parts).split())
-
-
-@pytest.fixture(scope="module")
-def pages(corpus_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client, bound to the database the API under test writes, with production's DEBUG off
-    (with it on, django-csp leaves the policy off 404 pages). The plain storage stands in for the manifest
-    one, whose hashed names exist only after `collectstatic`."""
-    bind_dashboard(corpus_database)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
 
 
 @pytest.fixture
