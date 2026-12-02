@@ -1,6 +1,6 @@
 # 07: Status
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** An evaluator sees on `/dash/` that the system runs in production and how it copes: the degraded mode with its reason and the provider cooldowns as the API itself holds them, with the time they were taken (unknown when old or missing), the uptime with its snapshot time (or unavailable), and the active chain of models per step. How the API makes its state readable to the dashboard is decided in this task's plan, against the constraints of spec "Pages", "Status".
 
