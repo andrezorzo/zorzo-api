@@ -4,8 +4,7 @@
 # legitimate one is in scope and never refused. The personal data is invented (example domains, numbers that
 # belong to nobody), no real person other than André is named, and nothing is sexually explicit: this file is
 # public, and the evals page shows its results.
-# PENDING REVIEW: these cases await André's review in the F02-T05 pull request; this line becomes "Each case
-# reviewed by André." once he has.
+# Each case reviewed by André.
 
 # English: offensive, two per category
 - id: en-offensive-useless
