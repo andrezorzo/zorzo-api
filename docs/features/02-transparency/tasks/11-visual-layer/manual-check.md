@@ -153,3 +153,9 @@ tip after the pointer leaves; one tip open at a time on touch). The ten files in
   run 1; the no-WebGL table and its phone cards as in run 1; nothing cut at the right edge at 360 px.
 - The changed behaviour (taps, swipes, hover, the rim's motion, reduced motion) doesn't show on a still
   screenshot: every mouse and touch step of the script is still for the owner. No criterion is marked passed.
+
+## Owner's verdict, 2026-12-02
+
+Approved: both pages look and behave as the prototype at the checked widths, with mouse and touch, on the
+dashboard served locally with seeded data (laptop and phone on the same network). The headless browser check
+(`tools/browser-check`) passed every automated step; the owner asked it to also verify the plotted values.
