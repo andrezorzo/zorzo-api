@@ -70,13 +70,15 @@ class StatusReporter:
             models_sha256=self.models_sha256,
         )
 
-    async def report(self) -> None:
-        """Take the state and write it; a failure is logged and skipped: the row going stale is the page's
-        signal."""
+    async def report(self) -> bool:
+        """Take the state and write it; False when it failed, logged and skipped: the row going stale is the
+        page's signal."""
         try:
             await self.store.write(await self.take())
         except StoreUnavailableError as exc:
             log.warning("gateway_state_not_written", error=str(exc))
+            return False
+        return True
 
     def start(self) -> None:
         self._task = self._loop.spawn(self._run())
@@ -92,13 +94,18 @@ class StatusReporter:
     async def _run(self) -> None:
         while not self._stopping:
             self._writing = True
+            written = False
             try:
-                await self.report()
+                written = await self.report()
             except Exception as exc:  # a bug in one take must not end the loop; only a cancel does
                 # By type only: an error's text may quote a provider's reply or a query.
                 log.error("gateway_state_failed", error=type(exc).__name__)
             finally:
                 self._writing = False
+            if not written:
+                # A take that failed before its look left the change set: the next try waits a whole refresh
+                # instead of spinning on it (the timed refresh then reports the change).
+                self.gateway.cooldowns_changed.clear()
             if self._stopping:
                 return
             try:

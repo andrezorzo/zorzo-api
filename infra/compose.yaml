@@ -43,6 +43,8 @@ services:
       # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
       UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
       UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
+      # The active chain (F02-T07): the same models file as the api service, or the chain shows unknown.
+      MODELS_FILE: ${MODELS_FILE:-config/models.local.yaml}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -95,8 +97,9 @@ services:
       CANARY: ${CANARY:?set CANARY in infra/.env}
       # The injection classifier (guard layer L2): the image holds the model; `fake` is for tests, local only.
       GUARD_CLASSIFIER: prompt_guard
-      # The local models config (Ollama, no key); APP_ENV=local picks it too, this makes it explicit.
-      MODELS_FILE: config/models.local.yaml
+      # The local models config (Ollama, no key) unless infra/.env sets MODELS_FILE; the dashboard service
+      # reads the same variable for the active chain (F02-T07).
+      MODELS_FILE: ${MODELS_FILE:-config/models.local.yaml}
       # Only needed when MODELS_FILE points at a config with OpenRouter or Google entries (config/models.yaml).
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}

@@ -6,6 +6,7 @@ The refresh is shortened through the reporter's constructor, never by sleeping t
 """
 
 import asyncio
+import itertools
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, replace
@@ -17,7 +18,7 @@ import pytest
 from psycopg.rows import dict_row
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.status_store import PostgresStatusStore
-from rag_core.ports import Cooldown, GatewayStateRow
+from rag_core.ports import Cooldown, GatewayStateRow, StoreUnavailableError
 from rag_core.services.gateway import ModelGateway, RequestSpend
 from rag_core.services.status import STATUS_REFRESH_S, STATUS_STALE_AFTER_S, StatusReporter
 
@@ -278,3 +279,30 @@ async def test_an_unexpected_error_doesnt_end_the_loop(rig: Rig) -> None:
         assert store.failed and row["process_id"] == reporter.process_id
     finally:
         await reporter.stop(WAIT_S)
+
+
+FAILED_TAKE_WATCH_S = 0.5  # how long a failed take is watched, against the quick refresh
+
+
+@pytest.mark.parametrize(
+    "error", [StoreUnavailableError("OperationalError"), ValueError("unexpected")], ids=["store", "bug"]
+)
+async def test_a_failed_take_waits_a_refresh_before_the_next(rig: Rig, error: Exception) -> None:
+    gateway = rig.gateway()
+    tries: list[float] = []
+
+    async def failing_mode() -> None:
+        tries.append(asyncio.get_running_loop().time())
+        await asyncio.sleep(0)  # a real failure awaits the database first: the loop gets to run the test
+        raise error
+
+    gateway.mode = failing_mode  # type: ignore[method-assign]
+    gateway.cooldowns_changed.set()  # a change the failed take can't report
+    reporter = rig.reporter(gateway, refresh_s=QUICK_REFRESH_S)
+    reporter.start()
+    try:
+        await asyncio.sleep(FAILED_TAKE_WATCH_S)
+    finally:
+        await reporter.stop(WAIT_S)
+    assert 1 <= len(tries) <= FAILED_TAKE_WATCH_S / QUICK_REFRESH_S + 1  # one per refresh, never a tight loop
+    assert all(b - a >= QUICK_REFRESH_S * 0.9 for a, b in itertools.pairwise(tries))
