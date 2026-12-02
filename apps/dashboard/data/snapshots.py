@@ -1,0 +1,173 @@
+"""The snapshot pull (LLD "7. Background processes"): each source's figures into `external_snapshots`.
+
+Each source is a function that returns the rows to add, `None` when its key is missing, or raises. The sources
+run on their own: a failure of one never stops another. F03 adds the LangSmith source to `SOURCES`.
+"""
+
+import re
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from django.conf import settings
+from django.db import transaction
+
+from data.models import ExternalSnapshot, LogEvent
+
+SNAPSHOT_TIMEOUT = 5.0  # seconds, each phase of the HTTP call (LLD "9. Values and configuration")
+UPTIME_WINDOW = timedelta(days=30)  # the window of the uptime figure (LLD "9. Values and configuration")
+UPTIMEROBOT = "uptimerobot"
+UPTIME_KIND = "uptime"
+UPTIME_MIN, UPTIME_MAX = 0, 100  # percent
+HTTP_OK = 200
+ERROR_CODE = re.compile(r"\d{3}-\d{3}")  # UptimeRobot's error codes; anything else is not logged
+MONITOR_ID = re.compile(r"[0-9]+")  # UptimeRobot's monitor ids are numbers; nothing else reaches the URL
+
+
+# The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
+class InvalidResponse(Exception):  # noqa: N818
+    """An answer that isn't a good uptime figure; nothing is written, so the last snapshot stays."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        super().__init__(f"invalid answer (HTTP {response.status_code})")
+        self.response = response
+
+
+class ConfigError(Exception):
+    """A key without a valid monitor id: the pull is wanted, so a half configuration fails instead of
+    skipping."""
+
+
+@dataclass(frozen=True)
+class Row:
+    source: str
+    kind: str
+    payload: dict[str, object]
+
+
+Puller = Callable[[httpx.Client], list[Row] | None]
+
+
+def _iso(moment: datetime) -> str:
+    """A UTC time as ISO 8601 to the second, in the `Z` form (`isoformat` pads the year to four digits)."""
+    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
+    """The site monitor's uptime over the last `UPTIME_WINDOW`; `None` without a key."""
+    key = settings.UPTIMEROBOT_API_KEY
+    if key is None:
+        return None
+    monitor_id = settings.UPTIMEROBOT_MONITOR_ID
+    if monitor_id is None or not MONITOR_ID.fullmatch(monitor_id):
+        raise ConfigError("UPTIMEROBOT_MONITOR_ID must be a monitor's number when UPTIMEROBOT_API_KEY is set")
+    to = datetime.now(UTC).replace(microsecond=0)
+    response = client.get(
+        f"{settings.UPTIMEROBOT_ENDPOINT}/monitors/{monitor_id}/stats/uptime",
+        params={"from": _iso(to - UPTIME_WINDOW), "to": _iso(to)},
+        headers={"Authorization": f"Bearer {key}"},
+    )
+    response.raise_for_status()
+    body = _json(response)
+    stats = body if isinstance(body, dict) else {}
+    uptime, start, end = stats.get("uptime"), stats.get("from"), stats.get("to")
+    window = _window(start, end)
+    if response.status_code != HTTP_OK or not _is_uptime(uptime) or window is None:
+        raise InvalidResponse(response)
+    return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": window[0], "to": window[1]})]
+
+
+def _is_uptime(value: object) -> bool:
+    """A number from 0 to 100; the range check also rejects NaN and infinity. `bool` is an `int`, but a
+    true/false figure is not an uptime."""
+    return (
+        isinstance(value, int | float) and not isinstance(value, bool) and UPTIME_MIN <= value <= UPTIME_MAX
+    )
+
+
+def _window(start: object, end: object) -> tuple[str, str] | None:
+    """The window as UTC `Z` times to the second, or `None` unless both are ISO 8601 (the `Z` form too), both
+    fit in UTC and `from` comes before `to` once cut to the second, so the stored strings keep that order. A
+    time without an offset is UTC."""
+    if not isinstance(start, str) or not isinstance(end, str):
+        return None
+    try:
+        start_at, end_at = (_utc(datetime.fromisoformat(value)) for value in (start, end))
+    except (ValueError, OverflowError):  # not ISO 8601, or past the calendar's edge once in UTC
+        return None
+    return (_iso(start_at), _iso(end_at)) if start_at < end_at else None
+
+
+def _utc(moment: datetime) -> datetime:
+    """In UTC, cut to the second."""
+    aware = moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return aware.replace(microsecond=0)
+
+
+def _json(response: httpx.Response) -> object:
+    try:
+        return response.json()
+    except ValueError:  # not JSON, or not UTF-8
+        return None
+
+
+SOURCES: tuple[tuple[str, Puller], ...] = ((UPTIMEROBOT, pull_uptimerobot),)
+
+
+@dataclass(frozen=True)
+class PullResult:
+    source: str
+    added: int
+    skipped: bool
+    error: Exception | None = None
+
+
+def run() -> list[PullResult]:
+    """Run every source with one HTTP client; each writes its own rows."""
+    # No redirects (httpx's default) and no retries: the next run is the retry.
+    with httpx.Client(timeout=httpx.Timeout(SNAPSHOT_TIMEOUT), follow_redirects=False) as client:
+        return [_pull_one(name, pull, client) for name, pull in SOURCES]
+
+
+def _pull_one(name: str, pull: Puller, client: httpx.Client) -> PullResult:
+    try:
+        rows = pull(client)
+        if rows is None:
+            return PullResult(name, 0, skipped=True)
+        with transaction.atomic():  # a failure mid-source leaves none of its rows
+            for row in rows:
+                ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
+    except Exception as exc:  # any failure of one source; the others still run
+        return PullResult(name, 0, skipped=False, error=exc)
+    return PullResult(name, len(rows), skipped=False)
+
+
+def record_failures(results: Iterable[PullResult]) -> None:
+    """One `snapshot_failed` row per failed source: the error's class, the HTTP status and UptimeRobot's
+    code, never a message, a body or a URL, which could quote the request (LLD "7. Background processes")."""
+    for result in results:
+        if result.error is None:
+            continue
+        error = result.error
+        status, code = None, None
+        if isinstance(error, httpx.HTTPStatusError | InvalidResponse):
+            status, code = error.response.status_code, _error_code(error.response)
+        LogEvent.objects.create(
+            level="warning",
+            source="app",
+            component="snapshot",
+            event="snapshot_failed",
+            fields={
+                "source": result.source,
+                "error": type(error).__name__,
+                "status": status,
+                "code": code,
+            },
+        )
+
+
+def _error_code(response: httpx.Response) -> str | None:
+    body = _json(response)
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and ERROR_CODE.fullmatch(code) else None

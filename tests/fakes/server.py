@@ -30,7 +30,8 @@ class _App:
             body += message.get("body", b"")
             if not message.get("more_body"):
                 break
-        url = f"http://fake{scope['path']}"
+        query = scope.get("query_string", b"").decode()
+        url = f"http://fake{scope['path']}" + (f"?{query}" if query else "")
         headers = [(k.decode(), v.decode()) for k, v in scope["headers"]]
         response = await self.handler(httpx.Request(scope["method"], url, headers=headers, content=body))
         await send(
@@ -85,3 +86,18 @@ class FakeServer:
     def __exit__(self, *exc: object) -> None:
         self._server.should_exit = self._server.force_exit = True
         self._thread.join(STARTUP_TIMEOUT_S)
+
+
+_RUNNING: list[FakeServer] = []  # one registry of running fakes, stopped after each test
+
+
+def start(server: FakeServer) -> str:
+    """Start `server` until the test ends (`stop_all`, which the tests' autouse fixture calls); its URL."""
+    url = server.__enter__()
+    _RUNNING.append(server)
+    return url
+
+
+def stop_all() -> None:
+    while _RUNNING:
+        _RUNNING.pop().__exit__(None, None, None)

@@ -28,7 +28,7 @@ from typing import Any
 
 import httpx
 
-from tests.fakes.server import FakeServer
+from tests.fakes.server import FakeServer, start
 
 DEFAULT_TEXT = "Hello from the fake model"
 GEN_ID = "gen-1"
@@ -184,17 +184,8 @@ class FakeOpenRouter:
         `stop_all`, which the tests' autouse fixture calls."""
         if self._server is None:
             self._server = FakeServer(self.handle)
-            self._base = self._server.__enter__()
-            _RUNNING.append(self._server)
+            self._base = start(self._server)
         return f"{self._base}/api/v1"
-
-
-_RUNNING: list[FakeServer] = []
-
-
-def stop_all() -> None:
-    while _RUNNING:
-        _RUNNING.pop().__exit__(None, None, None)
 
 
 def _data(payload: dict[str, Any]) -> bytes:

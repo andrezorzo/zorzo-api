@@ -1,0 +1,13 @@
+# Starts zorzo-snapshots.service every SNAPSHOT_INTERVAL (LLD "9. Values and configuration"), on the quarter
+# hour; after the VPS was off, a fresh point is pulled at boot. Install with the service (see
+# zorzo-snapshots.service).
+[Unit]
+Description=zorzo snapshot pull every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00 UTC
+Persistent=true
+Unit=zorzo-snapshots.service
+
+[Install]
+WantedBy=timers.target

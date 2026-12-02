@@ -32,7 +32,8 @@ from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter, stop_all
+from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
 ROOT = Path(__file__).resolve().parents[1]

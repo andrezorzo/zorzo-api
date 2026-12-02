@@ -1,0 +1,21 @@
+# The snapshot pull (LLD "7. Background processes"), started by zorzo-snapshots.timer. Install on the VPS:
+#   sudo cp infra/systemd/zorzo-snapshots.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zorzo-snapshots.timer
+# Run once by hand: sudo systemctl start zorzo-snapshots.service; logs: journalctl -u zorzo-snapshots
+[Unit]
+Description=zorzo snapshot pull: external figures into external_snapshots
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS.
+WorkingDirectory=/opt/zorzo-api
+# COMPOSE_FILE has no default: a drop-in (systemctl edit zorzo-snapshots.service) sets it to the production
+# compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here instead of pulling into
+# the local compose file's database. `$$` is a literal `$` for sh.
+ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# `--no-deps`: a pull never starts the services the dashboard depends on (Postgres is always up on the VPS).
+ExecStart=/usr/bin/docker compose run --rm --no-deps -T dashboard python apps/dashboard/manage.py pull_snapshots
+# Well inside SNAPSHOT_INTERVAL; a run still going when the timer fires again is not started twice.
+TimeoutStartSec=5min
