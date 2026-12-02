@@ -22,7 +22,11 @@ and 1536 px, following the trace link from the site so the request goes through 
 6. At 360 px, no page scrolls sideways.
 7. With JavaScript off, every figure and text is still there.
 
-## Run of 2026-12-01 (implementer, before the review)
+## Run of 2026-12-02 (implementer, after the review rounds)
+
+The screenshots below were taken again after the simplify and code-review rounds (tokens for the bar
+colours, one style for the claims that aren't supported, the narrow-screen grid by classes, one template for
+the expired and removed pages), the same way as the first run: no compose and no shared stack.
 
 Run without compose, to leave the shared local stack alone: the dashboard image built from
 `infra/Dockerfile` (target `dashboard`, `collectstatic` at build) ran gunicorn as the image's command does,
@@ -39,6 +43,9 @@ whose `done` named the answered trace.
   `Cache-Control: max-age=315360000, public, immutable` and gzip.
 - 360 px, every outcome in both languages: `scrollWidth` equal to the viewport and no element past its right
   edge.
+- Compared with `prototype/screens/trace-*.jpg` at 1536, 820 and 390 px: the same panels and order (header,
+  claims, timeline, sources; header then timeline on the phone), tokens, type and card layout; the only
+  differences are the ones listed below.
 
 Screenshots (`screens/`): the answered trace in both languages at each width
 (`trace-answered-<lang>-<desktop|tablet|phone>.png`), every other outcome and the expired page at 390 px
@@ -51,6 +58,10 @@ Screenshots (`screens/`): the answered trace in both languages at each width
 - Sources show the one score the stored trace holds; the prototype has similarity and rerank columns and a
   passage excerpt, which the stored trace doesn't carry (an open decision, raised with the owner).
 - No light, tooltips or claim ↔ source highlight: those are F02-T11's.
+- The header's sixth fact is the models config version (its first 12 characters) instead of the prototype's
+  "Conversa" (the question's place in its conversation), which the trace doesn't store.
+- The timeline's scale shows only 0 and the total time, not the prototype's ticks every half second.
+- The expired and removed pages have no prototype screen; they reuse the panel and top bar.
 
 ## Reviewer verdict
 
