@@ -1,6 +1,6 @@
 # 08: Budget
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** An evaluator sees cost is under control: today's paid spending against `DAILY_BUDGET_USD` on a gauge with the paid cutoff marked, the daily spending of the recent days against the cap, and the average cost per answer over the headline window. The page tests also prove that a trace's cost matches what its request recorded in `budget_daily`.
 
