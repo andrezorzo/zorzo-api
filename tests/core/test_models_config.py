@@ -7,7 +7,7 @@ import yaml
 from pydantic import ValidationError
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import load_limits
-from rag_core.models_config import config_version, load_models
+from rag_core.models_config import Provider, config_version, load_models
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
@@ -84,8 +84,7 @@ def test_the_production_file_has_no_nvidia_provider() -> None:
     for name, provider in raw["providers"].items():
         base_url = str(provider["base_url"])
         assert "${" not in base_url, f"{name}: the production base URLs are written out"
-        assert "nvidia" not in base_url.lower(), name  # any host or path naming NVIDIA, trailing dot included
-        assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name
+        assert not Provider(**provider).is_nvidia, name  # any host or path naming NVIDIA, or its key
 
 
 @pytest.mark.parametrize(

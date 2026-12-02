@@ -12,7 +12,7 @@
 # 422. Groq needs reasoning turned off per entry (code, a later task); NVIDIA's hosted trial is for testing
 # only, never production (ADR 0017).
 providers:
-  groq:  # no chain yet: the eval judge's provider (config/evals.yaml)
+  groq:  # eval judge only (config/evals.yaml); adding it changed model_config_version once
     base_url: https://api.groq.com/openai/v1
     key_env: GROQ_API_KEY
   google:

@@ -1,18 +1,20 @@
 """The eval command loads only the models its layers use (a retrieval-only run runs no guard and detects no
-language); its `--pause` takes a number of seconds, at least 0 (F02-T13)."""
+language); its `--pause` takes a number of seconds, at least 0, and it checks the eval judge's provider
+before any setup (F02-T13)."""
 
 import argparse
+import re
 import sys
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from rag_core.adapters.factory import NVIDIA_KEY_ENV, provider_keys
-from rag_core.evals.config import EvalConfig, load_eval_config
+from rag_core.adapters.factory import ConfigError, provider_keys
+from rag_core.evals.config import load_eval_config
 from rag_core.evals.runner import LAYERS, Layer, RunReport
-from rag_core.models_config import ModelsConfig, Provider, load_models
+from rag_core.models_config import NVIDIA_KEY_ENV, ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
-from rag_evals.__main__ import _seconds, _warm_models
+from rag_evals.__main__ import _check_judge_provider, _seconds, _warm_models
 
 from tests.conftest import ROOT
 
@@ -21,7 +23,9 @@ PAUSE_S = 2.5
 NVIDIA = "nvidia"  # a mirror file's provider for the eval judge
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
 NVIDIA_REFUSAL = "NVIDIA's hosted endpoints can't serve production (ADR 0017)"
-KEY_ENVS = ("OPENROUTER_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "GOOGLE_AI_API_KEY")  # `provider_keys()`
+KEYLESS = Provider(base_url="http://localhost:11434/v1")  # a provider with no key (Ollama)
+MODELS = load_models(ROOT / "config/models.yaml")
+JUDGE = load_eval_config(ROOT / "config/evals.yaml").judge.provider  # the eval judge's provider
 
 
 class Model:
@@ -112,7 +116,7 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
     """F02-T13: `--pause` reaches `run_eval` as `pause_s`; every database and model seam is stubbed."""
     config: Any = SimpleNamespace(
         domain=SimpleNamespace(languages={"en": "english"}), judge_models=None, limits=None,
-        models=SimpleNamespace(providers={"p": SimpleNamespace(key_env=None)}),  # a keyless judge provider
+        models=SimpleNamespace(providers={"p": KEYLESS}),
         evals=SimpleNamespace(run_budget_usd=0, judge=SimpleNamespace(
             name="p/m", provider="p", json_object_entries=lambda: ())),
         eval_set=None, model_config_version="c",
@@ -123,76 +127,59 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
     assert passed["pause_s"] == PAUSE_S
 
 
-def _keys(models: ModelsConfig, missing: str | None = None) -> dict[str, str | None]:
-    """A key for every provider of the models file, but `missing`'s variable."""
-    keys: dict[str, str | None] = dict.fromkeys(KEY_ENVS)
-    for provider in models.providers.values():
-        if provider.key_env is not None:
-            keys[provider.key_env] = "test-key"
-    if missing is not None:
-        keys[missing] = None
-    return keys
-
-
-def _stub_run(
-    monkeypatch: pytest.MonkeyPatch, models: ModelsConfig, evals: EvalConfig, keys: dict[str, str | None],
-    app_env: str,
-) -> tuple[list[object], dict[str, Any]]:  # fmt: skip
-    """The command with the real `provider_keys` over `models` and `evals`; returns the gateways built and
-    what `run_eval` got."""
-    config: Any = SimpleNamespace(
-        domain=SimpleNamespace(languages={"en": "english"}), models=models,
-        judge_models=evals.judge.models(models), limits=None, evals=evals, eval_set=None,
-        model_config_version="c",
-    )  # fmt: skip
-    settings: Any = SimpleNamespace(
-        app_env=app_env, log_level="INFO", database_url="", provider_keys=lambda: dict(keys)
-    )
-    gateways: list[object] = []
-
-    def build_run_gateway(*args: object) -> _Closing:
-        gateways.append(args)
-        return _Closing()
-
-    passed = _stub_command(
-        monkeypatch, config, settings, provider_keys=provider_keys, build_run_gateway=build_run_gateway
-    )
-    return gateways, passed
+def _with(name: str, provider: Provider) -> ModelsConfig:
+    """The API's models file with one more provider."""
+    return MODELS.model_copy(update={"providers": {**MODELS.providers, name: provider}})
 
 
 @pytest.mark.parametrize("app_env", ["production", "local"])
-def test_the_command_refuses_to_run_without_the_eval_judges_key(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], app_env: str
+def test_the_eval_judges_key_is_required_in_any_environment(app_env: str) -> None:
+    """F02-T13: the judge's provider is in no chain of the API's models file, so the file's own check doesn't
+    require its key; the command does, in any environment: a run whose every judge call fails would only
+    spend."""
+    key_env = MODELS.providers[JUDGE].key_env
+    assert key_env is not None
+    keys: dict[str, str | None] = {name: "test-key" for name in MODELS.providers} | {JUDGE: None}
+    with pytest.raises(ConfigError, match=f"{key_env} is required for the eval judge"):
+        _check_judge_provider(MODELS, JUDGE, keys, app_env)
+
+
+@pytest.mark.parametrize(("app_env", "refused"), [("production", True), ("local", False)])
+def test_an_nvidia_eval_judge_is_refused_in_production_only(app_env: str, refused: bool) -> None:
+    """F02-T13: NVIDIA's hosted endpoints can't serve production (ADR 0017, owner's decision 2026-12-02)."""
+    models = _with(NVIDIA, Provider(base_url=NVIDIA_URL, key_env=NVIDIA_KEY_ENV))
+    keys: dict[str, str | None] = {NVIDIA: "test-key"}
+    if refused:
+        with pytest.raises(ConfigError, match=re.escape(NVIDIA_REFUSAL)):
+            _check_judge_provider(models, NVIDIA, keys, app_env)
+    else:
+        _check_judge_provider(models, NVIDIA, keys, app_env)
+
+
+def test_a_keyless_eval_judge_provider_is_accepted() -> None:
+    _check_judge_provider(_with("ollama", KEYLESS), "ollama", {"ollama": None}, "production")
+
+
+def test_the_command_refuses_a_judge_without_its_key_before_any_setup(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """F02-T13: the eval judge's provider is in no chain of the API's models file, yet the command refuses to
-    start without its key in any environment, before any model call: a run whose every judge call fails
-    would only spend."""
-    models = load_models(ROOT / "config/models.yaml")
+    """F02-T13: the refusal exits 1 before the database, the embedder or any gateway."""
     evals = load_eval_config(ROOT / "config/evals.yaml")
-    judge_key = models.providers[evals.judge.provider].key_env
-    assert judge_key is not None
-    keys = _keys(models, missing=judge_key)
-    provider_keys(models, keys, "production")  # the models file's own check doesn't refuse it
-    gateways, passed = _stub_run(monkeypatch, models, evals, keys, app_env)
+    key_env = MODELS.providers[JUDGE].key_env
+    keys: dict[str, str | None] = {
+        p.key_env: "test-key" for p in MODELS.providers.values() if p.key_env is not None
+    }
+    config: Any = SimpleNamespace(models=MODELS, evals=evals)
+    settings: Any = SimpleNamespace(
+        app_env="local", log_level="INFO", database_url="", provider_keys=lambda: keys | {key_env: None}
+    )
+    touched: list[str] = []
+
+    def database(url: str) -> _Closing:
+        touched.append("database")
+        return _Closing()
+
+    passed = _stub_command(monkeypatch, config, settings, provider_keys=provider_keys, Database=database)
     assert _exit_code(monkeypatch) == 1
-    assert f"{judge_key} is required for the eval judge" in capsys.readouterr().err
-    assert gateways == [] and passed == {}
-
-
-@pytest.mark.parametrize(("app_env", "code"), [("production", 1), ("local", 0)])
-def test_an_nvidia_eval_judge_is_refused_in_production_and_runs_in_local(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], app_env: str, code: int
-) -> None:
-    """F02-T13: NVIDIA's hosted endpoints can't serve production (ADR 0017, owner's decision 2026-12-02): an
-    eval judge on them is refused with APP_ENV=production, before any model call, and runs with local."""
-    base = load_models(ROOT / "config/models.yaml")
-    nvidia = Provider(base_url=NVIDIA_URL, key_env=NVIDIA_KEY_ENV)
-    models = base.model_copy(update={"providers": {**base.providers, NVIDIA: nvidia}})
-    loaded = load_eval_config(ROOT / "config/evals.yaml")
-    judge = loaded.judge.model_copy(update={"provider": NVIDIA, "model": "test/judge"})
-    evals = loaded.model_copy(update={"judge": judge})
-    gateways, passed = _stub_run(monkeypatch, models, evals, _keys(models), app_env)
-    assert _exit_code(monkeypatch) == code
-    refused = code != 0
-    assert (NVIDIA_REFUSAL in capsys.readouterr().err) is refused
-    assert (gateways == [] and passed == {}) is refused
+    assert f"{key_env} is required for the eval judge" in capsys.readouterr().err
+    assert touched == [] and passed == {}

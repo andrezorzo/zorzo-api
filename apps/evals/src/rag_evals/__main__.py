@@ -30,8 +30,8 @@ from rag_core.adapters.factory import (
     build_embedder,
     build_rerankers,
     build_run_gateway,
-    is_nvidia,
     provider_keys,
+    refuse_nvidia_in_production,
     rerank_chain,
 )
 from rag_core.adapters.language import FastTextLanguageDetector
@@ -126,7 +126,9 @@ async def _version_problem(db: Database, config: _Config, version: int, embed_ta
     return None
 
 
-async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Config) -> int:
+async def _main(
+    args: argparse.Namespace, settings: EvalSettings, config: _Config, keys: Mapping[str, str | None]
+) -> int:
     db = Database(settings.database_url)
     gateways: list[ModelGateway] = []
     try:
@@ -136,8 +138,6 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         if problem is not None:
             log.error("eval_refused", reason=problem)
             return 1
-        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
-        _check_judge_provider(config, keys, settings.app_env)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
         judge_gateway = build_run_gateway(
@@ -181,14 +181,14 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         await db.close()
 
 
-def _check_judge_provider(config: _Config, keys: Mapping[str, str | None], app_env: str) -> None:
-    """The eval judge's provider, before any model call: its key is required in any environment (it may be in
-    no chain of the models file, and a run whose every judge call fails would spend for nothing), and in
-    production it can't be NVIDIA's (ADR 0017: the hosted trial is for local tests and evals only)."""
-    name = config.evals.judge.provider
-    provider = config.models.providers[name]
-    if app_env == "production" and is_nvidia(provider):
-        raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
+def _check_judge_provider(
+    models: ModelsConfig, name: str, keys: Mapping[str, str | None], app_env: str
+) -> None:
+    """The eval judge's provider `name`, before any model call: in production it can't be NVIDIA's (ADR 0017),
+    and its key is required in any environment (it may be in no chain of the models file, and a run whose
+    every judge call fails would spend for nothing)."""
+    provider = models.providers[name]
+    refuse_nvidia_in_production(name, provider, app_env)
     if provider.key_env is not None and keys[name] is None:
         raise ConfigError(f"{provider.key_env} is required for the eval judge (provider {name})")
 
@@ -331,7 +331,10 @@ def main() -> None:
         print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
         sys.exit(1)
     try:
-        sys.exit(asyncio.run(_main(args, settings, config)))
+        # The keys and the eval judge's provider are checked before the database, the embedder or a model.
+        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
+        _check_judge_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
+        sys.exit(asyncio.run(_main(args, settings, config, keys)))
     except ConfigError as exc:  # e.g. EMBEDDER=fake outside APP_ENV=local, a missing provider key
         print(f"rag-evals: refusing to run: {exc}", file=sys.stderr)
         sys.exit(1)
