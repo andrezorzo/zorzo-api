@@ -1111,8 +1111,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
-- **Eval judge:** one pinned free model (owner's decision, 2026-11-28: free, accepting a family the answer
-  chain also uses; the account's credit only unlocks the free requests and is never spent), set in the eval
+- **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
+  2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429), set in the eval
   config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. A judge
   that fails, or a reply that doesn't validate, leaves the case unscored and fails the run. A change of
@@ -1312,7 +1312,7 @@ endpoints and per-environment switches.
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
-| `EVAL_RUN_BUDGET_USD` | US$0 | Paid spend of one eval run (section 6.12): a run never spends (owner's decision, 2026-11-28); a case that needs the paid entry is refused it and the run stops without passing | `config/evals.yaml` |
+| `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
