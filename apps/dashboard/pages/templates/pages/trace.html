@@ -83,7 +83,23 @@
 
   <section class="panel t-sources" aria-labelledby="h-sources">
     <div class="panel-head"><h2 id="h-sources">{% translate "Sources found" %}</h2><span class="hint">{% translate "the cited ones carry their number in brackets" %}</span></div>
-    {% if sources %}
+    {% if detailed_sources %}
+    <table class="found found--detailed">
+      <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "excerpt" %}</th><th class="r">{% translate "similarity" %}</th><th class="r">{% translate "rerank" %}</th></tr></thead>
+      <tbody>
+        {% for source in sources %}
+        <tr{% if source.cited %} class="is-cited"{% endif %}>
+          <td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
+          <td class="doc">{{ source.title }}</td>
+          <td class="excerpt">{{ source.excerpt }}</td>
+          <td class="score sim r mono" data-label="{% translate "similarity" %}">{{ source.similarity }}</td>
+          <td class="score rr r mono" data-label="{% translate "rerank" %}">{{ source.score }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="legend">{% blocktranslate trimmed %}<b>similarity:</b> how close the passage is to the question in meaning (the cosine of their vectors); — means only the word search found it. <b>rerank:</b> the reranker's score, or the search's fused score when no rerank level answered.{% endblocktranslate %}</p>
+    {% elif sources %}
     <table class="found">
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>
       <tbody>

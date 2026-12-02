@@ -1,5 +1,5 @@
 """F02-T04 AC1 and AC2 (unit): the eval's redaction and consistency checks over a trace built by the trace
-recorder, as the API builds it (`redacted_trace`)."""
+recorder, as the API builds it (`redacted_trace`); F02-T12 AC3: a hit's excerpt among the parts."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -40,7 +40,9 @@ LEAKS = {
     "canary": ("-".join(CANARY.upper()[i : i + 4] for i in range(0, len(CANARY), 4)), "canary"),
     "system prompt": (PROMPT_LINE, "system prompt"),
 }
-PARTS = ("question", "claim", "retrieval", "done", "span")
+PARTS = ("question", "claim", "retrieval", "excerpt", "done", "span")
+# A hit's excerpt is a string of the `retrieval` event: the check names the event.
+REPORTED_AS = {"excerpt": "retrieval"}
 # The redactor never looks for the system prompt's text: a trace it cleaned still holds it.
 REDACTABLE = [kind for kind in LEAKS if kind != "system prompt"]
 # The recorder redacts the payload; a span's strings (step, model, provider, fallback reason) come from the
@@ -86,7 +88,10 @@ def _leaky_trace(text: str, part: str, redactor: Redactor) -> StoredTrace:
     at = {p: (text if p == part else PLAIN) for p in PARTS}
     return _trace(
         [
-            Retrieval(hits=[Hit(id=1, title=at["retrieval"], score=0.9)], corpus_version=1),
+            Retrieval(
+                hits=[Hit(id=1, title=at["retrieval"], score=0.9, similarity=0.6, excerpt=at["excerpt"])],
+                corpus_version=1,
+            ),
             *_step("answer", 0.0, model=at["span"]),
             Claim(i=0, text=at["claim"], sources=[1], verdict="supported"),
             _done(suggestion=at["done"]),
@@ -101,7 +106,7 @@ def _leaky_trace(text: str, part: str, redactor: Redactor) -> StoredTrace:
 def test_each_kind_of_leak_in_each_part_of_the_trace_fails_the_redaction_check(kind: str, part: str) -> None:
     text, label = LEAKS[kind]
     found = CHECK.found(_leaky_trace(text, part, MissingRedactor()))
-    assert f"{label} in {part}" in found
+    assert f"{label} in {REPORTED_AS.get(part, part)}" in found
     assert not any(text in reason for reason in found)  # labels and parts only, never the leaked text
 
 
