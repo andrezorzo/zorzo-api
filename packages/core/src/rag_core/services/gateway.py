@@ -349,9 +349,10 @@ class ModelGateway:
                 else f"today's budget of US${cap} is spent; questions go search-only",
                 severity=0 if state == "paid_disabled" else 1,  # search-only: told within a minute
             )
+        # Looked at in every mode, so the cooldowns the gateway holds and reports never outlive the Router's.
+        await self._note_cooldowns()
         if state == "degraded":
             return "budget_exhausted"
-        await self._note_cooldowns()
         answer = self.config.stage("answer")
         cooling = [self._cooling.get(entry_id("answer", e)) for e in answer.free]
         all_cooling = bool(cooling) and all(c is not None for c in cooling)

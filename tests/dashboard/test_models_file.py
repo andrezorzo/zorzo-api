@@ -6,6 +6,9 @@ validator is the file's owner (ADR 0015).
 """
 
 import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -92,3 +95,36 @@ def test_a_changed_file_is_read_again(tmp_path: Path) -> None:
     chains = read_chains(path)
     assert [stage.name for stage in chains.stages] == ["route", "answer"]
     assert chains.sha256 == hashlib.sha256(changed.encode()).hexdigest()
+
+
+def models_file_setting(env: dict[str, str]) -> Path:
+    """`MODELS_FILE` as the dashboard reads it, from `apps/dashboard` (gunicorn's `--chdir` in the image)."""
+    result = subprocess.run(
+        [sys.executable, "-c", "from rag_dashboard import settings; print(settings.MODELS_FILE)"],
+        cwd=ROOT / "apps/dashboard",
+        env={k: v for k, v in os.environ.items() if k != "MODELS_FILE"}
+        | {"DATABASE_URL": "postgresql://x@localhost/y", "APP_ENV": "local", **env},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return Path(result.stdout.strip())
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        pytest.param({}, ROOT / "config/models.local.yaml", id="unset"),
+        pytest.param({"MODELS_FILE": ""}, ROOT / "config/models.local.yaml", id="blank"),
+        pytest.param(
+            {"APP_ENV": "production", "DJANGO_SECRET_KEY": "k"}, ROOT / "config/models.yaml", id="prod"
+        ),
+        pytest.param({"MODELS_FILE": "config/models.yaml"}, ROOT / "config/models.yaml", id="relative"),
+        pytest.param({"MODELS_FILE": "/etc/models.yaml"}, Path("/etc/models.yaml"), id="absolute"),
+    ],
+)
+def test_the_models_file_is_the_one_the_api_reads_whatever_the_working_directory(
+    env: dict[str, str], expected: Path
+) -> None:
+    # The API runs from the repository root (`/app` in the image): a relative path is read from there.
+    assert models_file_setting(env) == expected

@@ -94,6 +94,9 @@ class StatusReporter:
             self._writing = True
             try:
                 await self.report()
+            except Exception as exc:  # a bug in one take must not end the loop; only a cancel does
+                # By type only: an error's text may quote a provider's reply or a query.
+                log.error("gateway_state_failed", error=type(exc).__name__)
             finally:
                 self._writing = False
             if self._stopping:

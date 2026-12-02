@@ -241,3 +241,40 @@ async def test_a_late_write_never_replaces_a_newer_one_of_the_same_process(rig: 
         1,
         "quota_exhausted",
     )
+
+
+async def test_a_cooldown_that_ends_in_search_only_mode_leaves_the_next_state(rig: Rig) -> None:
+    gateway = rig.gateway()
+    scripted(gateway, {ENTRY: Cooldown("429", 1000.0, 30.0)}, {})  # the cooldown ends after the first look
+    reporter = rig.reporter(gateway)
+    await reporter.report()
+    assert [c["model"] for c in rig.row_required()["cooldowns"]] == [A]
+    seed_budget(rig.url, 0.10, paid_disabled=True, degraded=True)  # today's budget at the cap: search-only
+    await reporter.report()
+    row = rig.row_required()
+    assert (row["reason"], row["cooldowns"]) == ("budget_exhausted", [])
+
+
+class FailingOnce:
+    """A store whose first write fails with an error nobody planned for, then writes as the real one."""
+
+    def __init__(self, store: PostgresStatusStore) -> None:
+        self.store = store
+        self.failed = False
+
+    async def write(self, row: GatewayStateRow) -> None:
+        if not self.failed:
+            self.failed = True
+            raise ValueError("unexpected")
+        await self.store.write(row)
+
+
+async def test_an_unexpected_error_doesnt_end_the_loop(rig: Rig) -> None:
+    store = FailingOnce(rig.store)
+    reporter = StatusReporter(rig.gateway(), store, SHA, refresh_s=QUICK_REFRESH_S)
+    reporter.start()
+    try:
+        row = await rig.until(lambda row: row["seq"] >= 2)  # the first state failed; the next tick wrote
+        assert store.failed and row["process_id"] == reporter.process_id
+    finally:
+        await reporter.stop(WAIT_S)
