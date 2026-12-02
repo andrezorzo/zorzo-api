@@ -360,6 +360,7 @@ def every_table(db: str) -> Iterator[list[Table]]:
     from django.apps import apps
     from django.contrib.admin.utils import quote
 
+    reset_tables(db, *SEED_ROWS)  # rows another test left (e.g. an alert state) would collide with the seeds
     trace_id = seed_trace(db, "Seeded question?")
     with psycopg.connect(db) as conn:
         for sql in SEED_ROWS.values():
