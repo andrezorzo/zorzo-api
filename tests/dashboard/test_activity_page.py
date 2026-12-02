@@ -291,10 +291,9 @@ def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
     assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
     assert month.content.decode().count('class="col-day"') == 30
     assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
-    # Topics: each intent's share of the window's questions with one, highest first.
-    assert "about_andre 60%" in text and "off_topic 40%" in text
-    assert text.index("about_andre 60%") < text.index("off_topic 40%")
-    assert "about_andre 50% off_topic 33.3% project 16.7%" in month_text
+    # Topics: each intent's share of the window's questions with one and its count, highest first.
+    assert "about_andre 60% 3 off_topic 40% 2" in text
+    assert "about_andre 50% 3 off_topic 33.3% 2 project 16.7% 1" in month_text
     for figures in (text, month_text):
         assert "expired_topic" not in figures
     # Most cited sources: answers citing each document, with its title and kind.

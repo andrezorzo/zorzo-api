@@ -33,6 +33,7 @@ gunicorn with `APP_ENV=local`; screenshots by headless Chrome at each width, in 
   (360 px), and `dash-desktop-7-days-en.png` (1536 px, `?window=7`, English).
 - The built panels sit in their prototype cells at each width, in the prototype's order; at 360 px nothing
   is cut or scrolls sideways (the long titles of the cited sources end in an ellipsis, as in the prototype).
+- Topics show each intent's share and question count (plan, "Topics": label, share and count are visible text).
 - Differences seen: the empty cells of the later tasks' panels (expected); topics and kinds show as stored
   (`career_fact`, `faq`, plan decision); "reused answer" ("resposta reaproveitada") is cut by the outcome
   column on the desktop table, as the prototype cuts "não está nas fontes".
