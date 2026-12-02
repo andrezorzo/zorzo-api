@@ -4,7 +4,6 @@ Each source is a function that returns the rows to add, `None` when its key is m
 run on their own: a failure of one never stops another. F03 adds the LangSmith source to `SOURCES`.
 """
 
-import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -72,35 +71,34 @@ def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
     body = _json(response)
     stats = body if isinstance(body, dict) else {}
     uptime, start, end = stats.get("uptime"), stats.get("from"), stats.get("to")
-    if response.status_code != HTTP_OK or not _is_uptime(uptime) or not _is_window(start, end):
+    window = _window(start, end)
+    if response.status_code != HTTP_OK or not _is_uptime(uptime) or window is None:
         raise InvalidResponse(response)
-    return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": start, "to": end})]
+    return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": window[0], "to": window[1]})]
 
 
 def _is_uptime(value: object) -> bool:
-    """A finite number from 0 to 100; `bool` is an `int`, but a true/false figure is not an uptime. The range
-    is checked first: `math.isfinite` overflows on an int too large for a float."""
+    """A number from 0 to 100; the range check also rejects NaN and infinity. `bool` is an `int`, but a
+    true/false figure is not an uptime."""
     return (
-        isinstance(value, int | float)
-        and not isinstance(value, bool)
-        and UPTIME_MIN <= value <= UPTIME_MAX
-        and math.isfinite(value)
+        isinstance(value, int | float) and not isinstance(value, bool) and UPTIME_MIN <= value <= UPTIME_MAX
     )
 
 
-def _is_window(start: object, end: object) -> bool:
-    """Two ISO 8601 times (the `Z` form too), `from` before `to`; a time without an offset is UTC."""
+def _window(start: object, end: object) -> tuple[str, str] | None:
+    """The window as UTC `Z` times, or `None` unless both are ISO 8601 (the `Z` form too) and `from` comes
+    before `to`. A time without an offset is UTC."""
     if not isinstance(start, str) or not isinstance(end, str):
-        return False
+        return None
     try:
-        start_at, end_at = (datetime.fromisoformat(value) for value in (start, end))
+        start_at, end_at = (_utc(datetime.fromisoformat(value)) for value in (start, end))
     except ValueError:
-        return False
-    return _utc(start_at) < _utc(end_at)
+        return None
+    return (_iso(start_at), _iso(end_at)) if start_at < end_at else None
 
 
 def _utc(moment: datetime) -> datetime:
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def _json(response: httpx.Response) -> object:

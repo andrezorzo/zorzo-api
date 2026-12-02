@@ -22,17 +22,17 @@ TEST_KEY = "test-uptimerobot-key-0123456789abcdef"  # never a real key
 MONITOR_ID = "801234567"
 UPTIME_WINDOW = timedelta(days=30)  # the window the plan names (LLD "9. Values and configuration")
 CLOCK_SLACK = timedelta(seconds=1)  # `to` is sent to the second
+REFUSED = "<refused endpoint>"  # an override the test swaps for the `refused_endpoint` fixture's URL
 EARLIER_PAYLOAD = {"uptime_percent": 98.5, "from": "2026-10-01T00:00:00Z", "to": "2026-10-31T00:00:00Z"}
 
 
-def closed_port() -> int:
-    """A port the system just handed out and nothing listens on any more, so a connection is refused."""
+@pytest.fixture(scope="module")
+def refused_endpoint() -> Iterator[str]:
+    """An endpoint whose port stays bound, but not listening, for the whole module: a connection is refused
+    and no fake server can take the port meanwhile."""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-REFUSED_ENDPOINT = f"http://127.0.0.1:{closed_port()}/v3"
+        yield f"http://127.0.0.1:{sock.getsockname()[1]}/v3"
 
 
 @pytest.fixture
@@ -118,6 +118,21 @@ def test_a_good_pull_adds_a_snapshot_with_its_time(db: str) -> None:
     assert log_rows(db) == []
 
 
+def test_the_window_is_stored_in_utc(db: str) -> None:
+    fake = FakeUptimeRobot()
+    fake.mode = "offset"  # the same window, written at +05:00
+
+    result = run_pull(
+        db, UPTIMEROBOT_API_KEY=TEST_KEY, UPTIMEROBOT_MONITOR_ID=MONITOR_ID, UPTIMEROBOT_ENDPOINT=fake.serve()
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    sent = fake.requests[0].url.params  # the UTC `Z` times the pull asked for
+    [(_, _, _, _, payload)] = snapshots(db)
+    assert payload == {"uptime_percent": UPTIME, "from": sent["from"], "to": sent["to"]}
+    assert sent["to"].endswith("Z")
+
+
 # (fake mode, env overrides, error class, HTTP status, UptimeRobot code); a `None` override unsets it.
 FAILURES = [
     pytest.param("server_error", {}, "HTTPStatusError", 500, "000-013", id="server_error"),
@@ -133,7 +148,7 @@ FAILURES = [
     pytest.param("string", {}, "InvalidResponse", 200, None, id="string"),
     pytest.param("bad_dates", {}, "InvalidResponse", 200, None, id="bad_dates"),
     pytest.param("reversed", {}, "InvalidResponse", 200, None, id="reversed"),
-    pytest.param("ok", {"UPTIMEROBOT_ENDPOINT": REFUSED_ENDPOINT}, "ConnectError", None, None, id="refused"),
+    pytest.param("ok", {"UPTIMEROBOT_ENDPOINT": REFUSED}, "ConnectError", None, None, id="refused"),
     pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": None}, "ConfigError", None, None, id="no_monitor"),
     pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": "../account"}, "ConfigError", None, None, id="bad_monitor"),
 ]
@@ -141,7 +156,13 @@ FAILURES = [
 
 @pytest.mark.parametrize(("mode", "overrides", "error", "status", "code"), FAILURES)
 def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
-    db: str, mode: str, overrides: dict[str, str | None], error: str, status: int | None, code: str | None
+    db: str,
+    refused_endpoint: str,
+    mode: str,
+    overrides: dict[str, str | None],
+    error: str,
+    status: int | None,
+    code: str | None,
 ) -> None:
     earlier = seed_earlier_snapshot(db)
     fake = FakeUptimeRobot()
@@ -152,6 +173,7 @@ def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
         "UPTIMEROBOT_ENDPOINT": fake.serve(),
     }
     env = {k: v for k, v in {**env, **overrides}.items() if v is not None}
+    env = {k: refused_endpoint if v == REFUSED else v for k, v in env.items()}
 
     result = run_pull(db, **env)
 

@@ -8,10 +8,12 @@ document (`https://cdn.uptimerobot.com/api/openapi.yaml`, read on 2026-12-01). I
 `mode` makes it fail: "server_error" (500, `000-013`), "unauthorized" (401, `000-005`), "rate_limited" (429,
 `000-014`), "hang", "garbage" (a 200 that isn't JSON), "no_uptime" (a 200 without `uptime`), a 200 whose
 `uptime` is wrong ("out_of_range", "negative", "huge", "boolean", "string"), or a 200 whose window is wrong
-("bad_dates": not ISO 8601; "reversed": `from` after `to`).
+("bad_dates": not ISO 8601; "reversed": `from` after `to`). "offset" answers well, with the window's times
+written at +05:00 instead of UTC.
 """
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -39,6 +41,7 @@ BAD_UPTIMES: dict[str, object] = {
     "string": "99.93",
 }
 BAD_DATE = "last month"
+ANSWER_OFFSET = timezone(timedelta(hours=5))  # the "offset" mode's zone
 
 
 class FakeUptimeRobot:
@@ -60,6 +63,10 @@ class FakeUptimeRobot:
         start_at, end_at = request.url.params.get("from", ""), request.url.params.get("to", "")
         if self.mode == "bad_dates":
             start_at = BAD_DATE
+        if self.mode == "offset":
+            start_at, end_at = (
+                datetime.fromisoformat(t).astimezone(ANSWER_OFFSET).isoformat() for t in (start_at, end_at)
+            )
         if self.mode == "reversed":
             start_at, end_at = end_at, start_at
         stats: dict[str, object] = {

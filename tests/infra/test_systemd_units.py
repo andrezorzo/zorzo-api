@@ -6,6 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
+SNAPSHOT_COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -41,7 +42,6 @@ def test_the_retention_service_fails_without_a_compose_file() -> None:
 
 
 # F02-T03 AC4: the snapshot pull every SNAPSHOT_INTERVAL.
-SNAPSHOT_COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 
 
 def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
