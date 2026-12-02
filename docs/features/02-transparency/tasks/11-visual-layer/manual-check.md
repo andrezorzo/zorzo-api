@@ -127,3 +127,19 @@ most cited sources panel is empty) served by gunicorn with `APP_ENV=local`; scre
   flex row, right-aligned, because the activity page's `.legend` rule (F02-T06) also matches it.
 - Left for the owner: every mouse and touch step above, the reduced-motion steps, and the comparison with the
   prototype screens. No criterion is marked passed.
+
+## Run 2 of 2026-12-02 (after review)
+
+The same recipe (a fresh throwaway database seeded the same way, gunicorn, headless Chrome with SwiftShader,
+the two runs with `--disable-webgl` too), on the code after the review fixes: the simplify pass (one
+`--step-color` per step read by the timeline, the legend and the 3D bars; a global `[hidden]` reset; the
+trace's sources paragraph as `p.found-legend`; the light measuring panels only after a scroll or resize; one
+material per step in the chart), and the code-review fixes (the rim keeps following the beam inside a panel;
+the trace's highlight changes only on a tap, not a swipe; a queued hover probe no longer reopens the chart's
+tip after the pointer leaves; one tip open at a time on touch). The ten files in `screens/` are replaced.
+
+- Seen on the screenshots: the trace's sources paragraph now reads as a left-aligned paragraph under the table
+  at every width (the flex row of run 1 is gone); the 3D chart, its legend colors and the timeline colors as in
+  run 1; the no-WebGL table and its phone cards as in run 1; nothing cut at the right edge at 360 px.
+- The changed behaviour (taps, swipes, hover, the rim's motion, reduced motion) doesn't show on a still
+  screenshot: every mouse and touch step of the script is still for the owner. No criterion is marked passed.
