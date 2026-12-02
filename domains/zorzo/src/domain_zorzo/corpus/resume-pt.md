@@ -5,7 +5,7 @@ kind: resume
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # Currículo — André de Castro Zorzo
@@ -135,10 +135,11 @@ Elasticsearch, Kibana, PHP, AngularJS, MySQL.
 
 Software Developer, de abril de 2003 a março de 2006, Grande Porto Alegre.
 
-- **Open source:** co-desenvolveu o Cyclos, plataforma open source em Java para sistemas locais de troca
-  (Local Exchange & Trading Systems, LETS) e gestão de moedas comunitárias.
+- **Open source:** co-desenvolveu o Cyclos, plataforma open source para sistemas locais de troca
+  (Local Exchange & Trading Systems, LETS) e gestão de moedas comunitárias, nas duas versões: a primeira em
+  PHP e a seguinte em Java.
 - **Desenvolvimento de produto:** liderou o desenvolvimento completo do sistema Punch Card da InStrodi em
-  PHP/MySQL e manteve o QCMS, um CMS usado em vários sites de projetos de clientes.
+  PHP/MySQL e manteve o QCMS, o CMS em PHP do site da própria InStrodi.
 
 ## Experiência: Governo do Estado do RS
 

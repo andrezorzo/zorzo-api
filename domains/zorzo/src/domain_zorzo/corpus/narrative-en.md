@@ -5,7 +5,7 @@ kind: narrative
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/?lang=en#narrative
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # Career narrative
@@ -23,9 +23,10 @@ he developed the state's internal intranet portal in PHP and administered its Li
 Samba, Apache and a proxy).
 
 From 2003 to 2006 he worked at InStrodi, in Greater Porto Alegre, on open-source and proprietary systems.
-He co-developed Cyclos, an open-source Java platform for local exchange and trading systems (LETS) and
-community currency management, led the full-cycle development of InStrodi's Punch Card system in
-PHP/MySQL, and maintained QCMS, a CMS used across multiple client project sites.
+He co-developed Cyclos, an open-source platform for local exchange and trading systems (LETS) and
+community currency management, whose first version was written in PHP and the later one in Java, led the
+full-cycle development of InStrodi's Punch Card system in PHP/MySQL, and maintained QCMS, the PHP CMS of
+InStrodi's own website.
 
 ## Eighteen years at Alert Logic (2006 to 2024)
 
