@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0017
 ---
 
 # 0007 · A model chain across providers' free tiers with a paid fallback

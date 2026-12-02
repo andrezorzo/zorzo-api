@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-11-28 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-02 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -72,7 +72,7 @@ Features that weigh most on the design:
 | Deadline | One MVP launch on 2026-12-04, only after everything works locally | Product brief |
 | Team | André alone; code produced through the AI skills workflow, and he must be able to explain each part | Product brief |
 | Openness | All code public on GitHub, written in English | Product brief |
-| Provider terms | No extra accounts to multiply free quotas; capacity comes from other providers' own free tiers or from paid usage | André's rule (decisions log, 2026-11-19) |
+| Provider terms | No extra accounts to multiply free quotas; capacity comes from other providers' own free tiers or from paid usage; a free tier serves visitors only where the provider's terms allow production use (ADR 0017) | André's rule (decisions log, 2026-11-19); owner's decision, 2026-12-02 |
 | Legal | LGPD and GDPR apply to any visitor data (owner in Brazil, visitors in the US and Europe) | Spec, "What is stored" |
 
 ## 3. Quality requirements
@@ -101,7 +101,7 @@ flowchart LR
     owner([André<br/>owner])
     site[zorzo.dev.br]
     turnstile[Cloudflare Turnstile]
-    providers[Model providers<br/>OpenRouter, Groq, NVIDIA NIM, Google AI Studio]
+    providers[Model providers<br/>OpenRouter, Google AI Studio]
     langsmith[LangSmith]
     github[GitHub<br/>repos, Actions, GHCR, API]
     uptime[UptimeRobot]
@@ -287,9 +287,10 @@ Solid arrows are calls; dashed arrows are responses and the stream; the open arr
 
 ### 6.2 Degradation
 
-The model gateway calls each stage's chain in order: OpenRouter `:free`, then other providers' free
-tiers, then OpenRouter paid within the daily budget (ADR 0007). A provider that fails or answers 429 is
-skipped, and a circuit breaker keeps it out for a while, so the next requests don't wait on it. The rerank
+The model gateway calls each stage's chain in order: free entries of the providers whose terms allow
+production use, in the order measured per stage, then OpenRouter paid within the daily budget (ADR 0017). A
+provider that fails or answers 429 is skipped, and a circuit breaker keeps it out for a while, so the next
+requests don't wait on it. The rerank
 step falls back from the provider to the local model, and then to no rerank (ADR 0009). When no answer
 model is available, or the daily budget is used up, the API switches to search-only mode: it streams the
 matching sources with a notice instead of an answer. Every fallback emits an event, shows up on `/status`
@@ -457,7 +458,7 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 
 - CloudFront buffering of SSE: covered by the SSE test in production at M1.
 - The WAF: its rules live in Terraform, applied only in production.
-- Real provider quotas and latency: covered by the nightly eval on `:free`.
+- Real provider quotas and latency: covered by the nightly eval on the free entries.
 
 **Delivery.** See flow 6.4.
 
@@ -471,11 +472,12 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 | [0004](adr/0004-cloudfront-free-flat-rate-plan.md) | CloudFront flat-rate Free plan for CDN, WAF and DNS | Accepted |
 | [0005](adr/0005-sse-for-streaming.md) | SSE for streaming pipeline events | Accepted |
 | [0006](adr/0006-langgraph-bounded-state-machine.md) | The agent is a bounded LangGraph state machine, not a free ReAct loop | Accepted |
-| [0007](adr/0007-model-chain-across-free-tiers.md) | A model chain across providers' free tiers with a paid fallback | Accepted |
+| [0007](adr/0007-model-chain-across-free-tiers.md) | A model chain across providers' free tiers with a paid fallback | Superseded by 0017 |
 | [0008](adr/0008-embeddings-in-ollama-on-the-vps.md) | Embeddings in Ollama on the VPS, with ingest on the same machine | Accepted |
 | [0009](adr/0009-rerank-chain.md) | Rerank chain: provider, then local, then none | Accepted |
 | [0010](adr/0010-two-repositories.md) | Two repositories, with brain data delivered through an S3 manifest | Accepted |
 | [0011](adr/0011-generic-core-domain-as-configuration.md) | A generic core with domain parts as content and configuration | Accepted |
+| [0017](adr/0017-production-providers-by-their-terms.md) | Production model providers by their terms, chain order by measurement | Accepted |
 
 ## 11. Risks and technical debt
 
