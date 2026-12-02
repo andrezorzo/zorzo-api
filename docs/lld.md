@@ -92,6 +92,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Lint and types | ruff + mypy | mypy has the Django plugin |
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
 | Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp) |
+| Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
 ## 2. Components and dependencies
 
@@ -152,6 +153,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
 | ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
+| ModelGateway | `cooldowns` | — | The active cooldowns, each with its stage, provider, model, status, start and end, in models-file order | As the gateway last read them from the Router (after each call and in `mode()`); a change (one started, ended or renewed) wakes the gateway state's writer (section 6.6); never the provider's error text |
 | ModelRouter | `complete` / `stream` / `rerank` / `strike` / `cooldowns` | One entry's id, its messages or rerank input, timeout | Result with usage and the provider-reported cost; active cooldowns (entry, status, start, length) | The LiteLLM adapter, one entry per call; counts each of the entry's failures toward its cooldown once (`strike` counts a cut the gateway made at the entry's own time limit); no network call at import; never chains LiteLLM's exception (its text can quote the request) |
 | Embedder | `embed` | Texts | Vectors + model tag | Always the pinned tag |
 | Reranker | `rerank` (async) | Query, candidates, k | Ordered candidates + level used | A level may raise; the retrieval service falls to the next level, then to the fused order (ADR 0009) |
@@ -165,6 +167,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | TraceStore | `write` | A finished request's trace: the public trace, its spans and the questions-log row | — | One transaction (section 3 "Transactions"); a store that fails raises "unavailable" |
 | Alerter | `send` | Alert kind, message | — | Delivers one message; the alerts service decides when to send (section 6.10) |
 | EventLog | `write` | Level, component, event, fields | — | One `log_events` row, written in the background; never blocks the caller |
+| StatusStore | `write` | The gateway state: process id, sequence, time taken, fresh until, mode, reason, cooldowns, models file hash | — | The one `gateway_states` row, by the conditional write of section 3 "Concurrency and idempotency"; a failure raises "unavailable" |
 | DataPublisher | `publish` | Brain and corpus data for a version | Manifest | S3 adapter writes `data/<hash>/` and invalidates only the manifest; local adapter writes a folder the local Caddy serves |
 | EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
@@ -280,6 +283,11 @@ domain pieces, not ports (section 6.5).
   exits at once instead of waiting; chunks upsert by content hash with `ON CONFLICT DO NOTHING`.
 - **Alerts:** one row per kind in `alert_states`; a conditional insert opens the incident once, so concurrent
   failures send one message (section 6.10).
+- **Gateway state:** one row in `gateway_states`, written by one `INSERT … ON CONFLICT (id) DO UPDATE … WHERE
+  gateway_states.process_id <> excluded.process_id OR gateway_states.seq < excluded.seq`: a write of another
+  process always lands (a restart), and a late write of the same process with a lower sequence changes nothing
+  (section 6.6). A different process wins, not a later clock, so a clock that jumps back at a restart can't
+  lock the row out.
 - **Tools:** within a request, a call keyed by `hash(tool, normalized args)` returns the memoized result
   (section 6.3).
 
@@ -444,7 +452,7 @@ erDiagram
 ```
 
 Entities and relations only; standalone tables (`rate_buckets`, `budget_daily`, `defense_events`,
-`external_snapshots`, `alert_states`) are listed below.
+`external_snapshots`, `alert_states`, `gateway_states`) are listed below.
 
 Columns, types, constraints and indexes live in the migrations. What is still planned keeps its shape here:
 
@@ -466,6 +474,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). LangSmith kinds come with F03. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
+| `gateway_states` | planned | One row (`id` 1, checked): the API's gateway state as it last wrote it (section 6.6). `process_id` (uuid, random per API process start) and `seq` (bigint, from 1 within a process) order the writes (section 3 "Concurrency and idempotency"); `taken_at` is when the API read the state, by the API's clock; `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`, after which the row shows as unknown; `mode` `normal` or `degraded`, as `GET /api/healthz` names it; `reason` null when `normal`, otherwise `models_unavailable`, `budget_exhausted` or `quota_exhausted` (checked against the mode); `cooldowns` (jsonb, default `[]`) is `[{stage, provider, model, status, started_at, until}]` in models-file order, the status as its HTTP code, the times ISO 8601 UTC; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
 | `entities`, `facts` | to detail | Phase 2, career graph |
 
 **Stored trace** (`public_traces.payload`, planned; read by the trace page, F02): `{question, events,
@@ -877,9 +886,23 @@ gateway walks the chain.
   `TIMEOUT_RERANK`, from its first call.
 - The gateway reads the active cooldowns after each call and in `mode()`: a new one writes `cooldown_started`
   to `log_events` (entry, status, length), one gone writes `cooldown_ended`; one renewed for another cause
-  counts as both, one renewed for the same cause before it ended as the same cooldown. `/dash/` shows the
-  latest state per provider.
+  counts as both, one renewed for the same cause before it ended as the same cooldown. These rows are the
+  event log's; `/dash/` reads the gateway state below instead.
 - In-memory state is correct because the API runs as one process (section 6.3, "Process model").
+- **Gateway state for the dashboard:** the API process keeps the one `gateway_states` row (section 4) current,
+  so `/dash/` shows the mode and the cooldowns as the API holds them, never recomputed (section 8, "Dashboard
+  pages"). A writer task, started once the API's warm-up is done, takes `mode()` (healthz's `mode` plus its
+  reason) and the gateway's `cooldowns`, writes them with the time they were taken and `fresh_until`, then
+  waits `STATUS_REFRESH` or a change of the cooldowns (one started, ended or renewed, the same cause too),
+  whichever comes first. One write at a time, in order, conditional on the process and its sequence
+  (section 3 "Concurrency and idempotency").
+  - A failed write, or a `mode()` that can't read the budget, is logged at `warning` and skipped; the loop
+    goes on. `STATUS_REFRESH` is shorter than `STATUS_STALE_AFTER`, so a cooldown that ran out or a new UTC
+    day reaches the row with no question asked, and one slow write doesn't make it stale.
+  - At shutdown the writer stops before the other closes, with no last write; a restarted process writes its
+    own state first (another process id, so it always lands); a process that never comes back, or a rollback
+    to an image without the table, leaves a row that goes past `fresh_until`: unknown on the page.
+  - Only the API builds the writer: an eval run's gateway has none (section 6.12).
 
 ### 6.7 Rate limit
 
@@ -968,14 +991,16 @@ Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `rest
   stays open.
 - `site_down` is sent by UptimeRobot itself, by email (its free plan has no Telegram), never through the
   API, so it arrives when the VPS is down; it has no row in `alert_states`.
-  `budget_exhausted` and `providers_down` are detected by the API during requests. The other three come from
+  `budget_exhausted` and `providers_down` are detected by the API, in `mode()` (below). The other three come from
   the background tasks (section 7).
 - `budget_exhausted` opens when the gateway sees the day `paid_disabled` (owner's decision: the owner hears at
   the paid cutoff, while free entries still answer), escalates when the day reaches `degraded`, and closes on
   the first check of a new UTC day; `providers_down` opens when every free `answer` entry is in cooldown and
   closes when one is back.
 - A condition is checked against `alert_states` at most once per `ALERT_CHECK_INTERVAL` per kind, so an
-  escalation is sent within that interval. A restart forgets what was sent and may repeat one message.
+  escalation is sent within that interval. The checks run in `mode()`, so each question, each healthz call
+  and each gateway state refresh (section 6.6) runs them: an incident opens or closes within
+  `STATUS_REFRESH` even with no visitor. A restart forgets what was sent and may repeat one message.
 - An alerts service in core owns these rules over `alert_states`; the Alerter only delivers (Telegram in
   production, a log line locally). Sending runs in the background with a short timeout and never fails a
   request; messages carry the kind and counts, never visitor data.
@@ -1122,8 +1147,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   never against `budget_daily`; at 0, a run never spends, and a case that needs a paid entry is refused it.
   The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
-  paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events` or
-  `alert_states`. Free quotas are the provider account's, shared with visitors.
+  paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
+  `alert_states` or `gateway_states`. Free quotas are the provider account's, shared with visitors.
 
 ## 7. Background processes
 
@@ -1134,6 +1159,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
+| Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | planned |
 | Nightly eval | Nightly systemd timer → eval container | Small subset on the real free models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
 
 ## 8. Client
@@ -1197,7 +1223,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, log events | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (uptime, budget used today, active chain, cooldowns) | planned |
+| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget used today | planned |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
@@ -1228,6 +1254,24 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   cited documents count the window's answers whose published claims cite one of their chunks, the top
   `CITED_SOURCES_MAX`. The recent questions are the newest `RECENT_QUESTIONS_MAX` allowed rows, whatever the
   window. Intents and document kinds show as stored.
+- **Status:** from the `gateway_states` row (section 6.6), shown as written, never recomputed:
+  - the mode (`normal`, or search-only with its reason) with the time it was taken; a cooldown is shown as
+    written even when its end has passed at render, since the page says when the state was taken;
+  - with no row, or with `fresh_until` past the database's `now()`, or cooldowns that can't be read, the mode
+    and the providers' state show as unknown, with the stale row's time when there is one and none of its
+    content;
+  - each provider used by the models file's chains, in order of first appearance: available when none of its
+    entries cools, otherwise each cooling entry with its stage, model, end and status code;
+  - the uptime: the newest `external_snapshots` row of source `uptimerobot`, kind `uptime`, with its
+    `taken_at` and its window in whole days from the payload's `from` and `to`, the figure to one decimal
+    rounded down (never more uptime than measured); unavailable without one.
+- **Active chain:** each stage of the models file in its order, each entry as `provider/model` in chain
+  order, the paid entry marked, an entry in the state's cooldowns marked paused, an empty chain as having no
+  remote entries. The dashboard reads `MODELS_FILE` (the API's default rule, section 3 "Configuration") with
+  its own reader, which takes only each chain's `provider`, `model` and `paid`, as the retention command reads
+  `limits.yaml` (ADR 0015). The chain is shown only when the file's SHA-256 equals the row's `models_sha256`
+  (the file the last API process loaded), otherwise as unknown; an unreadable file shows it as unavailable,
+  logged at `error`, and never fails the page.
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
   "Visual layer and rendering").
 - **Stored text:** payload strings are the redactor's decoded text and are always escaped by the templates,
@@ -1295,6 +1339,7 @@ endpoints and per-environment switches.
 | `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle | Terraform |
 | `ALERT_REPEAT_AFTER` | 12 h | Alert reminders | `limits.yaml` |
 | `ALERT_CHECK_INTERVAL` | 60 s | Per-kind alert check (section 6.10) | Code (`services/alerts.py`) |
+| `STATUS_REFRESH` / `STATUS_STALE_AFTER` | 15 s / 60 s | How often the API rewrites the gateway state with nothing changing, and how long after it was taken the row still counts (`fresh_until`); the refresh must be shorter, checked by a test (section 6.6). Code, not `limits.yaml`, whose every change empties the answer cache | Code (`services/status.py`) |
 | `SHORT_STATEMENT_TIMEOUT` / `POOL_WAIT` | 2 s / 5 s | Database bounds (section 3 "Configuration") | Code (`adapters/postgres.py`) |
 | `CHECKPOINT_SETUP` | 60 s | The checkpointer's schema and migrations at startup, as a whole (section 4 "Data", conventions) | Code (`rag_api/main.py`) |
 | `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes, answer cache writes and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
@@ -1332,7 +1377,7 @@ endpoints and per-environment switches.
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
 | `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads only the retention values) | env file |
-| `MODELS_FILE` | api, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration") | env file |
+| `MODELS_FILE` | api, dashboard, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration"); the dashboard reads only the chains (section 8, "Dashboard pages") | env file |
 | `RERANK_CACHE_DIR` | api, evals | Where the rerank model is baked in the image | env file |
 | `GUARD_CLASSIFIER` | api, evals | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
 | `GUARD_CACHE_DIR` | api, evals | Where the `L2` classifier is baked in the image | env file |
