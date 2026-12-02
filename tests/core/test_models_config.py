@@ -85,6 +85,7 @@ def test_the_production_file_has_no_nvidia_provider() -> None:
         base_url = str(provider["base_url"])
         assert "${" not in base_url, f"{name}: the production base URLs are written out"
         assert not Provider(**provider).is_nvidia, name  # any host or path naming NVIDIA, or its key
+        assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name  # any NVIDIA key name
 
 
 @pytest.mark.parametrize(
