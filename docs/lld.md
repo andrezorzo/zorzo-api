@@ -1197,7 +1197,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, log events | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (uptime, budget used today, active chain, cooldowns) | planned |
+| `/dash/` | Public | Traces, spans, budget, snapshots, log events | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (uptime, active chain, cooldowns); budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | planned |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
@@ -1214,7 +1214,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,
   source titles) is shown as stored. Each page links to itself in the other language, keeping its other
   parameters (`window` on `/dash/`).
-- **Window:** on `/dash/`, the `window` query parameter picks the activity figures' window among
+- **Window:** on `/dash/`, the `window` query parameter picks the window of the activity figures and of the
+  average cost per answer among
   `DASH_WINDOWS`; missing or invalid (any other value) means the default. Like `lang`, it is a URL key, so it
   works without JavaScript and each value is its own edge cache entry: the edge cache key of `/dash/*` holds
   `lang` and, on `/dash/`, `window` (the CloudFront behavior is production infrastructure, outside F02).
@@ -1228,6 +1229,20 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   cited documents count the window's answers whose published claims cite one of their chunks, the top
   `CITED_SOURCES_MAX`. The recent questions are the newest `RECENT_QUESTIONS_MAX` allowed rows, whatever the
   window. Intents and document kinds show as stored.
+- **Budget figures:** from `budget_daily` (section 6.2 "Daily budget"), against `DAILY_BUDGET_USD` and
+  `BUDGET_PAID_CUTOFF` as `limits.yaml` holds them now; the table keeps no day's cap, so a changed cap redraws
+  past days against the new one. Today is the UTC date, and a day with no row spent 0. The gauge shows today's
+  `cost_usd` against the cap, its arc filled by the share spent and full at or past the cap (the figure itself
+  is never clamped), with a mark at the cutoff. The daily spending chart has one column per UTC day of the last
+  `SPEND_DAYS`, today included, with the cap as a line. Neither follows `window`. The average cost per answer
+  is the mean `cost_usd` of the window's traces (the rows of "Activity figures") with outcome `answered` or
+  `cached`, rounded half up to six decimals, "—" with none; it is the traces' cost, so a paid call that settled
+  without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes").
+- **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
+  `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
+  process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
+  validates them) stops it, as an invalid file stops the API. Management commands don't read them, so a broken
+  budget value never stops the retention run.
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
   "Visual layer and rendering").
 - **Stored text:** payload strings are the redactor's decoded text and are always escaped by the templates,
@@ -1308,6 +1323,7 @@ endpoints and per-environment switches.
 | `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days | Code (`pages/activity.py`) |
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
+| `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` | `limits.yaml` |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
@@ -1331,7 +1347,7 @@ endpoints and per-environment switches.
 | `POSTGRES_PASSWORD` | postgres (compose) | Database password; compose refuses to start without it, so no default reaches production | secret |
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
-| `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads only the retention values) | env file |
+| `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads the retention values, and its served pages the budget's cap and cutoff); unset is `config/limits.yaml`, which the dashboard resolves at the repository root, since gunicorn serves it from `apps/dashboard` | env file |
 | `MODELS_FILE` | api, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration") | env file |
 | `RERANK_CACHE_DIR` | api, evals | Where the rerank model is baked in the image | env file |
 | `GUARD_CLASSIFIER` | api, evals | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
