@@ -144,16 +144,16 @@ def current_window(html: str) -> list[str]:
 
 def headline_rows() -> list[Row]:
     """Rows on known days around the 7- and 30-day edges; the figures they make are in the tests below."""
-    start7, start30 = window_start(7), window_start(30)
+    start7, start30, three_days_ago = window_start(7), window_start(30), today_start() - timedelta(days=3)
     big_answer = Span("answer", "test/answer:free", 15_000, 50, "timeout")
     failed_route = Span(fallback_reason="failed")
     limited_route = Span(tokens_in=90, tokens_out=0, fallback_reason="rate_limited")
     return [
         Row(today_start() + EDGE, "answered", 1000, "s1", spans=[Span(), big_answer]),
         Row(today_start() - timedelta(days=1), "cached", 2000, "s1", spans=[Span("cache", None)]),
-        Row(today_start() - timedelta(days=3), "abstained", 3000, "s2", spans=[failed_route]),
+        Row(three_days_ago, "abstained", 3000, "s2", public_ok=False, spans=[failed_route]),
         Row(start7 + EDGE, "blocked", 400, "s3", spans=[Span("guard", None)]),
-        Row(start7 - EDGE, "declined", 1500, "s4", spans=[Span(tokens_in=120, tokens_out=8)]),
+        Row(start7 - EDGE, "declined", 1500, "s4", removed=True, spans=[Span(tokens_in=120, tokens_out=8)]),
         Row(start30 + timedelta(days=9), "degraded", 6400, None, spans=[limited_route]),
         Row(start30 + EDGE, "error", None, "s5"),
         # Outside both windows: before the 30 days, and expired today.
@@ -162,7 +162,8 @@ def headline_rows() -> list[Row]:
     ]  # fmt: skip
 
 
-# What the rows above make in each window, in English (LLD "Activity figures").
+# What the rows above make in each window, in English (LLD "Activity figures"); the hidden abstained row and
+# the removed declined one count like any other.
 HEADLINES = {
     "7": [
         "Conversations 3",
@@ -246,17 +247,21 @@ def chart_rows(url: str) -> list[Row]:
     today = today_start() + EDGE
     two_days_ago = today - timedelta(days=2)
     return [
-        # Two answers cite the FAQ, one the career narrative; unsupported and gap claims cite nothing.
+        # Two answers cite the FAQ (one of them hidden), one the career narrative; unsupported and gap claims
+        # cite nothing.
         Row(today, "answered", claims=[claim("supported", faq[0]), claim("partial", faq[-1], narrative[0])]),
-        Row(today, "cached", claims=[claim("supported", faq[0])]),
+        Row(today, "cached", public_ok=False, claims=[claim("supported", faq[0])]),
         Row(today, "abstained", claims=[claim("unsupported", site[0]), claim("gap")]),
-        Row(two_days_ago, "answered", intent="off_topic"),
+        Row(two_days_ago, "answered", intent="off_topic", removed=True),
         Row(two_days_ago, "blocked", intent=None),
         Row(two_days_ago, "error", intent=None),
         Row(two_days_ago, "degraded", intent=None),
         Row(two_days_ago, "declined", intent="off_topic"),
-        # Outside the window: its citation doesn't count.
+        # In the 30-day window only.
+        Row(window_start(7) - EDGE, "answered", intent="project", claims=[claim("supported", site[0])]),
+        # Outside every window: before the 30 days, and expired today. Neither counts anywhere.
         Row(window_start(30) - EDGE, "answered", claims=[claim("supported", site[0])]),
+        Row(today, "answered", intent="expired_topic", expired=True, claims=[claim("supported", site[0])]),
     ]
 
 
@@ -265,28 +270,37 @@ def day_label(moment: datetime) -> str:
 
 
 def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
+    """Hidden and removed rows count; expired ones and those before the window don't."""
     seed(db, chart_rows(db))
 
-    response = open_activity(pages, window="7")
+    week, month = open_activity(pages, window="7"), open_activity(pages, window="30")
 
-    html = response.content.decode()
-    text = text_of(response)
+    html, text = week.content.decode(), text_of(week)
+    month_text = text_of(month)
     # Questions per day: one row per UTC day of the window, a count per outcome series, then the total.
     assert f"day {' '.join(SERIES)} total" in text
     today, two_days_ago = today_start(), today_start() - timedelta(days=2)
-    assert f"{day_label(today)} 2 1 0 0 0 0 3" in text  # cached counts as answered
-    assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in text
+    eight_days_ago = today - timedelta(days=7)
+    for figures in (text, month_text):
+        assert f"{day_label(today)} 2 1 0 0 0 0 3" in figures  # cached counts as answered
+        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in figures
     for empty in (1, 3, 4, 5, 6):
         assert f"{day_label(today - timedelta(days=empty))} 0 0 0 0 0 0 0" in text
+    assert f"{day_label(eight_days_ago)} 1 0" not in text  # no row for a day before the window
+    assert f"{day_label(eight_days_ago)} 1 0 0 0 0 0 1" in month_text
     assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
+    assert month.content.decode().count('class="col-day"') == 30
     assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
-    # Topics: each intent's share of the questions with one, highest first.
+    # Topics: each intent's share of the window's questions with one, highest first.
     assert "about_andre 60%" in text and "off_topic 40%" in text
     assert text.index("about_andre 60%") < text.index("off_topic 40%")
+    assert "about_andre 50% off_topic 33.3% project 16.7%" in month_text
+    for figures in (text, month_text):
+        assert "expired_topic" not in figures
     # Most cited sources: answers citing each document, with its title and kind.
-    assert "01 FAQ faq 2" in text
-    assert "02 Narrativa de carreira narrative 1" in text
+    assert "01 FAQ faq 2 02 Narrativa de carreira narrative 1" in text
     assert "How this site works" not in text
+    assert "01 FAQ faq 2 02 How this site works site_doc 1 03 Narrativa de carreira narrative 1" in month_text
     assert "see the 3 sources" in text and "/dash/sources?lang=en" in hrefs(html)
     # Each chart is an inline SVG drawn on the server.
     for panel in ("p-daily", "p-topics", "p-cited"):
@@ -358,17 +372,18 @@ def test_recent_questions_list_only_public_answered_abstained_and_cached_questio
 ) -> None:
     now = datetime.now(UTC) - timedelta(hours=1)
 
-    def at(minutes: int, outcome: str = "answered", **kwargs: Any) -> Row:
+    def at(seconds: int, outcome: str = "answered", **kwargs: Any) -> Row:
         return Row(
-            now - timedelta(minutes=minutes), outcome, question=f"Question {outcome} {minutes}?", **kwargs
+            now - timedelta(seconds=seconds), outcome, question=f"Question {outcome} {seconds}?", **kwargs
         )
 
-    allowed = [at(0), at(1, "abstained"), at(2, "cached"), at(3), at(4), at(5), at(6), at(7)]
+    # Every refused row is newer than the last shown one, so each filter is what keeps it out.
+    allowed = [at(0), at(120, "abstained"), at(240, "cached"), *(at(n * 120) for n in range(3, 8))]
     refused = [
-        *(at(10 + n, outcome) for n, outcome in enumerate(("declined", "blocked", "degraded", "error"))),
-        at(20, public_ok=False),
-        at(21, removed=True),
-        at(22, expired=True),
+        *(at(30 + n * 60, outcome) for n, outcome in enumerate(("declined", "blocked", "degraded", "error"))),
+        at(270, public_ok=False),
+        at(330, removed=True),
+        at(390, expired=True),
     ]
     ids = seed(db, [*allowed, *refused])
 
@@ -382,8 +397,8 @@ def test_recent_questions_list_only_public_answered_abstained_and_cached_questio
         assert f"/dash/t/{trace_id}?lang=en" in hrefs(html)
         assert f"Open the trace of: {row.question}" in html_lib.unescape(html)
     assert "Question answered 0? answered 1.0 s" in text
-    assert "Question abstained 1? not in my sources 1.0 s" in text
-    assert "Question cached 2? reused answer 1.0 s" in text
+    assert "Question abstained 120? not in my sources 1.0 s" in text
+    assert "Question cached 240? reused answer 1.0 s" in text
     for row in [*allowed[RECENT_ROWS:], *refused]:
         assert row.question not in html, row.question
 
