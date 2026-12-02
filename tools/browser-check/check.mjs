@@ -58,7 +58,11 @@ const DRAG_STEPS = 10;
 const SETTLE_TRIES = 15; // screenshots of the chart until two in a row match
 // Hides what moves behind the chart (the light and the panels' lit rims) while its drawing is compared.
 const PIXEL_DELTA = 16; // levels of a channel that count as a changed pixel
-const DRAWN_SHARE = 0.01; // the share of the canvas area the chart must change to count as drawn
+// The chart counts as drawn when this share of its canvas area changes to a step's colour (within STEP_DISTANCE,
+// RGB). Measured on the seed with SwiftShader: real bars 0.275, every bar at its minimum height 0.067, no bars 0.
+const DRAWN_SHARE = 0.15;
+const STEP_DISTANCE = 80;
+const STILL_SHARE = 0.001; // two shots of a still area differ in at most this share of pixels
 const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before, .panel::after { display: none !important; }"];
 
 const dashUrl = (lang) => `${BASE}/dash/?lang=${lang}`;
@@ -103,7 +107,7 @@ async function preflight() {
   const rows = (table.match(/<th scope="row"/g) ?? []).length;
   if (rows !== STEP_DAYS) missing.push(`time per step table has ${rows} day rows, not ${STEP_DAYS}`);
   for (const id of ["daily-1", "daily-14", "spend-1"]) if (!dash.includes(`data-tip="${id}"`)) missing.push(id);
-  if (!table.includes("data-ms=")) missing.push("no time per step cell with a value");
+  if (![...table.matchAll(/data-ms="([\d.]+)"/g)].some((m) => Number(m[1]) > 0)) missing.push("no time per step cell above 0 ms");
   for (const kind of ["daily", "spend"]) {
     const heights = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?((?:<rect class="seg[^>]*>)+)`, "g"))]
       .flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
@@ -216,6 +220,14 @@ const sampleLight = (page) =>
     };
   });
 
+/* Two light samples: now, and once the beam's offset has changed (headless SwiftShader draws only a few frames
+   a second, so a fixed gap can fall between two frames); `moved` is false when it doesn't change in WAIT_MS. */
+async function beamMove(page) {
+  const a = await sampleLight(page);
+  const moved = await until(page, (off) => document.querySelector("svg.light path.beam").style.strokeDashoffset !== off, a.off);
+  return { a, b: await sampleLight(page), moved };
+}
+
 /* Hovers a tip target, then leaves to a point outside every target: the tip shown, and hidden after. */
 async function hoverTip(page, locator) {
   await locator.scrollIntoViewIfNeeded();
@@ -268,12 +280,13 @@ async function swipe(page, cdp, x, y, dy) {
   await frames(page, 3);
 }
 
-/* How many pixels of two same-size PNGs differ by more than PIXEL_DELTA in a channel, decoded in a blank page
-   of the context (compositing alone shifts a few levels, so equal-looking shots aren't byte-equal). */
-async function pixelDiff(ctx, a, b) {
+/* How many pixels of two same-size PNGs differ by more than PIXEL_DELTA in a channel (`changed`), and how many of
+   those are, in `a`, within STEP_DISTANCE of one of `colors` (`near`); decoded in a blank page of the context
+   (compositing alone shifts a few levels, so equal-looking shots aren't byte-equal). */
+async function pixelDiff(ctx, a, b, colors = []) {
   const blank = await ctx.newPage();
   try {
-    return await blank.evaluate(async ([a, b, delta]) => {
+    return await blank.evaluate(async ([a, b, delta, colors, distance]) => {
       const pixels = async (b64) => {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
@@ -282,16 +295,25 @@ async function pixelDiff(ctx, a, b) {
         g.drawImage(bitmap, 0, 0);
         return g.getImageData(0, 0, bitmap.width, bitmap.height).data;
       };
+      const probe = new OffscreenCanvas(1, 1).getContext("2d");
+      const rgb = colors.map((color) => {
+        probe.fillStyle = color;
+        probe.fillRect(0, 0, 1, 1);
+        return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      });
       const [pa, pb] = [await pixels(a), await pixels(b)];
       let changed = 0;
+      let near = 0;
       let max = 0;
       for (let i = 0; i < pa.length; i += 4) {
         const d = Math.max(Math.abs(pa[i] - pb[i]), Math.abs(pa[i + 1] - pb[i + 1]), Math.abs(pa[i + 2] - pb[i + 2]));
         max = Math.max(max, d);
-        if (d > delta) changed++;
+        if (d <= delta) continue;
+        changed++;
+        if (rgb.some(([r, g, b]) => Math.hypot(pa[i] - r, pa[i + 1] - g, pa[i + 2] - b) < distance)) near++;
       }
-      return { changed, total: pa.length / 4, max };
-    }, [a.toString("base64"), b.toString("base64"), PIXEL_DELTA]);
+      return { changed, near, total: pa.length / 4, max };
+    }, [a.toString("base64"), b.toString("base64"), PIXEL_DELTA, colors, STEP_DISTANCE]);
   } finally {
     await blank.close();
   }
@@ -365,6 +387,8 @@ try {
         const box = await canvas.boundingBox();
         await settled(page);
         const shown = await page.screenshot({ clip: box });
+        await frames(page, 3);
+        const shownAgain = await page.screenshot({ clip: box });
         const blank = (on) => page.evaluate((on) => (document.querySelector(".steps3d canvas").style.visibility = on ? "hidden" : ""), on);
         await blank(true);
         await frames(page, 2);
@@ -377,16 +401,20 @@ try {
           for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
         }, added);
         await page.emulateMedia({ reducedMotion: "no-preference" });
-        const backgroundStill = Buffer.compare(hidden, hiddenAgain) === 0;
-        const diff = await pixelDiff(ctx, shown, hidden);
-        const drew = backgroundStill && diff.changed > diff.total * DRAWN_SHARE;
+        const colors = await page.evaluate(() =>
+          [...document.querySelectorAll(".steps-legend .swatch")].map((w) => getComputedStyle(w).getPropertyValue("--step-color").trim()));
+        const chartMoved = await pixelDiff(ctx, shown, shownAgain);
+        const backgroundMoved = await pixelDiff(ctx, hidden, hiddenAgain);
+        const still = chartMoved.changed <= chartMoved.total * STILL_SHARE && backgroundMoved.changed <= backgroundMoved.total * STILL_SHARE;
+        const diff = await pixelDiff(ctx, shown, hidden, colors);
+        const drew = still && colors.length > 0 && diff.near > diff.total * DRAWN_SHARE;
         const t = await tableState(page);
         const three = requests.filter(isThree).length;
         const legend = await page.locator(".steps-legend").isVisible();
         await shot(page, `ac1-webgl-${lang}`);
         return [
           drew && t.sr && t.clipped && !t.hit && t.rows === STEP_DAYS && three === 1 && legend,
-          `background still without the canvas=${backgroundStill}; canvas shown vs hidden: ${diff.changed}/${diff.total} px differ by >${PIXEL_DELTA} (max ${diff.max}), drawn=${drew}; table in DOM (${t.rows} rows) sr=${t.sr}, absolute+clip 0=${t.clipped}, hit-testable=${t.hit}; legend=${legend}; three requests=${three}`,
+          `still: chart ${chartMoved.changed} px and background ${backgroundMoved.changed} px moved between two shots; shown vs hidden: ${diff.changed}/${diff.total} px differ, ${diff.near} of them near the ${colors.length} step colours (share ${(diff.near / diff.total).toFixed(3)}, needs >${DRAWN_SHARE}), drawn=${drew}; table in DOM (${t.rows} rows) sr=${t.sr}, absolute+clip 0=${t.clipped}, hit-testable=${t.hit}; legend=${legend}; three requests=${three}`,
         ];
       });
 
@@ -454,15 +482,13 @@ try {
       });
 
       await attempt("AC4 reduce turned on while open: beam stops, rims dark", async () => {
-        const a = await sampleLight(page);
-        await sleep(MOVE_GAP_MS);
-        const b = await sampleLight(page);
+        const { a, b, moved } = await beamMove(page);
         await page.emulateMedia({ reducedMotion: "reduce" });
         await frames(page, 2);
         const c = await sampleLight(page);
-        await sleep(STILL_MS / 2);
+        await sleep(STILL_MS);
         const d = await sampleLight(page);
-        return [a.beam && a.count > 0 && a.off !== b.off && c.off === d.off && c.lit === 0 && d.lit === 0,
+        return [a.beam && a.count > 0 && moved && a.off !== b.off && c.off === d.off && c.lit === 0 && d.lit === 0,
           `beam=${a.beam}, panels=${a.count}; before reduce ${a.off} -> ${b.off}; after reduce ${c.off} -> ${d.off}; lit panels=${d.lit}`];
       });
 
@@ -550,14 +576,19 @@ try {
       });
 
       if (lang !== "pt") return;
-      await attempt("AC4 reduced motion at load (trace): beam present and still, no rim glow, ribbon present", async () => {
+      await attempt("AC4 no reduce (trace): beam moves", async () => {
+        const { a, b, moved } = await beamMove(page);
+        return [a.beam && a.count > 0 && moved && a.off !== b.off, `beam=${a.beam}, panels=${a.count}; dashoffset ${a.off} -> ${b.off}`];
+      });
+
+      await attempt("AC4 reduced motion at load (trace): beam still and hidden, no rim glow, ribbon present", async () => {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await page.reload({ waitUntil: "networkidle" });
         const a = await sampleLight(page);
         await sleep(STILL_MS);
         const b = await sampleLight(page);
-        return [a.beam && a.count > 0 && a.off === b.off && a.lit === 0 && b.lit === 0 && a.ribbon,
-          `beam=${a.beam}, panels=${a.count}; dashoffset ${JSON.stringify(a.off)} -> ${JSON.stringify(b.off)}; lit=${b.lit}; ribbon=${a.ribbon}`];
+        return [a.beam && a.count > 0 && a.off === b.off && a.display === "none" && a.lit === 0 && b.lit === 0 && a.ribbon,
+          `beam=${a.beam}, panels=${a.count}; dashoffset ${JSON.stringify(a.off)} -> ${JSON.stringify(b.off)}; beam display=${a.display}; lit=${b.lit}; ribbon=${a.ribbon}`];
       });
     });
   }
