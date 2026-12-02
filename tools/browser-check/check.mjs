@@ -56,6 +56,10 @@ const SWIPE_PX = 120;
 const DRAG_PX = 150;
 const DRAG_STEPS = 10;
 const SETTLE_TRIES = 15; // screenshots of the chart until two in a row match
+// Hides what moves behind the chart (the light and the panels' lit rims) while its drawing is compared.
+const PIXEL_DELTA = 16; // levels of a channel that count as a changed pixel
+const DRAWN_SHARE = 0.01; // the share of the canvas area the chart must change to count as drawn
+const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before, .panel::after { display: none !important; }"];
 
 const dashUrl = (lang) => `${BASE}/dash/?lang=${lang}`;
 const traceUrl = (lang) => `${BASE}/dash/t/${TRACE}?lang=${lang}`;
@@ -99,6 +103,12 @@ async function preflight() {
   const rows = (table.match(/<th scope="row"/g) ?? []).length;
   if (rows !== STEP_DAYS) missing.push(`time per step table has ${rows} day rows, not ${STEP_DAYS}`);
   for (const id of ["daily-1", "daily-14", "spend-1"]) if (!dash.includes(`data-tip="${id}"`)) missing.push(id);
+  if (!table.includes("data-ms=")) missing.push("no time per step cell with a value");
+  for (const kind of ["daily", "spend"]) {
+    const heights = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?((?:<rect class="seg[^>]*>)+)`, "g"))]
+      .flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
+    if (!heights.some((h) => h > 0)) missing.push(`no ${kind} column segment with a height`);
+  }
   for (const cites of ["1 2", "1", "3", ""]) if (!trace.includes(`data-cites="${cites}"`)) missing.push(`claim citing [${cites}]`);
   for (const n of ["1", "2", "3"]) if (!trace.includes(`data-source="${n}"`)) missing.push(`source row ${n}`);
   if (!/class="wf-row"[^>]*data-tip=/.test(trace)) missing.push("timeline rows with tips");
@@ -258,6 +268,35 @@ async function swipe(page, cdp, x, y, dy) {
   await frames(page, 3);
 }
 
+/* How many pixels of two same-size PNGs differ by more than PIXEL_DELTA in a channel, decoded in a blank page
+   of the context (compositing alone shifts a few levels, so equal-looking shots aren't byte-equal). */
+async function pixelDiff(ctx, a, b) {
+  const blank = await ctx.newPage();
+  try {
+    return await blank.evaluate(async ([a, b, delta]) => {
+      const pixels = async (b64) => {
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const g = canvas.getContext("2d");
+        g.drawImage(bitmap, 0, 0);
+        return g.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      };
+      const [pa, pb] = [await pixels(a), await pixels(b)];
+      let changed = 0;
+      let max = 0;
+      for (let i = 0; i < pa.length; i += 4) {
+        const d = Math.max(Math.abs(pa[i] - pb[i]), Math.abs(pa[i + 1] - pb[i + 1]), Math.abs(pa[i + 2] - pb[i + 2]));
+        max = Math.max(max, d);
+        if (d > delta) changed++;
+      }
+      return { changed, total: pa.length / 4, max };
+    }, [a.toString("base64"), b.toString("base64"), PIXEL_DELTA]);
+  } finally {
+    await blank.close();
+  }
+}
+
 /* Screenshots of the chart's canvas until two in a row match (the eased turn has stopped). */
 async function settled(page) {
   const canvas = page.locator(".steps3d canvas");
@@ -306,7 +345,7 @@ try {
   console.log(`GL: ${renderer} (args: ${GL_ARGS.join(" ")})`);
 
   for (const lang of LANGS) {
-    await withContext(gl, DESKTOP, `dash ${lang} desktop`, async ({ page, requests }) => {
+    await withContext(gl, DESKTOP, `dash ${lang} desktop`, async ({ page, requests, ctx }) => {
       await page.goto(dashUrl(lang), { waitUntil: "networkidle" });
 
       await attempt(`AC1 [${lang}] WebGL: chart draws, table sr-hidden, three.js fetched`, async () => {
@@ -315,20 +354,39 @@ try {
         await page.mouse.move(away.x, away.y);
         const canvas = page.locator(".steps3d canvas");
         await canvas.scrollIntoViewIfNeeded();
+        // Everything else in the area held still: no sway, no beam, no lit rim (rules added through the CSSOM,
+        // which the page's CSP allows, unlike a <style> tag).
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        const added = await page.evaluate((rules) => {
+          const sheet = [...document.styleSheets].find((s) => s.href);
+          rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
+          return rules.length;
+        }, STILL_RULES);
         const box = await canvas.boundingBox();
+        await settled(page);
         const shown = await page.screenshot({ clip: box });
-        await page.evaluate(() => (document.querySelector(".steps3d canvas").style.visibility = "hidden"));
-        await frames(page, 1);
+        const blank = (on) => page.evaluate((on) => (document.querySelector(".steps3d canvas").style.visibility = on ? "hidden" : ""), on);
+        await blank(true);
+        await frames(page, 2);
         const hidden = await page.screenshot({ clip: box });
-        await page.evaluate(() => (document.querySelector(".steps3d canvas").style.visibility = ""));
-        const drew = Buffer.compare(shown, hidden) !== 0;
+        await frames(page, 3);
+        const hiddenAgain = await page.screenshot({ clip: box });
+        await blank(false);
+        await page.evaluate((n) => {
+          const sheet = [...document.styleSheets].find((s) => s.href);
+          for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
+        }, added);
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+        const backgroundStill = Buffer.compare(hidden, hiddenAgain) === 0;
+        const diff = await pixelDiff(ctx, shown, hidden);
+        const drew = backgroundStill && diff.changed > diff.total * DRAWN_SHARE;
         const t = await tableState(page);
         const three = requests.filter(isThree).length;
         const legend = await page.locator(".steps-legend").isVisible();
         await shot(page, `ac1-webgl-${lang}`);
         return [
           drew && t.sr && t.clipped && !t.hit && t.rows === STEP_DAYS && three === 1 && legend,
-          `canvas area differs with the canvas shown vs hidden=${drew}; table in DOM (${t.rows} rows) sr=${t.sr}, absolute+clip 0=${t.clipped}, hit-testable=${t.hit}; legend=${legend}; three requests=${three}`,
+          `background still without the canvas=${backgroundStill}; canvas shown vs hidden: ${diff.changed}/${diff.total} px differ by >${PIXEL_DELTA} (max ${diff.max}), drawn=${drew}; table in DOM (${t.rows} rows) sr=${t.sr}, absolute+clip 0=${t.clipped}, hit-testable=${t.hit}; legend=${legend}; three requests=${three}`,
         ];
       });
 
@@ -477,17 +535,29 @@ try {
         const d = await linked(page);
         await claims.nth(0).hover();
         await linkedIs(page, want12);
+        const again = await linked(page);
         const away = await outsidePoint(page, "li.claim, tr[data-source]");
         await page.mouse.move(away.x, away.y);
         await linkedIs(page, "");
         const e = await linked(page);
-        return [a === want12 && b === "claim[1 2] claim[1] ref1 ref1 row1" && c === "ref3 row3" && d === "" && e === "",
-          `claim[1 2] -> {${a}}; row1 -> {${b}}; claim[3] -> {${c}}; claim[] -> {${d}}; after leave {${e}}`];
+        return [a === want12 && b === "claim[1 2] claim[1] ref1 ref1 row1" && c === "ref3 row3" && d === "" && again === want12 && e === "",
+          `claim[1 2] -> {${a}}; row1 -> {${b}}; claim[3] -> {${c}}; claim[] -> {${d}}; claim[1 2] again -> {${again}}; after leave {${e}}`];
       });
 
       await attempt(`T7 [${lang}] trace never fetches three.js`, async () => {
         const n = requests.filter(isThree).length;
         return [n === 0, `three requests=${n}`];
+      });
+
+      if (lang !== "pt") return;
+      await attempt("AC4 reduced motion at load (trace): beam present and still, no rim glow, ribbon present", async () => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.reload({ waitUntil: "networkidle" });
+        const a = await sampleLight(page);
+        await sleep(STILL_MS);
+        const b = await sampleLight(page);
+        return [a.beam && a.count > 0 && a.off === b.off && a.lit === 0 && b.lit === 0 && a.ribbon,
+          `beam=${a.beam}, panels=${a.count}; dashoffset ${JSON.stringify(a.off)} -> ${JSON.stringify(b.off)}; lit=${b.lit}; ribbon=${a.ribbon}`];
       });
     });
   }
@@ -500,8 +570,12 @@ try {
     const tipOf = (selector) => page.evaluate((s) => document.querySelector(s)?.textContent.trim() ?? null, selector);
     const head = page.locator("#h-steps");
     let bar = null;
-    const needBar = () => {
+    /* The bar found by the tap scan, back at the scroll position it was found at. */
+    const needBar = async () => {
       if (!bar) throw new Error("no bar found on the phone layout");
+      await page.evaluate((y) => scrollTo(0, y), bar.scroll);
+      if (!(await until(page, (y) => scrollY === y, bar.scroll))) throw new Error("can't scroll back to the bar");
+      await frames(page, 2);
       return bar;
     };
 
@@ -517,14 +591,15 @@ try {
         scrollTo(0, scrollY + cols.getBoundingClientRect().top - 60);
       });
       await frames(page, 2);
-      bar = await scanGrid(page, "touch");
+      const found = await scanGrid(page, "touch");
+      bar = found && { ...found, scroll: await scrollY(page) };
       const text = await tipOf(".steps3d .tip");
       await shot(page, "ac2-touch-tap");
       return [!!bar && /\d/.test(text ?? ""), bar ? `tap at (${bar.x | 0},${bar.y | 0}) -> "${text}"` : "no tap on the grid opened the tip"];
     });
 
     await attempt("AC2 touch: a scroll closes the chart's tip", async () => {
-      const { x, y } = needBar();
+      const { x, y } = await needBar();
       await page.touchscreen.tap(x, y);
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const y0 = await scrollY(page);
@@ -537,7 +612,7 @@ try {
     });
 
     await attempt("AC2 touch: a tap outside closes the chart's tip", async () => {
-      const { x, y } = needBar();
+      const { x, y } = await needBar();
       await page.touchscreen.tap(x, y);
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       await tapOutside(page, "[data-tip], .steps3d", head);
@@ -547,7 +622,7 @@ try {
 
     let firstColumnTip = null;
     await attempt("AC2 touch: bar then a questions-per-day column -> one tip", async () => {
-      const { x, y } = needBar();
+      const { x, y } = await needBar();
       await page.touchscreen.tap(x, y);
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const col = await page.locator('[data-tip="daily-1"]').boundingBox();
@@ -579,8 +654,9 @@ try {
     });
 
     await attempt("AC2 touch: the page scrolls over the chart after a tap", async () => {
-      const { x, y } = needBar();
+      const { x, y } = await needBar();
       await page.touchscreen.tap(x, y);
+      const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const y0 = await scrollY(page);
       await swipe(page, cdp, x, y, -2 * SWIPE_PX);
       const swiped = await until(page, (y0) => scrollY > y0, y0);
@@ -591,7 +667,7 @@ try {
       const wheeled = await until(page, (y1) => scrollY !== y1, y1);
       const y2 = await scrollY(page);
       const touchAction = await page.evaluate(() => getComputedStyle(document.querySelector(".steps3d")).touchAction);
-      return [swiped && wheeled, `touch-action=${touchAction}; touch swipe over the canvas scrollY ${y0} -> ${y1}; wheel ${y1} -> ${y2}`];
+      return [open && swiped && wheeled, `tip open after the tap=${open}; touch-action=${touchAction}; touch swipe over the canvas scrollY ${y0} -> ${y1}; wheel ${y1} -> ${y2}`];
     });
 
     // The trace, same phone context.
@@ -666,9 +742,11 @@ try {
     await attempt("AC3 touch: a tap elsewhere clears it", async () => {
       const h2 = page.locator("h2").first();
       await h2.scrollIntoViewIfNeeded();
+      await frames(page, 2);
+      const before = await linked(page);
       await tapOutside(page, claimOrSource, h2);
       const ok = await linkedIs(page, "");
-      return [ok, `after a tap on the first h2: {${await linked(page)}}`];
+      return [before !== "" && ok, `before the tap {${before}}; after a tap on the first h2: {${await linked(page)}}`];
     });
 
     await attempt("T6 trace timeline tooltip (touch)", async () => {

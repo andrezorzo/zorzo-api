@@ -6,10 +6,12 @@ and one trace with a retrieval of four hits, claims citing two sources, one sour
 hits (#99) and none, and an `answer` span with a fallback.
 It prints that trace's id, the second argument of check.mjs.
 
-Usage: uv run python tools/browser-check/seed.py <database-url> [models-file]
-(models-file defaults to config/models.local.yaml). It refuses a database that already holds traces.
+Usage: uv run python tools/browser-check/seed.py <database-url> [models-file] [--force-database-name]
+(models-file defaults to config/models.local.yaml). It refuses a database that already holds traces, budget
+rows or a gateway state, and one whose name doesn't contain "check" unless --force-database-name is given.
 """
 
+import argparse
 import hashlib
 import random
 import sys
@@ -20,7 +22,9 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-USAGE = "usage: uv run python tools/browser-check/seed.py <database-url> [models-file]"
+THROWAWAY_MARK = "check"  # a throwaway database's name contains it (zorzo_check)
+# Tables that must be empty: rows in any of them mean a database in use.
+MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states")
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_MODELS = REPO / "config" / "models.local.yaml"
 SEED = 7  # the random generator's seed, so two runs write the same figures
@@ -142,6 +146,8 @@ def seed_days(conn: psycopg.Connection, rng: random.Random, now: datetime, today
         last_hour = min(LAST_HOUR, now.hour) if back == 0 else LAST_HOUR
         for n in range(rng.randint(*TRACES_PER_DAY)):
             created = day + timedelta(hours=rng.randint(0, last_hour), minutes=n)
+            if created >= now:  # today's last hour: keep it in the past
+                created = max(today, now - timedelta(minutes=n + 1))
             outcome = rng.choice(OUTCOMES)
             trace_id = conn.execute(
                 "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok,"
@@ -233,23 +239,36 @@ def seed_trace(conn: psycopg.Connection, now: datetime) -> str:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) not in (1, 2) or argv[0] in ("-h", "--help"):
-        print(USAGE, file=sys.stderr)
-        return 2
-    url = argv[0]
-    models = Path(argv[1]) if len(argv) == 2 else DEFAULT_MODELS
-    if not models.is_file():
-        print(f"models file not found: {models}", file=sys.stderr)
+    parser = argparse.ArgumentParser(description="Seed a throwaway database for tools/browser-check.")
+    parser.add_argument("database_url")
+    parser.add_argument("models_file", nargs="?", type=Path, default=DEFAULT_MODELS)
+    parser.add_argument(
+        "--force-database-name",
+        action="store_true",
+        help=f'seed a database whose name lacks "{THROWAWAY_MARK}"',
+    )
+    args = parser.parse_args(argv)
+    if not args.models_file.is_file():
+        print(f"models file not found: {args.models_file}", file=sys.stderr)
         return 2
     rng = random.Random(SEED)
     now = datetime.now(UTC)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    with psycopg.connect(url) as conn:
-        if conn.execute("SELECT EXISTS (SELECT 1 FROM public_traces)").fetchone()[0]:
-            print("refusing: this database already holds traces; seed a fresh, migrated one", file=sys.stderr)
+    with psycopg.connect(args.database_url) as conn:
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        if THROWAWAY_MARK not in name and not args.force_database_name:
+            print(
+                f'refusing: database "{name}" does not look like a throwaway one'
+                f' (no "{THROWAWAY_MARK}" in its name); pass --force-database-name if it is',
+                file=sys.stderr,
+            )
             return 1
+        for table in MUST_BE_EMPTY:
+            if conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]:
+                print(f"refusing: {table} already has rows; seed a fresh, migrated database", file=sys.stderr)
+                return 1
         seed_days(conn, rng, now, today)
-        seed_budget_and_gateway(conn, rng, now, today, models)
+        seed_budget_and_gateway(conn, rng, now, today, args.models_file)
         print(seed_trace(conn, now))
     return 0
 

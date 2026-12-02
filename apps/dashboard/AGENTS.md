@@ -24,7 +24,7 @@ Run from the repository root, with Postgres up.
 | Admin tests (the login, the removal action, the read-only tables and the public 404) | `uv run pytest tests/dashboard/test_admin.py -q` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
-| Browser check of the visual layer (manual, needs a running dashboard on a seeded throwaway database; not in CI; the full recipe is `docs/features/02-transparency/tasks/11-visual-layer/manual-check.md`, "Setup") | once: `cd tools/browser-check && npm ci && npx playwright install chromium`; per run: `docker exec zorzo-postgres-1 createdb -U zorzo zorzo_check`, `APP_ENV=local DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo_check uv run python apps/dashboard/manage.py migrate`, `uv run python tools/browser-check/seed.py postgresql://zorzo:zorzo@localhost:5432/zorzo_check` (prints the trace id), serve the pages on that database, then `cd tools/browser-check && node check.mjs http://127.0.0.1:8001 <trace-id>` (screenshots to `--out <dir>`, default a new folder under the OS temp dir; exits 1 on any FAIL) |
+| Browser check of the visual layer (manual, not in CI; needs a running dashboard on a database seeded by `tools/browser-check/seed.py`: create, migrate, seed and serve as in `docs/features/02-transparency/tasks/11-visual-layer/manual-check.md`, "Setup") | once: `cd tools/browser-check && npm ci && npx playwright install chromium`; then, in `tools/browser-check`, `node check.mjs <base-url> <trace-id>` (screenshots to `--out <dir>`, default a new folder under the OS temp dir; exits 1 on any FAIL) |
 
 ## Practices
 

@@ -11,7 +11,8 @@ real browser, with a mouse and with touch, and compares both pages with the prot
    `budget_daily` rows, a fresh `gateway_states` row whose `models_sha256` is that of
    `config/models.local.yaml`, and one trace with a retrieval of four hits, claims citing two sources, one
    source, a source not among the hits (`#99`) and none, and an `answer` span with a `fallback_reason`); the
-   seed refuses a database that already holds traces and prints that trace's id:
+   seed prints that trace's id, and refuses a database whose name lacks "check" or that already holds
+   traces, budget rows or a gateway state:
 
    ```
    docker exec zorzo-postgres-1 createdb -U zorzo zorzo_check
