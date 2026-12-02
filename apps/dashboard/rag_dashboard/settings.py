@@ -20,8 +20,10 @@ if not _database_url:
     raise RuntimeError("DATABASE_URL is required")
 
 DATABASES = {"default": dj_database_url.parse(_database_url)}
-# Read only by the retention command (LLD "6.11 Retention"), so the pages never depend on the file.
-LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
+# Read by the retention command (LLD "6.11 Retention") and, for the budget's cap and cutoff, by the served
+# pages once at start (`wsgi.py`). The default is the repository's file, wherever the process runs from
+# (gunicorn serves with `--chdir apps/dashboard`).
+LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", BASE_DIR.parent.parent / "config" / "limits.yaml"))
 # The snapshot pull (LLD "7. Background processes"). The key is UptimeRobot's read-only key, a secret of the
 # env file; unset or blank skips the pull. Django's error reporter masks settings whose name holds `KEY`.
 UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None
