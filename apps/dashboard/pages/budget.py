@@ -10,21 +10,19 @@ the dashboard's own reader (ADR 0015), once per process.
 import functools
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from data.models import BudgetDay, PublicTrace
 from django.conf import settings
 from django.db.models import Avg
 from django.db.models.functions import Now
-from rag_dashboard.limits import read_limits
+from rag_dashboard.limits import BUDGET_NAMES, read_limits
 
+from pages import format as fmt
 from pages.activity import window_start
 
 SPEND_DAYS = 14  # LLD "9. Values and configuration"
-BUDGET_NAMES = ("daily_budget_usd", "budget_paid_cutoff")
 ANSWER_OUTCOMES = ("answered", "cached")  # GLOSSARY "Answer", "Cached answer"
-COST_DECIMALS = 6  # the cost columns' scale
-COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
 
 
 @dataclass(frozen=True)
@@ -41,18 +39,20 @@ class SpendDay:
 
 @dataclass(frozen=True)
 class Budget:
-    today: Decimal
-    cap: Decimal
-    cutoff: float
+    limits: BudgetLimits
     days: list[SpendDay]  # the last SPEND_DAYS UTC days, oldest first, today the last
     per_answer: Decimal | None  # None with no answer in the window
 
     @property
+    def today(self) -> Decimal:
+        return self.days[-1].cost_usd
+
+    @property
     def fraction(self) -> float:
         """Today's share of the cap; with a cap of 0, nothing (0) or everything (1)."""
-        if self.cap == 0:
+        if self.limits.cap == 0:
             return 0.0 if self.today == 0 else 1.0
-        return float(self.today / self.cap)
+        return float(self.today / self.limits.cap)
 
 
 @functools.cache
@@ -72,13 +72,7 @@ def budget(window: int, limits: BudgetLimits, now: datetime | None = None) -> Bu
         SpendDay(day, spent.get(day, Decimal(0)))
         for day in (first + timedelta(days=n) for n in range(SPEND_DAYS))
     ]
-    return Budget(
-        today=days[-1].cost_usd,
-        cap=limits.cap,
-        cutoff=limits.cutoff,
-        days=days,
-        per_answer=_per_answer(window_start(window, now)),
-    )
+    return Budget(limits=limits, days=days, per_answer=_per_answer(window_start(window, now)))
 
 
 def _per_answer(start: datetime) -> Decimal | None:
@@ -87,4 +81,4 @@ def _per_answer(start: datetime) -> Decimal | None:
     mean = PublicTrace.objects.filter(
         created_at__gte=start, expires_at__gt=Now(), outcome__in=ANSWER_OUTCOMES
     ).aggregate(mean=Avg("cost_usd"))["mean"]
-    return None if mean is None else Decimal(mean).quantize(COST_STEP, ROUND_HALF_UP)
+    return None if mean is None else fmt.half_up(Decimal(mean), fmt.COST_STEP)

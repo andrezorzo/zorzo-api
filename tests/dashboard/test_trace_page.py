@@ -12,6 +12,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -680,12 +681,22 @@ def paid_reply(cost: float | None) -> Reply:
     return dataclasses.replace(answer(CLAIMS), cost=cost)
 
 
-SETTLE_PATHS: dict[str, list[Behavior]] = {
-    "reported": [paid_reply(REPORTED_COST)],
-    "usage_x_price": [NOT_THE_CONTRACT, paid_reply(None)],  # streamed, then re-asked without a stream
-    "estimate": [paid_reply(None)],  # a stream's counts are never billed from
-    "capped": [paid_reply(FAR_ABOVE_ESTIMATE)],
-    "refused": ["bad_request", "bad_request"],  # a 400: refused, settled at 0
+@dataclass(frozen=True)
+class SettlePath:
+    replies: list[Behavior]  # the paid entry's, in order
+    spent: Decimal | None  # None when it depends on the prompt's estimate
+    paid_calls: int
+
+
+SETTLE_PATHS = {
+    "reported": SettlePath([paid_reply(REPORTED_COST)], Decimal(str(REPORTED_COST)), 1),
+    # Streamed, then re-asked without a stream.
+    "usage_x_price": SettlePath(
+        [NOT_THE_CONTRACT, paid_reply(None)], Decimal(str(NOT_THE_CONTRACT_COST)) + USAGE_X_PRICE, 2
+    ),
+    "estimate": SettlePath([paid_reply(None)], None, 1),  # a stream's counts are never billed from
+    "capped": SettlePath([paid_reply(FAR_ABOVE_ESTIMATE)], None, 1),
+    "refused": SettlePath(["bad_request", "bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
 }
 
 
@@ -705,24 +716,18 @@ def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
     script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
     fake.script(ANSWER_A, "error")
     fake.script(ANSWER_B, "error", "error")
-    fake.script(PAID, *SETTLE_PATHS[path])
+    settle = SETTLE_PATHS[path]
+    fake.script(PAID, *settle.replies)
 
     trace = stored(corpus_database, ask(api))
     spent, requests = today_spent(corpus_database)
 
     assert trace["cost_usd"] == spent
-    assert requests == fake.models_called().count(PAID)  # one reservation per paid call
-    expected = {
-        "reported": Decimal(str(REPORTED_COST)),
-        "usage_x_price": Decimal(str(NOT_THE_CONTRACT_COST)) + USAGE_X_PRICE,
-        "refused": Decimal(0),
-    }
-    if path in expected:
-        assert spent == expected[path]
-    if path == "usage_x_price":
-        assert requests == 2
-    if path in ("estimate", "capped"):
+    assert requests == settle.paid_calls == fake.models_called().count(PAID)  # one reservation per paid call
+    if settle.spent is None:
         assert 0 < spent < Decimal(str(FAR_ABOVE_ESTIMATE))
+    else:
+        assert spent == settle.spent
     page = visible_text(open_trace(pages, trace["id"]).content.decode())
     assert f"Total cost {en_cost(spent)} " in page
     dash = visible_text(pages.get("/dash/").content.decode())

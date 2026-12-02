@@ -6,11 +6,9 @@ file of each test. An invalid budget value is checked on the served process, by 
 a subprocess as gunicorn does.
 """
 
-import os
 import re
 import subprocess
-import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -18,23 +16,17 @@ from typing import Any
 
 import psycopg
 import pytest
-import yaml
 from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables, seed_budget
-from tests.dashboard.conftest import visible_text
+from tests.dashboard.conftest import ROOT, run_dashboard, visible_text, write_limits
 
-ROOT = Path(__file__).resolve().parents[2]
-LIMITS = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
 CAP, CUTOFF = 0.10, 0.8
 SPEND_DAYS = 14  # SPEND_DAYS (LLD "9. Values and configuration")
 TRACE_LIFE = timedelta(days=31)
 EDGE = timedelta(minutes=1)
-WSGI_TIMEOUT_S = 60
 # The gauge's filled arc ends where its share of the half circle does (tests/dashboard/test_charts.py).
 FILL_END = {"0.03": (55.92, 37.57), "0.07": (164.08, 37.57), "0.12": (202.0, 112.0)}
-
-LimitsFile = Callable[..., Path]
 
 
 @pytest.fixture
@@ -46,25 +38,15 @@ def db(corpus_database: str) -> Iterator[str]:
 
 
 @pytest.fixture
-def limits(tmp_path: Path) -> Iterator[LimitsFile]:
-    """Points the pages at a limits file with the given cap and cutoff (others as in the repository's)."""
+def limits(pages: Any, tmp_path: Path) -> Iterator[Path]:
+    """Points the pages at a limits file with a cap of US$ 0.10 and a cutoff of 0.8."""
     from django.test import override_settings
     from pages.budget import budget_limits
 
-    overrides: list[Any] = []
-
-    def write(cap: object = CAP, cutoff: object = CUTOFF) -> Path:
-        path = tmp_path / "limits.yaml"
-        path.write_text(yaml.safe_dump({**LIMITS, "daily_budget_usd": cap, "budget_paid_cutoff": cutoff}))
-        override = override_settings(LIMITS_FILE=path)
-        override.enable()
-        overrides.append(override)
-        budget_limits.cache_clear()
-        return path
-
-    yield write
-    for override in reversed(overrides):
-        override.disable()
+    path = write_limits(tmp_path / "limits.yaml", daily_budget_usd=CAP, budget_paid_cutoff=CUTOFF)
+    budget_limits.cache_clear()
+    with override_settings(LIMITS_FILE=path):
+        yield path
     budget_limits.cache_clear()
 
 
@@ -105,6 +87,15 @@ def day_label(day: date) -> str:
     return day.strftime("%m/%d")  # the English chart day (DAY_FORMAT)
 
 
+def expected_rows(spent: dict[int, str]) -> list[tuple[str, str]]:
+    """The SPEND_DAYS rows, oldest first and today the last, each with its spending by days back from today
+    (US$ 0 for a day without one)."""
+    return [
+        (day_label(today() - timedelta(days=back)), f"US$ {spent.get(back, '0')}")
+        for back in reversed(range(SPEND_DAYS))
+    ]
+
+
 def open_dash(pages: Any, **query: str) -> str:
     response = pages.get("/dash/", query)
     assert response.status_code == 200
@@ -123,9 +114,8 @@ def open_dash(pages: Any, **query: str) -> str:
     ],
 )
 def test_the_gauge_shows_todays_spending_against_the_cap_with_the_cutoff_mark(
-    pages: Any, db: str, limits: LimitsFile, spent: str, states: dict[str, bool]
+    pages: Any, db: str, limits: Path, spent: str, states: dict[str, bool]
 ) -> None:
-    limits()
     seed_budget(db, float(spent), **states)
 
     panel = section(open_dash(pages), "p-budget")
@@ -142,8 +132,7 @@ def test_the_gauge_shows_todays_spending_against_the_cap_with_the_cutoff_mark(
     assert end == pytest.approx(FILL_END[spent], abs=0.01)
 
 
-def test_a_day_with_no_row_spent_nothing(pages: Any, db: str, limits: LimitsFile) -> None:
-    limits()
+def test_a_day_with_no_row_spent_nothing(pages: Any, db: str, limits: Path) -> None:
     seed_day(db, today() - timedelta(days=1), "0.05")
 
     panel = section(open_dash(pages), "p-budget")
@@ -152,20 +141,17 @@ def test_a_day_with_no_row_spent_nothing(pages: Any, db: str, limits: LimitsFile
     assert "gauge-fill" not in panel
 
 
-def serve(limits_file: Path, url: str) -> subprocess.CompletedProcess[str]:
-    """Imports the served dashboard's WSGI module as gunicorn does (`--chdir apps/dashboard`)."""
-    return subprocess.run(
-        [sys.executable, "-c", "import rag_dashboard.wsgi"],
-        cwd=ROOT / "apps/dashboard",
-        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local", "LIMITS_FILE": str(limits_file)},
-        capture_output=True,
-        text=True,
-        timeout=WSGI_TIMEOUT_S,
+def serve_with(tmp_path: Path, url: str, **changes: object) -> subprocess.CompletedProcess[str]:
+    """Imports the served dashboard's WSGI module as gunicorn does (`--chdir apps/dashboard`), with the
+    repository's limits changed by `changes` (None deletes the name)."""
+    limits_file = write_limits(tmp_path / "limits.yaml", **changes)
+    return run_dashboard(
+        ["-c", "import rag_dashboard.wsgi"], url, ROOT / "apps/dashboard", {"LIMITS_FILE": str(limits_file)}
     )
 
 
 @pytest.mark.parametrize(
-    ("values", "name"),
+    ("changes", "name"),
     [
         pytest.param({"daily_budget_usd": None}, "daily_budget_usd", id="cap missing"),
         pytest.param({"daily_budget_usd": -0.01}, "daily_budget_usd", id="cap below zero"),
@@ -174,23 +160,16 @@ def serve(limits_file: Path, url: str) -> subprocess.CompletedProcess[str]:
     ],
 )
 def test_an_invalid_budget_value_stops_the_served_dashboard(
-    corpus_database: str, tmp_path: Path, values: dict[str, object], name: str
+    corpus_database: str, tmp_path: Path, changes: dict[str, object], name: str
 ) -> None:
-    limits_file = tmp_path / "limits.yaml"
-    merged = {**LIMITS, **values}
-    limits_file.write_text(yaml.safe_dump({k: v for k, v in merged.items() if v is not None}))
-
-    result = serve(limits_file, corpus_database)
+    result = serve_with(tmp_path, corpus_database, **changes)
 
     assert result.returncode != 0
     assert name in result.stderr
 
 
 def test_a_cap_of_zero_starts_the_served_dashboard(corpus_database: str, tmp_path: Path) -> None:
-    limits_file = tmp_path / "limits.yaml"
-    limits_file.write_text(yaml.safe_dump({**LIMITS, "daily_budget_usd": 0}))
-
-    result = serve(limits_file, corpus_database)
+    result = serve_with(tmp_path, corpus_database, daily_budget_usd=0)
 
     assert result.returncode == 0, result.stderr
 
@@ -199,9 +178,8 @@ def test_a_cap_of_zero_starts_the_served_dashboard(corpus_database: str, tmp_pat
 
 
 def test_the_daily_spending_shows_the_recent_utc_days_against_the_cap(
-    pages: Any, db: str, limits: LimitsFile
+    pages: Any, db: str, limits: Path
 ) -> None:
-    limits()
     spent = {0: "0.012", 1: "0.034", 5: "0.0567", 9: "0.11", SPEND_DAYS - 1: "0.0789"}  # days back from today
     for back, cost in spent.items():
         seed_day(db, today() - timedelta(days=back), cost)
@@ -212,18 +190,14 @@ def test_the_daily_spending_shows_the_recent_utc_days_against_the_cap(
         text = visible_text(panel)
 
         assert "Daily spending cap US$ 0.1" in text
-        assert spend_rows(panel) == [
-            (day_label(today() - timedelta(days=back)), f"US$ {spent.get(back, '0')}")
-            for back in reversed(range(SPEND_DAYS))
-        ]  # oldest first, today the last, US$ 0 for a day without a row
+        assert spend_rows(panel) == expected_rows(spent)
         assert "0.0999" not in panel
         plot = re.search(r'<svg class="plot"[^>]*>(.*?)</svg>', panel, re.S)
         assert plot is not None
         assert 'class="cap"' in plot.group(1)
 
 
-def test_the_average_cost_per_answer_follows_the_window(pages: Any, db: str, limits: LimitsFile) -> None:
-    limits()
+def test_the_average_cost_per_answer_follows_the_window(pages: Any, db: str, limits: Path) -> None:
     now = datetime.now(UTC)
     seed_trace(db, now - EDGE, "0.000002")
     seed_trace(db, now - EDGE, "0.000003", outcome="cached")
@@ -239,20 +213,17 @@ def test_the_average_cost_per_answer_follows_the_window(pages: Any, db: str, lim
     assert "average cost per answer US$ 0.000005" in month
 
 
-def test_a_window_with_no_answer_shows_a_dash(pages: Any, db: str, limits: LimitsFile) -> None:
-    limits()
+def test_a_window_with_no_answer_shows_a_dash(pages: Any, db: str, limits: Path) -> None:
     seed_trace(db, datetime.now(UTC) - EDGE, "0.5", outcome="abstained")
 
     assert "average cost per answer —" in visible_text(section(open_dash(pages), "p-budget"))
 
 
-def test_an_empty_budget_renders_both_panels(pages: Any, db: str, limits: LimitsFile) -> None:
-    limits()
+def test_an_empty_budget_renders_both_panels(pages: Any, db: str, limits: Path) -> None:
 
     html = open_dash(pages)
 
     assert "today US$ 0 of US$ 0.1" in visible_text(section(html, "p-budget"))
     spend = section(html, "p-spend")
-    days = [today() - timedelta(days=back) for back in reversed(range(SPEND_DAYS))]
-    assert spend_rows(spend) == [(day_label(day), "US$ 0") for day in days]
+    assert spend_rows(spend) == expected_rows({})
     assert 'class="cap"' in spend

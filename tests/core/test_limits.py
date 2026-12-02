@@ -8,10 +8,9 @@ from data.retention import RETENTION_NAMES
 from pydantic import ValidationError
 from rag_core.limits import RETENTION_FLOOR_S, SESSION_TTL_FLOOR_S, Limits, load_limits
 from rag_dashboard import limits as dashboard_limits
-from rag_dashboard.limits import read_limits
+from rag_dashboard.limits import BUDGET_NAMES, read_limits
 
 ROOT = Path(__file__).resolve().parents[2]
-BUDGET_NAMES = ("daily_budget_usd", "budget_paid_cutoff")  # what the served pages read (F02-T08)
 
 
 def test_the_answer_reserve_must_leave_time_before_the_answer() -> None:
@@ -39,7 +38,7 @@ def test_the_dashboard_reads_the_same_retention_values_as_the_core() -> None:
         SESSION_TTL_FLOOR_S,
     )
     # A new retention value without a floor would otherwise pass anything above zero.
-    assert set(RETENTION_NAMES) <= dashboard_limits.FLOORS.keys()
+    assert set(RETENTION_NAMES) <= dashboard_limits.BOUNDS.keys()
 
 
 def test_the_dashboard_reads_the_same_cap_and_cutoff_as_the_core(tmp_path: Path) -> None:

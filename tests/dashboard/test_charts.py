@@ -13,15 +13,10 @@ POINT = re.compile(r"-?\d+(?:\.\d+)?")
 CUTOFF = 0.8  # BUDGET_PAID_CUTOFF in config/limits.yaml
 
 
-def end_of(path: str) -> tuple[float, float]:
-    """The last point of an SVG arc path (`M x y A r r 0 0 1 x y`)."""
+def points(path: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The start and end points of an SVG arc path (`M x y A r r 0 0 1 x y`)."""
     numbers = [float(n) for n in POINT.findall(path)]
-    return numbers[-2], numbers[-1]
-
-
-def start_of(path: str) -> tuple[float, float]:
-    numbers = [float(n) for n in POINT.findall(path)]
-    return numbers[0], numbers[1]
+    return (numbers[0], numbers[1]), (numbers[-2], numbers[-1])
 
 
 @pytest.mark.parametrize(
@@ -39,12 +34,14 @@ def test_the_gauges_arc_fills_its_share_stops_at_the_cap_and_marks_the_cutoff(
     gauge = charts.gauge(fraction, CUTOFF)
 
     assert gauge.fill is not None
-    assert start_of(gauge.fill) == (18.0, 112.0)  # the fill starts at the left end
-    assert end_of(gauge.fill) == pytest.approx(end, abs=0.01)
-    assert (start_of(gauge.track), end_of(gauge.track)) == ((18.0, 112.0), (202.0, 112.0))
+    fill_start, fill_end = points(gauge.fill)
+    assert fill_start == (18.0, 112.0)  # the fill starts at the left end
+    assert fill_end == pytest.approx(end, abs=0.01)
+    assert points(gauge.track) == ((18.0, 112.0), (202.0, 112.0))
     # The tint runs from the cutoff to the cap; the tick crosses the track there, its label outside it.
-    assert start_of(gauge.tint) == pytest.approx((184.43, 57.92), abs=0.01)
-    assert end_of(gauge.tint) == (202.0, 112.0)
+    tint_start, tint_end = points(gauge.tint)
+    assert tint_start == pytest.approx((184.43, 57.92), abs=0.01)
+    assert tint_end == (202.0, 112.0)
     assert (gauge.tick.x1, gauge.tick.y1) == pytest.approx((173.91, 65.56), abs=0.01)
     assert (gauge.tick.x2, gauge.tick.y2) == pytest.approx((191.71, 52.63), abs=0.01)
     assert (gauge.label_x, gauge.label_y) == pytest.approx((202.23, 44.99), abs=0.01)
