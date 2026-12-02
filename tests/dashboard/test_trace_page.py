@@ -42,6 +42,7 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
 # What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
 # `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
 # `Vary: Cookie`.
@@ -565,7 +566,10 @@ def test_error_pages_set_no_cookie(pages: Any) -> None:
             response = pages.get(unmatched, HTTP_COOKIE=cookies)
             assert response.status_code == 404, unmatched
             assert_no_cookie(response)
-    assert "This page doesn't exist" in visible_text(pages.get("/dash/nope").content.decode())
+    assert pages.get("/dash/nope").content == b"Not found"
+    # A flood of query parameters (past DATA_UPLOAD_MAX_NUMBER_FIELDS) stays a 404: it reads no query.
+    flood = "&".join(f"p{n}=1" for n in range(TOO_MANY_FIELDS))
+    assert pages.get(f"/dash/nope?{flood}").status_code == 404
 
     # A bug in a view: the public URLconf's handlers, with one route that raises.
     failing = ModuleType("failing_urls")

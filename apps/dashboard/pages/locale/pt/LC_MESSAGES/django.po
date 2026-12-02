@@ -415,12 +415,3 @@ msgstr "Abrir o trace de: %(question)s"
 
 msgid "No public questions yet."
 msgstr "Nenhuma pergunta pública ainda."
-
-msgid "Page not found"
-msgstr "Página não encontrada"
-
-msgid "This page doesn't exist"
-msgstr "Esta página não existe"
-
-msgid "The link may be wrong, or the page moved."
-msgstr "O link pode estar errado, ou a página mudou de lugar."
