@@ -21,4 +21,7 @@ visitor reads or breaks a fallback. A later cleanup task picks them up.
 | `tools/browser-check/seed.py` | The throwaway-name guard is a substring match on "check" (`zorzo_checkout` would pass), and argparse accepts abbreviations of `--force-database-name`. | Match `^[a-z0-9_]*_check$`; `allow_abbrev=False`. | open |
 | `tools/browser-check/check.mjs` | The comment above `PIXEL_DELTA`/`DRAWN_SHARE` describes `STILL_RULES`. | Move it. | open |
 | `tools/browser-check/check.mjs` | Pre-existing in the script: `sampleLight` counts `--glow: "0.000"` as lit. | Count `Number(g) > 0`. | open |
+| `tools/browser-check/check.mjs` | "AC4 no reduce: beam moves, rims lit" still samples at a fixed 250 ms gap for 1 s, so a slow headless run can fail it while the light works. | Start with `beamMove()`, then poll `maxGlow` with `until()`. | open |
+| `tools/browser-check/check.mjs` | The colour probe accepts any `--step-color` string; an invalid one silently becomes the previous colour (or black). | Set a sentinel `fillStyle` first and fail when it stays. | open |
+| `tools/browser-check/check.mjs` | The stillness pairs are only 3 frames apart under a 0.1% tolerance, so a slow drift can pass as still. | Space the second shot by time as well. | open |
 | `apps/dashboard/pages/static/pages/js/light.js` | The light's loop can't pause off-screen: its SVG is fixed at 100vw × 100vh, so it always intersects; a hidden tab pauses it (rAF). | None; recorded. | recorded |
