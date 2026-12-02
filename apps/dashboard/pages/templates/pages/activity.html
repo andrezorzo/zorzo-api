@@ -11,7 +11,7 @@
       <nav class="seg" aria-label="{% translate 'Window' %}">{% for days in windows %}<a href="?window={{ days }}&amp;lang={{ lang }}"{% if days == window %} class="is-active" aria-current="true"{% endif %}>{% blocktranslate count days=days %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</a>{% endfor %}</nav>
     </div>
     <dl class="kpis">
-      {% for figure in headline %}<div><dt>{{ figure.label }}</dt><dd{% if figure.tone %} class="{{ figure.tone }}"{% endif %}>{% if figure.value.unit %}{{ figure.value.number }}<small>{{ figure.value.unit }}</small>{% elif figure.value.number %}{{ figure.value.number }}{% else %}{{ figure.value }}{% endif %}</dd></div>
+      {% for figure in headline %}<div><dt>{{ figure.label }}</dt><dd{% if figure.tone %} class="{{ figure.tone }}"{% endif %}>{{ figure.value.number }}{% if figure.value.unit %}<small>{{ figure.value.unit }}</small>{% endif %}</dd></div>
       {% endfor %}
     </dl>
   </section>

@@ -8,7 +8,7 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -155,13 +155,13 @@ def _public(response: HttpResponse, lang: str) -> HttpResponse:
 @dataclass
 class _Figure:
     label: str
-    value: fmt.Measure | str
+    value: fmt.Measure
     tone: str = ""
 
 
 @dataclass
 class _ChartDay:
-    day: datetime
+    day: date
     labeled: bool  # its date shows under the chart; the days between labels show none
     counts: list[int]
     total: int
@@ -190,7 +190,7 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
     every = DAY_LABEL_EVERY.get(activity.window, 1)
     chart_days = [
         _ChartDay(
-            day=datetime(day.day.year, day.day.month, day.day.day, tzinfo=UTC),
+            day=day.day,
             labeled=(len(days) - 1 - index) % every == 0,
             counts=[day.counts[series] for series in figures.SERIES],
             total=day.total,
@@ -240,12 +240,12 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
 
 
 def _headline(headline: figures.Headline) -> list[_Figure]:
-    def measure(value: Any, show: Any) -> fmt.Measure | str:
-        return NO_VALUE if value is None else show(value)
+    def measure(value: Any, show: Any) -> fmt.Measure:
+        return fmt.Measure(NO_VALUE) if value is None else show(value)
 
     return [
-        _Figure(str(_("Conversations")), fmt.count(headline.conversations)),
-        _Figure(str(_("Questions")), fmt.count(headline.questions)),
+        _Figure(str(_("Conversations")), fmt.Measure(fmt.count(headline.conversations))),
+        _Figure(str(_("Questions")), fmt.Measure(fmt.count(headline.questions))),
         _Figure(str(_("Median time")), measure(headline.median_ms, fmt.seconds)),
         _Figure(str(_("p95 time")), measure(headline.p95_ms, fmt.seconds)),
         _Figure(str(_("Success")), measure(headline.success, fmt.percent)),
