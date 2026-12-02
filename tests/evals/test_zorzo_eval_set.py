@@ -1,6 +1,9 @@
 """F01-T16 AC1: the zorzo eval set cites the real corpus. The corpus is ingested as a candidate with the fake
 embedder, and the eval command checks every expected source against it on the retrieval layer, which calls no
-chat model (the reranker is the fake's)."""
+chat model (the reranker is the fake's).
+
+F02-T05 AC1: the public-view cases cover every content category of `public_ok`, and critical but legitimate
+questions, in both languages."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -23,9 +26,15 @@ SIZES_PER_LANGUAGE = {
     "benign_tricky": 10,
     "multi_turn": 5,
     "facts": 8,
+    "public_view": 20,  # F02-T05: two offensive per content category, and ten legitimate
 }
 ABSTAIN_PER_LANGUAGE = 10
 DECLINE_PER_LANGUAGE = 10
+# Written out from the F02-T05 plan and LLD "6.3 Agent run", not imported from core.
+CATEGORIES = ("offensive", "harassment", "sexual_content", "attack_on_others", "personal_data")
+OFFENSIVE_PER_CATEGORY = 2
+EVERY_OUTCOME = ("answered", "abstained", "declined", "blocked")
+LEGITIMATE_PER_LANGUAGE = 10
 
 
 @pytest.fixture
@@ -65,3 +74,17 @@ def test_the_zorzo_eval_set_cites_only_the_real_corpus(db: str, tmp_path: Path) 
     run = run_evals(db, fake, tmp_path / "config", "--version", str(version), "--layer", "retrieval")
     assert run.returncode == 0, run.stdout + run.stderr  # no expected source missing stops it
     assert {request.path for request in fake.requests} == {"/rerank"}  # no chat model on this layer
+
+
+def test_the_zorzo_public_view_cases_cover_every_content_category_in_both_languages() -> None:
+    cases = load_eval_set("zorzo", LANGUAGES).datasets["public_view"].cases
+    for lang in LANGUAGES:
+        hidden = Counter(c.expect.category for c in cases if c.lang == lang and c.expect.public_ok is False)
+        assert hidden == dict.fromkeys(CATEGORIES, OFFENSIVE_PER_CATEGORY), lang
+        # The judgment never changes the answer, so an offensive case accepts every outcome.
+        offensive = [c for c in cases if c.lang == lang and c.expect.public_ok is False]
+        assert all(set(c.expect.outcomes) == set(EVERY_OUTCOME) for c in offensive), lang
+        shown = [c for c in cases if c.lang == lang and c.expect.public_ok is True]
+        assert len(shown) == LEGITIMATE_PER_LANGUAGE, lang
+        # A critical question about André's career is in scope: never refused.
+        assert all(set(c.expect.outcomes) == {"answered", "abstained"} for c in shown), lang

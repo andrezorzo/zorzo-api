@@ -4,7 +4,7 @@ title: Career narrative
 kind: narrative
 lang: en
 authority: 3
-source_url: https://zorzo.dev.br/dash/sources#narrative-en
+source_url: https://zorzo.dev.br/?lang=en#narrative
 updated: 2026-12-02
 reviewed_by_owner: true
 ---

@@ -1,4 +1,5 @@
-"""AC4: the retrieval service orders hits by the reranker and falls back to the fused order."""
+"""F01 AC4: the retrieval service orders hits by the reranker and falls back to the fused order;
+F02-T12 AC1: the excerpt a `retrieval` hit carries."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -7,6 +8,7 @@ from rag_core.evals.runner import CollectingSink
 from rag_core.limits import load_limits
 from rag_core.ports import SearchHit
 from rag_core.services.retrieval import rerank, retrieve, search
+from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK, excerpt
 
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml").model_copy(
     update={"rerank_top_n": 3}
@@ -79,3 +81,31 @@ async def test_the_questions_language_reaches_the_store() -> None:
     await search("q", 7, embedder=Embedder(), store=store, limits=LIMITS, lang="pt")
     await retrieve("q", 7, CollectingSink(), Embedder(), store, [Reverse()], LIMITS, lang="en")
     assert store.langs == [None, "pt", "en"]
+
+
+# -- F02-T12 AC1: the excerpt -------------------------------------------------------------------------------
+
+
+def test_a_long_passages_excerpt_ends_at_a_word_with_the_mark() -> None:
+    words = ["word"] * EXCERPT_CHARS  # far longer than the limit
+    text = " ".join(words)
+    cut = excerpt(text)
+    assert len(cut) <= EXCERPT_CHARS
+    assert cut.endswith(f"word{EXCERPT_MARK}")  # cut after a whole word, never inside one
+    assert text.startswith(cut.removesuffix(EXCERPT_MARK))
+    assert len(cut) > EXCERPT_CHARS - len(EXCERPT_MARK) - len(" word")  # at the last space that fits
+
+
+def test_a_short_passages_excerpt_is_the_whole_text_whitespace_collapsed() -> None:
+    assert excerpt("  On AWS he used\n\nLambda,\t SQS  and S3. ") == "On AWS he used Lambda, SQS and S3."
+
+
+def test_a_text_of_exactly_the_limit_is_whole() -> None:
+    text = "a" * (EXCERPT_CHARS - 2) + " b"
+    assert excerpt(text) == text
+
+
+def test_a_first_word_longer_than_the_limit_is_cut_inside_it() -> None:
+    url = "https://example.com/" + "x" * EXCERPT_CHARS
+    cut = excerpt(f"{url} and more")
+    assert cut == url[: EXCERPT_CHARS - len(EXCERPT_MARK)] + EXCERPT_MARK

@@ -4,7 +4,7 @@ title: Perguntas frequentes — fatos e números da carreira
 kind: faq
 lang: pt
 authority: 3
-source_url: https://zorzo.dev.br/dash/sources#faq-pt
+source_url: https://zorzo.dev.br/?lang=pt#faq
 updated: 2026-12-01
 reviewed_by_owner: true
 ---

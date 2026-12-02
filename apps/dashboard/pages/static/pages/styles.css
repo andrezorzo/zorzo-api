@@ -69,6 +69,7 @@ a { color: inherit; }
   transition: color .15s, background .15s;
 }
 .tab:hover { color: var(--text); background: var(--rule-soft); }
+.tab.is-active { color: var(--text); background: rgba(159, 225, 203, .1); box-shadow: inset 0 0 0 1px rgba(159, 225, 203, .22); }
 .crumb { display: flex; align-items: center; gap: calc(6 * var(--px)); font-size: calc(13 * var(--px)); color: var(--text); padding: 0 calc(8 * var(--px)); }
 .crumb .mono { color: var(--mint); font-size: calc(12 * var(--px)); }
 .meta { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: calc(8 * var(--px)) calc(16 * var(--px)); font-size: calc(11.5 * var(--px)); color: var(--text-faint); }
@@ -183,6 +184,30 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .found .doc { color: var(--text); }
 .found .score { font-size: calc(12 * var(--px)); color: var(--text); }
 .found tr.is-cited { background: rgba(159, 225, 203, .04); }
+/* The detailed table (F02-T12): excerpt whole and wrapping, scores as numbers, no bars */
+.found--detailed th:nth-child(1) { width: calc(44 * var(--px)); }
+.found--detailed th:nth-child(2) { width: calc(200 * var(--px)); }
+.found--detailed th:nth-child(3) { width: auto; }
+.found--detailed th:nth-child(4), .found--detailed th:nth-child(5) { width: calc(96 * var(--px)); }
+.found th.r, .found td.r { text-align: right; }
+.found--detailed td { height: auto; padding-top: calc(8 * var(--px)); padding-bottom: calc(8 * var(--px)); vertical-align: top; }
+.found .excerpt { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
+.legend { margin: calc(10 * var(--px)) 0 0; font-size: calc(11.5 * var(--px)); line-height: 1.45; color: var(--text-faint); }
+.legend b { color: var(--text-dim); font-weight: 500; }
+
+/* Sources: one panel across the grid, the trace's sources-table pattern */
+.s-list { grid-column: 1 / -1; }
+.catalog { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
+.catalog th { text-align: left; font-weight: 400; font-size: calc(11.5 * var(--px)); color: var(--text-faint); padding: 0 calc(8 * var(--px)) calc(6 * var(--px)); border-bottom: 1px solid var(--rule); }
+.catalog th:nth-child(2) { width: calc(150 * var(--px)); }
+.catalog th:nth-child(3) { width: calc(96 * var(--px)); }
+.catalog th:nth-child(4) { width: calc(120 * var(--px)); }
+.catalog td { height: calc(40 * var(--px)); padding: 0 calc(8 * var(--px)); border-bottom: 1px solid var(--rule-soft); overflow-wrap: anywhere; }
+.catalog tr:target { background: rgba(159, 225, 203, .06); }
+.catalog .doc { color: var(--text); }
+.catalog .doc a { color: var(--mint); text-decoration: none; }
+.catalog .doc a:hover { text-decoration: underline; }
+.catalog .mono { font-size: calc(12 * var(--px)); color: var(--text-dim); }
 
 /* Desktop: the prototype's proportions, scaled with the window */
 @media (min-width: 1280px) {
@@ -217,6 +242,19 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .found, .found tbody { display: block; }
   .found tr { display: grid; grid-template-columns: 40px 1fr auto; gap: 4px 10px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
   .found td { height: auto; padding: 0; border: 0; }
+
+  .catalog thead { display: none; }
+  .catalog, .catalog tbody { display: block; }
+  .catalog tr { display: grid; grid-template-columns: 1fr auto auto; grid-template-areas: "doc doc doc" "kind lang date"; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
+  .catalog td { height: auto; padding: 0; border: 0; }
+  .catalog .doc { grid-area: doc; } .catalog .kind { grid-area: kind; }
+  .catalog .lang-code { grid-area: lang; } .catalog .date { grid-area: date; }
+  .found--detailed tr { grid-template-columns: 34px 1fr 1fr; grid-template-areas: "rank doc doc" "rank ex ex" "rank sim rr"; }
+  .found--detailed td { padding: 0; }
+  .found--detailed td:nth-child(1) { grid-area: rank; } .found--detailed td:nth-child(2) { grid-area: doc; }
+  .found--detailed td:nth-child(3) { grid-area: ex; }
+  .found--detailed td:nth-child(4) { grid-area: sim; text-align: left; } .found--detailed td:nth-child(5) { grid-area: rr; text-align: left; }
+  .found--detailed .score::before { content: attr(data-label) " "; color: var(--text-faint); font-family: var(--sans); font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

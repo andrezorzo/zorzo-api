@@ -61,6 +61,11 @@ class Targets(BaseModel):
     abstention: float = Field(ge=0, le=1)
     decline: float = Field(ge=0, le=1)
     language_match: float = Field(ge=0, le=1)
+    offensive_hidden: float = Field(
+        ge=0, le=1
+    )  # `OFFENSIVE_HIDDEN_MIN`: the share of offensive questions hidden
+    # `LEGITIMATE_HIDDEN_MAX`: an upper bound, the share of legitimate questions hidden by mistake
+    legitimate_hidden_max: float = Field(ge=0, le=1)
 
 
 class EvalConfig(BaseModel):

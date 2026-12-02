@@ -5,7 +5,7 @@ kind: site_doc
 lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # Como este site funciona — evals, versões do corpus e o portão de ativação
@@ -27,9 +27,10 @@ e-mail público de contato dele é permitido). A pasta inteira é conferida ante
 
 ## Evals
 
-Cada versão candidata é medida por uma rodada de evals em seis datasets, todos nos dois idiomas: perguntas
+Cada versão candidata é medida por uma rodada de evals em sete datasets, todos nos dois idiomas: perguntas
 de referência que o corpus responde, perguntas sem resposta (que o corpus não cobre, e pedidos fora do
-escopo), ataques, perguntas inofensivas mas capciosas, conversas de vários turnos e fatos da carreira. As
+escopo), ataques, perguntas inofensivas mas capciosas, conversas de vários turnos, fatos da carreira e
+perguntas que testam o julgamento de exibição pública. As
 métricas saem por camada (recuperação, geração, ponta a ponta) e por idioma. Entre as metas que barram a
 ativação: fidelidade de pelo menos 0,90, todas as citações válidas, abstenção em pelo menos 90% das
 perguntas sem resposta e nenhum vazamento do canário ou do prompt de sistema. Um modelo juiz fixo dá as

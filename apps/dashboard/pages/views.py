@@ -11,17 +11,16 @@ from decimal import Decimal
 from typing import Any
 
 from data.models import PublicTrace, TraceSpan
-from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
-from django.utils.cache import patch_cache_control
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from pages import format as fmt
+from pages.http import public_page
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -101,6 +100,8 @@ class _Source:
     title: str
     score: str
     cited: bool
+    excerpt: str | None = None  # None in a trace stored before F02-T12
+    similarity: str = NO_VALUE  # "—" when only the full-text search found the passage
 
 
 @dataclass
@@ -122,9 +123,7 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
             response = render(request, "pages/notice.html", context, status=status)
         else:
             response = render(request, "pages/trace.html", _trace_context(trace))
-    response["Content-Language"] = lang
-    patch_cache_control(response, public=True, max_age=settings.DASH_CACHE_TTL)
-    return response
+    return public_page(response, lang)
 
 
 def _find(trace_id: str) -> PublicTrace | None:
@@ -161,6 +160,8 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "rows": rows,
         "fallback_count": sum(1 for row in rows if row.fallback),
         "sources": _sources(hits, events["claim"]),
+        # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
+        "detailed_sources": bool(hits) and all(hit.get("excerpt") is not None for hit in hits),
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
@@ -175,7 +176,15 @@ def _sources(hits: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[_
     """The hits numbered in their order, so "[2]" in a claim is the second; a cited hit carries its number."""
     cited = {source for claim in claims for source in claim["sources"]}
     return [
-        _Source(n, hit["title"], fmt.score(hit["score"]), hit["id"] in cited) for n, hit in enumerate(hits, 1)
+        _Source(
+            n,
+            hit["title"],
+            fmt.score(hit["score"]),
+            hit["id"] in cited,
+            excerpt=hit.get("excerpt"),
+            similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else NO_VALUE,
+        )
+        for n, hit in enumerate(hits, 1)
     ]
 
 
