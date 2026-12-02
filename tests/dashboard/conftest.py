@@ -1,14 +1,44 @@
-"""Shared by the dashboard page tests: Django's test client and the text a reader sees (F02-T01)."""
+"""Shared by the dashboard tests: Django's test client and the text a reader sees (F02-T01), the repository's
+limits and a runner for the dashboard's own processes."""
 
-from collections.abc import Iterator
+import os
+import subprocess
+import sys
+from collections.abc import Iterator, Mapping
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.conftest import bind_dashboard
 
 PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
+ROOT = Path(__file__).resolve().parents[2]
+LIMITS = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
+DASHBOARD_RUN_TIMEOUT_S = 60
+
+
+def run_dashboard(
+    args: list[str], url: str, cwd: Path = ROOT, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Runs a dashboard process (a management command, the WSGI module) against the database `url`."""
+    return subprocess.run(
+        [sys.executable, *args],
+        cwd=cwd,
+        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local", **(env or {})},
+        capture_output=True,
+        text=True,
+        timeout=DASHBOARD_RUN_TIMEOUT_S,
+    )
+
+
+def write_limits(path: Path, **changes: object) -> Path:
+    """The repository's limits with `changes` applied (None deletes the name), written to `path`."""
+    merged = {**LIMITS, **changes}
+    path.write_text(yaml.safe_dump({name: value for name, value in merged.items() if value is not None}))
+    return path
 
 
 class _Text(HTMLParser):

@@ -269,11 +269,39 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .y-axis { grid-row: 1; grid-column: 1; display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; margin: calc(-5 * var(--px)) 0; }
 .plot { grid-row: 1; grid-column: 2; display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; }
 .plot .grid line { stroke: var(--rule-soft); stroke-width: 1; }
-.col-day:hover .seg { filter: brightness(1.35); }
+.col-day:hover .seg, .spend-day:hover .seg { filter: brightness(1.35); }
 .x-axis { grid-row: 2; grid-column: 2; display: grid; }
 .x-axis span { display: flex; justify-content: center; white-space: nowrap; }
 .days--7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .days--30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
+.days--14 { grid-template-columns: repeat(14, minmax(0, 1fr)); }
+
+/* Today's budget: the gauge's geometry comes from pages/charts.py, its fill gradient is the page's `#gauge-fill`
+   (the prototype's `drawGauge`, its glow moved from an inline style to this sheet) */
+.gauge-from { stop-color: #E9A85A; }
+.gauge-to { stop-color: #F9DC8E; }
+.gauge-wrap { position: relative; display: flex; justify-content: center; margin-top: calc(-6 * var(--px)); }
+.gauge { width: calc(230 * var(--px)); max-width: 100%; height: calc(124 * var(--px)); overflow: visible; }
+.gauge path { fill: none; stroke-width: 12; }
+.gauge-track { stroke: rgba(192, 192, 224, .14); stroke-linecap: round; }
+.gauge-tint { stroke: rgba(245, 213, 138, .16); }
+.gauge-fill { stroke: url(#gauge-fill); stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(249, 201, 118, .55)); }
+.gauge-mark { stroke: var(--amber); stroke-width: 2; }
+.gauge .mark-label { fill: var(--amber); font-family: var(--mono); font-size: 11px; }
+.gauge-text { position: absolute; left: 0; right: 0; bottom: calc(4 * var(--px)); text-align: center; display: grid; justify-items: center; }
+.gauge-label { font-size: calc(11.5 * var(--px)); color: var(--text-dim); }
+.gauge-text b { font-size: calc(24 * var(--px)); font-weight: 500; color: #F3F6F8; line-height: 1.15; }
+.gauge-of { font-size: calc(11.5 * var(--px)); color: var(--text-dim); }
+.budget-facts { margin: calc(4 * var(--px)) 0 0; display: flex; justify-content: space-between; gap: calc(12 * var(--px)); }
+.budget-facts div { display: grid; gap: calc(1 * var(--px)); }
+.budget-facts div:last-child { text-align: right; }
+.budget-facts dt { font-size: calc(11 * var(--px)); color: var(--text-faint); }
+.budget-facts dd { margin: 0; font-size: calc(13 * var(--px)); }
+.amber { color: var(--amber); }
+
+/* Daily spending: one series, the day's spending, under the cap's dashed line */
+.seg.series-spent { fill: var(--blue); }
+.plot .cap { stroke: var(--amber); stroke-dasharray: 5 4; stroke-width: 1.2; }
 
 /* Recent questions */
 .recent { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--px)); table-layout: fixed; }
@@ -307,6 +335,44 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 }
 
 /* Tablet: two columns, wide panels spanning both; the timeline puts each bar on its own line */
+/* Status (F02-T07): the mode with its time, the uptime, each provider with its state or cooling entries */
+.mode { display: flex; align-items: center; gap: calc(6 * var(--px)); font-size: calc(12 * var(--px)); color: var(--text-dim); text-align: right; }
+.dot { flex: none; width: calc(7 * var(--px)); height: calc(7 * var(--px)); border-radius: 50%; display: inline-block; }
+.dot--ok { background: var(--mint); box-shadow: 0 0 calc(8 * var(--px)) var(--mint); }
+.dot--wait { background: var(--amber); box-shadow: 0 0 calc(8 * var(--px)) var(--amber); }
+.dot--unknown { background: var(--text-faint); }
+.uptime { margin: 0 0 calc(6 * var(--px)); font-size: calc(13 * var(--px)); color: var(--text-dim); display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(8 * var(--px)); }
+.uptime b { color: var(--mint-hi); font-weight: 500; font-size: calc(15 * var(--px)); }
+.uptime .hint { margin-left: auto; }
+.providers, .cooling { list-style: none; margin: 0; padding: 0; }
+.providers > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(8 * var(--px));
+  min-height: calc(30 * var(--px)); border-top: 1px solid var(--rule-soft); font-size: calc(13.5 * var(--px));
+}
+.providers .state { display: flex; align-items: center; gap: calc(7 * var(--px)); font-size: calc(12.5 * var(--px)); }
+.providers .state--ok { color: var(--mint); }
+.providers .state--unknown { color: var(--text-faint); }
+.cooling { grid-column: 1 / -1; padding-bottom: calc(6 * var(--px)); }
+.cooling li { display: flex; flex-wrap: wrap; gap: calc(4 * var(--px)) calc(8 * var(--px)); align-items: baseline; font-size: calc(12 * var(--px)); color: var(--amber); }
+.cooling .entry { color: var(--text-dim); overflow-wrap: anywhere; }
+.cooling .code { margin-left: auto; }
+
+/* Active chain (F02-T07): each stage's entries in chain order */
+.chain { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(7 * var(--px)); }
+.chain li { display: grid; grid-template-columns: calc(52 * var(--px)) minmax(0, 1fr); align-items: center; gap: calc(8 * var(--px)); }
+.chain .step { font-size: calc(12 * var(--px)); color: var(--text-dim); }
+.chain .models { display: flex; align-items: center; gap: calc(4 * var(--px)); flex-wrap: wrap; row-gap: calc(4 * var(--px)); min-width: 0; }
+.chain .m {
+  font-family: var(--mono); font-size: calc(10.5 * var(--px)); overflow-wrap: anywhere;
+  padding: calc(3 * var(--px)) calc(7 * var(--px)); border-radius: calc(6 * var(--px));
+  border: 1px solid var(--rule); background: rgba(8, 14, 24, .5); color: var(--text);
+}
+.chain .m:first-of-type { border-color: rgba(159, 225, 203, .45); color: var(--mint-hi); }
+.chain .m.paused { color: var(--text-faint); text-decoration: line-through; text-decoration-color: rgba(245, 213, 138, .6); }
+.chain .paid { color: var(--amber); }
+.chain .arrow { color: var(--text-faint); font-size: calc(11 * var(--px)); }
+.chain .none { font-size: calc(12 * var(--px)); color: var(--text-faint); }
+
 @media (max-width: 1279.98px) {
   .stage { grid-template-columns: 1fr 1fr; padding: 20px 24px 32px; gap: 14px; }
   .stage--notice { grid-template-columns: minmax(0, 640px); }

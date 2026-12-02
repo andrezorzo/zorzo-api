@@ -498,7 +498,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). LangSmith kinds come with F03. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
-| `gateway_states` | planned | One row (`id` 1, checked): the API's gateway state as it last wrote it (section 6.6). `process_id` (uuid, random per API process start) and `seq` (bigint, from 1 within a process) order the writes (section 3 "Concurrency and idempotency"); `taken_at` is when the API read the state, by the API's clock; `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`, after which the row shows as unknown; `mode` `normal` or `degraded`, as `GET /api/healthz` names it; `reason` null when `normal`, otherwise `models_unavailable`, `budget_exhausted` or `quota_exhausted` (checked against the mode); `cooldowns` (jsonb, default `[]`) is `[{stage, provider, model, status, started_at, until}]` in models-file order, the status as its HTTP code, the times ISO 8601 UTC; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
+| `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
 | `entities`, `facts` | to detail | Phase 2, career graph |
 
 **Stored trace** (`public_traces.payload`, planned; read by the trace page, F02): `{question, events,
@@ -920,10 +920,15 @@ gateway walks the chain.
   waits `STATUS_REFRESH` or a change of the cooldowns (one started, ended or renewed, the same cause too),
   whichever comes first. One write at a time, in order, conditional on the process and its sequence
   (section 3 "Concurrency and idempotency").
-  - A failed write, or a `mode()` that can't read the budget, is logged at `warning` and skipped; the loop
-    goes on. `STATUS_REFRESH` is shorter than `STATUS_STALE_AFTER`, so a cooldown that ran out or a new UTC
+  - A failed write, or a `mode()` that can't read the budget, is logged at `warning` and skipped; any other
+    error is logged at `error` with its type only; either way the loop goes on, and the next try waits a full
+    `STATUS_REFRESH` (never a tight retry), while a change noted meanwhile reaches the next write. `mode()`
+    re-reads the Router's cooldowns before it returns `budget_exhausted`, so search-only mode doesn't keep
+    cooldowns that ended. `STATUS_REFRESH` is shorter than `STATUS_STALE_AFTER`, so a cooldown that ran out or a new UTC
     day reaches the row with no question asked, and one slow write doesn't make it stale.
-  - At shutdown the writer stops before the other closes, with no last write; a restarted process writes its
+  - At shutdown the writer stops before the other closes, with no last write: an idle wait is cancelled at
+    once, a write in flight gets at most `SHORT_STATEMENT_TIMEOUT` (owner, 2026-12-02), so the closes that
+    follow keep their `SHUTDOWN_DRAIN`; a restarted process writes its
     own state first (another process id, so it always lands); a process that never comes back, or a rollback
     to an image without the table, leaves a row that goes past `fresh_until`: unknown on the page.
   - Only the API builds the writer: an eval run's gateway has none (section 6.12).
@@ -1183,7 +1188,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
-| Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | planned |
+| Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
 | Nightly eval | Nightly systemd timer → eval container | Small subset on the real free models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
 
 ## 8. Client
@@ -1247,7 +1252,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | planned |
+| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
@@ -1286,15 +1291,19 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   - with no row, or with `fresh_until` past the database's `now()`, or cooldowns that can't be read, the mode
     and the providers' state show as unknown, with the stale row's time when there is one and none of its
     content;
-  - each provider used by the models file's chains, in order of first appearance: available when none of its
-    entries cools, otherwise each cooling entry with its stage, model, end and status code;
+  - the providers: when the active chain is shown (below), each provider of the models file's chains in order
+    of first appearance, then any provider only a cooldown names; when it isn't, only the providers the
+    state's cooldowns name (the dashboard's file can't be trusted then). Each is unknown with the state
+    unknown, available when none of its entries cools, otherwise each cooling entry with its stage, model, end
+    and status code;
   - the uptime: the newest `external_snapshots` row of source `uptimerobot`, kind `uptime`, with its
     `taken_at` and its window in whole days from the payload's `from` and `to`, the figure to one decimal
     rounded down (never more uptime than measured); unavailable without one.
 - **Active chain:** each stage of the models file in its order, each entry as `provider/model` in chain
   order, the paid entry marked, an entry in the state's cooldowns marked paused, an empty chain as having no
-  remote entries. The dashboard reads `MODELS_FILE` (the API's default rule, section 3 "Configuration") with
-  its own reader, which takes only each chain's `provider`, `model` and `paid`, as the retention command reads
+  remote entries. The dashboard reads `MODELS_FILE` (the API's default rule, section 3 "Configuration"; a
+  relative path from the repository root, where the API runs, since gunicorn serves from `apps/dashboard`)
+  with its own reader, again only when the file changes, which takes only each chain's `provider`, `model` and `paid`, as the retention command reads
   `limits.yaml` (ADR 0015). The chain is shown only when the file's SHA-256 equals the row's `models_sha256`
   (the file the last API process loaded), otherwise as unknown; an unreadable file shows it as unavailable,
   logged at `error`, and never fails the page.
@@ -1448,7 +1457,9 @@ Type, required flag and default belong to each app's settings class.
 
 What replaces each production service is in the HLD ("Deployment and environments"). What changes in code:
 
-- **Profile:** `APP_ENV=local` selects `config/models.local.yaml`, where every chat stage points at Ollama with
+- **Profile:** `APP_ENV=local` selects `config/models.local.yaml` (in compose, one `MODELS_FILE` that
+  `infra/.env` may set is shared by the api, the dashboard and ingest, so the active chain and the gated
+  activation see the file the API runs), where every chat stage points at Ollama with
   `qwen3:1.7b` (provisional until the quick eval) and the `rerank` chain is empty, so only the local
   cross-encoder runs; no key is needed.
 - **Addresses:** services reach each other by compose name (`http://ollama:11434`, `postgres:5432`); tools run

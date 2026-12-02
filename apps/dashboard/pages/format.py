@@ -1,12 +1,14 @@
 """How figures read on the pages, with the decimal mark of the active language (F02-T01, "Costs")."""
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from django.utils.formats import number_format
 
 SCORE_DECIMALS = 3
 SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
+COST_DECIMALS = 6  # the cost columns' scale
+COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
 ONE_DECIMAL = Decimal("0.1")
 TWO_DECIMALS = Decimal("0.01")
 MS_PER_S = 1000
@@ -56,20 +58,27 @@ def score(value: float) -> str:
     return _number(rounded, SCORE_DECIMALS)
 
 
-def _half_up(value: Decimal, step: Decimal) -> Decimal:
+def half_up(value: Decimal, step: Decimal) -> Decimal:
+    """Rounded half up to `step`'s places (Decimal's default rounding is half even)."""
     return value.quantize(step, ROUND_HALF_UP)
 
 
 def seconds(ms: int) -> Measure:
     """A time in seconds with one decimal, half up (`2.1 s`)."""
-    return Measure(_number(_half_up(Decimal(ms) / MS_PER_S, ONE_DECIMAL), 1), "s")
+    return Measure(_number(half_up(Decimal(ms) / MS_PER_S, ONE_DECIMAL), 1), "s")
 
 
 def percent(ratio: float) -> Measure:
     """A ratio in percent with one decimal, half up, a trailing `.0` dropped (`94%`, `6.2%`)."""
-    value = _half_up(Decimal(repr(ratio)) * PERCENT, ONE_DECIMAL)
+    value = half_up(Decimal(repr(ratio)) * PERCENT, ONE_DECIMAL)
     decimals = 0 if value == value.to_integral_value() else 1
     return Measure(_number(value, decimals), "%", spaced=False)
+
+
+def uptime(percent: float) -> Measure:
+    """An uptime with one decimal, rounded down and a trailing `.0` kept (`99.9%`, `100.0%`): the page never
+    shows more uptime than was measured (F02-T07)."""
+    return Measure(_number(Decimal(repr(percent)).quantize(ONE_DECIMAL, ROUND_DOWN), 1), "%", spaced=False)
 
 
 def tokens(total: int) -> Measure:
@@ -77,7 +86,7 @@ def tokens(total: int) -> Measure:
     two (`4.10 M`)."""
     if total < GROUPED_TOKENS_BELOW:
         return Measure(_number(total))
-    thousands = _half_up(Decimal(total) / THOUSAND, ONE_DECIMAL)
+    thousands = half_up(Decimal(total) / THOUSAND, ONE_DECIMAL)
     if thousands < THOUSAND:
         return Measure(_number(thousands, 1), "k")
-    return Measure(_number(_half_up(Decimal(total) / MILLION, TWO_DECIMALS), 2), "M")
+    return Measure(_number(half_up(Decimal(total) / MILLION, TWO_DECIMALS), 2), "M")

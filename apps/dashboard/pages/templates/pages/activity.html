@@ -3,7 +3,7 @@
 {% block stage_class %}stage--activity{% endblock %}
 {% block meta %}<span class="mono">{% blocktranslate with time=rendered_at|date:"H:i:s" ttl=cache_ttl %}updated {{ time }} UTC · cached up to {{ ttl }} s{% endblocktranslate %}</span>{% endblock %}
 {% block content %}
-<svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="bar-fill" x1="0" y1="0" x2="1" y2="0"><stop class="bar-from" offset="0"/><stop class="bar-to" offset="1"/></linearGradient></defs></svg>
+<svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="bar-fill" x1="0" y1="0" x2="1" y2="0"><stop class="bar-from" offset="0"/><stop class="bar-to" offset="1"/></linearGradient><linearGradient id="gauge-fill" x1="0" y1="0" x2="1" y2="0"><stop class="gauge-from" offset="0"/><stop class="gauge-to" offset="1"/></linearGradient></defs></svg>
 <div class="col col-a">
   <section class="panel p-kpis" aria-labelledby="h-kpis">
     <div class="panel-head">
@@ -93,5 +93,76 @@
   </section>
 </div>
 
-<div class="col col-c"></div>
+<div class="col col-c">
+  <section class="panel p-status" aria-labelledby="h-status">
+    <div class="panel-head"><h2 id="h-status">{% translate "Status now" %}</h2><span class="mode"><i class="dot dot--{{ mode_tone }}" aria-hidden="true"></i>{{ mode_line }}</span></div>
+    {% if uptime %}<p class="uptime">{% blocktranslate with days=uptime.days %}Uptime {{ days }} d{% endblocktranslate %} <b class="mono">{{ uptime.value }}</b> <span class="hint mono">UptimeRobot · {{ uptime.taken_at }} UTC</span></p>
+    {% else %}<p class="uptime">{% translate "Uptime unavailable" %}</p>
+    {% endif %}
+    <ul class="providers">
+      {% for provider in providers %}<li><span class="name">{{ provider.name }}</span>{% if provider.cooling %}<ul class="cooling">{% for line in provider.cooling %}<li><span class="entry mono">{{ line.entry }}</span> <span class="until">{% blocktranslate with time=line.until %}until {{ time }} UTC{% endblocktranslate %}</span> <span class="code mono">{{ line.status }}</span></li>{% endfor %}</ul>{% else %}<span class="state state--{{ provider.tone }}"><i class="dot dot--{{ provider.tone }}" aria-hidden="true"></i>{{ provider.label }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel p-chain" aria-labelledby="h-chain">
+    <div class="panel-head"><h2 id="h-chain">{% translate "Active chain" %}</h2><span class="hint">{% translate "entries in fallback order" %}</span></div>
+    {% if chain == "shown" %}
+    <ul class="chain">
+      {% for stage in chain_stages %}<li><span class="step">{{ stage.name }}</span><span class="models">{% for entry in stage.entries %}{% if not forloop.first %}<span class="arrow" aria-hidden="true">→</span>{% endif %}<span class="m{% if entry.paused %} paused{% endif %}"{% if entry.title %} title="{{ entry.title }}"{% endif %}>{{ entry.name }}{% if entry.paid %} <span class="paid">{% translate "paid" %}</span>{% endif %}{% if entry.paused %} <span class="sr">{% translate "paused" %}</span>{% endif %}</span>{% empty %}<span class="none">{% translate "no remote entries" %}</span>{% endfor %}</span></li>
+      {% endfor %}
+    </ul>
+    {% elif chain == "unknown" %}
+    <p class="empty">{% translate "the running chain is unknown" %}</p>
+    {% else %}
+    <p class="empty">{% translate "chain unavailable" %}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel p-budget" aria-labelledby="h-budget">
+    <div class="panel-head"><h2 id="h-budget">{% translate "Today's budget" %}</h2></div>
+    {% with gauge=budget.gauge %}
+    <div class="gauge-wrap">
+      <svg class="gauge" viewBox="0 0 220 130" aria-hidden="true" focusable="false">
+        <path class="gauge-track" d="{{ gauge.track }}"/>
+        <path class="gauge-tint" d="{{ gauge.tint }}"/>
+        {% if gauge.fill %}<path class="gauge-fill" d="{{ gauge.fill }}"/>{% endif %}
+        <line class="gauge-mark" x1="{{ gauge.tick.x1|unlocalize }}" y1="{{ gauge.tick.y1|unlocalize }}" x2="{{ gauge.tick.x2|unlocalize }}" y2="{{ gauge.tick.y2|unlocalize }}"/>
+        <text class="mark-label" x="{{ gauge.label_x|unlocalize }}" y="{{ gauge.label_y|unlocalize }}" text-anchor="middle">{{ budget.cutoff }}</text>
+      </svg>
+      <div class="gauge-text">
+        <span class="gauge-label">{% translate "today" %}</span>
+        <b class="mono">{{ budget.today }}</b>
+        <span class="gauge-of">{% blocktranslate with cap=budget.cap %}of {{ cap }}{% endblocktranslate %}</span>
+      </div>
+    </div>
+    {% endwith %}
+    <dl class="budget-facts">
+      <div><dt>{% translate "paid cutoff" %}</dt><dd class="mono amber">{{ budget.cutoff }}</dd></div>
+      <div><dt>{% translate "average cost per answer" %}</dt><dd class="mono">{{ budget.per_answer }}</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel p-spend" aria-labelledby="h-spend">
+    <div class="panel-head"><h2 id="h-spend">{% translate "Daily spending" %}</h2><span class="hint mono">{% blocktranslate with cap=budget.cap %}cap {{ cap }}{% endblocktranslate %}</span></div>
+    <div class="columns">
+      <div class="y-axis mono" aria-hidden="true">{% for tick in budget.ticks %}<span>{{ tick }}</span>{% endfor %}</div>
+      <svg class="plot" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <g class="grid">{% for y in budget.gridlines %}<line x1="0" x2="1000" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
+        {% for day in budget.days %}<g class="spend-day"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% endfor %}
+        <line class="cap" x1="0" x2="1000" y1="{{ budget.cap_y|unlocalize }}" y2="{{ budget.cap_y|unlocalize }}" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="x-axis mono days--{{ budget.span }}" aria-hidden="true">{% for day in budget.days %}<span>{% if day.labeled %}{{ day.day|date:day_format }}{% endif %}</span>{% endfor %}</div>
+    </div>
+    <table class="sr">
+      <caption>{% translate "Daily spending" %}</caption>
+      <thead><tr><th scope="col">{% translate "day" %}</th><th scope="col">{% translate "spending" %}</th></tr></thead>
+      <tbody>
+        {% for day in budget.days %}<tr><th scope="row">{{ day.day|date:day_format }}</th><td>{{ day.cost }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
 {% endblock %}

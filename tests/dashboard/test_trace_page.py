@@ -6,11 +6,13 @@ and read back over HTTP through the dashboard, which runs in-process with Django
 same database. Only the `error` outcome is seeded with SQL, since only a bug produces it.
 """
 
+import dataclasses
 import json
 import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -22,7 +24,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 
-from tests.api.test_answer import ANSWER_A, ANSWER_B, answer, routed, script
+from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, answer, routed, script
 from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
@@ -34,7 +36,7 @@ from tests.conftest import (
 )
 from tests.contract.sse import Stream
 from tests.dashboard.conftest import visible_text
-from tests.fakes.openrouter import FakeOpenRouter, Reply
+from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
 # A request whose answer step starts with time left and hangs past the deadline.
@@ -726,3 +728,70 @@ def test_an_older_trace_shows_its_single_score(
     assert rows in text
     for hit in last_hits(trace):
         assert hit["excerpt"] not in text
+
+
+# -- F02-T08 AC3: the trace's cost equals what its request settled in budget_daily --------------------------
+
+REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
+FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
+NOT_THE_CONTRACT_COST = 0.000123
+NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
+# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
+USAGE_X_PRICE = Decimal("0.000180")
+
+
+def paid_reply(cost: float | None) -> Reply:
+    return dataclasses.replace(answer(CLAIMS), cost=cost)
+
+
+@dataclass(frozen=True)
+class SettlePath:
+    replies: list[Behavior]  # the paid entry's, in order
+    spent: Decimal | None  # None when it depends on the prompt's estimate
+    paid_calls: int
+
+
+SETTLE_PATHS = {
+    "reported": SettlePath([paid_reply(REPORTED_COST)], Decimal(str(REPORTED_COST)), 1),
+    # Streamed, then re-asked without a stream.
+    "usage_x_price": SettlePath(
+        [NOT_THE_CONTRACT, paid_reply(None)], Decimal(str(NOT_THE_CONTRACT_COST)) + USAGE_X_PRICE, 2
+    ),
+    "estimate": SettlePath([paid_reply(None)], None, 1),  # a stream's counts are never billed from
+    "capped": SettlePath([paid_reply(FAR_ABOVE_ESTIMATE)], None, 1),
+    "refused": SettlePath(["bad_request", "bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
+}
+
+
+def today_spent(url: str) -> tuple[Decimal, int]:
+    with psycopg.connect(url) as conn:
+        row = conn.execute(
+            "SELECT cost_usd, requests FROM budget_daily WHERE day = (now() AT TIME ZONE 'UTC')::date"
+        ).fetchone()
+    assert row is not None, "no budget_daily row for today"
+    return row[0], row[1]
+
+
+@pytest.mark.parametrize("path", list(SETTLE_PATHS))
+def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, path: str
+) -> None:
+    script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
+    fake.script(ANSWER_A, "error")
+    fake.script(ANSWER_B, "error", "error")
+    settle = SETTLE_PATHS[path]
+    fake.script(PAID, *settle.replies)
+
+    trace = stored(corpus_database, ask(api))
+    spent, requests = today_spent(corpus_database)
+
+    assert trace["cost_usd"] == spent
+    assert requests == settle.paid_calls == fake.models_called().count(PAID)  # one reservation per paid call
+    if settle.spent is None:
+        assert 0 < spent < Decimal(str(FAR_ABOVE_ESTIMATE))
+    else:
+        assert spent == settle.spent
+    page = visible_text(open_trace(pages, trace["id"]).content.decode())
+    assert f"Total cost {en_cost(spent)} " in page
+    dash = visible_text(pages.get("/dash/").content.decode())
+    assert f"today {en_cost(spent)} of " in dash

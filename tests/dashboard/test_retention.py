@@ -4,9 +4,7 @@ Rows are aged by writing old timestamps against the database clock, each at leas
 limit, so a test never lands on the boundary.
 """
 
-import os
 import subprocess
-import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,9 +18,8 @@ from rag_core.adapters.postgres import checkpoint_setup_connection, open_checkpo
 from rag_core.agent import memory
 
 from tests.conftest import create_migrated_database, drop_database
+from tests.dashboard.conftest import LIMITS, ROOT, run_dashboard
 
-ROOT = Path(__file__).resolve().parents[2]
-LIMITS = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
 MARGIN_S = 600  # seconds between a seeded row and its limit; well under the shortest window (SESSION_TTL)
 HOUR_S = 3600
 
@@ -35,14 +32,7 @@ def db() -> Iterator[str]:
 
 
 def run_retention(url: str, **env: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "retention"],
-        cwd=ROOT,
-        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local", **env},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    return run_dashboard([str(ROOT / "apps/dashboard/manage.py"), "retention"], url, env=env)
 
 
 def ago(seconds: float) -> str:
@@ -501,3 +491,25 @@ def test_an_invalid_limits_file_stops_the_run(db: str, tmp_path: Path, values: d
     ]
     assert old_log in ids(db, "log_events")
     assert recent_question in ids(db, "questions_log")
+
+
+# -- F02-T07 AC2: the gateway state is never retention's ---------------------------------------------------
+
+
+def test_retention_leaves_the_gateway_state(db: str) -> None:
+    with psycopg.connect(db) as conn:
+        old_log = seed_log(conn, past(LIMITS["retention_logs"]))
+        # A state taken long ago (a process that never came back): stale on the page, but still the row.
+        conn.execute(
+            "INSERT INTO gateway_states (process_id, seq, taken_at, fresh_until, mode, models_sha256) "
+            f"VALUES (gen_random_uuid(), 1, {past(LIMITS['retention_logs'])}, "
+            f"{past(LIMITS['retention_logs'])}, 'normal', 'sha')"
+        )
+        before = conn.execute("SELECT * FROM gateway_states").fetchall()
+
+    result = run_retention(db)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert old_log not in ids(db, "log_events")
+    with psycopg.connect(db) as conn:
+        assert conn.execute("SELECT * FROM gateway_states").fetchall() == before

@@ -91,6 +91,10 @@ SEED_ROWS = {
         "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', '{}')"
     ),
     "alert_states": "INSERT INTO alert_states (kind) VALUES ('budget_exhausted')",
+    "gateway_states": (
+        "INSERT INTO gateway_states (process_id, seq, taken_at, fresh_until, mode, models_sha256) "
+        "VALUES (gen_random_uuid(), 1, now(), now() + interval '1 minute', 'normal', 'seeded')"
+    ),
 }
 
 

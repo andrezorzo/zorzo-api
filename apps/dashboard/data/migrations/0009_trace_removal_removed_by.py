@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("data", "0007_public_trace_session_hash"),
+        ("data", "0008_gateway_state"),
     ]
 
     operations = [

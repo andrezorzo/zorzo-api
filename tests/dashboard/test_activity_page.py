@@ -115,10 +115,10 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
 
 @pytest.fixture
 def db(corpus_database: str) -> Iterator[str]:
-    """The fixture corpus database with no traces before and after the test."""
-    reset_tables(corpus_database, "public_traces")
+    """The fixture corpus database with no traces, gateway state or snapshot before and after the test."""
+    reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
     yield corpus_database
-    reset_tables(corpus_database, "public_traces")
+    reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
 
 
 def open_activity(pages: Any, **query: str) -> Any:
@@ -343,6 +343,8 @@ def test_an_empty_window_renders_every_panel(pages: Any, db: str) -> None:
         "No topics in this window yet.",
         "No cited sources in this window yet.",
         "No public questions yet.",
+        "state unknown · no state yet",  # F02-T07: no gateway state written
+        "Uptime unavailable",
     ):
         assert empty in text, empty
 
