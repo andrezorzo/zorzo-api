@@ -30,16 +30,11 @@ class OwnerAdminSite(admin.AdminSite):
     site_header = site_title = "zorzo.dev.br owner's admin"
     site_url = None  # no "view site" link: the admin process has no public page
 
-    def password_change(
-        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
-    ) -> TemplateResponse:
+    def _refuse(self, request: HttpRequest, extra_context: dict[str, Any] | None = None) -> TemplateResponse:
         # The password changes only with `changepassword` on the VPS: the action stays the admin's only write.
         raise PermissionDenied
 
-    def password_change_done(
-        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
-    ) -> TemplateResponse:
-        raise PermissionDenied
+    password_change = password_change_done = _refuse
 
 
 owner_site = OwnerAdminSite(name="admin")
@@ -49,7 +44,7 @@ owner_site.disable_action("delete_selected")
 class ReadOnlyAdmin(admin.ModelAdmin):  # type: ignore[type-arg]  # not subscriptable at runtime
     """Lists and row pages only: Django's own checks would let a superuser add, change and delete."""
 
-    actions: Sequence[Any] | None = None
+    actions: Sequence[Any] | None = None  # typed so the traces admin can set its one action
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -68,15 +63,13 @@ def remove_from_public_view(
     """Sets `removed_at` on the selected traces not removed yet and records each removal, in one transaction:
     both times are the transaction's start time, so they are equal. A trace already removed keeps its first
     removal."""
+    removed_by = request.user.get_username()
     with transaction.atomic():
         selected = list(queryset.select_for_update().values_list("pk", "removed_at"))
         pending = [pk for pk, removed_at in selected if removed_at is None]
         PublicTrace.objects.filter(pk__in=pending).update(removed_at=TransactionNow())
         TraceRemoval.objects.bulk_create(
-            [
-                TraceRemoval(trace_id=pk, removed_at=TransactionNow(), removed_by=request.user.get_username())
-                for pk in pending
-            ]
+            [TraceRemoval(trace_id=pk, removed_at=TransactionNow(), removed_by=removed_by) for pk in pending]
         )
     modeladmin.message_user(
         request,

@@ -1,11 +1,13 @@
 """F02-T10: the owner's admin under `/dash/admin/` (spec, seam 2) and its "remove from public view" action.
 
-The staff account is made by the real `createsuperuser` command; the owner logs in through the admin's login
-form with CSRF checks on, as a browser does. Traces are seeded by SQL, as the API writes them. The public
+The staff account is made by the real `createsuperuser` command; AC1's first test logs in through the admin's
+login form with CSRF checks on, as a browser does, and the others start from a session (`force_login`), CSRF
+checks still on. Traces are seeded by SQL, as the API writes them. The public
 pages and the admin run in-process with Django's test client against the fixture corpus database; the admin
 on the URLconf the settings pick for the admin process (`DASH_ADMIN=on`).
 """
 
+import functools
 import json
 import os
 import re
@@ -45,14 +47,13 @@ WRITE_CONTROLS = (
 )
 # Django's `never_cache` on every admin view (contract, response headers).
 NEVER_CACHE = {"max-age=0", "no-cache", "no-store", "must-revalidate", "private"}
-EMBEDDING_DIM = 1024  # data.models.EMBEDDING_DIM
 # One row in each `data` table the fixture corpus leaves empty; the corpus fills `corpus_versions`,
-# `documents` and `chunks`. `%(trace)s` is a seeded trace's id.
+# `documents` and `chunks`. `%(trace)s` is a seeded trace's id, `%(dim)s` the embeddings' dimension.
 SEED_ROWS = {
     "answer_cache": (
         "INSERT INTO answer_cache (question_scrubbed, lang, corpus_version, model_config_version, answer, "
         "trace_id, expires_at, embedding) SELECT 'Cached question?', 'en', max(version), 'v1', '{}', "
-        f"%(trace)s, now() + interval '1 day', array_fill(0.1::real, ARRAY[{EMBEDDING_DIM}])::vector "
+        "%(trace)s, now() + interval '1 day', array_fill(0.1::real, ARRAY[%(dim)s])::vector "
         "FROM corpus_versions"
     ),
     "trace_spans": (
@@ -87,9 +88,10 @@ SEED_ROWS = {
 }
 
 
+@functools.cache
 def process_settings(dash_admin: str | None) -> dict[str, Any]:
     """The URLconf and middleware the dashboard's settings pick with `DASH_ADMIN` set to `dash_admin` (None:
-    unset), read in a fresh process since Django reads its settings once."""
+    unset), read in a fresh process since Django reads its settings once; once per value."""
     env = {k: v for k, v in os.environ.items() if k != "DASH_ADMIN"}
     if dash_admin is not None:
         env["DASH_ADMIN"] = dash_admin
@@ -199,9 +201,21 @@ def log_in(account: Account) -> Any:
     return client
 
 
+def logged_in(account: Account) -> Any:
+    """A client with the owner's session, CSRF checks on, and the CSRF cookie the admin's pages set. The login
+    form itself is exercised by AC1's first test."""
+    from django.contrib.auth import get_user_model
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(get_user_model().objects.get(username=account.username))
+    assert client.get(ADMIN).status_code == 200  # renders the logout form's token, setting the cookie
+    return client
+
+
 @pytest.fixture
 def owner(account: Account, admin_urls: None) -> Any:
-    return log_in(account)
+    return logged_in(account)
 
 
 def seed_trace(
@@ -234,17 +248,19 @@ def seed_trace(
     return uuid.UUID(str(row[0]))
 
 
-def run_action(client: Any, *trace_ids: object, action: str = ACTION, url: str = TRACES) -> Any:
-    return client.post(
-        url,
-        {
-            "action": action,
-            "_selected_action": [str(t) for t in trace_ids],
-            "index": "0",
-            "csrfmiddlewaretoken": csrf_token(client),
-        },
-        follow=True,
-    )
+def run_action(
+    client: Any,
+    *trace_ids: object,
+    action: str = ACTION,
+    url: str = TRACES,
+    token: bool = True,
+    follow: bool = True,
+) -> Any:
+    """Posts the action form of a changelist; `token=False` leaves out the CSRF token."""
+    form = {"action": action, "_selected_action": [str(t) for t in trace_ids], "index": "0"}
+    if token:
+        form["csrfmiddlewaretoken"] = csrf_token(client)
+    return client.post(url, form, follow=follow)
 
 
 def trace_row(url: str, trace_id: object) -> dict[str, Any]:
@@ -263,11 +279,11 @@ def removals(url: str, trace_id: object) -> list[dict[str, Any]]:
 
 
 def test_the_removal_action_sets_removed_at_and_records_who_when_and_which_trace(
-    owner: Any, db: str, account: Account
+    admin_urls: None, db: str, account: Account
 ) -> None:
     trace_id = seed_trace(db, "Which AWS services has he used?")
 
-    response = run_action(owner, trace_id)
+    response = run_action(log_in(account), trace_id)  # logged in through the admin's form
 
     assert response.redirect_chain == [(TRACES, 302)]
     trace = trace_row(db, trace_id)
@@ -312,7 +328,7 @@ def test_a_removed_trace_answers_410_and_leaves_the_recent_questions(
     assert question in visible_text(pages.get("/dash/").content.decode())
 
     with admin_process():
-        run_action(log_in(account), trace_id)
+        run_action(logged_in(account), trace_id)
 
     response = pages.get(f"/dash/t/{trace_id}")
     assert response.status_code == 410
@@ -332,14 +348,16 @@ class Table:
 
 @pytest.fixture
 def every_table(db: str) -> Iterator[list[Table]]:
-    """One row in every table of the `data` app; the seeded rows are deleted after the test."""
+    """One row in every table of the `data` app; the seeded rows are deleted after the test. Per test, not
+    per module: the session's autouse fixture empties `answer_cache` before each test."""
+    from data.models import EMBEDDING_DIM
     from django.apps import apps
     from django.contrib.admin.utils import quote
 
     trace_id = seed_trace(db, "Seeded question?")
     with psycopg.connect(db) as conn:
         for sql in SEED_ROWS.values():
-            conn.execute(sql, {"trace": trace_id})
+            conn.execute(sql, {"trace": trace_id, "dim": EMBEDDING_DIM})
     tables = []
     with psycopg.connect(db) as conn:
         for model in apps.get_app_config("data").get_models():
@@ -387,8 +405,6 @@ def test_every_table_is_listed_read_only(owner: Any, db: str, every_table: list[
 
     traces = owner.get(TRACES)
     assert set(traces["Cache-Control"].replace(" ", "").split(",")) == NEVER_CACHE
-    no_token = owner.post(TRACES, {"action": ACTION, "_selected_action": every_table[0].pk, "index": "0"})
-    assert no_token.status_code == 403  # CSRF
 
 
 def test_no_other_admin_write_is_allowed(owner: Any, db: str, every_table: list[Table]) -> None:
@@ -427,7 +443,7 @@ def test_only_the_admin_process_has_the_csrf_middleware(owner: Any) -> None:
     assert csrf in process_settings("on")["MIDDLEWARE"]
     assert csrf not in process_settings(None)["MIDDLEWARE"]  # it would set a cookie on a public page
 
-    response = owner.post(TRACES, {"action": ACTION, "_selected_action": str(uuid.uuid4()), "index": "0"})
+    response = run_action(owner, uuid.uuid4(), token=False, follow=False)
 
     assert response.status_code == 403  # no CSRF token
 
@@ -439,15 +455,7 @@ def test_the_admin_needs_a_login(admin_urls: None, account: Account, db: str) ->
     visitor = Client(enforce_csrf_checks=True)
     visitor.get(f"{ADMIN}login/")  # a valid CSRF cookie, so only the missing login refuses the post
 
-    response = visitor.post(
-        TRACES,
-        {
-            "action": ACTION,
-            "_selected_action": str(trace_id),
-            "index": "0",
-            "csrfmiddlewaretoken": csrf_token(visitor),
-        },
-    )
+    response = run_action(visitor, trace_id, follow=False)
 
     assert response.status_code == 302
     assert response["Location"].startswith(f"{ADMIN}login/?next=")
