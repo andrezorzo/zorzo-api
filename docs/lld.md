@@ -239,7 +239,12 @@ domain pieces, not ports (section 6.5).
   on traces (section 3 "Transactions", trace removal); the login itself writes its session row and the user's
   `last_login`, and the admin writes no `django_admin_log` row. Admin responses are never cached (Django's
   `never_cache` on every admin view). The session and CSRF cookies are not `Secure`, since the tunnel ends in
-  plain HTTP on localhost.
+  plain HTTP on localhost. The session, CSRF, auth and message middleware run only in the admin process
+  (owner, 2026-12-02): in the public one, an empty or short `sessionid` or a malformed `csrftoken` would make
+  Django answer with a cookie and `Vary: Cookie`, which the edge would cache; the admin's checks for that
+  middleware (`admin.E408`–`E410`) are silenced there, since it serves no admin route. For the same reason the
+  public process's own 400, 403, 404 and 500 handlers are plain text with no CSRF handling (Django's default
+  error views carry `requires_csrf_token`) and read nothing from the request.
 - **Trace redaction:** everything the stored trace and LangSmith get passes one redactor first (the scrubbed
   question, and every string of the stored events: claims, the gap sentence, whatever a later event
   carries). It is one pass over one canonical text, with no rule rewriting what another sees:
@@ -316,7 +321,9 @@ domain pieces, not ports (section 6.5).
   transaction, after the trace row, so its foreign key always holds.
 - **Trace removal:** the admin action takes the selected traces that have no `removed_at` yet, locked
   (`SELECT … FOR UPDATE`), and in one transaction sets their `removed_at` and adds one `trace_removals` row
-  each, with `removed_by` the admin user's name; both times are the transaction's `now()`, so they are equal.
+  each, with `removed_by` the admin user's name; both times are the transaction's start time, set explicitly
+  (`CURRENT_TIMESTAMP`; Django's `Now()` and the column's default are `statement_timestamp()`, which differs
+  between the two statements), so they are equal (owner, 2026-12-02).
   A trace already removed is skipped: it keeps its first removal and gets no second row. There is no undo in
   the admin.
 - **Migrations:** Django runs each in a transaction (Postgres DDL is transactional). Migrations stay
@@ -1246,11 +1253,12 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
-| `/dash/admin` | Owner, SSH tunnel only, in the admin process (section 3 "Security", admin) | Every table of the `data` app | Read-only Django admin of every table. The traces list shows each trace's question (the scrubbed one, also when hidden), outcome, `public_ok` and `removed_at`, newest first, filtered by `public_ok` (false lists the hidden questions for the owner's review), outcome and removed; the "remove from public view" action on selected traces (section 3 "Transactions", trace removal), after which the trace answers 410 and leaves the recent questions within `DASH_CACHE_TTL`. A link to the full LangSmith trace: to detail | planned |
+| `/dash/admin` | Owner, SSH tunnel only, in the admin process (section 3 "Security", admin) | Every table of the `data` app | Read-only Django admin of every table. The traces list shows each trace's question (the scrubbed one, also when hidden), outcome, `public_ok` and `removed_at`, newest first, filtered by `public_ok` (false lists the hidden questions for the owner's review), outcome and removed; the "remove from public view" action on selected traces (section 3 "Transactions", trace removal), after which the trace answers 410 and leaves the recent questions within `DASH_CACHE_TTL`. The list's filters are Django's own (`?public_ok__exact=`, `?outcome=`, `?removed_at__isempty=`); a refused write, the site-wide "delete selected" included, changes nothing (Django answers an unknown action with the list again). A link to the full LangSmith trace: to detail | existing |
 
 Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a removal shows within that time;
-no cache invalidation from the VPS for `/dash/*`. Every page response, the 404 and 410 pages included, sends
-`Cache-Control: public, max-age=<DASH_CACHE_TTL>`; the static files under `/dash/static/` have hashed names and
+no cache invalidation from the VPS for `/dash/*`. Every page response, the pages' own 404 and 410 (an unknown or
+expired trace) included, sends `Cache-Control: public, max-age=<DASH_CACHE_TTL>`; a route no page matches gets
+the public process's plain-text 404 (section 3 "Security", admin), with no cache header; the static files under `/dash/static/` have hashed names and
 are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
 - **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
