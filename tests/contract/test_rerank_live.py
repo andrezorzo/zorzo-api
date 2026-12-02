@@ -1,8 +1,8 @@
 """F01-T13 AC4: OpenRouter's real `/rerank` answers through the LiteLLM Router (a Cohere-style call on the
 provider's base URL) the shape the stand-in answers, with the production chain's free rerank model.
 
-Marked `network`, and skipped without `OPENROUTER_API_KEY`: one free (`:free`, no cost) call per run. The
-whole module is skipped while the production rerank chain is empty (local cross-encoder only).
+Marked `network`, and skipped without the rerank provider's key: one free call per run. Skipped while the
+production rerank chain is empty (local cross-encoder only).
 """
 
 import os
@@ -14,24 +14,22 @@ from rag_core.models_config import entry_id, load_models
 
 ROOT = Path(__file__).resolve().parents[2]
 TIMEOUT_S = 10.0
-RERANK_CHAIN = load_models(ROOT / "config/models.yaml").stage("rerank").chain
 
-pytestmark = [
-    pytest.mark.network,
-    pytest.mark.skipif(
-        not RERANK_CHAIN,
-        reason="the production rerank chain is empty: OpenRouter's Nemotron rerank answered 422 (2026-12-02)",
-    ),
-]
+pytestmark = pytest.mark.network
 
 
 async def test_the_rerank_endpoint_answers_the_expected_shape() -> None:
-    key = os.environ.get("OPENROUTER_API_KEY")
-    if not key:
-        pytest.skip("OPENROUTER_API_KEY is not set")
+    # Loaded inside the test, so a broken models file fails one test rather than the whole collection.
     models = load_models(ROOT / "config/models.yaml")
-    [entry] = models.stage("rerank").chain
+    chain = models.stage("rerank").chain
+    if not chain:
+        pytest.skip("the production rerank chain is empty (see config/models.yaml)")
+    entry = chain[0]
     assert not entry.paid
+    key_env = models.providers[entry.provider].key_env
+    key = os.environ.get(key_env) if key_env else None
+    if not key:
+        pytest.skip(f"{key_env} is not set")
     router = LiteLLMModels(models, {entry.provider: key}, cooldown_s=60)
     documents = [
         "A carrot cake recipe with chocolate frosting.",

@@ -1407,8 +1407,6 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 - [ ] Groq (ADR 0017): its useful free models (`qwen3.8-27b`, `gpt-oss`) reason by default, and reasoning counts
   toward `max_tokens`; they join the chains after a code task adds per-entry parameters that turn reasoning
   off or down, and their entries pass a probe.
-- [ ] NVIDIA's hosted endpoints out of `config/models.yaml` (ADR 0017) is held by review only; a test on the
-  production file's base URLs would hold it in the build.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.

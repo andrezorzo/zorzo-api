@@ -1,8 +1,10 @@
 """AC7: the models config loads into a validated model, and `model_config_version` follows its content."""
 
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
+import yaml
 from pydantic import ValidationError
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import load_limits
@@ -78,8 +80,14 @@ def test_the_shipped_files_load() -> None:
 
 def test_the_production_file_has_no_nvidia_provider() -> None:
     # NVIDIA's hosted endpoints are for tests and evals only: their trial terms forbid production (ADR 0017).
-    providers = load_models(ROOT / "config/models.yaml").providers.values()
-    assert not [p for p in providers if p.key_env == "NVIDIA_API_KEY" or "nvidia.com" in p.base_url]
+    # Read as written, so a base URL taken from the environment can't hide one.
+    raw = yaml.safe_load((ROOT / "config/models.yaml").read_text(encoding="utf-8"))
+    for name, provider in raw["providers"].items():
+        base_url = str(provider["base_url"])
+        assert "${" not in base_url, f"{name}: the production base URLs are written out"
+        host = (urlparse(base_url).hostname or "").lower()
+        assert not (host == "nvidia.com" or host.endswith(".nvidia.com")), name
+        assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name
 
 
 @pytest.mark.parametrize(
