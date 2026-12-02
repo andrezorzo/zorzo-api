@@ -128,14 +128,11 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
 
 
 def _find(trace_id: str) -> PublicTrace | None:
-    """The trace, or None when the id isn't a UUID in its canonical spelling (lower case, with dashes, so one
-    trace has one cacheable URL), has no row or is past `expires_at` (all "expired"); a removed row is
-    returned, so it can answer "removed" while it hasn't expired."""
+    """The trace, or None when the id isn't a UUID, has no row or is past `expires_at` (all "expired"); a
+    removed row is returned, so it can answer "removed" while it hasn't expired."""
     try:
         key = uuid.UUID(trace_id)
     except ValueError:
-        return None
-    if str(key) != trace_id:
         return None
     return PublicTrace.objects.filter(id=key, expires_at__gt=Now()).first()
 
