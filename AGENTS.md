@@ -107,8 +107,17 @@ adds it there.
 - **No `git stash`:** worktrees share one stash stack, so a stash can pop another session's work. Set work
   aside with a temporary commit.
 - **No AI attribution:** no co-author trailers or "generated with" lines in commits or pull requests.
-- **Merge:** merging is the owner's decision. An agent merges only when the owner explicitly authorizes
-  that PR or task, and a refused `gh pr merge` is never worked around.
+- **Merge, by risk:** merging is the owner's decision, set by the change's risk tier. The tier comes from
+  what the diff touches, not from who wrote it, and a diff takes the highest tier any of its files has. An
+  agent's review never counts as the owner's approval, and a refused `gh pr merge` is never worked around.
+  - **Low:** only records of decisions the owner already made: a plan commit he approved in the chat, a task's
+    records (`review-nits.md`, residual risk, manual checks with his verdict, run records), Status flips and
+    checkboxes, and `docs/` text he approved. The agent merges once CI passes, without asking again.
+  - **Medium:** code, tests, configuration (`config/`), corpus and eval-set text, and HLD, LLD or ADR text
+    the owner hasn't approved in the chat. The agent merges only when the owner authorizes that PR or task.
+  - **High:** CI workflows (`.github/`), infrastructure and deployment (`infra/`, Dockerfiles), secrets and
+    environment wiring, authentication, database migrations, and `AGENTS.md` itself. The owner reads the
+    diff and authorizes that PR by name; a general "merge when CI passes" doesn't cover it.
 
 ## Secrets, costs and dependencies
 
