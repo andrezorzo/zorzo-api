@@ -1244,7 +1244,7 @@ endpoints and per-environment switches.
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
 | `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
-| `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`; planned, F02-T12) |
+| `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
 | `ASSESS_SKIP_SCORE` | Off until M3 (calibrated on the eval set) | Skip `assess` | `limits.yaml` (optional) |
 | `HISTORY_TURNS` / `HISTORY_SUMMARY_TOKENS` / `HISTORY_MAX_TOKENS` | 2 / 250 / 800 | Conversation that `route` reads (section 6.3) | `limits.yaml` |

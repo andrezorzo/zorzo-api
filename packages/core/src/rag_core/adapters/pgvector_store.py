@@ -21,7 +21,8 @@ INGEST_LOCK_KEY = 0x7A6F727A6F  # one ingest run at a time (LLD "Concurrency and
 
 HYBRID_SEARCH = """
 WITH vec AS (
-    SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> CAST(:vector AS vector)) AS rank
+    SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> CAST(:vector AS vector)) AS rank,
+        1 - (c.embedding <=> CAST(:vector AS vector)) AS similarity
     FROM chunks c JOIN documents d ON d.id = c.document_id
     -- Nearest neighbours always exist; below the floor they aren't a match (LLD "Values and configuration").
     WHERE c.corpus_version = :version AND 1 - (c.embedding <=> CAST(:vector AS vector)) >= :min_similarity
@@ -33,14 +34,16 @@ WITH vec AS (
     -- isn't known here, so every configuration of the domain is searched.
     SELECT {QUERY} AS q
 ), fts AS (
-    SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.tsv, query.q) DESC, c.id) AS rank
+    -- No vector term here: a passage only full text found has no similarity.
+    SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.tsv, query.q) DESC, c.id) AS rank,
+        CAST(NULL AS double precision) AS similarity
     FROM chunks c JOIN documents d ON d.id = c.document_id, query
     WHERE c.corpus_version = :version AND c.tsv @@ query.q
         AND (CAST(:kinds AS text[]) IS NULL OR d.kind = ANY(CAST(:kinds AS text[])))
     ORDER BY ts_rank_cd(c.tsv, query.q) DESC, c.id
     LIMIT :k
 ), fused AS (
-    SELECT id, sum(1.0 / (:rrf_k + rank)) AS score
+    SELECT id, sum(1.0 / (:rrf_k + rank)) AS score, max(similarity) AS similarity  -- max ignores the NULL
     FROM (SELECT * FROM vec UNION ALL SELECT * FROM fts) ranked
     GROUP BY id
 ), hit_docs AS (
@@ -63,7 +66,7 @@ WITH vec AS (
     ) ranked_docs
     WHERE base IS NULL OR place = 1
 )
-SELECT c.id, d.title, c.content, f.score, d.authority
+SELECT c.id, d.title, c.content, f.score, d.authority, f.similarity
 FROM fused f
 JOIN chunks c ON c.id = f.id
 JOIN documents d ON d.id = c.document_id
@@ -158,7 +161,17 @@ class PgVectorStore:
                     "lang": lang,
                 },
             )
-            return [SearchHit(r.id, r.title, r.content, float(r.score), r.authority) for r in rows]
+            return [
+                SearchHit(
+                    r.id,
+                    r.title,
+                    r.content,
+                    float(r.score),
+                    r.authority,
+                    None if r.similarity is None else float(r.similarity),
+                )
+                for r in rows
+            ]
 
 
 # Only full runs are stored (LLD "6.12 Eval run"), so a later row of the same version is a newer full run.

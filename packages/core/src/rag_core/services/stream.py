@@ -21,6 +21,11 @@ from rag_core.events import (
 from rag_core.ports import SearchHit, TraceSink
 from rag_core.units import MS_PER_S
 
+# The passage excerpt a `retrieval` hit carries (F02-T12): about one sentence, a display value, so a code
+# constant rather than a `limits.yaml` value (which would change `model_config_version`).
+EXCERPT_CHARS = 160
+EXCERPT_MARK = "..."  # ASCII, which NFKC leaves as it is: the stored excerpt matches the stream's
+
 
 @contextmanager
 def stage(sink: TraceSink, name: StageName) -> Iterator[None]:
@@ -31,10 +36,28 @@ def stage(sink: TraceSink, name: StageName) -> Iterator[None]:
     sink.record(Stage(name=name, status="end", ms=round((time.perf_counter() - started) * MS_PER_S)))
 
 
+def excerpt(text: str) -> str:
+    """At most `EXCERPT_CHARS` of `text`, whitespace runs as one space; a longer text is cut at its last space
+    that leaves room for `EXCERPT_MARK`, or inside its first word when that alone is too long, and ends with
+    the mark. Not `textwrap.shorten`, which returns only the mark for a long first word."""
+    flat = " ".join(text.split())
+    if len(flat) <= EXCERPT_CHARS:
+        return flat
+    room = EXCERPT_CHARS - len(EXCERPT_MARK)
+    space = flat.rfind(" ", 0, room + 1)
+    return flat[: space if space > 0 else room] + EXCERPT_MARK
+
+
 def emit_retrieval(sink: TraceSink, hits: Sequence[SearchHit], corpus_version: int) -> None:
     sink.record(
         Retrieval(
-            hits=[Hit(id=h.id, title=h.title, score=h.score) for h in hits], corpus_version=corpus_version
+            hits=[
+                Hit(
+                    id=h.id, title=h.title, score=h.score, similarity=h.similarity, excerpt=excerpt(h.content)
+                )
+                for h in hits
+            ],
+            corpus_version=corpus_version,
         )
     )
 

@@ -1,5 +1,5 @@
 """F01-T02 AC4: hybrid search over the active version, through the Postgres adapter with handcrafted vectors;
-F01-T14 AC3: full text in the domain's languages."""
+F01-T14 AC3: full text in the domain's languages; F02-T12 AC1: a hit's vector similarity."""
 
 from collections.abc import AsyncIterator
 
@@ -108,6 +108,29 @@ async def test_fuses_vector_and_full_text_hits_with_rrf(store: tuple[PgVectorSto
     assert ids[0] == by_both
     assert {by_meaning, by_words} <= set(ids)
     assert hits[0].title == "Doc" and hits[0].content == "kubernetes kubernetes cluster"
+
+
+async def test_a_vector_hit_carries_its_similarity_and_a_full_text_only_hit_none(
+    store: tuple[PgVectorStore, str],
+) -> None:
+    vs, url = store
+    query = unit((0, 1))
+    close = unit((0, 1), (1, 0.2))  # cosine ≈ 0.98 to the query
+    with psycopg.connect(url) as conn:
+        version, by_meaning, by_words, by_both = add_version(
+            conn,
+            [
+                ("alpha beta gamma", query),  # same vector as the query, no word in common
+                ("kubernetes", unit((5, 1))),  # orthogonal vector, matches the word
+                ("kubernetes kubernetes cluster", close),  # close vector and the word
+            ],
+        )
+    hits = {h.id: h for h in await vs.search(query, "kubernetes", k=20, version=version)}
+    assert hits[by_meaning].similarity == pytest.approx(1.0)
+    both = hits[by_both].similarity
+    assert both is not None and both >= vs.min_similarity
+    assert both == pytest.approx(sum(a * b for a, b in zip(query, close, strict=True)))
+    assert hits[by_words].similarity is None
 
 
 async def test_ignores_vector_hits_below_the_similarity_floor(store: tuple[PgVectorStore, str]) -> None:

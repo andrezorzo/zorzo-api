@@ -1,4 +1,5 @@
-"""F02-T01: the public trace page `/dash/t/<id>` (spec, seam 1).
+"""F02-T01: the public trace page `/dash/t/<id>` (spec, seam 1); F02-T12 AC2: the sources' excerpt and both
+scores.
 
 Each trace is written by the real `POST /api/v1/ask` with the fake provider, as in `tests/api/test_trace.py`,
 and read back over HTTP through the dashboard, which runs in-process with Django's test client against the
@@ -10,7 +11,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -24,7 +25,7 @@ from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 
 from tests.api.test_answer import ANSWER_A, ANSWER_B, answer, routed, script
 from tests.api.test_ask import QUESTION, ask
-from tests.api.test_trace import PAID, ROUTE_B, with_two_route_entries
+from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
     api_settings,
     bind_dashboard,
@@ -223,8 +224,28 @@ def a_cached_answer(fake: FakeOpenRouter, api: TestClient, **_: Any) -> dict[str
     return QUESTION
 
 
-# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1.
-RERANKED = "[1] FAQ 4.000 [2] FAQ 3.000 3 Narrativa de carreira 2.000 4 Narrativa de carreira 1.000"
+# The fixture passages' excerpts (F02-T12): the "Experience" one is longer than `EXCERPT_CHARS`, so cut.
+EXPERIENCE = (
+    "André has more than twenty years of backend experience, mostly building platforms for companies in the "
+    "United States. He works with Python, REST APIs and..."
+)
+CLOUD = (
+    "On AWS he has used Lambda, API Gateway, DynamoDB, Kinesis, SQS and S3 to build serverless pipelines "
+    "that process millions of events per day."
+)
+START = (
+    "André começou a programar em PHP e MySQL, criando sistemas para empresas brasileiras antes de migrar "
+    "para projetos internacionais."
+)
+MIGRATION = (
+    "Liderou a migração de um monólito para serviços orientados a eventos, com filas e processamento "
+    "assíncrono, reduzindo o tempo de resposta das integrações."
+)
+# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1; none passes the vector floor ("—").
+RERANKED = (
+    f"[1] FAQ {EXPERIENCE} — 4.000 [2] FAQ {CLOUD} — 3.000 3 Narrativa de carreira {START} — 2.000 "
+    f"4 Narrativa de carreira {MIGRATION} — 1.000"
+)
 FREE = ("answered", "cached")  # served by free models only: a cost of zero, shown as one
 OUTCOMES = [
     (an_answer, "answered", "answered", RERANKED),
@@ -448,7 +469,8 @@ PORTUGUESE = {
     "heading": "Trace de uma resposta respondida",
     "cost": "Custo total US$ 0,000321",
     "time": lambda ms: f"Tempo total {ms:,} ms".replace(",", "."),
-    "sources": "[1] FAQ 3,000",  # the fake reranker's top score for this question, with a decimal comma
+    # The fake reranker's top score for this question, with a decimal comma.
+    "sources": f"[1] FAQ {EXPERIENCE} — 3,000 [2] FAQ {CLOUD} — 2,000",
     "verdict": "confirmada",
     "not": "Trace of one answer",
 }
@@ -458,7 +480,7 @@ ENGLISH = {
     "heading": "Trace of one answer answered",
     "cost": "Total cost US$ 0.000321",
     "time": lambda ms: f"Total time {ms:,} ms",
-    "sources": "[1] FAQ 3.000",
+    "sources": f"[1] FAQ {EXPERIENCE} — 3.000 [2] FAQ {CLOUD} — 2.000",
     "verdict": "supported",
     "not": "Trace de uma resposta",
 }
@@ -556,6 +578,26 @@ def test_stored_text_is_escaped(
     assert "Which AWS services <b>x</b> has he used?" in visible_text(html)  # shown as text
 
 
+def test_a_stored_excerpt_is_escaped(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    trace = an_answered_trace(api, fake, corpus_database)
+    with psycopg.connect(corpus_database) as conn:  # an excerpt holding HTML, as a passage could
+        conn.execute(
+            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
+            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits,0,excerpt}', "
+            "    to_jsonb('<b>y</b> & more'::text)) ELSE e END ORDER BY n)"
+            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
+            ")) WHERE id = %s",
+            (trace["id"],),
+        )
+
+    html = open_trace(pages, trace["id"]).content.decode()
+
+    assert "&lt;b&gt;y&lt;/b&gt; &amp; more" in html
+    assert "<b>y</b>" not in html
+
+
 # -- The static files the templates name exist (the image's collectstatic doesn't check them) ---------------
 
 
@@ -577,3 +619,91 @@ def test_every_static_file_the_pages_name_exists(
             assert linked, trace_id
             for path in linked:
                 assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected
+
+
+# -- F02-T12 AC2: the excerpt and both scores ---------------------------------------------------------------
+
+SCORE_STEP = Decimal("0.001")
+LEGEND = {
+    "en": (
+        "similarity: how close the passage is to the question in meaning (the cosine of their vectors); "
+        "— means only the word search found it. rerank: the reranker's score, or the search's fused score "
+        "when no rerank level answered."
+    ),
+    "pt": (
+        "similaridade: quão perto o trecho está da pergunta no sentido (o cosseno dos vetores); "
+        "— quer dizer que só a busca por palavras o encontrou. rerank: o score do reranker, ou o score "
+        "combinado da busca quando nenhum nível de rerank respondeu."
+    ),
+}
+DETAILED_HEAD = {"en": "# document excerpt similarity rerank", "pt": "# documento trecho similaridade rerank"}
+
+
+def shown_score(value: float | None, lang: str) -> str:
+    """A score as the page shows it: three decimals, rounded half up, in the language's mark; "—" for none."""
+    if value is None:
+        return "—"
+    text = str(Decimal(repr(value)).quantize(SCORE_STEP, ROUND_HALF_UP))
+    return text.replace(".", ",") if lang == "pt" else text
+
+
+def sources_of(text: str) -> str:
+    return text[text.index("Sources found" if "Sources found" in text else "Fontes encontradas") :]
+
+
+def last_hits(trace: dict[str, Any]) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = [e for e in trace["payload"]["events"] if e["kind"] == "retrieval"][-1][
+        "hits"
+    ]
+    return hits
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_a_trace_with_similarity_and_excerpt_shows_both_scores_and_the_excerpt(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, lang: str
+) -> None:
+    trace = stored(corpus_database, ask_vector_question(api, fake))
+    hits = last_hits(trace)
+    assert any(h["similarity"] is None for h in hits) and any(h["similarity"] is not None for h in hits)
+
+    text = sources_of(visible_text(open_trace(pages, trace["id"], lang).content.decode()))
+
+    assert DETAILED_HEAD[lang] in text
+    cited = {s for e in trace["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
+    for number, hit in enumerate(hits, start=1):
+        mark = f"[{number}]" if hit["id"] in cited else str(number)
+        similarity, rerank = shown_score(hit["similarity"], lang), shown_score(hit["score"], lang)
+        assert f"{mark} {hit['title']} {hit['excerpt']} {similarity} {rerank}" in text
+    assert LEGEND[lang] in text
+
+
+def test_an_older_trace_shows_its_single_score(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    trace = stored(corpus_database, ask_vector_question(api, fake))
+    with psycopg.connect(corpus_database) as conn:  # the hits as a trace stored before F02-T12 holds them
+        conn.execute(
+            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
+            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits}', ("
+            "    SELECT coalesce(jsonb_agg(h - 'similarity' - 'excerpt'), '[]')"
+            "    FROM jsonb_array_elements(e->'hits') h"
+            "  )) ELSE e END ORDER BY n)"
+            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
+            ")) WHERE id = %s",
+            (trace["id"],),
+        )
+    older = stored_by_id(corpus_database, trace["id"])
+    hits = last_hits(older)
+    assert hits and all(set(h) == {"id", "title", "score"} for h in hits)
+
+    text = sources_of(visible_text(open_trace(pages, trace["id"]).content.decode()))
+
+    assert "# document score" in text and "excerpt" not in text and "similarity" not in text
+    cited = {s for e in older["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
+    rows = " ".join(
+        f"{f'[{n}]' if h['id'] in cited else n} {h['title']} {shown_score(h['score'], 'en')}"
+        for n, h in enumerate(hits, start=1)
+    )
+    assert rows in text
+    for hit in last_hits(trace):
+        assert hit["excerpt"] not in text

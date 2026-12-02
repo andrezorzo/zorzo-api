@@ -131,6 +131,9 @@ class SearchHit:
     content: str
     score: float
     authority: int = 1  # of the source document, 1 (lowest) to 3; the default allows no superlative
+    # Cosine similarity to the question when the vector side of the search matched; None when only full text
+    # found it (F02-T12).
+    similarity: float | None = None
 
 
 @dataclass(frozen=True)
