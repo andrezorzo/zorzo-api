@@ -48,7 +48,7 @@ class PostgresTraceStore:
                     "model_config_version": facts.model_config_version,
                     "latency_ms": trace.latency_ms,
                     "cost_usd": trace.cost_usd,
-                    "public_ok": bool(facts.public_ok),  # hidden from public pages unless `route` said so
+                    "public_ok": facts.shown_in_public,
                     "payload": json.dumps(trace.payload, ensure_ascii=False),
                 },
             )
