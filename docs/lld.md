@@ -464,7 +464,9 @@ payload}`; `cut` names the steps that started and never ended (a deadline or a f
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
 field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
-cost are in `trace_spans`, not in the payload.
+cost are in `trace_spans`, not in the payload; span strings (step, model, provider, fallback reason) are stored
+as the code writes them, without the redactor, because they come from the code and the models file, never from
+the visitor (owner's decision, 2026-12-01); the eval trace checks still read them (section 6.12).
 
 Data rules that the schema doesn't show live in section 6 (states, retention) and section 3 (concurrency).
 

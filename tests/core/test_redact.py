@@ -1,8 +1,14 @@
-"""F01-T10 AC3 (unit): the redactor every stored or exported trace passes through."""
+"""F01-T10 AC3 (unit): the redactor every stored or exported trace passes through.
+
+F02-T04 AC1: the eval's redaction check takes the redactor's `findings`, so every output of these tests is
+checked to hold none (the check never fails a trace the redactor cleaned).
+"""
 
 import json
 import time
+from collections.abc import Iterator
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from rag_core.services.redact import Redactor
@@ -19,6 +25,25 @@ KEY_SHAPES = [
     "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r",
     "-----BEGIN RSA PRIVATE KEY-----",
 ]
+
+
+@pytest.fixture(autouse=True)
+def the_redactor_finds_nothing_in_its_own_output() -> Iterator[None]:
+    """Around every test of this module: each text the redactor returned, read back by the same redactor's
+    `findings`, holds nothing it would replace. Checked after the test, so a timed test isn't slowed; the
+    patch is its own, so it restores only `text`."""
+    outputs: list[tuple[Redactor, str]] = []
+    text = Redactor.text
+
+    def recording(self: Redactor, value: str) -> str:
+        redacted = text(self, value)
+        outputs.append((self, redacted))
+        return redacted
+
+    with patch.object(Redactor, "text", autospec=True, side_effect=recording):
+        yield
+    for redactor, redacted in outputs:
+        assert redactor.findings(redacted) == [], redacted
 
 
 @pytest.mark.parametrize(

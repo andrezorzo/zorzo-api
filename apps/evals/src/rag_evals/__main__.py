@@ -53,11 +53,11 @@ from rag_core.domain import (
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import DATASETS, EvalSet, load_eval_set
 from rag_core.evals.judge import JudgedClaim, judge_claims
+from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.runner import (
     LAYERS,
     EvalWiring,
     Layer,
-    LeakCheck,
     MissingSourcesError,
     report_lines,
     run_eval,
@@ -247,6 +247,7 @@ async def _wiring(
         judge=judge,
         detector=detector,
         leaks=LeakCheck(watch, prompts),
+        redactor=redactor,
         exhausted=lambda: budget.exhausted,
         targets=config.evals.targets,
         languages=tuple(domain.languages),

@@ -7,6 +7,7 @@ optional reformulate → answer → verify → optional repair, with abstain, de
 import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from rag_core.agent.context import AgentContext, answer_language
 from rag_core.agent.state import AgentState
 from rag_core.events import NO_USAGE_OUTCOMES, Claim, Done, Outcome, Usage
 from rag_core.limits import Limits
+from rag_core.ports import TraceFacts
 from rag_core.services.answer_cache import end_with_hit
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.stream import emit_degraded, end_with_error
@@ -189,6 +191,35 @@ async def run_agent(
     )
     _remember(state, outcome, context)
     return _result(outcome, state)
+
+
+def trace_facts(
+    trace_id: UUID,
+    question: str,
+    result: RunResult | None,
+    *,
+    languages: Sequence[str],
+    corpus_version: int | None,
+    model_config_version: str | None,
+    retention_s: float,
+    cancelled: bool = False,
+) -> TraceFacts:
+    """What the request knows that no event carries, filled the same way for the API's stored trace and the
+    eval run's in-memory one. `question` as asked (`redacted_trace` redacts it); `lang` is the route's
+    language normalized to a code the domain declares (the route's text is free, and an injected question can
+    put anything there), None when `route` didn't answer."""
+    language = result.language if result else None
+    return TraceFacts(
+        trace_id=trace_id,
+        question=question,
+        intent=result.intent if result else None,
+        lang=None if language is None else answer_language(language, languages),
+        public_ok=result.public_ok if result else None,
+        corpus_version=corpus_version,
+        model_config_version=model_config_version,
+        retention=timedelta(seconds=retention_s),
+        cancelled=cancelled,
+    )
 
 
 def _remember(state: dict[str, Any], outcome: Outcome, context: AgentContext) -> None:

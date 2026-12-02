@@ -2,27 +2,31 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Request
 from pydantic import UUID4, BaseModel, Field
-from rag_core.agent.context import AgentContext, AgentServices, answer_language
-from rag_core.agent.graph import RunResult, load_conversation, remember_degraded_turn, run_agent
+from rag_core.agent.context import AgentContext, AgentServices
+from rag_core.agent.graph import (
+    RunResult,
+    load_conversation,
+    remember_degraded_turn,
+    run_agent,
+    trace_facts,
+)
 from rag_core.errors import ApiError, ErrorCode
 from rag_core.events import Claim, Done, StreamEvent
-from rag_core.ports import StoredTrace, StoreUnavailableError, TraceFacts, TraceSink
+from rag_core.ports import StoreUnavailableError, TraceFacts, TraceSink
 from rag_core.services import corpus as corpus_service
 from rag_core.services.client_ip import VIEWER_HEADER
 from rag_core.services.conversation import Conversation
 from rag_core.services.gate import Asker
-from rag_core.services.redact import Redactor
 from rag_core.services.search_only import run_degraded
 from rag_core.services.stream import end_with_error
-from rag_core.services.trace import FanOutSink, TraceRecorder
+from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
 log = structlog.get_logger()
@@ -106,35 +110,15 @@ async def _remember_degraded(
         log.warning("conversation_write_failed", error=type(exc).__name__)
 
 
-def _redacted_trace(
-    redactor: Redactor, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts
-) -> StoredTrace | None:
-    """The request's trace, redacted; CPU-bound (phone numbers, patterns), so it runs off the event loop.
-
-    The question is redacted once, here; the sinks (LangSmith) and the recorder take it as it is."""
-    facts = replace(facts, question=redactor.text(facts.question))
-    sink.finish(facts)  # a sink that fails is logged and skipped
-    return recorder.build(facts, redactor)
-
-
 async def _store_trace(state: Any, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts) -> None:
     """After `done`, in the background: the stored trace and LangSmith's run tree. A failure is logged, never
     raised: the visitor already has the answer."""
     try:
-        trace = await asyncio.to_thread(_redacted_trace, state.redactor, sink, recorder, facts)
+        trace = await asyncio.to_thread(redacted_trace, state.redactor, recorder, facts, sink)
         if trace is not None:
             await state.trace_store.write(trace)
     except Exception as exc:
         log.error("trace_write_failed", error=type(exc).__name__)  # by type: its text may quote SQL
-
-
-def _answer_language(state: Any, result: RunResult | None) -> str | None:
-    """The stored trace's `lang`: the language the run answers in, which is the route's normalized to a code
-    the domain declares (the route's text is free, and an injected question can put anything there). None
-    when `route` didn't answer."""
-    if result is None or result.language is None:
-        return None
-    return answer_language(result.language, tuple(state.domain.languages))
 
 
 @router.post("/api/v1/ask")
@@ -224,15 +208,14 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                 # However the run ended (a visitor who left included), LangSmith's root run is ended. A
                 # task of the app's own, so a visitor who leaves doesn't cancel it and shutdown drains it;
                 # spawned with no `await` since `done` was sent, so nothing can cancel the run before it.
-                facts = TraceFacts(
-                    trace_id=trace_uuid,
-                    question=question,
-                    intent=result.intent if result else None,
-                    lang=_answer_language(state, result),
-                    public_ok=result.public_ok if result else None,
+                facts = trace_facts(
+                    trace_uuid,
+                    question,
+                    result,
+                    languages=tuple(state.domain.languages),
                     corpus_version=corpus.version,
                     model_config_version=state.model_config_version,
-                    retention=timedelta(seconds=state.limits.retention_public_traces),
+                    retention_s=state.limits.retention_public_traces,
                     cancelled=cancelled,
                 )
                 write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts))
