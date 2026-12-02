@@ -1,9 +1,10 @@
 """Django settings. Fails fast when DATABASE_URL is missing or DASH_CACHE_TTL is invalid.
 
 One module for both processes of the dashboard image: the public pages and, with `DASH_ADMIN=on`, the owner's
-admin (LLD "3. Security", admin). The admin's apps, middleware and context processors are installed in both,
-since Django's admin checks (run by `migrate` too) require them; the public views never read the session, the
-user or messages, so no public response sets a cookie or varies on `Cookie`.
+admin (LLD "3. Security", admin). The admin's apps, its session, auth and message middleware and its context
+processors are installed in both, since Django's admin checks (run by `migrate` too) require them; the public
+views never read the session, the user or messages, so no public response sets a cookie or varies on `Cookie`.
+The CSRF middleware runs only in the admin process (see MIDDLEWARE).
 """
 
 import os
@@ -33,6 +34,9 @@ LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
 UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None
 UPTIMEROBOT_MONITOR_ID = os.environ.get("UPTIMEROBOT_MONITOR_ID", "").strip() or None
 UPTIMEROBOT_ENDPOINT = os.environ.get("UPTIMEROBOT_ENDPOINT", "").strip() or "https://api.uptimerobot.com/v3"
+# `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
+# public pages, which have no admin route (LLD "9. Values and configuration").
+DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
     # No autodiscovery: the owner's admin site (`data.admin.owner_site`) is the only admin, so the user and
@@ -53,9 +57,11 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    # No CsrfViewMiddleware: on a malformed `csrftoken` cookie it sets a new one and `Vary: Cookie` on any
-    # response, public pages included. Every admin view, its login and logout are `csrf_protect`ed by Django
-    # (`AdminSite.admin_view`, `LoginView`, `LogoutView`), and the public pages serve only GETs.
+    # CsrfViewMiddleware only in the admin process: on a malformed `csrftoken` cookie it sets a new one and
+    # `Vary: Cookie` on any response, which on a public page would reach the edge cache. Every admin view,
+    # its login and logout are also `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`,
+    # `LogoutView`).
+    *(["django.middleware.csrf.CsrfViewMiddleware"] if DASH_ADMIN else []),
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",  # X-Frame-Options: DENY
@@ -119,9 +125,6 @@ ALLOWED_HOSTS = (
 )
 USE_TZ = True
 TIME_ZONE = "UTC"
-# `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
-# public pages, which have no admin route (LLD "9. Values and configuration").
-DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
 ROOT_URLCONF = "rag_dashboard.admin_urls" if DASH_ADMIN else "rag_dashboard.urls"
 LOGGING = {
     "version": 1,

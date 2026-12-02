@@ -6,6 +6,7 @@ pages and the admin run in-process with Django's test client against the fixture
 on the URLconf the settings pick for the admin process (`DASH_ADMIN=on`).
 """
 
+import json
 import os
 import re
 import secrets
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -85,13 +87,19 @@ SEED_ROWS = {
 }
 
 
-def urlconf_of(dash_admin: str | None) -> str:
-    """The URLconf the dashboard's settings pick with `DASH_ADMIN` set to `dash_admin` (None: unset)."""
+def process_settings(dash_admin: str | None) -> dict[str, Any]:
+    """The URLconf and middleware the dashboard's settings pick with `DASH_ADMIN` set to `dash_admin` (None:
+    unset), read in a fresh process since Django reads its settings once."""
     env = {k: v for k, v in os.environ.items() if k != "DASH_ADMIN"}
     if dash_admin is not None:
         env["DASH_ADMIN"] = dash_admin
     result = subprocess.run(
-        [sys.executable, "-c", "from django.conf import settings; print(settings.ROOT_URLCONF)"],
+        [
+            sys.executable,
+            "-c",
+            "import json; from django.conf import settings; "
+            "print(json.dumps({'ROOT_URLCONF': settings.ROOT_URLCONF, 'MIDDLEWARE': settings.MIDDLEWARE}))",
+        ],
         cwd=ROOT / "apps/dashboard",
         env={
             **env,
@@ -103,7 +111,16 @@ def urlconf_of(dash_admin: str | None) -> str:
         text=True,
         check=True,
     )
-    return result.stdout.strip()
+    return dict(json.loads(result.stdout))
+
+
+@contextmanager
+def admin_process() -> Iterator[None]:
+    """The in-process dashboard with the admin process's URLconf and middleware (`DASH_ADMIN=on`)."""
+    from django.test import override_settings
+
+    with override_settings(**process_settings("on")):
+        yield
 
 
 @dataclass(frozen=True)
@@ -152,10 +169,8 @@ def db(corpus_database: str) -> Iterator[str]:
 
 @pytest.fixture
 def admin_urls() -> Iterator[None]:
-    """The admin process's URLconf, as the settings pick it with `DASH_ADMIN=on`."""
-    from django.test import override_settings
-
-    with override_settings(ROOT_URLCONF=urlconf_of("on")):
+    """The admin process's URLconf and middleware, as the settings pick them with `DASH_ADMIN=on`."""
+    with admin_process():
         yield
 
 
@@ -263,11 +278,6 @@ def test_the_removal_action_sets_removed_at_and_records_who_when_and_which_trace
     assert removal["reason"] is None
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Django's Now() is STATEMENT_TIMESTAMP() on Postgres, like the trace_removals.removed_at default, "
-    "so the two times differ by the statements' gap; escalated to the owner (F02-T10 report)",
-)
 def test_the_removal_and_the_trace_share_one_time(owner: Any, db: str) -> None:
     trace_id = seed_trace(db, "Which AWS services has he used?")
 
@@ -296,14 +306,12 @@ def test_a_trace_already_removed_keeps_its_first_removal(owner: Any, db: str) ->
 def test_a_removed_trace_answers_410_and_leaves_the_recent_questions(
     pages: Any, db: str, account: Account
 ) -> None:
-    from django.test import override_settings
-
     question = "Which databases has he designed?"
     trace_id = seed_trace(db, question, created_at=datetime.now(UTC) - timedelta(minutes=1))
     assert pages.get(f"/dash/t/{trace_id}").status_code == 200
     assert question in visible_text(pages.get("/dash/").content.decode())
 
-    with override_settings(ROOT_URLCONF=urlconf_of("on")):
+    with admin_process():
         run_action(log_in(account), trace_id)
 
     response = pages.get(f"/dash/t/{trace_id}")
@@ -414,6 +422,16 @@ def test_no_other_admin_write_is_allowed(owner: Any, db: str, every_table: list[
     assert snapshot(db, every_table) == before
 
 
+def test_only_the_admin_process_has_the_csrf_middleware(owner: Any) -> None:
+    csrf = "django.middleware.csrf.CsrfViewMiddleware"
+    assert csrf in process_settings("on")["MIDDLEWARE"]
+    assert csrf not in process_settings(None)["MIDDLEWARE"]  # it would set a cookie on a public page
+
+    response = owner.post(TRACES, {"action": ACTION, "_selected_action": str(uuid.uuid4()), "index": "0"})
+
+    assert response.status_code == 403  # no CSRF token
+
+
 def test_the_admin_needs_a_login(admin_urls: None, account: Account, db: str) -> None:
     from django.test import Client
 
@@ -463,15 +481,16 @@ def test_the_hidden_questions_are_listed_for_review(owner: Any, db: str) -> None
 def test_the_public_dashboard_has_no_admin(pages: Any) -> None:
     from django.test import Client, override_settings
 
-    assert urlconf_of(None) == urlconf_of("off")  # anything but `on` is the public process
+    public = process_settings(None)
+    assert process_settings("off") == public  # anything but `on` is the public process
 
-    with override_settings(ROOT_URLCONF=urlconf_of(None)):
+    with override_settings(**public):
         for path in (ADMIN, f"{ADMIN}login/", f"{ADMIN}data/publictrace/"):
             response = pages.get(path)
             assert response.status_code == 404, path
             assert LOGIN_FORM not in response.content.decode(), path
 
-    with override_settings(ROOT_URLCONF=urlconf_of("on")):
+    with admin_process():
         response = Client().get(f"{ADMIN}login/")
     assert response.status_code == 200
     assert LOGIN_FORM in response.content.decode()

@@ -10,13 +10,20 @@ from typing import Any
 from django.apps import apps
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import models, transaction
 from django.db.models import QuerySet
-from django.db.models.functions import Now
 from django.http import HttpRequest
 from django.template.response import TemplateResponse
 
 from data.models import PublicTrace, TraceRemoval
+
+
+class TransactionNow(models.Func):
+    """The transaction's start time (Postgres `CURRENT_TIMESTAMP`). Django's `Now()` is
+    `STATEMENT_TIMESTAMP()`, which differs between two statements of one transaction."""
+
+    template = "CURRENT_TIMESTAMP"
+    output_field = models.DateTimeField()
 
 
 class OwnerAdminSite(admin.AdminSite):
@@ -59,13 +66,17 @@ def remove_from_public_view(
     modeladmin: "admin.ModelAdmin[PublicTrace]", request: HttpRequest, queryset: QuerySet[PublicTrace]
 ) -> None:
     """Sets `removed_at` on the selected traces not removed yet and records each removal, in one transaction:
-    both times are the transaction's `now()`. A trace already removed keeps its first removal."""
+    both times are the transaction's start time, so they are equal. A trace already removed keeps its first
+    removal."""
     with transaction.atomic():
         selected = list(queryset.select_for_update().values_list("pk", "removed_at"))
         pending = [pk for pk, removed_at in selected if removed_at is None]
-        PublicTrace.objects.filter(pk__in=pending).update(removed_at=Now())
+        PublicTrace.objects.filter(pk__in=pending).update(removed_at=TransactionNow())
         TraceRemoval.objects.bulk_create(
-            [TraceRemoval(trace_id=pk, removed_by=request.user.get_username()) for pk in pending]
+            [
+                TraceRemoval(trace_id=pk, removed_at=TransactionNow(), removed_by=request.user.get_username())
+                for pk in pending
+            ]
         )
     modeladmin.message_user(
         request,
