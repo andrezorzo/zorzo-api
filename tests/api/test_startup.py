@@ -5,6 +5,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +19,12 @@ from rag_api.settings import PUBLISHED_LOCAL_CANARY, PUBLISHED_LOCAL_DB_PASSWORD
 from rag_core.adapters.factory import ConfigError
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
 from rag_core.agent import memory
+from rag_core.background import CANCEL_WAIT_S
 from rag_core.domain import DomainError, load_prompts
 from rag_core.models_config import config_version, load_models
+from rag_core.ports import GatewayStateRow
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S
+from rag_core.services.status import StatusReporter
 from structlog.testing import capture_logs
 
 from tests.conftest import TEST_CANARY, DomainFactory, api_settings, with_domains
@@ -27,6 +32,9 @@ from tests.fakes.turnstile import PASS_SECRET
 
 SLOW_WARM_UP_S = 60  # far past any test: only a cancel ends it
 SHORT_SETUP_S = 0.1  # the checkpoint setup's timeout in the test, against the minute in production
+STUCK_WRITE_S = 60  # far past any test: only the stop's cancel ends it
+WRITE_STARTED_WAIT_S = 10
+STOP_SLACK_S = 0.5  # scheduling on a loaded machine, on top of the stop's bound and its cancel wait
 
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -328,3 +336,35 @@ def test_a_hung_checkpoint_setup_stops_the_api_after_its_timeout(
     with capture_logs() as logs, pytest.raises(TimeoutError), TestClient(app):
         pass
     assert {"event": "checkpoint_setup_timed_out", "log_level": "error", "timeout_s": SHORT_SETUP_S} in logs
+
+
+def test_the_status_reporters_stop_waits_at_most_its_bound_for_a_stuck_write(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F02-T07: a gateway state write stuck at shutdown (a database that stopped answering) is cancelled after
+    `STATUS_STOP_S`, so the closes after it keep their own drain within Docker's 10 s."""
+    writing = threading.Event()
+    stops: list[float] = []
+
+    class StuckStore:
+        def __init__(self, db: object) -> None:
+            pass
+
+        async def write(self, row: GatewayStateRow) -> None:
+            writing.set()
+            await asyncio.sleep(STUCK_WRITE_S)
+
+    timed_stop = StatusReporter.stop
+
+    async def stop(self: StatusReporter, timeout: float) -> None:
+        started = time.monotonic()
+        await timed_stop(self, timeout)
+        stops.append(time.monotonic() - started)
+
+    monkeypatch.setattr(main, "PostgresStatusStore", StuckStore)
+    monkeypatch.setattr(StatusReporter, "stop", stop)
+    with TestClient(create_app(api_settings(database_url))):
+        assert writing.wait(WRITE_STARTED_WAIT_S), "the reporter never wrote"
+    [took] = stops
+    assert took <= main.STATUS_STOP_S + CANCEL_WAIT_S + STOP_SLACK_S
+    assert main.STATUS_STOP_S < SHUTDOWN_DRAIN_S

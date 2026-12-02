@@ -335,6 +335,44 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 }
 
 /* Tablet: two columns, wide panels spanning both; the timeline puts each bar on its own line */
+/* Status (F02-T07): the mode with its time, the uptime, each provider with its state or cooling entries */
+.mode { display: flex; align-items: center; gap: calc(6 * var(--px)); font-size: calc(12 * var(--px)); color: var(--text-dim); text-align: right; }
+.dot { flex: none; width: calc(7 * var(--px)); height: calc(7 * var(--px)); border-radius: 50%; display: inline-block; }
+.dot--ok { background: var(--mint); box-shadow: 0 0 calc(8 * var(--px)) var(--mint); }
+.dot--wait { background: var(--amber); box-shadow: 0 0 calc(8 * var(--px)) var(--amber); }
+.dot--unknown { background: var(--text-faint); }
+.uptime { margin: 0 0 calc(6 * var(--px)); font-size: calc(13 * var(--px)); color: var(--text-dim); display: flex; flex-wrap: wrap; align-items: baseline; gap: calc(8 * var(--px)); }
+.uptime b { color: var(--mint-hi); font-weight: 500; font-size: calc(15 * var(--px)); }
+.uptime .hint { margin-left: auto; }
+.providers, .cooling { list-style: none; margin: 0; padding: 0; }
+.providers > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: calc(8 * var(--px));
+  min-height: calc(30 * var(--px)); border-top: 1px solid var(--rule-soft); font-size: calc(13.5 * var(--px));
+}
+.providers .state { display: flex; align-items: center; gap: calc(7 * var(--px)); font-size: calc(12.5 * var(--px)); }
+.providers .state--ok { color: var(--mint); }
+.providers .state--unknown { color: var(--text-faint); }
+.cooling { grid-column: 1 / -1; padding-bottom: calc(6 * var(--px)); }
+.cooling li { display: flex; flex-wrap: wrap; gap: calc(4 * var(--px)) calc(8 * var(--px)); align-items: baseline; font-size: calc(12 * var(--px)); color: var(--amber); }
+.cooling .entry { color: var(--text-dim); overflow-wrap: anywhere; }
+.cooling .code { margin-left: auto; }
+
+/* Active chain (F02-T07): each stage's entries in chain order */
+.chain { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(7 * var(--px)); }
+.chain li { display: grid; grid-template-columns: calc(52 * var(--px)) minmax(0, 1fr); align-items: center; gap: calc(8 * var(--px)); }
+.chain .step { font-size: calc(12 * var(--px)); color: var(--text-dim); }
+.chain .models { display: flex; align-items: center; gap: calc(4 * var(--px)); flex-wrap: wrap; row-gap: calc(4 * var(--px)); min-width: 0; }
+.chain .m {
+  font-family: var(--mono); font-size: calc(10.5 * var(--px)); overflow-wrap: anywhere;
+  padding: calc(3 * var(--px)) calc(7 * var(--px)); border-radius: calc(6 * var(--px));
+  border: 1px solid var(--rule); background: rgba(8, 14, 24, .5); color: var(--text);
+}
+.chain .m:first-of-type { border-color: rgba(159, 225, 203, .45); color: var(--mint-hi); }
+.chain .m.paused { color: var(--text-faint); text-decoration: line-through; text-decoration-color: rgba(245, 213, 138, .6); }
+.chain .paid { color: var(--amber); }
+.chain .arrow { color: var(--text-faint); font-size: calc(11 * var(--px)); }
+.chain .none { font-size: calc(12 * var(--px)); color: var(--text-faint); }
+
 @media (max-width: 1279.98px) {
   .stage { grid-template-columns: 1fr 1fr; padding: 20px 24px 32px; gap: 14px; }
   .stage--notice { grid-template-columns: minmax(0, 640px); }

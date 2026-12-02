@@ -1,6 +1,11 @@
 # Local stack. Credentials come from infra/.env (copy infra/.env.example); none are hardcoded here.
 name: zorzo
 
+# The models file the api, the dashboard (active chain) and ingest (gated activation) all read (F02-T07):
+# set MODELS_FILE in infra/.env to run another file, and all three follow. Default: the local config
+# (Ollama, no key).
+x-models-file: &models_file ${MODELS_FILE:-config/models.local.yaml}
+
 services:
   postgres:
     image: pgvector/pgvector:pg17
@@ -43,6 +48,7 @@ services:
       # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
       UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
       UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
+      MODELS_FILE: *models_file
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -71,6 +77,7 @@ services:
       DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
       OLLAMA_URL: http://ollama:11434
       DATA_DIR: /data
+      MODELS_FILE: *models_file
     volumes:
       - sitedata:/data
     depends_on:
@@ -95,8 +102,7 @@ services:
       CANARY: ${CANARY:?set CANARY in infra/.env}
       # The injection classifier (guard layer L2): the image holds the model; `fake` is for tests, local only.
       GUARD_CLASSIFIER: prompt_guard
-      # The local models config (Ollama, no key); APP_ENV=local picks it too, this makes it explicit.
-      MODELS_FILE: config/models.local.yaml
+      MODELS_FILE: *models_file  # see x-models-file
       # Only needed when MODELS_FILE points at a config with OpenRouter or Google entries (config/models.yaml).
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
