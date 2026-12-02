@@ -16,5 +16,6 @@ WorkingDirectory=/opt/zorzo-api
 # compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of starting the
 # local compose file's empty database and exiting 0 having deleted nothing. `$$` is a literal `$` for sh.
 ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
-ExecStart=/usr/bin/docker compose run --rm -T dashboard python apps/dashboard/manage.py retention
+# `--no-deps`: the job starts no other service (the stack is already up and migrated).
+ExecStart=/usr/bin/docker compose run --rm --no-deps -T dashboard python apps/dashboard/manage.py retention
 TimeoutStartSec=15min

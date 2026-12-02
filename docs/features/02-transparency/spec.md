@@ -126,7 +126,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
 
 - **Trace page** (`/dash/t/<id>`): renders one `public_traces` row with its `trace_spans`, as a timeline
   that follows the payload's events in stream order, with each span's time, model, provider and fallback
-  reason, the `retrieval` hits with their scores, each `claim` with its verdict and citations, the `cut`
+  reason, the `retrieval` hits with their stored score (the rerank score, or the fused score when no
+  rerank level ran; the similarity and the passage excerpt come with task 12), each `claim` with its verdict and citations, the `cut`
   steps marked as cut, and the request's total time and cost. The page reads only the stored, already
   redacted record; it never reads LangSmith.
 - **Trace states:** an id that isn't a UUID, or a UUID with no row (expired and deleted by retention, or

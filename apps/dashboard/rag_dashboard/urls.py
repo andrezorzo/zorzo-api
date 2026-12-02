@@ -1,5 +1,5 @@
-"""URL routes. The public /dash pages arrive with F02."""
+"""URL routes: the public pages live under `/dash/` (LLD "Dashboard pages")."""
 
-from django.urls import URLPattern
+from django.urls import include, path
 
-urlpatterns: list[URLPattern] = []
+urlpatterns = [path("dash/", include("pages.urls"))]

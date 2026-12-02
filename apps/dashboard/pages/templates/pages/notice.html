@@ -1,0 +1,10 @@
+{% extends "pages/base.html" %}{% load i18n %}
+{% block title %}{{ title }}{% endblock %}
+{% block stage_class %}stage--notice{% endblock %}
+{% block content %}{% get_current_language as lang %}
+<section class="panel notice" aria-labelledby="h-notice">
+  <h1 id="h-notice">{{ heading }}</h1>
+  <p>{{ body }}</p>
+  <p><a class="more" href="/?lang={{ lang }}">{% translate "Ask a question on zorzo.dev.br" %}</a></p>
+</section>
+{% endblock %}

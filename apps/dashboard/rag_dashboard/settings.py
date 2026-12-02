@@ -1,9 +1,13 @@
-"""Django settings. Fails fast when DATABASE_URL is missing."""
+"""Django settings. Fails fast when DATABASE_URL is missing or DASH_CACHE_TTL is invalid."""
 
 import os
 from pathlib import Path
 
 import dj_database_url
+from csp.constants import NONE, SELF
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_DASH_CACHE_TTL_S = 60  # LLD "9. Values and configuration"
 
 APP_ENV = os.environ.get("APP_ENV", "production")
 DEBUG = APP_ENV == "local"
@@ -19,7 +23,51 @@ DATABASES = {"default": dj_database_url.parse(_database_url)}
 # Read only by the retention command (LLD "6.11 Retention"), so the pages never depend on the file.
 LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-INSTALLED_APPS = ["django.contrib.postgres", "data"]
+INSTALLED_APPS = ["django.contrib.staticfiles", "django.contrib.postgres", "csp", "data", "pages"]
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",  # X-Frame-Options: DENY
+    "csp.middleware.CSPMiddleware",
+]
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+        "OPTIONS": {"context_processors": []},
+    }
+]
+# The pages load only the dashboard's own files: no inline script or style, no CDN (F02-T01).
+CONTENT_SECURITY_POLICY = {
+    "DIRECTIVES": {
+        "default-src": [SELF],
+        "script-src": [SELF],
+        "style-src": [SELF],
+        "font-src": [SELF],
+        "img-src": [SELF],
+        "object-src": [NONE],
+        "base-uri": [NONE],
+        "form-action": [SELF],
+        "frame-ancestors": [NONE],
+    }
+}
+STATIC_URL = "/dash/static/"
+STATIC_ROOT = Path(os.environ.get("STATIC_ROOT", BASE_DIR / "staticfiles"))
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
+LANGUAGE_CODE = "en"
+LANGUAGES = [("pt", "Português"), ("en", "English")]  # the switcher's order, as in the prototype
+USE_I18N = True
+LOCALE_PATHS = [BASE_DIR / "pages" / "locale"]
+
+_dash_cache_ttl = os.environ.get("DASH_CACHE_TTL", str(DEFAULT_DASH_CACHE_TTL_S))
+if not _dash_cache_ttl.isdigit() or int(_dash_cache_ttl) <= 0:
+    raise RuntimeError("DASH_CACHE_TTL must be a whole number of seconds above zero")
+# The `max-age` every page sends; the edge cache honors it (LLD "Dashboard pages").
+DASH_CACHE_TTL = int(_dash_cache_ttl)
 ALLOWED_HOSTS = (
     ["*"]
     if DEBUG
