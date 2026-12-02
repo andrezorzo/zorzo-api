@@ -1,8 +1,17 @@
-{% extends "pages/base.html" %}{% load i18n l10n %}
+{% extends "pages/base.html" %}{% load i18n l10n static %}
 {% block title %}{% translate "Trace" %} {{ short_id }}{% endblock %}
 {% block stage_class %}stage--trace{% endblock %}
 {% block crumb %}<span class="crumb" aria-current="page"><span aria-hidden="true">›</span> {% translate "Trace" %} <span class="mono">{{ short_id }}</span></span>{% endblock %}
 {% block meta %}<span class="mono">{{ trace.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate %}the link expires in {{ expires_in }}{% endblocktranslate %}</span>{% endblock %}
+{% block scripts %}{{ block.super }}
+  <script type="module" src="{% static 'pages/js/tips.js' %}"></script>
+  <script type="module" src="{% static 'pages/js/trace.js' %}"></script>{% endblock %}
+{% block light %}
+    <path class="ribbon" d="M -120 200 C 200 120, 380 520, 520 470 S 900 380, 1100 450 S 1400 700, 1660 560"/>
+    <path class="ribbon ribbon--thin" d="M -120 760 C 220 700, 420 860, 700 820 S 1200 600, 1660 820"/>
+    <path class="beam" pathLength="1000" d="M -120 200 C 200 120, 380 520, 520 470 S 900 380, 1100 450 S 1400 700, 1660 560"/>
+    <path class="beam beam--b" pathLength="1000" d="M -120 760 C 220 700, 420 860, 700 820 S 1200 600, 1660 820"/>
+    {% endblock %}
 {% block content %}
 <div class="col col-a">
   <section class="panel t-head" aria-labelledby="h-head">
@@ -39,11 +48,11 @@
     {% if claims %}
     <ol class="claims">
       {% for claim in claims %}
-      <li class="claim claim--{{ claim.verdict }}{% if claim.verdict != "supported" %} claim--warn{% endif %}">
+      <li class="claim claim--{{ claim.verdict }}{% if claim.verdict != "supported" %} claim--warn{% endif %}" data-cites="{{ claim.cites|join:" " }}">
         <span class="claim-mark" aria-hidden="true"></span>
         <div class="claim-body">
           <p>{{ claim.text }}</p>
-          <div class="claim-meta">{{ claim.verdict_label }}{% for ref in claim.refs %} <span class="ref">{{ ref }}</span>{% endfor %}</div>
+          <div class="claim-meta">{{ claim.verdict_label }}{% for ref in claim.refs %} <span class="ref"{% if ref.number is not None %} data-source="{{ ref.number }}"{% endif %}>{{ ref.text }}</span>{% endfor %}</div>
         </div>
       </li>
       {% endfor %}
@@ -63,7 +72,7 @@
       </div>
       <ol class="wf-rows">
         {% for row in rows %}
-        <li class="wf-row{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}">
+        <li class="wf-row{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}"{% if not row.cut %} data-tip="wf-tip-{{ forloop.counter }}"{% endif %}>
           <span class="wf-step">{{ row.step }}{% if row.fallback %} <span class="fb">fallback</span>{% endif %}</span>
           {% if row.cut %}<span class="wf-track"><span class="wf-cut">╳ {% translate "cut: started and never ended" %}</span></span>
           <span class="wf-time r mono">{% translate "cut" %}</span>
@@ -73,6 +82,8 @@
           <span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>
           <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
           <span class="wf-cost r mono">{{ row.cost }}</span>
+          {% if not row.cut %}<span class="sr">{% blocktranslate with time=row.start %}started at {{ time }}{% endblocktranslate %}</span>
+          <template id="wf-tip-{{ forloop.counter }}"><div>{{ row.step }} · {% blocktranslate with time=row.start %}started at {{ time }}{% endblocktranslate %}</div><div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
         </li>
         {% empty %}
         <li class="empty">{% translate "No step was recorded." %}</li>
@@ -88,7 +99,7 @@
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "excerpt" %}</th><th class="r">{% translate "similarity" %}</th><th class="r">{% translate "rerank" %}</th></tr></thead>
       <tbody>
         {% for source in sources %}
-        <tr{% if source.cited %} class="is-cited"{% endif %}>
+        <tr{% if source.cited %} class="is-cited" data-source="{{ source.number }}"{% endif %}>
           <td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
           <td class="doc">{{ source.title }}</td>
           <td class="excerpt">{{ source.excerpt }}</td>
@@ -104,7 +115,7 @@
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>
       <tbody>
         {% for source in sources %}
-        <tr{% if source.cited %} class="is-cited"{% endif %}>
+        <tr{% if source.cited %} class="is-cited" data-source="{{ source.number }}"{% endif %}>
           <td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
           <td class="doc">{{ source.title }}</td>
           <td class="score mono">{{ source.score }}</td>

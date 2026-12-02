@@ -80,7 +80,7 @@ def section(html: str, name: str) -> str:
 
 def spend_rows(panel: str) -> list[tuple[str, str]]:
     """The daily spending's screen-reader table: each day and its spending."""
-    return re.findall(r'<tr><th scope="row">([^<]+)</th><td>([^<]+)</td></tr>', panel)
+    return re.findall(r'<tr[^>]*><th scope="row">([^<]+)</th><td>([^<]+)</td></tr>', panel)
 
 
 def day_label(day: date) -> str:

@@ -518,3 +518,35 @@ msgstr "teto %(cap)s"
 
 msgid "spending"
 msgstr "gasto"
+
+# F02-T11: the time per step and the timeline's tooltip
+msgid "Time per step × day"
+msgstr "Tempo por passo × dia"
+
+msgid "Mean time per step and UTC day"
+msgstr "Tempo médio por passo e dia UTC"
+
+#, python-format
+msgid "mean ms · %(days)s day · drag to turn"
+msgid_plural "mean ms · %(days)s days · drag to turn"
+msgstr[0] "ms médios · %(days)s dia · arraste para girar"
+msgstr[1] "ms médios · %(days)s dias · arraste para girar"
+
+#, python-format
+msgid "mean ms · %(days)s day · tap a bar"
+msgid_plural "mean ms · %(days)s days · tap a bar"
+msgstr[0] "ms médios · %(days)s dia · toque numa barra"
+msgstr[1] "ms médios · %(days)s dias · toque numa barra"
+
+#, python-format
+msgid "No step times in the last %(days)s day yet."
+msgid_plural "No step times in the last %(days)s days yet."
+msgstr[0] "Ainda não há tempos de passo no último %(days)s dia."
+msgstr[1] "Ainda não há tempos de passo nos últimos %(days)s dias."
+
+#, python-format
+msgid "started at %(time)s"
+msgstr "começou em %(time)s"
+
+msgid "duration"
+msgstr "duração"

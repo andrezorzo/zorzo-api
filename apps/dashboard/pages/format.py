@@ -9,6 +9,7 @@ SCORE_DECIMALS = 3
 SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
 COST_DECIMALS = 6  # the cost columns' scale
 COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
+WHOLE = Decimal(1)  # a whole ms, the step of `half_up` for a mean or a start
 ONE_DECIMAL = Decimal("0.1")
 TWO_DECIMALS = Decimal("0.01")
 MS_PER_S = 1000

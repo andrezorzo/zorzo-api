@@ -117,6 +117,7 @@ class _Row:
     cost: str = NO_VALUE
     fallback: str = ""
     cut: bool = False
+    start: str = ""  # ms after the first span's start, for the timeline's tooltip
     x: float = 0
     width: float = 0
 
@@ -132,11 +133,22 @@ class _Source:
 
 
 @dataclass
+class _Ref:
+    text: str  # "[2]", or "#<chunk id>" for a source missing from the hits
+    number: int | None  # the hit's number; None when it isn't among the hits
+
+
+@dataclass
 class _Claim:
     text: str
     verdict: str
     verdict_label: str
-    refs: list[str]
+    refs: list[_Ref]
+
+    @property
+    def cites(self) -> list[int]:
+        """The numbers of the hits it cites, which the highlight between claims and sources reads."""
+        return [ref.number for ref in self.refs if ref.number is not None]
 
 
 def activity_page(request: HttpRequest) -> HttpResponse:
@@ -144,6 +156,7 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     window = figures.page_window(request)
     with translation.override(lang):
         context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
+        context.update(_steps_context(figures.step_times()))
         context.update(_budget_context(spending.budget(window, spending.budget_limits())))
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
@@ -251,6 +264,38 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
             for row in activity.recent
         ],
         "lang": lang,
+    }
+
+
+@dataclass
+class _StepCell:
+    step: str  # its column's step, the label of the figure in a day's card on a phone
+    time: str  # as shown: "151 ms", or "—" with no span that day
+    ms: int | None  # the whole-ms value the 3D chart reads
+
+
+@dataclass
+class _StepDay:
+    day: date
+    cells: list[_StepCell]
+
+
+def _steps_context(times: figures.StepTimes) -> dict[str, Any]:
+    """The time per step and day: a table, one row per UTC day and one column per step, which the 3D chart
+    replaces when it can draw."""
+    return {
+        "step_days": figures.STEP_DAYS,
+        "steps": times.steps,
+        "step_rows": [
+            _StepDay(
+                day.day,
+                [
+                    _StepCell(step, fmt.milliseconds(ms) if ms is not None else NO_VALUE, ms)
+                    for step, ms in zip(times.steps, day.ms, strict=True)
+                ],
+            )
+            for day in times.days
+        ],
     }
 
 
@@ -486,7 +531,10 @@ def _claims(claims: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[_C
             text=claim["text"],
             verdict=claim["verdict"],
             verdict_label=_label(VERDICTS, claim["verdict"]),
-            refs=[f"[{numbers[s]}]" if s in numbers else f"#{s}" for s in claim["sources"]],
+            refs=[
+                _Ref(f"[{numbers[s]}]", numbers[s]) if s in numbers else _Ref(f"#{s}", None)
+                for s in claim["sources"]
+            ],
         )
         for claim in claims
     ]
@@ -509,6 +557,7 @@ def _row(span: TraceSpan, start: float, scale: float) -> _Row:
     row = _Row(
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
+        start=fmt.milliseconds(int(fmt.half_up(Decimal(repr(start)), fmt.WHOLE))),
         fallback=_label(FALLBACK_REASONS, span.fallback_reason),
         x=round(x, BAR_DECIMALS),
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),

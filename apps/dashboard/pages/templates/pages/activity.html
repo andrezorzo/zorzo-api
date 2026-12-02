@@ -1,7 +1,10 @@
-{% extends "pages/base.html" %}{% load i18n l10n %}
+{% extends "pages/base.html" %}{% load i18n l10n static %}
 {% block title %}{% translate "Overview" %}{% endblock %}
 {% block stage_class %}stage--activity{% endblock %}
 {% block meta %}<span class="mono">{% blocktranslate with time=rendered_at|date:"H:i:s" ttl=cache_ttl %}updated {{ time }} UTC · cached up to {{ ttl }} s{% endblocktranslate %}</span>{% endblock %}
+{% block scripts %}{{ block.super }}
+  <script type="module" src="{% static 'pages/js/tips.js' %}"></script>
+  <script type="module" src="{% static 'pages/js/steps3d.js' %}"></script>{% endblock %}
 {% block content %}
 <svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="bar-fill" x1="0" y1="0" x2="1" y2="0"><stop class="bar-from" offset="0"/><stop class="bar-to" offset="1"/></linearGradient><linearGradient id="gauge-fill" x1="0" y1="0" x2="1" y2="0"><stop class="gauge-from" offset="0"/><stop class="gauge-to" offset="1"/></linearGradient></defs></svg>
 <div class="col col-a">
@@ -52,7 +55,7 @@
       <div class="y-axis mono" aria-hidden="true">{% for tick in ticks %}<span>{{ tick }}</span>{% endfor %}</div>
       <svg class="plot" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <g class="grid">{% for y in gridlines %}<line x1="0" x2="1000" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
-        {% for day in days %}<g class="col-day"><title>{{ day.day|date:day_format }}{% for label, count in day.by_series %} · {{ label }} {{ count }}{% endfor %}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% for day in days %}<g class="col-day" data-tip="daily-{{ forloop.counter }}"><title>{{ day.day|date:day_format }}{% for label, count in day.by_series %} · {{ label }} {{ count }}{% endfor %}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
         {% endfor %}
       </svg>
       <div class="x-axis mono days--{{ window }}" aria-hidden="true">{% for day in days %}<span>{% if day.labeled %}{{ day.day|date:day_format }}{% endif %}</span>{% endfor %}</div>
@@ -61,12 +64,36 @@
       <caption>{% translate "Questions per day × outcome" %}</caption>
       <thead><tr><th scope="col">{% translate "day" %}</th>{% for key, label in series %}<th scope="col">{{ label }}</th>{% endfor %}<th scope="col">{% translate "total" %}</th></tr></thead>
       <tbody>
-        {% for day in days %}<tr><th scope="row">{{ day.day|date:day_format }}</th>{% for count in day.counts %}<td>{{ count }}</td>{% endfor %}<td>{{ day.total }}</td></tr>
+        {% for day in days %}<tr id="daily-{{ forloop.counter }}"><th scope="row">{{ day.day|date:day_format }}</th>{% for count in day.counts %}<td>{{ count }}</td>{% endfor %}<td>{{ day.total }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
     {% else %}
     <p class="empty">{% translate "No questions in this window yet." %}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel p-steps" aria-labelledby="h-steps">
+    <div class="panel-head">
+      <h2 id="h-steps">{% translate "Time per step × day" %}</h2>
+      {% if steps %}<ul class="legend steps-legend" hidden>{% for step in steps %}<li><i class="swatch step-{{ step }}" aria-hidden="true"></i>{{ step }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    {% if steps %}
+    <div class="steps3d" hidden data-three="{% static 'pages/vendor/three/three.module.min.js' %}">
+      <canvas aria-hidden="true"></canvas>
+      <div class="tip" hidden></div>
+      <span class="axis-note mono" aria-hidden="true" data-touch="{% blocktranslate count days=step_days %}mean ms · {{ days }} day · tap a bar{% plural %}mean ms · {{ days }} days · tap a bar{% endblocktranslate %}">{% blocktranslate count days=step_days %}mean ms · {{ days }} day · drag to turn{% plural %}mean ms · {{ days }} days · drag to turn{% endblocktranslate %}</span>
+    </div>
+    <table class="steps-table">
+      <caption>{% translate "Mean time per step and UTC day" %}</caption>
+      <thead><tr><th scope="col">{% translate "day" %}</th>{% for step in steps %}<th scope="col" data-step="{{ step }}">{{ step }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in step_rows %}<tr><th scope="row">{{ row.day|date:day_format }}</th>{% for cell in row.cells %}<td data-label="{{ cell.step }}"{% if cell.ms is not None %} data-ms="{{ cell.ms|unlocalize }}"{% endif %}>{{ cell.time }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">{% blocktranslate count days=step_days %}No step times in the last {{ days }} day yet.{% plural %}No step times in the last {{ days }} days yet.{% endblocktranslate %}</p>
     {% endif %}
   </section>
 
@@ -149,7 +176,7 @@
       <div class="y-axis mono" aria-hidden="true">{% for tick in budget.ticks %}<span>{{ tick }}</span>{% endfor %}</div>
       <svg class="plot" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <g class="grid">{% for y in budget.gridlines %}<line x1="0" x2="1000" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
-        {% for day in budget.days %}<g class="spend-day"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% for day in budget.days %}<g class="spend-day" data-tip="spend-{{ forloop.counter }}"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
         {% endfor %}
         <line class="cap" x1="0" x2="1000" y1="{{ budget.cap_y|unlocalize }}" y2="{{ budget.cap_y|unlocalize }}" vector-effect="non-scaling-stroke"/>
       </svg>
@@ -159,7 +186,7 @@
       <caption>{% translate "Daily spending" %}</caption>
       <thead><tr><th scope="col">{% translate "day" %}</th><th scope="col">{% translate "spending" %}</th></tr></thead>
       <tbody>
-        {% for day in budget.days %}<tr><th scope="row">{{ day.day|date:day_format }}</th><td>{{ day.cost }}</td></tr>
+        {% for day in budget.days %}<tr id="spend-{{ forloop.counter }}"><th scope="row">{{ day.day|date:day_format }}</th><td>{{ day.cost }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

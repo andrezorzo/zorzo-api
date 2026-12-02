@@ -1,12 +1,15 @@
-"""The figures of the activity page, `/dash/` (LLD "Dashboard pages", "Window" and "Activity figures").
+"""The figures of the activity page, `/dash/` (LLD "Dashboard pages", "Window", "Activity figures" and "Time
+per step").
 
 A window is whole UTC days, today included: window N holds the rows created from 00:00 UTC of the day N - 1
 days before today and not past `expires_at`, hidden and removed ones included (a count shows no question).
+The time per step has its own `STEP_DAYS`, over the same rows.
 """
 
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from data.models import Document, PublicTrace
@@ -15,6 +18,8 @@ from django.db.models import Count, Q
 from django.db.models.fields.json import KT
 from django.db.models.functions import Now, TruncDate
 from django.http import HttpRequest
+
+from pages import format as fmt
 
 WINDOWS = (7, 30)  # DASH_WINDOWS (LLD "9. Values and configuration")
 DEFAULT_WINDOW = 30
@@ -27,6 +32,21 @@ SUCCESS_OUTCOMES = ("answered", "cached", "abstained")  # the agent handled them
 RECENT_OUTCOMES = SUCCESS_OUTCOMES
 PUBLISHED_VERDICTS = ("supported", "partial")
 MEDIAN, P95 = 0.5, 0.95
+STEP_DAYS = 14  # STEP_DAYS (LLD "9. Values and configuration")
+# The pipeline's order of the steps, the stream schema's; the dashboard doesn't import `core` (ADR 0015).
+STEP_ORDER = (
+    "guard",
+    "route",
+    "cache",
+    "retrieve",
+    "rerank",
+    "assess",
+    "reformulate",
+    "answer",
+    "verify",
+    "repair",
+    "finish",
+)
 
 HEADLINE_SQL = """
 WITH w AS (
@@ -69,6 +89,13 @@ FROM cites JOIN latest l USING (doc_key)
 GROUP BY l.doc_key, l.title, l.kind
 ORDER BY answers DESC, l.title
 LIMIT %(limit)s
+"""
+# Each step's mean span time per UTC day of the trace's creation, over the rows of "Activity figures".
+STEPS_SQL = """
+SELECT s.step, (t.created_at AT TIME ZONE 'UTC')::date AS day, avg(s.latency_ms) AS mean_ms
+FROM trace_spans s JOIN public_traces t ON t.id = s.trace_id
+WHERE t.created_at >= %(start)s AND t.expires_at > now()
+GROUP BY s.step, day
 """
 
 
@@ -126,6 +153,18 @@ class Activity:
     cited: list[Cited] = field(default_factory=list)
     recent: list[Recent] = field(default_factory=list)
     source_count: int = 0
+
+
+@dataclass(frozen=True)
+class StepDay:
+    day: date
+    ms: list[int | None]  # one per step of `StepTimes.steps`; None with no span that day
+
+
+@dataclass(frozen=True)
+class StepTimes:
+    steps: list[str]  # those with a span in the days, in the pipeline's order, unknown ones last as stored
+    days: list[StepDay]  # one per UTC day of the last STEP_DAYS, today last
 
 
 def page_window(request: HttpRequest) -> int:
@@ -219,3 +258,23 @@ def _recent() -> list[Recent]:
         Recent(row["id"], row["created_at"], row["question"] or "", row["outcome"], row["latency_ms"])
         for row in rows
     ]
+
+
+def step_times(now: datetime | None = None) -> StepTimes:
+    """Each step's mean time per UTC day of the last `STEP_DAYS`, today included, rounded half up to whole ms;
+    no steps when none ran in those days."""
+    start = window_start(STEP_DAYS, now or datetime.now(UTC))
+    with connection.cursor() as cursor:
+        cursor.execute(STEPS_SQL, {"start": start})
+        means = {(step, day): mean for step, day, mean in cursor.fetchall()}
+    rank = {step: index for index, step in enumerate(STEP_ORDER)}
+    steps = sorted({step for step, _ in means}, key=lambda step: (rank.get(step, len(STEP_ORDER)), step))
+    days = [start.date() + timedelta(days=n) for n in range(STEP_DAYS)]
+    return StepTimes(
+        steps=steps,
+        days=[StepDay(day, [_whole_ms(means.get((step, day))) for step in steps]) for day in days],
+    )
+
+
+def _whole_ms(mean: Decimal | None) -> int | None:
+    return None if mean is None else int(fmt.half_up(mean, fmt.WHOLE))
