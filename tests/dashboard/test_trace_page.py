@@ -6,11 +6,13 @@ same database. Only the `error` outcome is seeded with SQL, since only a bug pro
 """
 
 import json
+import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from decimal import Decimal
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -40,6 +42,8 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
+MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+STYLESHEETS = 2  # fonts.css and styles.css
 
 
 class _Text(HTMLParser):
@@ -384,6 +388,25 @@ def test_expired_and_unknown_ids_are_404(
         assert trace["payload"]["question"] not in text
 
 
+def test_only_the_canonical_id_opens_the_trace(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    """One trace, one URL to cache: other spellings of the same UUID are the expired page."""
+    trace = an_answered_trace(api, fake, corpus_database)
+    canonical = str(trace["id"])
+    assert open_trace(pages, canonical).status_code == 200
+
+    for spelling in (
+        canonical.replace("-", ""),
+        f"{{{canonical}}}",
+        f"urn:uuid:{canonical}",
+        canonical.upper(),
+    ):
+        response = open_trace(pages, spelling)
+        assert response.status_code == 404, spelling
+        assert "This trace expired" in visible_text(response.content.decode())
+
+
 def test_a_removed_trace_is_410(
     api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
 ) -> None:
@@ -551,3 +574,26 @@ def test_stored_text_is_escaped(
     assert "&lt;b&gt;x&lt;/b&gt;" in html
     assert "<b>x</b>" not in html
     assert "Which AWS services <b>x</b> has he used?" in visible_text(html)  # shown as text
+
+
+# -- The static files the templates name exist (the image's collectstatic doesn't check them) ---------------
+
+
+def test_every_static_file_the_pages_name_exists(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, tmp_path: Path
+) -> None:
+    """With production's manifest storage, `{% static %}` fails on a path `collectstatic` didn't collect."""
+    from django.conf import settings
+    from django.core.management import call_command
+    from django.test import override_settings
+
+    trace = an_answered_trace(api, fake, corpus_database)
+    manifest = {**settings.STORAGES, "staticfiles": {"BACKEND": MANIFEST_STATIC_STORAGE}}
+    with override_settings(STORAGES=manifest, STATIC_ROOT=tmp_path):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        for trace_id in (trace["id"], uuid.uuid4()):  # the trace page and the notice page
+            html = open_trace(pages, trace_id).content.decode()
+            linked = re.findall(r'href="/dash/static/([^"]+)"', html)
+            assert len(linked) == STYLESHEETS, trace_id
+            for path in linked:
+                assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected

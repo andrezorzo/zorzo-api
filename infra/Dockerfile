@@ -15,8 +15,9 @@ RUN useradd --system --uid 10001 --no-create-home app
 ENV HOME=/tmp
 
 FROM base AS dashboard
-# The hashed, compressed static files WhiteNoise serves under /dash/static/; a file a page names that is
-# missing fails the build here. The settings need a database URL and a secret to load, never used by the step.
+# The hashed, compressed static files WhiteNoise serves under /dash/static/. Post-processing fails the build
+# when a stylesheet's url() names a missing file; the templates' {% static %} paths are checked by the page
+# tests. The settings need a database URL and a secret to load, never used by the step.
 ENV STATIC_ROOT=/app/staticfiles
 RUN DATABASE_URL=postgresql://unused/unused DJANGO_SECRET_KEY=collectstatic-only \
     python apps/dashboard/manage.py collectstatic --noinput

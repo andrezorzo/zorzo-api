@@ -439,6 +439,11 @@ def bind_dashboard(url: str) -> None:
             env.setenv("DJANGO_SETTINGS_MODULE", "rag_dashboard.settings")
             env.setenv("DATABASE_URL", url)
             env.setenv("APP_ENV", "local")
-            django.setup()  # reads the settings module, which reads the environment
+            from django.conf import settings
+
+            # Read now, from the environment above; with no logging config, setup leaves the session's
+            # logging (root level, handlers, pytest's capture) as it was.
+            settings.LOGGING_CONFIG = None
+            django.setup()
     connections.close_all()
     connections["default"].settings_dict["NAME"] = make_url(url).database

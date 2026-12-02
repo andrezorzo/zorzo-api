@@ -28,6 +28,8 @@ TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
 MIN_BAR_WIDTH = 3  # a step too short to see still gets a sliver
 MS_PER_S = 1000
 EXPIRY_DEPTH = 1  # "expires in 29 days", not "29 days, 23 hours"
+SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
+BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
 NO_VALUE = "—"
@@ -126,11 +128,14 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
 
 
 def _find(trace_id: str) -> PublicTrace | None:
-    """The trace, or None when the id isn't a UUID, has no row or is past `expires_at` (all "expired"); a
-    removed row is returned, so it can answer "removed" while it hasn't expired."""
+    """The trace, or None when the id isn't a UUID in its canonical spelling (lower case, with dashes, so one
+    trace has one cacheable URL), has no row or is past `expires_at` (all "expired"); a removed row is
+    returned, so it can answer "removed" while it hasn't expired."""
     try:
         key = uuid.UUID(trace_id)
     except ValueError:
+        return None
+    if str(key) != trace_id:
         return None
     return PublicTrace.objects.filter(id=key, expires_at__gt=Now()).first()
 
@@ -150,7 +155,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
     total_time = fmt.milliseconds(trace.latency_ms) if trace.latency_ms is not None else NO_VALUE
     return {
         "trace": trace,
-        "short_id": str(trace.id)[:6],
+        "short_id": str(trace.id)[:SHORT_ID_CHARS],
         "outcome_label": _label(OUTCOMES, trace.outcome),
         "question": payload.get("question", "") if trace.public_ok else None,
         "total_time": total_time,
@@ -210,8 +215,8 @@ def _row(span: TraceSpan, start: float, scale: float) -> _Row:
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
         fallback=_label(FALLBACK_REASONS, span.fallback_reason),
-        x=round(x, 1),
-        width=round(min(width, TIMELINE_WIDTH - x), 1),
+        x=round(x, BAR_DECIMALS),
+        width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),
     )
     if span.model is not None:  # a step with a model call: who answered, its tokens and cost
         row.model, row.provider = span.model, span.provider or ""
