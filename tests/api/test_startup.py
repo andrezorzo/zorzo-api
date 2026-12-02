@@ -175,6 +175,28 @@ def test_refuses_a_provider_without_its_key_in_production(
 
 
 @pytest.mark.parametrize(
+    "provider",
+    [
+        "{base_url: https://integrate.api.NVIDIA.com/v1, key_env: GROQ_API_KEY}",  # the host names NVIDIA
+        "{base_url: https://llm.example.com/v1, key_env: NVIDIA_API_KEY}",  # the key is NVIDIA's
+    ],
+)
+def test_refuses_an_nvidia_provider_in_production(database_url: str, tmp_path: Path, provider: str) -> None:
+    # NVIDIA's hosted trial is for tests and evals only (ADR 0017); MODELS_FILE may point anywhere.
+    text = (ROOT / "config/models.yaml").read_text()
+    text = text.replace("providers:\n", f"providers:\n  trial: {provider}\n", 1)
+    judge = "  judge:  # verify\n    max_tokens: 300\n    chain:\n"
+    text = text.replace(judge, f'{judge}      - {{provider: trial, model: "some/model"}}\n', 1)
+    models_file = tmp_path / "models.yaml"
+    models_file.write_text(text)
+    # Keys set, so the refusal is not the missing-key one.
+    keys = {"groq_api_key": "test-groq-key", "nvidia_api_key": "test-nvidia-key"}
+    with pytest.raises(ConfigError, match="provider trial: NVIDIA"):
+        create_app(api_settings(database_url, **{**PRODUCTION, **keys, "models_file": models_file}))
+    assert create_app(api_settings(database_url, models_file=models_file)).state.gateway  # locally it starts
+
+
+@pytest.mark.parametrize(
     "url",
     [
         "postgresql://zorzo:zorzo@localhost:5432/zorzo",

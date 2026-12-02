@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from pydantic import ValidationError
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import load_limits
@@ -74,6 +75,17 @@ def test_the_answer_stage_has_room_for_the_longest_answer(name: str) -> None:
 def test_the_shipped_files_load() -> None:
     for name in ("models.yaml", "models.local.yaml"):
         load_models(ROOT / "config" / name)
+
+
+def test_the_production_file_has_no_nvidia_provider() -> None:
+    # NVIDIA's hosted endpoints are for tests and evals only: their trial terms forbid production (ADR 0017).
+    # Read as written, so a base URL taken from the environment can't hide one.
+    raw = yaml.safe_load((ROOT / "config/models.yaml").read_text(encoding="utf-8"))
+    for name, provider in raw["providers"].items():
+        base_url = str(provider["base_url"])
+        assert "${" not in base_url, f"{name}: the production base URLs are written out"
+        assert "nvidia" not in base_url.lower(), name  # any host or path naming NVIDIA, trailing dot included
+        assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name
 
 
 @pytest.mark.parametrize(

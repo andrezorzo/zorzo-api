@@ -5,13 +5,16 @@ from typing import TYPE_CHECKING, get_args
 
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
-from rag_core.models_config import ModelsConfig, StageName
+from rag_core.models_config import ModelsConfig, Provider, StageName
 from rag_core.ports import Alerter, AlertStore, Budget, Embedder, EventLog, InjectionClassifier, Reranker
 from rag_core.services.gateway import ModelGateway
 from rag_core.settings import AppSettings
 
 if TYPE_CHECKING:
     from rag_core.adapters.langsmith_tracer import LangSmithTracer
+
+
+NVIDIA_KEY_ENV = "NVIDIA_API_KEY"
 
 
 class ConfigError(RuntimeError):
@@ -64,10 +67,13 @@ def build_classifier(settings: AppSettings) -> InjectionClassifier:
 def provider_keys(
     models: ModelsConfig, keys: Mapping[str, str | None], app_env: str
 ) -> dict[str, str | None]:
-    """Each provider's key; in production a provider a chain uses needs its key."""
+    """Each provider's key; in production a provider a chain uses needs its key, and can't be NVIDIA's: its
+    hosted trial is for tests and evals only (ADR 0017), whatever file MODELS_FILE names."""
     used = {e.provider for name in get_args(StageName) for e in models.stage(name).chain}
     found: dict[str, str | None] = {}
     for name, provider in models.providers.items():
+        if app_env == "production" and name in used and _is_nvidia(provider):
+            raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
         key = None
         if provider.key_env is not None:
             if provider.key_env not in keys:
@@ -77,6 +83,10 @@ def provider_keys(
                 raise ConfigError(f"{provider.key_env} is required in production (provider {name})")
         found[name] = key
     return found
+
+
+def _is_nvidia(provider: Provider) -> bool:
+    return "nvidia" in provider.base_url.lower() or provider.key_env == NVIDIA_KEY_ENV
 
 
 def build_gateway(
