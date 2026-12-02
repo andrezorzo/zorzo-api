@@ -72,7 +72,7 @@ def provider_keys(
     used = {e.provider for name in get_args(StageName) for e in models.stage(name).chain}
     found: dict[str, str | None] = {}
     for name, provider in models.providers.items():
-        if app_env == "production" and name in used and _is_nvidia(provider):
+        if app_env == "production" and name in used and is_nvidia(provider):
             raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
         key = None
         if provider.key_env is not None:
@@ -85,7 +85,8 @@ def provider_keys(
     return found
 
 
-def _is_nvidia(provider: Provider) -> bool:
+def is_nvidia(provider: Provider) -> bool:
+    """Whether the provider is NVIDIA's hosted endpoints (by its URL or key variable)."""
     return "nvidia" in provider.base_url.lower() or provider.key_env == NVIDIA_KEY_ENV
 
 

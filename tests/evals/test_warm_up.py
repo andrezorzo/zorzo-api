@@ -20,6 +20,7 @@ VERSION = 7
 PAUSE_S = 2.5
 NVIDIA = "nvidia"  # a mirror file's provider for the eval judge
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_REFUSAL = "NVIDIA's hosted endpoints can't serve production (ADR 0017)"
 KEY_ENVS = ("OPENROUTER_API_KEY", "GROQ_API_KEY", "NVIDIA_API_KEY", "GOOGLE_AI_API_KEY")  # `provider_keys()`
 
 
@@ -178,15 +179,20 @@ def test_the_command_refuses_to_run_without_the_eval_judges_key(
     assert gateways == [] and passed == {}
 
 
-def test_an_nvidia_eval_judge_is_not_refused_in_production(monkeypatch: pytest.MonkeyPatch) -> None:
-    """F02-T13: ADR 0017 allows NVIDIA's trial for evals: the judge's key check doesn't apply the production
-    rule that refuses NVIDIA in a chain."""
+@pytest.mark.parametrize(("app_env", "code"), [("production", 1), ("local", 0)])
+def test_an_nvidia_eval_judge_is_refused_in_production_and_runs_in_local(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], app_env: str, code: int
+) -> None:
+    """F02-T13: NVIDIA's hosted endpoints can't serve production (ADR 0017, owner's decision 2026-12-02): an
+    eval judge on them is refused with APP_ENV=production, before any model call, and runs with local."""
     base = load_models(ROOT / "config/models.yaml")
     nvidia = Provider(base_url=NVIDIA_URL, key_env=NVIDIA_KEY_ENV)
     models = base.model_copy(update={"providers": {**base.providers, NVIDIA: nvidia}})
     loaded = load_eval_config(ROOT / "config/evals.yaml")
     judge = loaded.judge.model_copy(update={"provider": NVIDIA, "model": "test/judge"})
     evals = loaded.model_copy(update={"judge": judge})
-    gateways, passed = _stub_run(monkeypatch, models, evals, _keys(models), "production")
-    assert _exit_code(monkeypatch) == 0
-    assert len(gateways) == 2 and passed
+    gateways, passed = _stub_run(monkeypatch, models, evals, _keys(models), app_env)
+    assert _exit_code(monkeypatch) == code
+    refused = code != 0
+    assert (NVIDIA_REFUSAL in capsys.readouterr().err) is refused
+    assert (gateways == [] and passed == {}) is refused

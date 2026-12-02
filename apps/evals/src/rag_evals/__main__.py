@@ -30,6 +30,7 @@ from rag_core.adapters.factory import (
     build_embedder,
     build_rerankers,
     build_run_gateway,
+    is_nvidia,
     provider_keys,
     rerank_chain,
 )
@@ -136,7 +137,7 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
             log.error("eval_refused", reason=problem)
             return 1
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
-        _require_judge_key(config, keys)
+        _check_judge_provider(config, keys, settings.app_env)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
         judge_gateway = build_run_gateway(
@@ -180,14 +181,16 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         await db.close()
 
 
-def _require_judge_key(config: _Config, keys: Mapping[str, str | None]) -> None:
-    """The eval judge's key is required in any environment, before any model call: its provider may be in no
-    chain of the models file, and a run whose every judge call fails would spend for nothing. Only the key:
-    the eval judge may be NVIDIA's (ADR 0017 allows its trial for evals)."""
-    provider = config.evals.judge.provider
-    key_env = config.models.providers[provider].key_env
-    if key_env is not None and keys[provider] is None:
-        raise ConfigError(f"{key_env} is required for the eval judge (provider {provider})")
+def _check_judge_provider(config: _Config, keys: Mapping[str, str | None], app_env: str) -> None:
+    """The eval judge's provider, before any model call: its key is required in any environment (it may be in
+    no chain of the models file, and a run whose every judge call fails would spend for nothing), and in
+    production it can't be NVIDIA's (ADR 0017: the hosted trial is for local tests and evals only)."""
+    name = config.evals.judge.provider
+    provider = config.models.providers[name]
+    if app_env == "production" and is_nvidia(provider):
+        raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
+    if provider.key_env is not None and keys[name] is None:
+        raise ConfigError(f"{provider.key_env} is required for the eval judge (provider {name})")
 
 
 async def _wiring(
