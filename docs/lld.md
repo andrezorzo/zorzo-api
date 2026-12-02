@@ -1330,7 +1330,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. It doesn't follow `window`. The figures are a table in the HTML, one row per day,
   which the 3D chart replaces when it can draw (below).
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
-  "Visual layer and rendering"). Status `planned` (F02-T11):
+  "Visual layer and rendering"). Status `existing` (F02-T11):
   - **What scripts add:** the 3D chart of the time per step, the tooltips of the columns charts and of the
     trace's timeline (each step's start, in ms after the first span, is a server figure there, also written
     as screen-reader text in its row), the highlight between a claim and its sources on the trace, and the
@@ -1342,13 +1342,17 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     loads is a hashed name from `{% static %}`, and Django's JavaScript import rewriting stays off. They
     never use `eval`, `new Function`, `innerHTML` or a `style` attribute: positions and the light's values are
     set through `element.style` properties (the CSSOM, which `style-src 'self'` allows).
-  - **3D chart:** three.js (section 1, "Dashboard 3D chart") is fetched only when the browser has WebGL 2, by
+  - **3D chart:** three.js (section 1, "Dashboard 3D chart") is fetched only when the chart's own canvas gets a WebGL 2
+    context (the same context three.js then draws with, released when the import or the renderer fails), by
     a dynamic `import()` of the hashed URL the page writes in the chart's `data-three` attribute, so the
     other pages and browsers without WebGL never download it. The chart replaces the table only after it
     draws; without JavaScript, without WebGL 2, when the import or the renderer fails, or when the WebGL
     context is lost, the table stays or comes back. The table then stays for screen readers (visually
     hidden), and the canvas is `aria-hidden`. A mouse drag turns the chart; on touch a tap shows the value
-    of the bar under it and the page keeps scrolling; a tap outside or a scroll closes it.
+    of the bar under it and the page keeps scrolling; a tap outside or a scroll closes it. On touch one tooltip
+    is open at a time, across charts. On the trace a tap is a touch that ends without the browser taking it
+    as a scroll (no `pointercancel`): it sets or moves the claim–source highlight, a tap elsewhere clears it,
+    and a swipe leaves it.
   - **Light:** a soft ribbon behind the panels and a beam that travels along it and lights the rim of the
     panel it passes: an `aria-hidden` SVG with no text, ignoring the pointer. With `prefers-reduced-motion`
     the beam doesn't run and no rim is lit, and the still ribbon stays. Every public page carries it (the
