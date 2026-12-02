@@ -77,6 +77,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Dashboard | Django 5.2 LTS | HLD constraint; LTS keeps security fixes to April 2028 with one jump to the next LTS. Move to 6.2 LTS (April 2027) for native CSP and template partials |
 | Dashboard charts | None: SVG written by the page templates, its geometry computed in the `pages` app | The 2D charts must be in the HTML without JavaScript (F02 spec, "Visual layer and rendering") and pass a Content Security Policy with no inline style or script. Discarded (checked in the installed code, 2026-12-02): pygal (an inline `<style>`, `style` attributes and an inline `<script>` in every chart, even with `js=[]`), matplotlib (`style` attributes on every element, and about 90 MB of dependencies in the image), leather (no stacked columns, alpha), Vega-Altair and Plotly (a JS engine or a headless browser to render on the server), Chart.js, Apache ECharts, uPlot and Observable Plot (drawn in the browser) |
 | Dashboard serving | gunicorn (sync workers) + WhiteNoise for the static files under `/dash/static/`, both pinned | The pages are plain WSGI views with no async work; WhiteNoise serves the hashed, compressed files from the same process, so the VPS needs no second static server |
+| Dashboard 3D chart | three.js 0.170.0 (released 2024-10-31), the file `zorzo-site` vendors: `build/three.module.min.js` of the npm package, byte for byte (SHA-256 `08fd7545d13d2c7fb65ab691530a802dafefd638596501854f267d0fb13c39e7`), with its MIT `LICENSE`, under `pages/static/pages/vendor/three/` and served by WhiteNoise with a hashed name; no CDN | The spec names three.js at `zorzo-site`'s version, so the site and the dashboard run one copy; 0.170.0 is the last release whose module is one file with no `import` (0.171 splits out `three.core.js`), so the hashed name needs no import rewriting. 691 KB, 171 KB gzipped, fetched only by the 3D chart (section 8, "Dashboard pages"). Needs WebGL 2. It uses no `eval` or `new Function`, so the CSP stays `'self'`. Discarded: a CDN (spec, "Identity"; a third origin in the CSP), a newer three.js (a second copy apart from the site's, and a two-file module), a custom tree-shaken build (a JavaScript build step the repository doesn't have), a 2D fallback library (the server's table already is the fallback) |
 | Dashboard security headers | django-csp (pinned) for the Content Security Policy, plus Django's `SecurityMiddleware` and `XFrameOptionsMiddleware` | Django 5.2 has no native CSP (6.2 LTS brings it); the policy allows only the dashboard's own files |
 | Owner's admin | Django's own `django.contrib.admin` and `django.contrib.auth`, with database sessions | The admin is the read view and the one-action removal the spec asks for, with login, CSRF and no-cache built in; its 5.2 templates carry no inline script or `style` attribute (checked in the installed code, 2026-12-02), so the dashboard's CSP stays as it is. Discarded: django-axes (login lockout), since the admin is reachable only through the SSH tunnel (section 3 "Security", admin) |
 | Embeddings | langchain-ollama `OllamaEmbeddings`; pinned tag starts at `bge-m3:567m`, 1024 dimensions | ADR 0008; 1024 fits every candidate model (section 12), so changing model is a re-ingest, not a migration |
@@ -1252,7 +1253,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
+| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
@@ -1321,8 +1322,37 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
   validates them) stops it, as an invalid file stops the API. Management commands don't read them, so a broken
   budget value never stops the retention run.
+- **Time per step:** on `/dash/`, one figure per step and UTC day of the last `STEP_DAYS`, today included: the
+  mean `trace_spans.latency_ms` of that step's spans whose trace was created that day, over the traces of
+  "Activity figures" (not past `expires_at`, hidden and removed ones included), rounded half up to whole ms;
+  a step with no span that day shows "—". The columns are the steps with at least one span in those days, in
+  the pipeline's order (`guard`, `route`, `cache`, `retrieve`, `rerank`, `assess`, `reformulate`, `answer`,
+  `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. It doesn't follow `window`. The figures are a table in the HTML, one row per day,
+  which the 3D chart replaces when it can draw (below).
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
-  "Visual layer and rendering").
+  "Visual layer and rendering"). Status `planned` (F02-T11):
+  - **What scripts add:** the 3D chart of the time per step, the tooltips of the columns charts and of the
+    trace's timeline (each step's start, in ms after the first span, is a server figure there, also written
+    as screen-reader text in its row), the highlight between a claim and its sources on the trace, and the
+    light. A script shows only text and figures the page already holds (a table cell, a header, a `<template>` the server
+    wrote): it carries no interface text and formats no number, so both languages come from the
+    translation catalogs.
+  - **Under the Content Security Policy:** scripts are separate files under `/dash/static/`, loaded as
+    `<script type="module" src>`, never inline; they import nothing from each other, so every URL a page
+    loads is a hashed name from `{% static %}`, and Django's JavaScript import rewriting stays off. They
+    never use `eval`, `new Function`, `innerHTML` or a `style` attribute: positions and the light's values are
+    set through `element.style` properties (the CSSOM, which `style-src 'self'` allows).
+  - **3D chart:** three.js (section 1, "Dashboard 3D chart") is fetched only when the browser has WebGL 2, by
+    a dynamic `import()` of the hashed URL the page writes in the chart's `data-three` attribute, so the
+    other pages and browsers without WebGL never download it. The chart replaces the table only after it
+    draws; without JavaScript, without WebGL 2, when the import or the renderer fails, or when the WebGL
+    context is lost, the table stays or comes back. The table then stays for screen readers (visually
+    hidden), and the canvas is `aria-hidden`. A mouse drag turns the chart; on touch a tap shows the value
+    of the bar under it and the page keeps scrolling; a tap outside or a scroll closes it.
+  - **Light:** a soft ribbon behind the panels and a beam that travels along it and lights the rim of the
+    panel it passes: an `aria-hidden` SVG with no text, ignoring the pointer. With `prefers-reduced-motion`
+    the beam doesn't run and no rim is lit, and the still ribbon stays. Every public page carries it (the
+    shared base template), the trace with its own ribbon paths.
 - **Stored text:** payload strings are the redactor's decoded text and are always escaped by the templates,
   never marked safe.
 
@@ -1403,6 +1433,7 @@ endpoints and per-environment switches.
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
+| `STEP_DAYS` | 14 days (the spec's) | UTC days of the time per step on `/dash/`, today included (section 8, "Dashboard pages", time per step) | Code (`pages/activity.py`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` | `limits.yaml` |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
