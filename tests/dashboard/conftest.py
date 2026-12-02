@@ -86,6 +86,12 @@ def page_scripts(html: str) -> list[str]:
     return paths
 
 
+def assert_no_inline_style(html: str) -> None:
+    """No `style` attribute or `<style>` element: the CSP allows no inline style."""
+    lowered = html.lower()
+    assert " style=" not in lowered and "<style" not in lowered
+
+
 def assert_the_light_is_decorative(html: str) -> None:
     """One light: an SVG hidden from assistive technology and from the focus order, holding no text."""
     lights = LIGHT.findall(html)

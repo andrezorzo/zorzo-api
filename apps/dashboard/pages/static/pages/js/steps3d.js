@@ -1,7 +1,8 @@
 /* The 3D chart of the time per step × day (F02-T11, the prototype's `steps3d` in app.js). Its figures are the
    server's table: steps from the column headers, days from the row headers, each bar's height from a cell's
-   `data-ms` and its tip from the cell's text; each bar's color is its legend swatch's, so colors stay in the
-   sheet. three.js is fetched only with WebGL 2, from the hashed URL in the host's `data-three`; the chart
+   `data-ms` and its tip from the cell's text; each bar's color is its legend swatch's `--step-color`, so colors
+   stay in the sheet. three.js is fetched only once the chart's canvas has a WebGL 2 context (three.js 0.170
+   draws with it), from the hashed URL in the host's `data-three`; the chart
    replaces the table only after its first frame, and the table comes back when the import, the renderer or
    the WebGL context fails. Mouse: a drag turns it, hovering a bar shows its value. Touch: a tap shows the
    value of the bar under it and a swipe scrolls the page (the host keeps `touch-action: pan-y`); tips.js
@@ -49,25 +50,17 @@ const TIP_WIDTH = 140; // px kept free right of the tip's left edge
 
 const motion = matchMedia("(prefers-reduced-motion: reduce)");
 
-function hasWebGL2() {
-  const context = document.createElement("canvas").getContext("webgl2");
-  context?.getExtension("WEBGL_lose_context")?.loseContext();
-  return Boolean(context);
-}
-
-/* The table's figures: the steps, the days, and one bar per cell with a value. */
+/* The table's figures: the steps' and days' labels, and one bar per cell with a value. */
 function figures() {
   const steps = [...table.querySelectorAll("thead th[scope=col][data-step]")].map((th) => th.textContent);
   const rows = [...table.querySelectorAll("tbody tr")];
-  const bars = [];
-  rows.forEach((row, d) => {
-    const day = row.querySelector("th[scope=row]").textContent;
-    [...row.querySelectorAll("td")].forEach((cell, s) => {
-      if (cell.dataset.ms === undefined) return;
-      bars.push({ s, d, ms: Number(cell.dataset.ms), step: steps[s], day, value: cell.textContent });
-    });
-  });
-  return { steps, days: rows.length, bars };
+  const days = rows.map((row) => row.querySelector("th[scope=row]").textContent);
+  const cells = rows.flatMap((row, d) =>
+    [...row.querySelectorAll("td")].flatMap((cell, s) =>
+      cell.dataset.ms === undefined ? [] : [{ s, d, ms: Number(cell.dataset.ms), value: cell.textContent }],
+    ),
+  );
+  return { steps, days, cells };
 }
 
 function line(text, value) {
@@ -79,22 +72,24 @@ function line(text, value) {
   return div;
 }
 
-async function draw() {
+async function draw(canvas, context) {
   const panel = host.closest(".panel");
   const legend = panel.querySelector(".steps-legend");
-  const canvas = host.querySelector("canvas");
   const tip = host.querySelector(".tip");
   const note = host.querySelector(".axis-note");
   let THREE;
   let renderer;
   try {
     THREE = await import(host.dataset.three);
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   } catch {
+    context.getExtension("WEBGL_lose_context")?.loseContext();
     return; // the table stays
   }
-  const { steps, days, bars: cells } = figures();
-  const colors = [...legend.querySelectorAll(".swatch")].map((swatch) => getComputedStyle(swatch).backgroundColor);
+  const { steps, days, cells } = figures();
+  const colors = [...legend.querySelectorAll(".swatch")].map((swatch) =>
+    getComputedStyle(swatch).getPropertyValue("--step-color").trim(),
+  );
 
   renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
   const scene = new THREE.Scene();
@@ -110,10 +105,10 @@ async function draw() {
 
   const group = new THREE.Group();
   scene.add(group);
-  const ox = ((days - 1) * GAP_X) / 2;
+  const ox = ((days.length - 1) * GAP_X) / 2;
   const oz = ((steps.length - 1) * GAP_Z) / 2;
   const floor = new THREE.GridHelper(
-    Math.max(days * GAP_X, steps.length * GAP_Z) + GRID_MARGIN,
+    Math.max(days.length * GAP_X, steps.length * GAP_Z) + GRID_MARGIN,
     GRID_DIVISIONS,
     ...GRID_COLORS,
   );
@@ -122,19 +117,23 @@ async function draw() {
   floor.material.opacity = GRID_OPACITY;
   group.add(floor);
 
-  const geometry = new THREE.BoxGeometry(BAR_SIZE, 1, BAR_SIZE);
-  geometry.translate(0, 0.5, 0); // grows up from the floor
-  const top = Math.max(1, ...cells.map((cell) => cell.ms));
-  const bars = cells.map((cell) => {
-    const color = new THREE.Color(colors[cell.s]);
-    const material = new THREE.MeshStandardMaterial({
+  // One material per step, and a brighter one for its hovered bar.
+  const material = (color, glow) =>
+    new THREE.MeshStandardMaterial({
       color,
       roughness: ROUGHNESS,
       metalness: METALNESS,
       emissive: color,
-      emissiveIntensity: GLOW,
+      emissiveIntensity: glow,
     });
-    const bar = new THREE.Mesh(geometry, material);
+  const stepColors = steps.map((_, s) => new THREE.Color(colors[s]));
+  const plain = stepColors.map((color) => material(color, GLOW));
+  const lit = stepColors.map((color) => material(color, GLOW_HOVERED));
+  const geometry = new THREE.BoxGeometry(BAR_SIZE, 1, BAR_SIZE);
+  geometry.translate(0, 0.5, 0); // grows up from the floor
+  const top = Math.max(1, ...cells.map((cell) => cell.ms));
+  const bars = cells.map((cell) => {
+    const bar = new THREE.Mesh(geometry, plain[cell.s]);
     bar.scale.y = Math.max(MIN_HEIGHT, (cell.ms / top) * MAX_HEIGHT);
     bar.position.set(cell.d * GAP_X - ox, 0, oz - cell.s * GAP_Z);
     bar.userData = cell;
@@ -142,17 +141,19 @@ async function draw() {
     return bar;
   });
 
+  const ray = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
   let yaw = START_YAW;
   let targetYaw = START_YAW;
   let drag = null;
   let hovered = null;
   let visible = true;
   let request = 0;
-  let lost = false;
+  let probing = null; // the latest pointer event to probe, at most once per frame
   const t0 = performance.now();
 
   function fallBack() {
-    lost = true;
+    visible = false;
     cancelAnimationFrame(request);
     panel.classList.remove("is-3d");
     table.classList.remove("sr");
@@ -172,7 +173,7 @@ async function draw() {
 
   /* Renders while it moves and is on screen; a hidden tab pauses it (requestAnimationFrame). */
   function render() {
-    if (!request && visible && !lost) request = requestAnimationFrame(frame);
+    if (!request && visible) request = requestAnimationFrame(frame);
   }
 
   function resize() {
@@ -189,35 +190,40 @@ async function draw() {
   }
 
   function unhover() {
-    if (hovered) hovered.material.emissiveIntensity = GLOW;
+    if (hovered) hovered.material = plain[hovered.userData.s];
     hovered = null;
-    render();
   }
 
   function probe(event) {
     const box = host.getBoundingClientRect();
-    const pointer = new THREE.Vector2(
-      ((event.clientX - box.left) / box.width) * 2 - 1,
-      -((event.clientY - box.top) / box.height) * 2 + 1,
-    );
-    const ray = new THREE.Raycaster();
+    pointer.set(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
     ray.setFromCamera(pointer, camera);
     const hit = ray.intersectObjects(bars)[0]?.object ?? null;
     if (hit !== hovered) {
       unhover();
       hovered = hit;
-      if (hit) hit.material.emissiveIntensity = GLOW_HOVERED;
+      if (hit) hit.material = lit[hit.userData.s];
       render();
     }
     if (!hit) {
       tip.hidden = true;
       return;
     }
-    const { step, day, value } = hit.userData;
-    tip.replaceChildren(line(`${step} · ${day}`, value));
+    const { s, d, value } = hit.userData;
+    tip.replaceChildren(line(`${steps[s]} · ${days[d]}`, value));
     tip.hidden = false;
     tip.style.left = `${Math.max(0, Math.min(box.width - TIP_WIDTH, event.clientX - box.left + TIP_OFFSET))}px`;
     tip.style.top = `${event.clientY - box.top - TIP_LIFT}px`;
+  }
+
+  function probeLater(event) {
+    if (!probing) {
+      requestAnimationFrame(() => {
+        probe(probing);
+        probing = null;
+      });
+    }
+    probing = event;
   }
 
   host.addEventListener("pointerdown", (event) => {
@@ -240,16 +246,20 @@ async function draw() {
       targetYaw = Math.max(MIN_YAW, Math.min(MAX_YAW, turned));
       render();
     } else if (event.pointerType !== "touch") {
-      probe(event);
+      probeLater(event);
     }
   });
   host.addEventListener("pointerleave", (event) => {
     if (event.pointerType === "touch" || drag) return;
-    tip.hidden = true;
-    unhover();
+    tip.hidden = true; // the observer below puts the bar's glow back
   });
-  // A tip closed by tips.js (a tap outside, a scroll) puts the bar's glow back.
-  new MutationObserver(() => tip.hidden && unhover()).observe(tip, { attributeFilter: ["hidden"] });
+  // A tip closed (by leaving the chart, or by tips.js on a tap outside or a scroll) puts the bar's glow back.
+  new MutationObserver(() => {
+    if (tip.hidden && hovered) {
+      unhover();
+      render();
+    }
+  }).observe(tip, { attributeFilter: ["hidden"] });
   canvas.addEventListener("webglcontextlost", fallBack);
   motion.addEventListener("change", render);
   new IntersectionObserver(([entry]) => {
@@ -273,4 +283,9 @@ async function draw() {
   }
 }
 
-if (host && table && hasWebGL2()) draw();
+if (host && table) {
+  // The chart's own context: without WebGL 2 there is none, and three.js is never fetched.
+  const canvas = host.querySelector("canvas");
+  const context = canvas.getContext("webgl2", { antialias: true, alpha: true });
+  if (context) draw(canvas, context);
+}

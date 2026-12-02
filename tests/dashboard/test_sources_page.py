@@ -26,6 +26,7 @@ from tests.conftest import (
 )
 from tests.dashboard.conftest import (
     PLAIN_STATIC_STORAGE,
+    assert_no_inline_style,
     assert_the_light_is_decorative,
     page_scripts,
     visible_text,
@@ -203,7 +204,7 @@ def test_the_sources_page_keeps_the_rules_of_every_page(
         html = response.content.decode().lower()
         assert page_scripts(html) == ["pages/js/light.js"]  # F02-T11: the light, on every public page
         assert_the_light_is_decorative(response.content.decode())
-        assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+        assert_no_inline_style(html)
     html = responses["sources"].content.decode()
     assert "How &lt;b&gt;x&lt;/b&gt; works" in html
     assert "<b>x</b>" not in html

@@ -52,7 +52,7 @@
         <span class="claim-mark" aria-hidden="true"></span>
         <div class="claim-body">
           <p>{{ claim.text }}</p>
-          <div class="claim-meta">{{ claim.verdict_label }}{% for ref in claim.refs %} <span class="ref"{% if ref.number is not None %} data-source="{{ ref.number }}"{% endif %}>{{ ref.text }}</span>{% endfor %}</div>
+          <div class="claim-meta">{{ claim.verdict_label }}{% for text, number in claim.refs %} <span class="ref"{% if number is not None %} data-source="{{ number }}"{% endif %}>{{ text }}</span>{% endfor %}</div>
         </div>
       </li>
       {% endfor %}
@@ -82,8 +82,10 @@
           <span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>
           <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
           <span class="wf-cost r mono">{{ row.cost }}</span>
-          {% if not row.cut %}<span class="sr">{% blocktranslate with time=row.start %}started at {{ time }}{% endblocktranslate %}</span>
-          <template id="wf-tip-{{ forloop.counter }}"><div>{{ row.step }} · {% blocktranslate with time=row.start %}started at {{ time }}{% endblocktranslate %}</div><div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
+          {% if not row.cut %}{% blocktranslate with time=row.start asvar started %}started at {{ time }}{% endblocktranslate %}
+          {% comment %}The start is in the row's text too, so assistive technology and a page without JavaScript get it; the template is the tooltip's.{% endcomment %}
+          <span class="sr">{{ started }}</span>
+          <template id="wf-tip-{{ forloop.counter }}"><div>{{ row.step }} · {{ started }}</div><div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
         </li>
         {% empty %}
         <li class="empty">{% translate "No step was recorded." %}</li>
@@ -109,7 +111,7 @@
         {% endfor %}
       </tbody>
     </table>
-    <p class="legend">{% blocktranslate trimmed %}<b>similarity:</b> how close the passage is to the question in meaning (the cosine of their vectors); — means only the word search found it. <b>rerank:</b> the reranker's score, or the search's fused score when no rerank level answered.{% endblocktranslate %}</p>
+    <p class="found-legend">{% blocktranslate trimmed %}<b>similarity:</b> how close the passage is to the question in meaning (the cosine of their vectors); — means only the word search found it. <b>rerank:</b> the reranker's score, or the search's fused score when no rerank level answered.{% endblocktranslate %}</p>
     {% elif sources %}
     <table class="found">
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>

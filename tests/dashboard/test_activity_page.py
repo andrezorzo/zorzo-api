@@ -19,7 +19,12 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables
-from tests.dashboard.conftest import assert_the_light_is_decorative, page_scripts, visible_text
+from tests.dashboard.conftest import (
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
 
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 TEST_CACHE_TTL_S = 41  # not the default, so the header can only come from the setting
@@ -379,7 +384,7 @@ def test_the_activity_page_reads_without_javascript_and_sends_the_cache_and_secu
 
     html = response.content.decode().lower()
     assert page_scripts(html) == ["pages/js/light.js", "pages/js/tips.js", "pages/js/steps3d.js"]
-    assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+    assert_no_inline_style(html)
     assert response["Content-Type"] == "text/html; charset=utf-8"
     assert response["Content-Language"] == "pt"
     assert response["Cache-Control"] == f"public, max-age={TEST_CACHE_TTL_S}"

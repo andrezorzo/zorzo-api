@@ -7,6 +7,7 @@
 const CONTAINERS = ".columns, .wf"; // where a target's tip is placed, relative to the container
 const KEEPERS = "[data-tip], .steps3d"; // a touch here doesn't close the tips: it opens its own
 const GAP = 6; // px between the target and its tip
+let opened = false; // a tip may be open, so a scroll has something to close
 
 function line(label, value) {
   const div = document.createElement("div");
@@ -57,6 +58,7 @@ for (const target of document.querySelectorAll("[data-tip]")) {
   target.addEventListener("pointerenter", () => {
     tip.replaceChildren(...content(target));
     tip.hidden = false;
+    opened = true;
     place(tip, target, container);
   });
   target.addEventListener("pointerleave", (event) => {
@@ -65,7 +67,9 @@ for (const target of document.querySelectorAll("[data-tip]")) {
 }
 
 function closeAll() {
+  if (!opened && !document.querySelector(".steps3d .tip:not([hidden])")) return;
   for (const tip of document.querySelectorAll(".tip")) tip.hidden = true;
+  opened = false;
 }
 
 document.addEventListener("pointerdown", (event) => {

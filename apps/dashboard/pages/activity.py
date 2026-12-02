@@ -174,6 +174,11 @@ def page_window(request: HttpRequest) -> int:
     return next((window for window in WINDOWS if value == str(window)), DEFAULT_WINDOW)
 
 
+def day_range(first: date, count: int) -> list[date]:
+    """`count` days from `first`, in order."""
+    return [first + timedelta(days=n) for n in range(count)]
+
+
 def window_start(window: int, now: datetime) -> datetime:
     today = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     return today - timedelta(days=window - 1)
@@ -213,7 +218,7 @@ def _headline(start: datetime) -> Headline:
 
 
 def _days(traces: Any, first: date, window: int) -> list[Day]:
-    counts = {first + timedelta(days=n): dict.fromkeys(SERIES, 0) for n in range(window)}
+    counts = {day: dict.fromkeys(SERIES, 0) for day in day_range(first, window)}
     rows = (
         traces.annotate(day=TruncDate("created_at", tzinfo=UTC))
         .values("day", "outcome")
@@ -269,12 +274,14 @@ def step_times(now: datetime | None = None) -> StepTimes:
         means = {(step, day): mean for step, day, mean in cursor.fetchall()}
     rank = {step: index for index, step in enumerate(STEP_ORDER)}
     steps = sorted({step for step, _ in means}, key=lambda step: (rank.get(step, len(STEP_ORDER)), step))
-    days = [start.date() + timedelta(days=n) for n in range(STEP_DAYS)]
     return StepTimes(
         steps=steps,
-        days=[StepDay(day, [_whole_ms(means.get((step, day))) for step in steps]) for day in days],
+        days=[
+            StepDay(day, [_whole_ms(means.get((step, day))) for step in steps])
+            for day in day_range(start.date(), STEP_DAYS)
+        ],
     )
 
 
 def _whole_ms(mean: Decimal | None) -> int | None:
-    return None if mean is None else int(fmt.half_up(mean, fmt.WHOLE))
+    return None if mean is None else fmt.whole_ms(mean)

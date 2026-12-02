@@ -88,7 +88,7 @@
       <caption>{% translate "Mean time per step and UTC day" %}</caption>
       <thead><tr><th scope="col">{% translate "day" %}</th>{% for step in steps %}<th scope="col" data-step="{{ step }}">{{ step }}</th>{% endfor %}</tr></thead>
       <tbody>
-        {% for row in step_rows %}<tr><th scope="row">{{ row.day|date:day_format }}</th>{% for cell in row.cells %}<td data-label="{{ cell.step }}"{% if cell.ms is not None %} data-ms="{{ cell.ms|unlocalize }}"{% endif %}>{{ cell.time }}</td>{% endfor %}</tr>
+        {% for day, cells in step_rows %}<tr><th scope="row">{{ day|date:day_format }}</th>{% for step, time, ms in cells %}<td data-label="{{ step }}"{% if ms is not None %} data-ms="{{ ms|unlocalize }}"{% endif %}>{{ time }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>
     </table>

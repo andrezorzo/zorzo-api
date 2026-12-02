@@ -23,23 +23,30 @@ const beams = [...document.querySelectorAll("svg.light path.beam")].slice(0, LAP
   length: path.getTotalLength(),
   ...LAPS[i],
 }));
+const written = new Map(); // each panel's last `--glow`, so an unchanged one isn't written again
+let boxes = null; // the panels' rects, measured again only after a scroll or a resize
 let request = 0;
 
+function measure() {
+  boxes = null;
+}
+
 function frame(now) {
+  // Reads first (rects, points on the paths), then writes, so a frame lays out at most once.
+  boxes ??= panels.map((panel) => panel.getBoundingClientRect());
   const sx = innerWidth / VIEW_W;
   const sy = innerHeight / VIEW_H;
   const reach = REACH * Math.min(sx, sy);
   const heads = beams.map((beam) => {
     const lap = (now / beam.period + beam.phase) % 1;
     const start = lap * (PATH_LENGTH + DASH) - DASH;
-    beam.path.style.strokeDashoffset = String(-start);
     const head = Math.max(0, Math.min(PATH_LENGTH, start + DASH / 2));
     const point = beam.path.getPointAtLength((head / PATH_LENGTH) * beam.length);
-    return { x: point.x * sx, y: point.y * sy };
+    return { start, x: point.x * sx, y: point.y * sy };
   });
-  for (const panel of panels) {
-    const box = panel.getBoundingClientRect();
-    if (box.bottom < 0 || box.top > innerHeight) continue;
+  const glows = panels.map((panel, i) => {
+    const box = boxes[i];
+    if (box.bottom < 0 || box.top > innerHeight) return null;
     let best = 0;
     let gx = 0;
     let gy = 0;
@@ -53,10 +60,19 @@ function frame(now) {
         gy = head.y - box.top;
       }
     }
-    panel.style.setProperty("--glow", best.toFixed(GLOW_DIGITS));
-    panel.style.setProperty("--gx", `${gx.toFixed(PX_DIGITS)}px`);
-    panel.style.setProperty("--gy", `${gy.toFixed(PX_DIGITS)}px`);
-  }
+    return { glow: best.toFixed(GLOW_DIGITS), gx, gy };
+  });
+  beams.forEach((beam, i) => {
+    beam.path.style.strokeDashoffset = String(-heads[i].start);
+  });
+  panels.forEach((panel, i) => {
+    const lit = glows[i];
+    if (!lit || written.get(panel) === lit.glow) return;
+    written.set(panel, lit.glow);
+    panel.style.setProperty("--glow", lit.glow);
+    panel.style.setProperty("--gx", `${lit.gx.toFixed(PX_DIGITS)}px`);
+    panel.style.setProperty("--gy", `${lit.gy.toFixed(PX_DIGITS)}px`);
+  });
   request = requestAnimationFrame(frame);
 }
 
@@ -67,8 +83,13 @@ function start() {
 function stop() {
   cancelAnimationFrame(request);
   request = 0;
+  written.clear();
   for (const panel of panels) panel.style.setProperty("--glow", "0");
 }
 
+addEventListener("scroll", measure, { passive: true });
+addEventListener("resize", measure, { passive: true });
+const resized = new ResizeObserver(measure); // a panel that grows (the 3D chart replacing its table) moves others
+for (const panel of panels) resized.observe(panel);
 motion.addEventListener("change", () => (motion.matches ? stop() : start()));
 document.fonts.ready.then(start);

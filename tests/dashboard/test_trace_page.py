@@ -36,7 +36,12 @@ from tests.conftest import (
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
-from tests.dashboard.conftest import assert_the_light_is_decorative, page_scripts, visible_text
+from tests.dashboard.conftest import (
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
@@ -503,7 +508,7 @@ def test_the_page_reads_without_javascript(
     html = open_trace(pages, trace["id"]).content.decode()
 
     assert page_scripts(html) == ["pages/js/light.js", "pages/js/tips.js", "pages/js/trace.js"]
-    assert " style=" not in html.lower() and "<style" not in html.lower()  # the CSP allows no inline style
+    assert_no_inline_style(html)
     shows_the_trace(visible_text(html), trace, stream)  # every figure is in the HTML as served
 
 
@@ -515,12 +520,13 @@ def test_the_light_is_decorative(
     removed = an_answered_trace(api, fake, corpus_database)
     set_column(corpus_database, removed["id"], "removed_at = now()")
 
-    for trace_id in (found["id"], uuid.uuid4(), removed["id"]):
-        assert_the_light_is_decorative(open_trace(pages, trace_id).content.decode())
-    for trace_id in (uuid.uuid4(), removed["id"]):
+    light = ["pages/js/light.js"]
+    trace_scripts = [*light, "pages/js/tips.js", "pages/js/trace.js"]
+    for trace_id, scripts in ((found["id"], trace_scripts), (uuid.uuid4(), light), (removed["id"], light)):
         html = open_trace(pages, trace_id).content.decode()
-        assert page_scripts(html) == ["pages/js/light.js"]
-        assert " style=" not in html.lower() and "<style" not in html.lower()
+        assert_the_light_is_decorative(html)
+        assert page_scripts(html) == scripts, trace_id
+        assert_no_inline_style(html)
 
 
 def test_pages_send_the_cache_and_security_headers(

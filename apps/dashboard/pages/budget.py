@@ -19,7 +19,7 @@ from django.db.models.functions import Now
 from rag_dashboard.limits import BUDGET_NAMES, read_limits
 
 from pages import format as fmt
-from pages.activity import window_start
+from pages.activity import day_range, window_start
 
 SPEND_DAYS = 14  # LLD "9. Values and configuration"
 ANSWER_OUTCOMES = ("answered", "cached")  # GLOSSARY "Answer", "Cached answer"
@@ -68,10 +68,7 @@ def budget(window: int, limits: BudgetLimits, now: datetime | None = None) -> Bu
     today = now.astimezone(UTC).date()
     first = today - timedelta(days=SPEND_DAYS - 1)
     spent = dict(BudgetDay.objects.filter(day__range=(first, today)).values_list("day", "cost_usd"))
-    days = [
-        SpendDay(day, spent.get(day, Decimal(0)))
-        for day in (first + timedelta(days=n) for n in range(SPEND_DAYS))
-    ]
+    days = [SpendDay(day, spent.get(day, Decimal(0))) for day in day_range(first, SPEND_DAYS)]
     return Budget(limits=limits, days=days, per_answer=_per_answer(window_start(window, now)))
 
 

@@ -28,9 +28,11 @@
   --sans: "Roboto", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --px: 1px;
+  --step-color: var(--lilac-dim); /* a step the sheet doesn't list */
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* `hidden` wins over a class's display (the scripts toggle it) */
 html { background: var(--ink-0); }
 body {
   margin: 0; min-height: 100vh; overflow-x: hidden; color: var(--text); font-family: var(--sans);
@@ -167,8 +169,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .claims { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(8 * var(--px)); }
 .claim { display: grid; grid-template-columns: calc(22 * var(--px)) 1fr; gap: calc(10 * var(--px)); padding: calc(9 * var(--px)) calc(10 * var(--px));
   border-radius: calc(8 * var(--px)); background: rgba(8, 14, 24, .35); box-shadow: inset 0 0 0 1px var(--rule-soft); transition: box-shadow .15s, background .15s; }
-.claim:hover, .claim.is-linked { background: rgba(159, 225, 203, .07); box-shadow: inset 0 0 0 1px rgba(159, 225, 203, .35); }
-.claim--warn:hover, .claim--warn.is-linked { background: rgba(245, 213, 138, .06); box-shadow: inset 0 0 0 1px rgba(245, 213, 138, .35); }
+.claim.is-linked { background: rgba(159, 225, 203, .07); box-shadow: inset 0 0 0 1px rgba(159, 225, 203, .35); }
+.claim--warn.is-linked { background: rgba(245, 213, 138, .06); box-shadow: inset 0 0 0 1px rgba(245, 213, 138, .35); }
 .claim-mark { width: calc(20 * var(--px)); height: calc(20 * var(--px)); border-radius: 50%; display: grid; place-items: center; margin-top: calc(1 * var(--px)); }
 .claim-mark::after { font-size: calc(12 * var(--px)); font-weight: 500; }
 .claim--supported .claim-mark { background: rgba(159, 225, 203, .14); color: var(--mint); }
@@ -196,15 +198,17 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .wf-step { color: var(--text); white-space: nowrap; }
 .wf-step .fb { margin-left: calc(6 * var(--px)); font-size: calc(10.5 * var(--px)); color: var(--amber); border: 1px solid rgba(245, 213, 138, .4); border-radius: calc(4 * var(--px)); padding: 0 calc(4 * var(--px)); }
 .wf-track { display: block; width: 100%; height: calc(12 * var(--px)); overflow: visible; }
-.wf-bar { fill: var(--lilac-dim); }
-.step-guard .wf-bar { fill: var(--lilac-dim); }
-.step-route .wf-bar { fill: var(--lilac-bar); }
-.step-cache .wf-bar { fill: var(--text-faint); }
-.step-retrieve .wf-bar { fill: var(--blue); }
-.step-rerank .wf-bar { fill: var(--sky); }
-.step-assess .wf-bar, .step-reformulate .wf-bar { fill: var(--mint-bar); }
-.step-answer .wf-bar, .step-repair .wf-bar { fill: var(--mint); }
-.step-verify .wf-bar, .step-finish .wf-bar { fill: var(--lilac); }
+/* One color per step (`--step-color`, inherited; a step not listed keeps the :root one), shared by the
+   timeline's bars and the time per step's legend swatches, whose color the 3D bars read */
+.step-guard { --step-color: var(--lilac-dim); }
+.step-route { --step-color: var(--lilac-bar); }
+.step-cache { --step-color: var(--text-faint); }
+.step-retrieve { --step-color: var(--blue); }
+.step-rerank { --step-color: var(--sky); }
+.step-assess, .step-reformulate { --step-color: var(--mint-bar); }
+.step-answer, .step-repair { --step-color: var(--mint); }
+.step-verify, .step-finish { --step-color: var(--lilac); }
+.wf-bar { fill: var(--step-color); }
 .wf-cut { font-family: var(--mono); font-size: calc(11 * var(--px)); color: var(--amber); white-space: nowrap; }
 .is-cut .wf-step, .is-cut .mono, .is-cut .wf-model { color: var(--text-faint); }
 .is-cut .wf-track { height: auto; }
@@ -222,7 +226,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .found .score { font-size: calc(12 * var(--px)); color: var(--text); }
 .found tr.is-cited { background: rgba(159, 225, 203, .04); }
 .found tbody tr { transition: background .12s; }
-.found tbody tr[data-source]:hover, .found tbody tr.is-linked { background: rgba(159, 225, 203, .07); }
+.found tbody tr.is-linked { background: rgba(159, 225, 203, .07); }
 .found tr.is-linked .ref { background: rgba(192, 192, 224, .3); color: #fff; }
 /* The detailed table (F02-T12): excerpt whole and wrapping, scores as numbers, no bars */
 .found--detailed th:nth-child(1) { width: calc(44 * var(--px)); }
@@ -232,8 +236,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .found th.r, .found td.r { text-align: right; }
 .found--detailed td { height: auto; padding-top: calc(8 * var(--px)); padding-bottom: calc(8 * var(--px)); vertical-align: top; }
 .found .excerpt { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
-.legend { margin: calc(10 * var(--px)) 0 0; font-size: calc(11.5 * var(--px)); line-height: 1.45; color: var(--text-faint); }
-.legend b { color: var(--text-dim); font-weight: 500; }
+.found-legend { margin: calc(10 * var(--px)) 0 0; font-size: calc(11.5 * var(--px)); line-height: 1.45; color: var(--text-faint); }
+.found-legend b { color: var(--text-dim); font-weight: 500; }
 
 /* Sources: one panel across the grid, the trace's sources-table pattern */
 .s-list { grid-column: 1 / -1; }
@@ -324,16 +328,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
 /* Time per step × day: the server's table, which the 3D chart (pages/js/steps3d.js) replaces once it draws;
    the panel then has `is-3d` and the table the `sr` class. Each step's color is the timeline's. */
-.steps-legend[hidden] { display: none; }
-.steps-legend .swatch { background: var(--lilac-dim); }
-.swatch.step-guard { background: var(--lilac-dim); }
-.swatch.step-route { background: var(--lilac-bar); }
-.swatch.step-cache { background: var(--text-faint); }
-.swatch.step-retrieve { background: var(--blue); }
-.swatch.step-rerank { background: var(--sky); }
-.swatch.step-assess, .swatch.step-reformulate { background: var(--mint-bar); }
-.swatch.step-answer, .swatch.step-repair { background: var(--mint); }
-.swatch.step-verify, .swatch.step-finish { background: var(--lilac); }
+.steps-legend .swatch { background: var(--step-color); }
 .steps3d { position: relative; flex: 1; min-height: calc(160 * var(--px)); touch-action: pan-y; margin: calc(-6 * var(--px)) calc(-8 * var(--px)) calc(-6 * var(--px)); cursor: grab; }
 .steps3d:active { cursor: grabbing; }
 .steps3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
