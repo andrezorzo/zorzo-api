@@ -1,10 +1,9 @@
 """Django settings. Fails fast when DATABASE_URL is missing or DASH_CACHE_TTL is invalid.
 
 One module for both processes of the dashboard image: the public pages and, with `DASH_ADMIN=on`, the owner's
-admin (LLD "3. Security", admin). The admin's apps, its session, auth and message middleware and its context
-processors are installed in both, since Django's admin checks (run by `migrate` too) require them; the public
-views never read the session, the user or messages, so no public response sets a cookie or varies on `Cookie`.
-The CSRF middleware runs only in the admin process (see MIDDLEWARE).
+admin (LLD "3. Security", admin). The admin's apps and context processors are installed in both, since
+`migrate` runs Django's admin checks; its session, CSRF, auth and message middleware run only in the admin
+process (see MIDDLEWARE), so no public response sets a cookie or varies on `Cookie`.
 """
 
 import os
@@ -55,18 +54,27 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    # CsrfViewMiddleware only in the admin process: on a malformed `csrftoken` cookie it sets a new one and
-    # `Vary: Cookie` on any response, which on a public page would reach the edge cache. Every admin view,
-    # its login and logout are also `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`,
-    # `LogoutView`).
-    *(["django.middleware.csrf.CsrfViewMiddleware"] if DASH_ADMIN else []),
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django.contrib.messages.middleware.MessageMiddleware",
+    # The admin's middleware, only in the admin process: on an empty or short `sessionid` cookie Django
+    # deletes it, and on a malformed `csrftoken` it sets a new one, each with `Vary: Cookie`, which on a
+    # public page would reach the edge cache. Every admin view, its login and logout are also
+    # `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`, `LogoutView`).
+    *(
+        [
+            "django.contrib.sessions.middleware.SessionMiddleware",
+            "django.middleware.csrf.CsrfViewMiddleware",
+            "django.contrib.auth.middleware.AuthenticationMiddleware",
+            "django.contrib.messages.middleware.MessageMiddleware",
+        ]
+        if DASH_ADMIN
+        else []
+    ),
     "django.middleware.clickjacking.XFrameOptionsMiddleware",  # X-Frame-Options: DENY
     "csp.middleware.CSPMiddleware",
 ]
+# The public process serves no admin route, so the admin's checks for the middleware above don't apply there
+# (`django/contrib/admin/checks.py`: E408 auth, E409 messages, E410 sessions).
+SILENCED_SYSTEM_CHECKS = [] if DASH_ADMIN else ["admin.E408", "admin.E409", "admin.E410"]
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",

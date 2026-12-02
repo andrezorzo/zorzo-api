@@ -45,6 +45,12 @@ WRITE_CONTROLS = (
     'class="addlink"',
     'class="deletelink"',
 )
+ADMIN_MIDDLEWARE = (
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+)
 # Django's `never_cache` on every admin view (contract, response headers).
 NEVER_CACHE = {"max-age=0", "no-cache", "no-store", "must-revalidate", "private"}
 # One row in each `data` table the fixture corpus leaves empty; the corpus fills `corpus_versions`,
@@ -439,9 +445,9 @@ def test_no_other_admin_write_is_allowed(owner: Any, db: str, every_table: list[
 
 
 def test_only_the_admin_process_has_the_csrf_middleware(owner: Any) -> None:
-    csrf = "django.middleware.csrf.CsrfViewMiddleware"
-    assert csrf in process_settings("on")["MIDDLEWARE"]
-    assert csrf not in process_settings(None)["MIDDLEWARE"]  # it would set a cookie on a public page
+    for middleware in ADMIN_MIDDLEWARE:  # each can set a cookie on a public page
+        assert middleware in process_settings("on")["MIDDLEWARE"], middleware
+        assert middleware not in process_settings(None)["MIDDLEWARE"], middleware
 
     response = run_action(owner, uuid.uuid4(), token=False, follow=False)
 

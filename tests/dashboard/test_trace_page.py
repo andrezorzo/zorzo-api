@@ -42,7 +42,14 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
-ADMIN_COOKIES = "sessionid=not-a-session; csrftoken=not-a-token"  # what a browser that used the admin sends
+# What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
+# `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
+# `Vary: Cookie`.
+ADMIN_COOKIES = (
+    "sessionid=not-a-session; csrftoken=not-a-token",
+    "sessionid=x",
+    "sessionid=",
+)
 
 
 @pytest.fixture
@@ -510,8 +517,9 @@ def test_pages_send_the_cache_and_security_headers(
         # The admin's session, CSRF and message middleware run on every page (F02-T10): a cookie or a
         # `Vary: Cookie` on a public page would reach the edge cache. Sent with the admin's cookies too.
         others = [
-            pages.get(path, HTTP_COOKIE=ADMIN_COOKIES)
+            pages.get(path, HTTP_COOKIE=cookies)
             for path in ("/dash/", "/dash/sources", f"/dash/t/{found['id']}")
+            for cookies in ADMIN_COOKIES
         ]
 
     for response in [*responses.values(), *others]:
