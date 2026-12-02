@@ -5,7 +5,7 @@ kind: site_doc
 lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # How this site works — what is stored and for how long
@@ -21,6 +21,13 @@ personal data that its scrubbing can find.
 - **Personal data in questions:** questions are scrubbed of emails, phone numbers, document and card
   numbers and secrets before they are kept. A name written in a question can't be detected reliably, so
   such a question is hidden from public pages and deleted with its retention.
+
+## Who answers the questions
+
+The answers are written by AI models from other companies. A visitor's question, with the passages of the
+site's documents it needs, is sent to Google AI Studio's free tier and to OpenRouter, which passes it to the
+model's provider. Google may use what its free tier receives to improve its products, and other providers'
+free tiers may do the same, so don't write personal data in a question. The IP address is never sent.
 
 ## Retention
 

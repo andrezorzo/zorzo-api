@@ -5,7 +5,7 @@ kind: site_doc
 lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # Como este site funciona — o que fica guardado e por quanto tempo
@@ -22,6 +22,14 @@ projeto não guarda nenhum dado pessoal de visitante que a sua limpeza consiga e
   e-mails, telefones, números de documentos e de cartões e segredos. Um nome escrito numa pergunta não
   pode ser detectado com segurança, então uma pergunta assim fica fora das páginas públicas e é apagada no
   fim da sua retenção.
+
+## Quem responde às perguntas
+
+As respostas são escritas por modelos de IA de outras empresas. A pergunta do visitante, com os trechos dos
+documentos do site de que ela precisa, é enviada ao plano gratuito do Google AI Studio e ao OpenRouter, que a
+repassa ao provedor do modelo. O Google pode usar o que o seu plano gratuito recebe para melhorar os seus
+produtos, e os planos gratuitos de outros provedores podem fazer o mesmo; por isso, não escreva dados pessoais
+numa pergunta. O endereço IP nunca é enviado.
 
 ## Retenção
 
