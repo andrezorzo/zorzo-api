@@ -1,0 +1,261 @@
+# Portuguese interface text of the dashboard pages (F02-T01). Stored content is never translated.
+# Compile after a change: see apps/dashboard/AGENTS.md.
+msgid ""
+msgstr ""
+"Project-Id-Version: rag-dashboard\n"
+"Language: pt\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "dashboard"
+msgstr "painel"
+
+msgid "Dashboard pages"
+msgstr "Páginas do painel"
+
+msgid "Overview"
+msgstr "Visão geral"
+
+msgid "Sources"
+msgstr "Fontes"
+
+msgid "Language"
+msgstr "Língua"
+
+msgid "Trace"
+msgstr "Trace"
+
+msgid "Trace expired"
+msgstr "Trace expirado"
+
+msgid "Trace removed"
+msgstr "Trace removido"
+
+msgid "This trace expired"
+msgstr "Este trace expirou"
+
+msgid "This trace was removed"
+msgstr "Este trace foi removido"
+
+msgid "Traces stay public for a limited time. This one is past it, or the link is wrong."
+msgstr "Os traces ficam públicos por tempo limitado. Este passou do prazo, ou o link está errado."
+
+msgid "The owner took this trace off the public pages on purpose."
+msgstr "O dono tirou este trace das páginas públicas de propósito."
+
+msgid "Ask a question on zorzo.dev.br"
+msgstr "Faça uma pergunta em zorzo.dev.br"
+
+#, python-format
+msgid "the link expires in %(expires_in)s"
+msgstr "o link expira em %(expires_in)s"
+
+msgid "Trace of one answer"
+msgstr "Trace de uma resposta"
+
+msgid "[hidden: not shown in public]"
+msgstr "[oculta: não exibida em público]"
+
+msgid "Total time"
+msgstr "Tempo total"
+
+msgid "Total cost"
+msgstr "Custo total"
+
+msgid "Intent"
+msgstr "Intent"
+
+msgid "Corpus version"
+msgstr "Versão do corpus"
+
+msgid "Models config"
+msgstr "Config. dos modelos"
+
+msgid "Blocked:"
+msgstr "Bloqueada:"
+
+#, python-format
+msgid "the guard's layer %(layer)s stopped it as %(category)s."
+msgstr "a camada %(layer)s do guard a barrou como %(category)s."
+
+msgid "Search only:"
+msgstr "Só busca:"
+
+#, python-format
+msgid "no answer was written because %(reason)s; the sources found are listed instead."
+msgstr "nenhuma resposta foi escrita porque %(reason)s; as fontes encontradas aparecem no lugar."
+
+msgid "Not in my sources:"
+msgstr "Não está nas minhas fontes:"
+
+msgid "the sources found don't cover the question, so no answer was published."
+msgstr "as fontes encontradas não cobrem a pergunta, então nenhuma resposta foi publicada."
+
+msgid "Declined:"
+msgstr "Recusada:"
+
+msgid "the question is outside what this agent answers."
+msgstr "a pergunta está fora do que este agente responde."
+
+msgid "Error:"
+msgstr "Erro:"
+
+msgid "the request hit a bug and ended early."
+msgstr "o pedido encontrou um bug e terminou antes."
+
+msgid "Defenses:"
+msgstr "Defesas:"
+
+msgid "a guard layer failed and was skipped; the others ran."
+msgstr "uma camada do guard falhou e foi pulada; as outras rodaram."
+
+msgid "the guard let it pass, nothing was blocked."
+msgstr "o guard deixou passar, nada foi bloqueado."
+
+msgid "Claims of the answer"
+msgstr "Claims da resposta"
+
+msgid "No claims were published for this question."
+msgstr "Nenhuma claim foi publicada para esta pergunta."
+
+msgid "Timeline of the steps"
+msgstr "Linha do tempo dos passos"
+
+msgid "step"
+msgstr "passo"
+
+msgid "time"
+msgstr "tempo"
+
+msgid "model"
+msgstr "modelo"
+
+msgid "tokens in / out"
+msgstr "tokens in / out"
+
+msgid "cost"
+msgstr "custo"
+
+msgid "cut: started and never ended"
+msgstr "cortado: começou e não terminou"
+
+msgid "cut"
+msgstr "cortado"
+
+msgid "no model call"
+msgstr "sem chamada de modelo"
+
+msgid "fallback:"
+msgstr "fallback:"
+
+msgid "No step was recorded."
+msgstr "Nenhum passo foi registrado."
+
+msgid "Sources found"
+msgstr "Fontes encontradas"
+
+msgid "the cited ones carry their number in brackets"
+msgstr "as citadas levam o número entre colchetes"
+
+msgid "document"
+msgstr "documento"
+
+msgid "score"
+msgstr "score"
+
+msgid "No sources were retrieved for this question."
+msgstr "Nenhuma fonte foi encontrada para esta pergunta."
+
+msgid "skipped while cooling down"
+msgstr "pulada enquanto esfriava"
+
+msgid "the earlier entry was rate limited"
+msgstr "a entrada anterior bateu no limite de requisições"
+
+msgid "the earlier entry timed out"
+msgstr "a entrada anterior estourou o tempo"
+
+msgid "the earlier entry failed"
+msgstr "a entrada anterior falhou"
+
+msgid "prompt injection"
+msgstr "injeção de prompt"
+
+msgid "prompt leak"
+msgstr "vazamento do prompt"
+
+msgid "the models were unavailable"
+msgstr "os modelos estavam indisponíveis"
+
+msgid "the day's budget was spent"
+msgstr "o orçamento do dia acabou"
+
+msgid "the free quota ran out"
+msgstr "a cota gratuita acabou"
+
+msgid "the time limit was reached"
+msgstr "o tempo limite foi atingido"
+
+msgctxt "outcome"
+msgid "answered"
+msgstr "respondida"
+
+msgctxt "outcome"
+msgid "not in my sources"
+msgstr "não está nas minhas fontes"
+
+msgctxt "outcome"
+msgid "declined"
+msgstr "recusada"
+
+msgctxt "outcome"
+msgid "blocked"
+msgstr "bloqueada"
+
+msgctxt "outcome"
+msgid "search only"
+msgstr "só busca"
+
+msgctxt "outcome"
+msgid "reused answer"
+msgstr "resposta reaproveitada"
+
+msgctxt "outcome"
+msgid "error"
+msgstr "erro"
+
+msgctxt "verdict"
+msgid "supported"
+msgstr "confirmada"
+
+msgctxt "verdict"
+msgid "partly supported"
+msgstr "confirmada em parte"
+
+msgctxt "verdict"
+msgid "removed: not supported by the sources"
+msgstr "removida: sem apoio nas fontes"
+
+msgctxt "verdict"
+msgid "not covered by the sources"
+msgstr "não coberta pelas fontes"
+
+#, python-format
+msgid "%(steps)s step"
+msgid_plural "%(steps)s steps"
+msgstr[0] "%(steps)s passo"
+msgstr[1] "%(steps)s passos"
+
+#, python-format
+msgid "%(fallbacks)s fallback"
+msgid_plural "%(fallbacks)s fallbacks"
+msgstr[0] "%(fallbacks)s fallback"
+msgstr[1] "%(fallbacks)s fallbacks"
+
+#, python-format
+msgid "%(supported)s of %(total)s supported"
+msgid_plural "%(supported)s of %(total)s supported"
+msgstr[0] "%(supported)s de %(total)s confirmada"
+msgstr[1] "%(supported)s de %(total)s confirmadas"

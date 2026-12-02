@@ -1,0 +1,104 @@
+{% extends "pages/base.html" %}{% load i18n l10n %}
+{% block title %}{% translate "Trace" %} {{ short_id }}{% endblock %}
+{% block stage_class %}stage--trace{% endblock %}
+{% block crumb %}<span class="crumb" aria-current="page"><span aria-hidden="true">›</span> {% translate "Trace" %} <span class="mono">{{ short_id }}</span></span>{% endblock %}
+{% block meta %}<span class="mono">{{ trace.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate %}the link expires in {{ expires_in }}{% endblocktranslate %}</span>{% endblock %}
+{% block content %}
+<div class="col col-a">
+  <section class="panel t-head" aria-labelledby="h-head">
+    <div class="panel-head"><h1 id="h-head">{% translate "Trace of one answer" %}</h1><span class="chip chip--{{ trace.outcome }}">{{ outcome_label }}</span></div>
+    {% if question is None %}<p class="question question--hidden">{% translate "[hidden: not shown in public]" %}</p>{% else %}<p class="question">{{ question }}</p>{% endif %}
+    <dl class="facts">
+      <div><dt>{% translate "Total time" %}</dt><dd class="mono">{{ total_time }}</dd></div>
+      <div><dt>{% translate "Total cost" %}</dt><dd class="mono">{{ total_cost }}</dd></div>
+      <div><dt>{% translate "Language" %}</dt><dd class="mono">{{ trace.lang|default:"—" }}</dd></div>
+      <div><dt>{% translate "Intent" %}</dt><dd class="mono">{{ trace.intent|default:"—" }}</dd></div>
+      <div><dt>{% translate "Corpus version" %}</dt><dd class="mono">{{ trace.corpus_version|default_if_none:"—" }}</dd></div>
+      <div><dt>{% translate "Models config" %}</dt><dd class="mono" title="{{ trace.model_config_version|default:"" }}">{{ trace.model_config_version|default:"—"|truncatechars:13 }}</dd></div>
+    </dl>
+    {% if blocked %}
+    <p class="note note--warn"><b>{% translate "Blocked:" %}</b> {% blocktranslate with layer=blocked.layer category=block_category %}the guard's layer {{ layer }} stopped it as {{ category }}.{% endblocktranslate %}</p>
+    {% elif degraded_reason is not None %}
+    <p class="note note--warn"><b>{% translate "Search only:" %}</b> {% blocktranslate with reason=degraded_reason %}no answer was written because {{ reason }}; the sources found are listed instead.{% endblocktranslate %}</p>
+    {% elif trace.outcome == "abstained" %}
+    <p class="note"><b>{% translate "Not in my sources:" %}</b> {% translate "the sources found don't cover the question, so no answer was published." %}</p>
+    {% elif trace.outcome == "declined" %}
+    <p class="note"><b>{% translate "Declined:" %}</b> {% translate "the question is outside what this agent answers." %}</p>
+    {% elif trace.outcome == "error" %}
+    <p class="note note--warn"><b>{% translate "Error:" %}</b> {% translate "the request hit a bug and ended early." %}</p>
+    {% endif %}
+    {% if guard_failed %}
+    <p class="defense"><b>{% translate "Defenses:" %}</b> {% translate "a guard layer failed and was skipped; the others ran." %}</p>
+    {% elif guard_passed %}
+    <p class="defense"><b>{% translate "Defenses:" %}</b> {% translate "the guard let it pass, nothing was blocked." %}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel t-claims" aria-labelledby="h-claims">
+    <div class="panel-head"><h2 id="h-claims">{% translate "Claims of the answer" %}</h2>{% if claims %}<span class="hint">{% blocktranslate count total=claims|length with supported=supported_count %}{{ supported }} of {{ total }} supported{% plural %}{{ supported }} of {{ total }} supported{% endblocktranslate %}</span>{% endif %}</div>
+    {% if claims %}
+    <ol class="claims">
+      {% for claim in claims %}
+      <li class="claim claim--{{ claim.verdict }}{% if claim.verdict != "supported" %} claim--warn{% endif %}">
+        <span class="claim-mark" aria-hidden="true"></span>
+        <div class="claim-body">
+          <p>{{ claim.text }}</p>
+          <div class="claim-meta">{{ claim.verdict_label }}{% for ref in claim.refs %} <span class="ref">{{ ref }}</span>{% endfor %}</div>
+        </div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">{% translate "No claims were published for this question." %}</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="col col-b">
+  <section class="panel t-steps" aria-labelledby="h-steps">
+    <div class="panel-head"><h2 id="h-steps">{% translate "Timeline of the steps" %}</h2><span class="hint mono">{% blocktranslate count steps=rows|length %}{{ steps }} step{% plural %}{{ steps }} steps{% endblocktranslate %} · {% blocktranslate count fallbacks=fallback_count %}{{ fallbacks }} fallback{% plural %}{{ fallbacks }} fallbacks{% endblocktranslate %} · {{ total_time }}</span></div>
+    <div class="wf">
+      <div class="wf-head" aria-hidden="true">
+        <span>{% translate "step" %}</span><span class="wf-scale"><span>0</span><span>{{ total_time }}</span></span><span class="r">{% translate "time" %}</span><span>{% translate "model" %}</span><span class="r">{% translate "tokens in / out" %}</span><span class="r">{% translate "cost" %}</span>
+      </div>
+      <ol class="wf-rows">
+        {% for row in rows %}
+        <li class="wf-row{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}">
+          <span class="wf-step">{{ row.step }}{% if row.fallback %} <span class="fb">fallback</span>{% endif %}</span>
+          {% if row.cut %}<span class="wf-track"><span class="wf-cut">╳ {% translate "cut: started and never ended" %}</span></span>
+          <span class="wf-time r mono">{% translate "cut" %}</span>
+          {% else %}<svg class="wf-track step-{{ row.step }}" viewBox="0 0 1000 12" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="wf-bar" x="{{ row.x|unlocalize }}" y="0" width="{{ row.width|unlocalize }}" height="12" rx="3"/></svg>
+          <span class="wf-time r mono">{{ row.time }}</span>
+          {% endif %}
+          <span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>
+          <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
+          <span class="wf-cost r mono">{{ row.cost }}</span>
+        </li>
+        {% empty %}
+        <li class="empty">{% translate "No step was recorded." %}</li>
+        {% endfor %}
+      </ol>
+    </div>
+  </section>
+
+  <section class="panel t-sources" aria-labelledby="h-sources">
+    <div class="panel-head"><h2 id="h-sources">{% translate "Sources found" %}</h2><span class="hint">{% translate "the cited ones carry their number in brackets" %}</span></div>
+    {% if sources %}
+    <table class="found">
+      <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>
+      <tbody>
+        {% for source in sources %}
+        <tr{% if source.cited %} class="is-cited"{% endif %}>
+          <td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
+          <td class="doc">{{ source.title }}</td>
+          <td class="score mono">{{ source.score }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">{% translate "No sources were retrieved for this question." %}</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

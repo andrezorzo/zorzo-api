@@ -426,3 +426,25 @@ def seed_budget(url: str, cost: float, paid_disabled: bool = False, degraded: bo
             "paid_disabled_at = EXCLUDED.paid_disabled_at, degraded_at = EXCLUDED.degraded_at",
             (cost, paid_disabled, degraded),
         )
+
+
+def bind_dashboard(url: str) -> None:
+    """Points the in-process dashboard (Django) at the database `url`. Django reads its settings once per
+    process, so the first call sets it up and later ones re-point its connection (F02-T01, page tests)."""
+    import django
+    from django.apps import apps
+    from django.db import connections
+
+    if not apps.ready:
+        with pytest.MonkeyPatch.context() as env:  # the rest of the session keeps its own environment
+            env.setenv("DJANGO_SETTINGS_MODULE", "rag_dashboard.settings")
+            env.setenv("DATABASE_URL", url)
+            env.setenv("APP_ENV", "local")
+            from django.conf import settings
+
+            # Read now, from the environment above; with no logging config, setup leaves the session's
+            # logging (root level, handlers, pytest's capture) as it was.
+            settings.LOGGING_CONFIG = None
+            django.setup()
+    connections.close_all()
+    connections["default"].settings_dict["NAME"] = make_url(url).database

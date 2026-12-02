@@ -18,7 +18,7 @@ services:
       timeout: 3s
       retries: 30
 
-  dashboard:
+  migrate:  # one-shot: applies the Django migrations, which the API and ingest wait for
     build:
       context: ..
       dockerfile: infra/Dockerfile
@@ -26,13 +26,28 @@ services:
     environment:
       APP_ENV: local
       DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
-      # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
-      UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
-      UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
     depends_on:
       postgres:
         condition: service_healthy
     command: ["python", "apps/dashboard/manage.py", "migrate", "--noinput"]
+
+  dashboard:  # the public /dash pages; zorzo-site's local server forwards /dash/* here
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: dashboard
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
+      DASH_CACHE_TTL: ${DASH_CACHE_TTL:-60}
+      # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
+      UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
+      UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8001:8001"
 
   ollama:
     image: ollama/ollama:0.40.17
@@ -59,7 +74,7 @@ services:
     volumes:
       - sitedata:/data
     depends_on:
-      dashboard:
+      migrate:
         condition: service_completed_successfully
       ollama:
         condition: service_started
@@ -90,7 +105,7 @@ services:
       # The API binds to 127.0.0.1 by default. To reach it from the host through the port below,
       # set HOST to 0.0.0.0 here (owner's decision).
     depends_on:
-      dashboard:
+      migrate:
         condition: service_completed_successfully
       ollama:
         condition: service_started

@@ -5,7 +5,7 @@ LangSmith.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -130,3 +130,17 @@ def _span(step: str, opened: _OpenStep, ms: int) -> SpanRow:
         tokens_out=sum(m.tokens_out for m in opened.models),
         cost_usd=sum(m.cost_usd for m in opened.models),
     )
+
+
+def redacted_trace(
+    redactor: Redactor, recorder: TraceRecorder, facts: TraceFacts, sink: FanOutSink | None = None
+) -> StoredTrace | None:
+    """The request's trace, redacted, as the API stores it and the eval run checks it (LLD "6.12 Eval run");
+    CPU-bound (phone numbers, patterns), so the API runs it off the event loop.
+
+    The question is redacted once, here; the sinks (LangSmith), told the request is over when `sink` is
+    given, and the recorder take it as it is."""
+    facts = replace(facts, question=redactor.text(facts.question))
+    if sink is not None:
+        sink.finish(facts)  # a sink that fails is logged and skipped
+    return recorder.build(facts, redactor)

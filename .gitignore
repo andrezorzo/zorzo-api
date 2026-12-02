@@ -7,3 +7,4 @@ __pycache__/
 .import_linter_cache/
 .env
 var/
+staticfiles/

@@ -1,0 +1,30 @@
+{% load i18n static %}{% get_current_language as lang %}{% get_available_languages as languages %}<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}{% endblock %} · zorzo.dev.br</title>
+  <link rel="stylesheet" href="{% static 'pages/fonts/fonts.css' %}">
+  <link rel="stylesheet" href="{% static 'pages/styles.css' %}">
+</head>
+<body>
+<main class="stage {% block stage_class %}{% endblock %}">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
+    <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
+      <a class="tab" href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
+      <a class="tab" href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
+      {% block crumb %}{% endblock %}
+    </nav>
+    <div class="meta">
+      {% block meta %}{% endblock %}
+      <nav class="lang" aria-label="{% translate 'Language' %}">
+        {% for code, name in languages %}{% if code == lang %}<span class="is-active" aria-current="true">{{ code|upper }}</span>{% else %}<a href="?lang={{ code }}" hreflang="{{ code }}" lang="{{ code }}" title="{{ name }}">{{ code|upper }}</a>{% endif %}{% endfor %}
+      </nav>
+    </div>
+  </header>
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>

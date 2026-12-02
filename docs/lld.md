@@ -42,7 +42,8 @@ zorzo-api/
                         publisher/LiteLLM/Telegram adapters)
   apps/api/             FastAPI: HTTP routes, SSE, gate; wires core + domain at startup      (existing: healthz, ask)
   apps/dashboard/       Django: public /dash pages, the `data` app (schema owner), commands    (existing: schema,
-                                                                                              retention command)
+                                                                                              retention command,
+                                                                                              trace page)
   apps/ingest/          one-shot job: runs the core ingest pipeline for a domain              (existing)
   apps/evals/           one-shot job: runs the core eval harness on a corpus version          (existing)
   domains/zorzo/        domain parts (ADR 0011), inside the `domain_zorzo` package: corpus/,
@@ -463,7 +464,9 @@ payload}`; `cut` names the steps that started and never ended (a deadline or a f
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
 field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
-cost are in `trace_spans`, not in the payload.
+cost are in `trace_spans`, not in the payload; span strings (step, model, provider, fallback reason) are stored
+as the code writes them, without the redactor, because they come from the code and the models file, never from
+the visitor (owner's decision, 2026-12-01); the eval trace checks still read them (section 6.12).
 
 Data rules that the schema doesn't show live in section 6 (states, retention) and section 3 (concurrency).
 
@@ -536,7 +539,7 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
 
-**FAQ and career narrative on the site** (planned). They are not published data: `zorzo-site` copies them
+**FAQ and career narrative on the site** (existing, F02-T02). They are not published data: `zorzo-site` copies them
 into `index.html` as static sections, `#faq` and `#narrative`, with a tool of its own run by hand and committed
 (zorzo-site LLD, "Corpus sections"), so the site keeps its no-build rule (F02 spec, "FAQ and career narrative
 on the site"). The rules the tool keeps, whatever its code:
@@ -1161,7 +1164,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, log events | KPIs (questions and sessions, p50/p95, success and fallback rates, tokens in and out); stacked latency per step; intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true and no `removed_at`), each linking to its trace; status (uptime, budget used today, active chain, cooldowns) | planned |
-| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with scores, tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | planned |
+| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with scores, tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
 | `/dash/sources` | Public | `documents` of the active version | Each document with kind, date and link; the FAQ and career narrative link to their sections on the site, `/?lang=<lang>#faq` and `/?lang=<lang>#narrative` (section 5, "Published data") | planned |
@@ -1171,7 +1174,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a removal shows within that time;
 no cache invalidation from the VPS for `/dash/*`. Every page response, the 404 and 410 pages included, sends
 `Cache-Control: public, max-age=<DASH_CACHE_TTL>`; the static files under `/dash/static/` have hashed names and
-are cached for a year.
+are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
 - **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
   means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,

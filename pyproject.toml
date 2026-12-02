@@ -85,7 +85,7 @@ filterwarnings = [
 ]
 
 [tool.importlinter]
-root_packages = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "rag_dashboard", "data", "domain_zorzo"]
+root_packages = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "rag_dashboard", "data", "pages", "domain_zorzo"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -97,7 +97,7 @@ forbidden_modules = ["rag_api", "rag_ingest", "rag_evals", "domain_zorzo"]
 [[tool.importlinter.contracts]]
 name = "dashboard never imports core (ADR 0015)"
 type = "forbidden"
-source_modules = ["rag_dashboard", "data"]
+source_modules = ["rag_dashboard", "data", "pages"]
 forbidden_modules = ["rag_core"]
 
 [[tool.importlinter.contracts]]
