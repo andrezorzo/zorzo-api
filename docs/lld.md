@@ -358,6 +358,15 @@ domain pieces, not ports (section 6.5).
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
   calls of the graph map onto these stages (`assess` and `reformulate` to `route`, `repair` to `answer`).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
+- **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
+  production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
+  passes through `MODELS_FILE`. An entry enters after a probe passes: every call of its stage's schema, in
+  English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answered and valid (a model
+  whose reasoning uses up `max_tokens` answers empty and fails). The probes set the order of each chain until
+  the per-stage model eval matrix (F02-T14); the file's comment records each probe and why an entry left.
+  The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
+  rerank answered 422 on real passages (2026-12-02), and no other free reranker allowed in production has
+  passed a probe. ADR 0009's chain stands with its provider level empty until one does.
 - **Database bounds:** the short statements of the gateway (budget reserve and settle, alert state, event
   rows) run in a transaction that sets Postgres `statement_timeout` and `lock_timeout` to
   `SHORT_STATEMENT_TIMEOUT`; the server ends a stuck statement, so there is no client-side timeout to cancel
@@ -1119,7 +1128,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
-| Nightly eval | Nightly systemd timer → eval container | Small subset on the real `:free` models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
+| Nightly eval | Nightly systemd timer → eval container | Small subset on the real free models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
 
 ## 8. Client
 
@@ -1137,10 +1146,13 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   question creates a new UUID and shows a "new conversation" notice. The API reads a conversation idle that
   long as empty anyway (section 6.3).
 - **Free-tier notice:** the answers run mostly on the free tiers of the providers in `config/models.yaml`,
-  whose terms may let them train on what they receive, with the capped paid entry when those run out. A line
-  under the question box, shown before any question, says the questions may be used to train models and asks
-  for no personal data; the footer names the providers and the paid fallback. A provider added to or removed
-  from the models config changes the footer too.
+  whose terms may let them train on what they receive or use it to improve their products (Google AI Studio's
+  free tier does, ADR 0017), with the capped paid entry when those run out. A line under the question box,
+  shown before any question, says the questions may be used to train models and asks for no personal data;
+  the footer names the providers and the paid fallback; the site's privacy page (corpus `site-privacy-en.md`
+  and `site-privacy-pt.md`, "Who answers the questions") names the providers and says what Google may do with
+  what its free tier receives. A provider added to or removed from the models config changes the footer and
+  the privacy page too.
 - **Asking:** the invisible Turnstile widget produces a token for each question; after a token is used the
   widget is reset and the next one is fetched in the background, so a question rarely waits. The widget's
   script loads on the first interaction with the question box, not on page load. The front sends `POST /api/v1/ask` with `fetch`
@@ -1231,7 +1243,7 @@ endpoints and per-environment switches.
 | `PING_INTERVAL` | 10 s | SSE heartbeat | `limits.yaml` |
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
-| `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage; the remote rerank of 20 candidates took 1.0 to 2.0 s when measured on 2026-11-25 | `limits.yaml` |
+| `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
 | `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools | `limits.yaml` |
 | `TIMEOUT_TURNSTILE` | 3 s | Bot check (`siteverify`); Cloudflare sets no value | `limits.yaml` |
 | `MAX_LOOP_MODEL_CALLS` | 2 | Tool step of the agent run (section 6.5) | `limits.yaml` |
@@ -1320,7 +1332,7 @@ endpoints and per-environment switches.
 | `GUARD_CACHE_DIR` | api, evals | Where the `L2` classifier is baked in the image | env file |
 | `ORT_DISABLE_TELEMETRY` | api | `1`: onnxruntime sends no usage telemetry to Microsoft (also set in code) | image |
 | `DATA_DIR` | ingest | Folder the local DataPublisher writes | env file |
-| `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_AI_API_KEY` | api, evals | Model providers | secret |
+| `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_AI_API_KEY` | api, evals | Model providers: the key of each provider a chain uses (section 3 "Configuration"); NVIDIA's only for local tests and evals, never in production (ADR 0017) | secret |
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith | secret / env file |
 | `LANGSMITH_ENDPOINT` | api | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
@@ -1376,7 +1388,7 @@ What replaces each production service is in the HLD ("Deployment and environment
 | [0015](adr/0015-dashboard-talks-to-api-through-database.md) | The dashboard talks to the API only through the database | Accepted |
 | [0016](adr/0016-litellm-router-behind-the-model-gateway.md) | The LiteLLM Router runs the free chain behind the model gateway | Accepted |
 
-Architecture decisions (0001–0011) are indexed in the HLD.
+Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 
 ## 12. Open questions
 
@@ -1384,11 +1396,16 @@ Architecture decisions (0001–0011) are indexed in the HLD.
   `snowflake-arctic-embed2`, `qwen3-embedding:0.6b`), starting with `bge-m3`: decided by recall at M1.
 - [ ] `GUARD_THRESHOLD`: calibrated at M3 on the `adversarial` and `benign_tricky` datasets.
 - [ ] Chat model of the local profile (Ollama): quick eval.
-- [ ] Free models per stage (route, answer, judge): eval matrix at M3.
+- [ ] Free models per stage (route, answer, judge): the per-stage model eval matrix, F02-T14 (owner's decision,
+  2026-12-02), run locally, its results published as a static post on the site; until then the chains' order
+  comes from probes (section 3 "Configuration"). Google's `gemini-3.1-flash-lite` and `gemma-4-31b-it` stay out
+  until a probe passes: on 2026-12-02 they answered only 503 ("high demand") or timed out for about 20 minutes.
+- [ ] Groq (ADR 0017): its useful free models (`qwen3.8-27b`, `gpt-oss`) reason by default, and reasoning counts
+  toward `max_tokens`; they join the chains after a code task adds per-entry parameters that turn reasoning
+  off or down, and their entries pass a probe.
+- [ ] NVIDIA's hosted endpoints out of `config/models.yaml` (ADR 0017) is held by review only; a test on the
+  production file's base URLs would hold it in the build.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
-- [ ] Nemotron rerank (`nvidia/nemotron-3.5-rerank-8b:free`): limits and Portuguese quality (M5). The request
-  shape (Cohere-style `query`, `documents`, `top_n` → `results[{index, relevance_score}]`) was confirmed live on
-  2026-11-25; the response carries no rate-limit headers.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
 - [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
@@ -1396,7 +1413,7 @@ Architecture decisions (0001–0011) are indexed in the HLD.
   change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,
   with the agreement measurement (F01-T17).
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
-  eval matrix at M3.
+  per-stage model eval matrix (F02-T14).
 - [ ] A provider answering with `Retry-After: 0` makes LiteLLM skip the failure count, so such an entry never
   cools: rare, left untreated.
 - [ ] Production restart policy: the API fails fast when Postgres is not ready at boot (Database), so the production compose needs `restart: unless-stopped` and a start order; to settle with the deploy feature.
