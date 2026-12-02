@@ -444,7 +444,7 @@ def test_no_other_admin_write_is_allowed(owner: Any, db: str, every_table: list[
     assert snapshot(db, every_table) == before
 
 
-def test_only_the_admin_process_has_the_csrf_middleware(owner: Any) -> None:
+def test_only_the_admin_process_has_the_admin_middleware(owner: Any) -> None:
     for middleware in ADMIN_MIDDLEWARE:  # each can set a cookie on a public page
         assert middleware in process_settings("on")["MIDDLEWARE"], middleware
         assert middleware not in process_settings(None)["MIDDLEWARE"], middleware

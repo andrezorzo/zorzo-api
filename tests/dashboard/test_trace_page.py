@@ -514,8 +514,8 @@ def test_pages_send_the_cache_and_security_headers(
             404: open_trace(pages, uuid.uuid4()),
             410: open_trace(pages, removed["id"]),
         }
-        # The admin's session, CSRF and message middleware run on every page (F02-T10): a cookie or a
-        # `Vary: Cookie` on a public page would reach the edge cache. Sent with the admin's cookies too.
+        # A cookie or a `Vary: Cookie` on a public page would reach the edge cache, so the admin's middleware
+        # runs only in the admin process (F02-T10). Sent with the cookies a browser that used the admin has.
         others = [
             pages.get(path, HTTP_COOKIE=cookies)
             for path in ("/dash/", "/dash/sources", f"/dash/t/{found['id']}")
@@ -539,6 +539,44 @@ def test_pages_send_the_cache_and_security_headers(
         )
         for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
             assert policy[directive] == ["'self'"], (status, directive)
+
+
+def raise_error(request: Any) -> Any:
+    raise RuntimeError("a bug")
+
+
+def assert_no_cookie(response: Any) -> None:
+    assert not response.cookies, response.status_code
+    assert "Set-Cookie" not in response
+    assert "cookie" not in response.get("Vary", "").lower(), response.status_code
+
+
+def test_error_pages_set_no_cookie(pages: Any) -> None:
+    """Django's default error views carry `requires_csrf_token`, which replaces a malformed `csrftoken` with a
+    `Set-Cookie` and `Vary: Cookie`; the public process's own handlers don't (F02-T10)."""
+    from types import ModuleType
+
+    from django.test import Client, override_settings
+    from django.urls import path
+    from rag_dashboard import urls as public_urls
+
+    for unmatched in ("/dash/nope", "/dash/admin/", "/nope", "/dash/static/nope.css", "/dash/t/x/"):
+        for cookies in ADMIN_COOKIES:
+            response = pages.get(unmatched, HTTP_COOKIE=cookies)
+            assert response.status_code == 404, unmatched
+            assert_no_cookie(response)
+    assert "This page doesn't exist" in visible_text(pages.get("/dash/nope").content.decode())
+
+    # A bug in a view: the public URLconf's handlers, with one route that raises.
+    failing = ModuleType("failing_urls")
+    failing.urlpatterns = [path("dash/fail", raise_error), *public_urls.urlpatterns]  # type: ignore[attr-defined]
+    failing.handler500 = public_urls.handler500  # type: ignore[attr-defined]
+    with override_settings(ROOT_URLCONF=failing):
+        client = Client(raise_request_exception=False)
+        for cookies in ADMIN_COOKIES:
+            response = client.get("/dash/fail", HTTP_COOKIE=cookies)
+            assert response.status_code == 500
+            assert_no_cookie(response)
 
 
 def test_stored_text_is_escaped(
