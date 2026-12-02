@@ -83,4 +83,4 @@ document.addEventListener("pointerdown", (event) => {
   const container = keeper && (keeper.closest(".steps3d") ?? keeper.closest(CONTAINERS));
   closeAll(container?.querySelector(":scope > .tip") ?? null);
 });
-addEventListener("scroll", closeAll, { passive: true });
+addEventListener("scroll", () => closeAll(), { passive: true });  // not the Event as `kept`
