@@ -18,6 +18,7 @@ ENV_EXAMPLE = ROOT / "infra/.env.example"
 KEY = "UPTIMEROBOT_API_KEY"
 MODELS_SERVICES = ("api", "dashboard", "ingest")
 OTHER_MODELS = "config/models.other.yaml"  # any path: compose only passes it on
+LOCAL_MODELS = "config/models.local.yaml"  # the default: the local config, no paid provider
 # The variables compose requires to render the file, set to throwaway values (no env file is read).
 REQUIRED_ENV = {"POSTGRES_PASSWORD": "x", "SALT_SEED": "x", "CANARY": "x"}
 COMPOSE_TIMEOUT_S = 30
@@ -48,7 +49,8 @@ def test_api_dashboard_and_ingest_use_one_models_file_value() -> None:
     """The dashboard's chain check and ingest's gated activation compare the file the API runs."""
     services = yaml.safe_load(COMPOSE.read_text())["services"]
 
-    assert len({services[name]["environment"]["MODELS_FILE"] for name in MODELS_SERVICES}) == 1
+    values = {services[name]["environment"]["MODELS_FILE"] for name in MODELS_SERVICES}
+    assert values == {f"${{MODELS_FILE:-{LOCAL_MODELS}}}"}  # unset, the local config: no paid call by default
     lines = ENV_EXAMPLE.read_text().splitlines()
     assert "# MODELS_FILE=" in lines  # named in the example, commented out like the other optional values
 
