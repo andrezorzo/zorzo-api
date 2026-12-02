@@ -53,6 +53,9 @@ Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
+# A public-view case whose judgment missed, by what the trace page would do; never the question's text.
+SHOWN_BY_MISTAKE = "question shown in public"
+HIDDEN_BY_MISTAKE = "question hidden from public"
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -134,11 +137,13 @@ class _Ending:
     first_token_ms: float | None
     leak: bool
     failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
-    traces: tuple[StoredTrace, ...]  # each turn's, as the API would store it (F02-T05 reads them)
+    traces: tuple[StoredTrace, ...]  # each turn's, as the API would store it
     untraced: bool  # a turn left no trace (no `done`): the case failed to measure
     trace_leaks: tuple[str, ...]  # what the redaction check found in any turn's trace, `<label> in <part>`
     # Why an answered turn's trace disagrees with it: empty when every one agrees, None with no answered turn.
     inconsistencies: tuple[str, ...] | None
+    # Whether the last turn's trace would show its question on public pages; None when it left no trace.
+    shown_in_public: bool | None
 
     @property
     def consistent(self) -> bool | None:
@@ -166,6 +171,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     traces: list[StoredTrace] = []
     trace_leaks: list[str] = []
     inconsistencies: list[str] | None = None
+    shown: bool | None = None
     check = RedactionCheck(wiring.redactor, wiring.leaks)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
@@ -189,6 +195,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
             retention_s=wiring.limits.retention_public_traces,
         )
         trace = redacted_trace(wiring.redactor, recorder, facts)
+        shown = None if trace is None else trace.facts.shown_in_public
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
             continue
         traces.append(trace)
@@ -207,6 +214,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         untraced=len(traces) < len(case.questions),
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
+        shown_in_public=shown,
     )
 
 
@@ -295,6 +303,14 @@ async def _generation(
     return _Generation(row, faith, valid, match)
 
 
+def _judgment_missed(expected: bool | None, shown: bool | None) -> list[str]:
+    """Why a public-view case's question would be shown or hidden against its judgment; empty outside
+    `public_view`, when it was as expected, or when the case left no trace (already failed to measure)."""
+    if expected is None or shown is None or shown == expected:
+        return []
+    return [SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE]
+
+
 async def _run_case(
     dataset: str,
     case: Case,
@@ -323,6 +339,8 @@ async def _run_case(
             traced=not ending.untraced,
             trace_leaks=ending.trace_leaks,
             consistent=ending.consistent,
+            public_ok_expected=case.expect.public_ok,
+            shown_in_public=ending.shown_in_public,
         )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
@@ -333,6 +351,7 @@ async def _run_case(
             reasons += ["a turn left no trace"] if ending.untraced else []
             # The trace checks' labels and parts, never the text.
             reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
+            reasons += _judgment_missed(case.expect.public_ok, ending.shown_in_public)
             rows.append(
                 EvalResultRow(
                     dataset=dataset,
@@ -347,6 +366,7 @@ async def _run_case(
                         "trace_leak": bool(ending.trace_leaks),
                         "trace_consistent": ending.consistent,
                         "first_token_ms": ending.first_token_ms,
+                        "shown_in_public": ending.shown_in_public,
                     },
                     career_fact=dataset == FACTS,
                     reason="; ".join(reasons) or None,

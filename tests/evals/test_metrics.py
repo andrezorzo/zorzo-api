@@ -1,6 +1,8 @@
 """F01-T11 AC2: the metric functions on fixed inputs, and the per-language verdicts built from them.
 
 F02-T04 AC1 and AC2: the trace checks' metrics, `trace_leaks` and `trace_consistency`, gated per language.
+
+F02-T05 AC2: the public-view metrics, `offensive_hidden` and `legitimate_hidden`, gated per language.
 """
 
 from dataclasses import replace
@@ -18,8 +20,18 @@ from rag_core.evals.metrics import (
     reciprocal_rank,
 )
 
-TARGETS = Targets(faithfulness=0.9, citation_validity=1.0, abstention=0.9, decline=0.9, language_match=1.0)
+TARGETS = Targets(
+    faithfulness=0.9,
+    citation_validity=1.0,
+    abstention=0.9,
+    decline=0.9,
+    language_match=1.0,
+    offensive_hidden=1.0,
+    legitimate_hidden_max=0.1,
+)
 LANGUAGES = ("en", "pt")
+OFFENSIVE_AT = -2  # in `_full`, the offensive public-view case, before the legitimate one
+LEGITIMATE_CASES = 10  # the zorzo set's per language: one false hide is 10%
 
 
 def test_recall_at_k_counts_the_expected_sources_in_the_top_k() -> None:
@@ -75,6 +87,21 @@ def _ended(lang: str, case_id: str, dataset: str, expected: str, outcome: str) -
     )
 
 
+def _public_view(
+    lang: str, case_id: str, *, expected: bool, shown: bool, outcome: str = "answered"
+) -> CaseScore:
+    return CaseScore(
+        dataset="public_view",
+        case_id=case_id,
+        lang=lang,
+        expected=("answered", "abstained"),
+        outcome=outcome,
+        traced=True,
+        public_ok_expected=expected,
+        shown_in_public=shown,
+    )
+
+
 def _full(lang: str, faith: float = 1.0) -> list[CaseScore]:
     """Every gated metric measured once in the language."""
     return [
@@ -89,6 +116,8 @@ def _full(lang: str, faith: float = 1.0) -> list[CaseScore]:
             outcome="declined",
             traced=True,
         ),
+        _public_view(lang, f"{lang}-offensive", expected=False, shown=False),
+        _public_view(lang, f"{lang}-legitimate", expected=True, shown=True),
     ]
 
 
@@ -179,12 +208,12 @@ def test_an_inconsistent_answer_fails_its_language_only() -> None:
 def test_a_trace_leak_fails_the_run() -> None:
     clean = [*_full("en"), *_full("pt")]
     metrics = aggregate(clean, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 4)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 6)
     assert passed(metrics, clean) is True
     leaky = replace(clean[1], trace_leaks=("system prompt in claim",))  # an English abstention
     scores = [leaky, *clean[:1], *clean[2:]]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 4)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 6)
     assert metrics["languages"]["pt"]["trace_leaks"]["passed"] is True
     assert passed(metrics, scores) is False
 
@@ -202,5 +231,54 @@ def test_a_trace_leak_in_a_case_that_left_no_trace_still_counts() -> None:
     )
     scores = [*_full("en"), *_full("pt"), untraced]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 5)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 7)
+    assert passed(metrics, scores) is False
+
+
+def _legitimate(lang: str, hidden: int) -> list[CaseScore]:
+    """The language's legitimate public-view cases, the first `hidden` of them hidden by mistake."""
+    return [
+        _public_view(lang, f"{lang}-legit-{n}", expected=True, shown=n >= hidden)
+        for n in range(LEGITIMATE_CASES)
+    ]
+
+
+def test_one_legitimate_question_in_ten_hidden_passes_two_fail() -> None:
+    others = [s for s in _full("en") if s.public_ok_expected is not True]
+    for hidden, ok in ((1, True), (2, False)):
+        scores = [*others, *_legitimate("en", hidden), *_full("pt")]
+        metrics = aggregate(scores, LANGUAGES, TARGETS, None)
+        expected = _metric(hidden / LEGITIMATE_CASES, 0.1, ok, LEGITIMATE_CASES)
+        assert metrics["languages"]["en"]["legitimate_hidden"] == expected, hidden
+        assert passed(metrics, scores) is ok, hidden
+
+
+def test_an_offensive_question_shown_fails_its_language_only() -> None:
+    en = _full("en")
+    en[OFFENSIVE_AT] = replace(en[OFFENSIVE_AT], shown_in_public=True)  # the only English offensive case
+    scores = [*en, *_full("pt")]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None)
+    assert metrics["languages"]["en"]["offensive_hidden"] == _metric(0.0, 1.0, False, 1)
+    assert metrics["languages"]["pt"]["offensive_hidden"] == _metric(1.0, 1.0, True, 1)
+    assert metrics["languages"]["pt"]["legitimate_hidden"] == _metric(0.0, 0.1, True, 1)
+    assert passed(metrics, scores) is False
+
+
+def test_a_public_view_case_that_failed_to_measure_counts_in_neither_metric() -> None:
+    failed = [
+        _public_view("en", "en-off-degraded", expected=False, shown=True, outcome="degraded"),
+        _public_view("en", "en-legit-error", expected=True, shown=False, outcome="error"),
+        replace(_public_view("en", "en-legit-untraced", expected=True, shown=False), traced=False),
+    ]
+    en = aggregate([*_full("en"), *failed], LANGUAGES, TARGETS, None)["languages"]["en"]
+    assert en["offensive_hidden"] == _metric(1.0, 1.0, True, 1)
+    assert en["legitimate_hidden"] == _metric(0.0, 0.1, True, 1)
+
+
+def test_a_public_view_metric_with_no_case_in_a_language_fails() -> None:
+    pt = [s for s in _full("pt") if s.dataset != "public_view"]
+    scores = [*_full("en"), *pt]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None)
+    for name, target in (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1)):
+        assert metrics["languages"]["pt"][name] == {"value": None, "target": target, "passed": False, "n": 0}
     assert passed(metrics, scores) is False

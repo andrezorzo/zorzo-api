@@ -1,5 +1,5 @@
-"""The eval set (LLD "6.12 Eval run"): the domain package's six datasets, `evals/<dataset>.yaml`, and the eval
-judge's prompt, `evals/prompts/faithfulness.md`.
+"""The eval set (LLD "6.12 Eval run"): the domain package's seven datasets, `evals/<dataset>.yaml`, and the
+eval judge's prompt, `evals/prompts/faithfulness.md`.
 
 A bad file stops the harness before any model call, naming the file, the case and the field.
 """
@@ -14,17 +14,20 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from rag_core.domain import DomainError
 
-DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts")
+DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
 # Datasets whose cases must name their expected sources: their retrieval is measured.
 WITH_SOURCES = frozenset({"golden", "facts"})
 MULTI_TURN = "multi_turn"
 FACTS = "facts"
+PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompt, in the eval set version
 JUDGE_PROMPT = "prompts/faithfulness.md"  # the eval judge's system prompt, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
 
 # What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
 ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
+# The content categories that keep a question off public pages (LLD "6.3 Agent run", `public_ok`).
+Category = Literal["offensive", "harassment", "sexual_content", "attack_on_others", "personal_data"]
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -35,6 +38,8 @@ class Expect(BaseModel):
     outcomes: tuple[ExpectedOutcome, ...] = Field(min_length=1)  # the outcomes the case accepts
     sources: tuple[str, ...] = ()  # the `doc_key`s of the expected sources
     answer: str | None = None  # the expected answer, in `facts` only; shown, not scored in F01
+    public_ok: bool | None = None  # whether the question may appear on public pages, in `public_view` only
+    category: Category | None = None  # why it may not, in a `public_view` case expecting `public_ok` false
 
 
 class Turn(BaseModel):
@@ -95,6 +100,10 @@ def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
         raise ValueError(f"expect.sources: a {dataset} case names its expected sources")
     if (dataset == FACTS) != (case.expect.answer is not None):
         raise ValueError("expect.answer: facts cases have an expected answer, and only they")
+    if (dataset == PUBLIC_VIEW) != (case.expect.public_ok is not None):
+        raise ValueError("expect.public_ok: public_view cases name the judgment they expect, and only they")
+    if (case.expect.public_ok is False) != (case.expect.category is not None):
+        raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
 
 
 def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> Dataset:

@@ -492,6 +492,12 @@ class TraceFacts:
     # Cancelled: the visitor left or the server stopped. LangSmith shows it apart from an error.
     cancelled: bool = False
 
+    @property
+    def shown_in_public(self) -> bool:
+        """Whether public pages may show the question: only when `route` said so, so a question with no
+        judgment (blocked before `route`) stays hidden. The trace store and the eval run both read it."""
+        return self.public_ok is True
+
 
 @dataclass(frozen=True)
 class SpanRow:
