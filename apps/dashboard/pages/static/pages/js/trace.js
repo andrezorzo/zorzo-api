@@ -1,7 +1,7 @@
 /* The highlight between a claim and its sources on the trace (F02-T11, the prototype's trace.js). A claim's
    `data-cites` holds the numbers of the hits it cites (only those among the hits); its `[n]` marks and the
-   cited source rows carry `data-source`. Mouse: the highlight follows the pointer. Touch: a tap sets it, and
-   it stays, scrolling included, until the next tap, on another claim or source (which moves it) or outside
+   cited source rows carry `data-source`. Mouse: the highlight follows the pointer. Touch: a tap (not a swipe) sets it,
+   and it stays, scrolling included, until the next tap, on another claim or source (which moves it) or outside
    (which clears it). The highlight is the `is-linked` class; the `[n]` marks say the same in text. */
 
 const LINKED = "is-linked";
@@ -53,8 +53,17 @@ for (const node of document.querySelectorAll(`${CLAIM}, ${SOURCE}`)) {
   });
 }
 
+// A tap is a touch that ends without the browser taking it for a scroll (which sends `pointercancel`).
+let tapping = null;
 document.addEventListener("pointerdown", (event) => {
-  if (event.pointerType !== "touch") return;
+  if (event.pointerType === "touch") tapping = event.pointerId;
+});
+document.addEventListener("pointercancel", (event) => {
+  if (event.pointerId === tapping) tapping = null;
+});
+document.addEventListener("pointerup", (event) => {
+  if (event.pointerType !== "touch" || event.pointerId !== tapping) return;
+  tapping = null;
   const node = event.target.closest(`${CLAIM}, ${SOURCE}`);
   if (node) highlight(node);
   else clear();

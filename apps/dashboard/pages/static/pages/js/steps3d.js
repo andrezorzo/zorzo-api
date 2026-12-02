@@ -219,6 +219,7 @@ async function draw(canvas, context) {
   function probeLater(event) {
     if (!probing) {
       requestAnimationFrame(() => {
+        if (!probing) return; // the pointer left the chart meanwhile
         probe(probing);
         probing = null;
       });
@@ -251,6 +252,7 @@ async function draw(canvas, context) {
   });
   host.addEventListener("pointerleave", (event) => {
     if (event.pointerType === "touch" || drag) return;
+    probing = null;
     tip.hidden = true; // the observer below puts the bar's glow back
   });
   // A tip closed (by leaving the chart, or by tips.js on a tap outside or a scroll) puts the bar's glow back.

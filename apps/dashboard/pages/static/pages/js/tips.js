@@ -5,7 +5,7 @@
    the page, the 3D chart's included (the touch rules live here only). */
 
 const CONTAINERS = ".columns, .wf"; // where a target's tip is placed, relative to the container
-const KEEPERS = "[data-tip], .steps3d"; // a touch here doesn't close the tips: it opens its own
+const KEEPERS = "[data-tip], .steps3d"; // a touch here keeps the tip of its own container
 const GAP = 6; // px between the target and its tip
 let opened = false; // a tip may be open, so a scroll has something to close
 
@@ -66,13 +66,21 @@ for (const target of document.querySelectorAll("[data-tip]")) {
   });
 }
 
-function closeAll() {
+/* Hides every tip but `kept` (the tapped target's own); early when none can be open. */
+function closeAll(kept = null) {
   if (!opened && !document.querySelector(".steps3d .tip:not([hidden])")) return;
-  for (const tip of document.querySelectorAll(".tip")) tip.hidden = true;
-  opened = false;
+  for (const tip of document.querySelectorAll(".tip")) {
+    if (tip !== kept) tip.hidden = true;
+  }
+  opened = Boolean(kept && !kept.hidden);
 }
 
+/* On touch only one tip is open: a tap keeps the tip of its own chart or timeline (which it opens or moves)
+   and closes the others; a tap elsewhere closes them all. */
 document.addEventListener("pointerdown", (event) => {
-  if (event.pointerType === "touch" && !event.target.closest(KEEPERS)) closeAll();
+  if (event.pointerType !== "touch") return;
+  const keeper = event.target.closest(KEEPERS);
+  const container = keeper && (keeper.closest(".steps3d") ?? keeper.closest(CONTAINERS));
+  closeAll(container?.querySelector(":scope > .tip") ?? null);
 });
 addEventListener("scroll", closeAll, { passive: true });

@@ -23,7 +23,7 @@ const beams = [...document.querySelectorAll("svg.light path.beam")].slice(0, LAP
   length: path.getTotalLength(),
   ...LAPS[i],
 }));
-const written = new Map(); // each panel's last `--glow`, so an unchanged one isn't written again
+const written = new Map(); // each panel's last `--glow`, `--gx` and `--gy`, so an unchanged rim isn't written again
 let boxes = null; // the panels' rects, measured again only after a scroll or a resize
 let request = 0;
 
@@ -60,18 +60,20 @@ function frame(now) {
         gy = head.y - box.top;
       }
     }
-    return { glow: best.toFixed(GLOW_DIGITS), gx, gy };
+    return { glow: best.toFixed(GLOW_DIGITS), gx: `${gx.toFixed(PX_DIGITS)}px`, gy: `${gy.toFixed(PX_DIGITS)}px` };
   });
   beams.forEach((beam, i) => {
     beam.path.style.strokeDashoffset = String(-heads[i].start);
   });
   panels.forEach((panel, i) => {
     const lit = glows[i];
-    if (!lit || written.get(panel) === lit.glow) return;
-    written.set(panel, lit.glow);
+    if (!lit) return;
+    const last = written.get(panel);
+    if (last && last.glow === lit.glow && last.gx === lit.gx && last.gy === lit.gy) return;
+    written.set(panel, lit);
     panel.style.setProperty("--glow", lit.glow);
-    panel.style.setProperty("--gx", `${lit.gx.toFixed(PX_DIGITS)}px`);
-    panel.style.setProperty("--gy", `${lit.gy.toFixed(PX_DIGITS)}px`);
+    panel.style.setProperty("--gx", lit.gx);
+    panel.style.setProperty("--gy", lit.gy);
   });
   request = requestAnimationFrame(frame);
 }
