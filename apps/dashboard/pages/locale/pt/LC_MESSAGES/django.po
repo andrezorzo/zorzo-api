@@ -415,3 +415,27 @@ msgstr "Abrir o trace de: %(question)s"
 
 msgid "No public questions yet."
 msgstr "Nenhuma pergunta pública ainda."
+
+msgid "Today's budget"
+msgstr "Orçamento de hoje"
+
+msgid "today"
+msgstr "hoje"
+
+msgid "of %(cap)s"
+msgstr "de %(cap)s"
+
+msgid "paid cutoff"
+msgstr "corte do pago"
+
+msgid "average cost per answer"
+msgstr "custo médio por resposta"
+
+msgid "Daily spending"
+msgstr "Gasto diário"
+
+msgid "cap %(cap)s"
+msgstr "teto %(cap)s"
+
+msgid "spending"
+msgstr "gasto"

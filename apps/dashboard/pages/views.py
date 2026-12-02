@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
 from pages import activity as figures
+from pages import budget as spending
 from pages import charts
 from pages import format as fmt
 from pages.http import public_page
@@ -60,6 +61,8 @@ DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
 WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
 # The window's day labels: every day of a week, every fifth (counted back from today) of a month.
 DAY_LABEL_EVERY = {7: 1, 30: 5}
+SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
+SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
     "cooling_down": _("skipped while cooling down"),
     "rate_limited": _("the earlier entry was rate limited"),
@@ -129,6 +132,7 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     window = figures.page_window(request)
     with translation.override(lang):
         context = _activity_context(figures.activity(window), lang)
+        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
 
@@ -232,6 +236,46 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         ],
         "lang": lang,
     }
+
+
+@dataclass
+class _SpendDay:
+    day: date
+    labeled: bool
+    cost: str
+    column: charts.Column
+
+
+def _budget_context(budget: spending.Budget) -> dict[str, Any]:
+    """The budget panels: today's spending on the gauge, and the daily spending's columns against the cap."""
+    rows = [{SPEND_SERIES: float(day.cost_usd)} for day in budget.days]
+    cap = float(budget.cap)
+    top = charts.column_top(rows, (SPEND_SERIES,), cap)
+    columns = charts.stacked_columns(rows, (SPEND_SERIES,), cap)
+    count = len(budget.days)
+    days = [
+        _SpendDay(day.day, (count - 1 - index) % SPEND_LABEL_EVERY == 0, fmt.cost(day.cost_usd), column)
+        for index, (day, column) in enumerate(zip(budget.days, columns, strict=True))
+    ]
+    per_answer = fmt.cost(budget.per_answer) if budget.per_answer is not None else NO_VALUE
+    return {
+        "budget": {
+            "gauge": charts.gauge(budget.fraction, budget.cutoff),
+            "today": fmt.cost(budget.today),
+            "cap": fmt.cost(budget.cap),
+            "cutoff": fmt.percent(budget.cutoff),
+            "per_answer": per_answer,
+            "days": days,
+            "span": count,
+            "ticks": [_cost_tick(tick) for tick in reversed(charts.ticks(top))],  # top to bottom
+            "gridlines": [charts.tick_y(tick, top) for tick in charts.ticks(top)],
+            "cap_y": charts.tick_y(cap, top),
+        }
+    }
+
+
+def _cost_tick(value: float) -> str:
+    return fmt.cost(Decimal(repr(value)).quantize(spending.COST_STEP))
 
 
 def _headline(headline: figures.Headline) -> list[_Figure]:

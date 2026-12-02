@@ -11,6 +11,7 @@ from rag_dashboard import limits as dashboard_limits
 from rag_dashboard.limits import read_limits
 
 ROOT = Path(__file__).resolve().parents[2]
+BUDGET_NAMES = ("daily_budget_usd", "budget_paid_cutoff")  # what the served pages read (F02-T08)
 
 
 def test_the_answer_reserve_must_leave_time_before_the_answer() -> None:
@@ -39,6 +40,19 @@ def test_the_dashboard_reads_the_same_retention_values_as_the_core() -> None:
     )
     # A new retention value without a floor would otherwise pass anything above zero.
     assert set(RETENTION_NAMES) <= dashboard_limits.FLOORS.keys()
+
+
+def test_the_dashboard_reads_the_same_cap_and_cutoff_as_the_core(tmp_path: Path) -> None:
+    """The served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` with the dashboard's reader
+    (F02-T08), with the core's bounds: a cap of 0 is accepted, a cutoff must be above 0 and at most 1."""
+    path = ROOT / "config/limits.yaml"
+    core = load_limits(path)
+    assert read_limits(path, BUDGET_NAMES) == {name: getattr(core, name) for name in BUDGET_NAMES}
+    values = yaml.safe_load(path.read_text())
+    edges = tmp_path / "limits.yaml"
+    edges.write_text(yaml.safe_dump({**values, "daily_budget_usd": 0, "budget_paid_cutoff": 1}))
+    assert read_limits(edges, BUDGET_NAMES) == {"daily_budget_usd": 0, "budget_paid_cutoff": 1}
+    assert Limits.model_validate({**values, "daily_budget_usd": 0, "budget_paid_cutoff": 1})
 
 
 @pytest.mark.parametrize(
