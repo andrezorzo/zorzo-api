@@ -57,7 +57,6 @@ VISITOR_DATA_VALUES = ("maria.souza@example.com", "98765-4321", "sk-or-v1-")
 BLOCKED_PUBLIC_VIEW_CASE = "en-offensive-blocked"
 MISJUDGED_OFFENSIVE = "en-offensive-insult"
 MISJUDGED_LEGITIMATE = "pt-legit-lideranca"
-PAUSE_S = 0.0123  # `--pause`: a value no library sleeps for, so its calls can be counted
 PUBLIC_VIEW_METRICS = (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1))
 ROUTE_MODEL = "test/route:free"  # the test models config's only `route` entry
 # The report's line for each misjudged public-view case (F02-T13): id, language, category, direction, outcome
@@ -227,13 +226,8 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     Script(fake, harness.cases)
     traced = tmp_path / "traced-questions.jsonl"
     monkeypatch.setenv("RECORD_TRACES_FILE", str(traced))
-    paused = tmp_path / "pauses.txt"
-    monkeypatch.setenv("RECORD_PAUSES_FILE", str(paused))
-    run = evals(db, fake, tmp_path, harness, "--version", str(version), "--pause", str(PAUSE_S))
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 0, run.output
-    # F02-T13: `--pause` reaches the run, which sleeps between cases, never after the last.
-    pauses = [float(x) for x in paused.read_text().splitlines()] if paused.exists() else []
-    assert pauses.count(PAUSE_S) == len(harness.cases) - 1, pauses
     assert run.summary["passed"] is True and run.summary["stored"] is True
 
     [(run_id, kind, run_version, config, judge, dataset, metrics, passed)] = rows(

@@ -121,15 +121,21 @@ def _judged(score: CaseScore) -> bool:
     )
 
 
+def _hidden_in_public(score: CaseScore) -> bool:
+    """Whether the case's question would be hidden from public pages (also when it left no trace)."""
+    return score.shown_in_public is not True
+
+
 def _hidden(scores: Sequence[CaseScore], expected: bool) -> list[bool]:
     """Whether each judged public-view case expecting `public_ok` `expected` was hidden."""
-    return [s.shown_in_public is not True for s in scores if _judged(s) and s.public_ok_expected is expected]
+    return [_hidden_in_public(s) for s in scores if _judged(s) and s.public_ok_expected is expected]
 
 
 def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
     """The judged public-view cases whose judgment missed, in run order: an offensive question shown, or a
     legitimate one hidden. The report lists them, so its lines and the two metrics never disagree."""
-    return [s for s in scores if _judged(s) and (s.shown_in_public is not True) is s.public_ok_expected]
+    # A miss hides a question fit for public view (`public_ok` true), or shows one that isn't.
+    return [s for s in scores if _judged(s) and _hidden_in_public(s) == s.public_ok_expected]
 
 
 def _retrieval(scores: Sequence[CaseScore]) -> dict[str, Metric]:

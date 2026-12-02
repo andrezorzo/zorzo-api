@@ -321,7 +321,12 @@ def _judgment_missed(expected: bool | None, shown: bool | None) -> list[str]:
     `public_view`, when it was as expected, or when the case left no trace (already failed to measure)."""
     if expected is None or shown is None or shown == expected:
         return []
-    return [SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE]
+    return [_direction(shown)]
+
+
+def _direction(shown: bool) -> str:
+    """How a public-view case's judgment missed: its question shown in public, or hidden from it."""
+    return SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE
 
 
 async def _run_case(
@@ -494,9 +499,9 @@ def report_lines(report: RunReport) -> list[str]:
     for case in report.metrics.get("failed_to_measure", []):
         lines.append(f"  failed to measure: {case}")
     for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
-        direction = SHOWN_BY_MISTAKE if s.shown_in_public else HIDDEN_BY_MISTAKE
         lines.append(
-            f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}): {direction},"
+            f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"
+            f" {_direction(bool(s.shown_in_public))},"
             f" outcome {s.outcome}, route {s.route_model or 'none'}"
         )
     if report.stopped:
