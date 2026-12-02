@@ -5,25 +5,29 @@
    needs a running dashboard seeded by seed.py (next to this file), and it only reads the pages. Each check
    fails when the thing it claims can't be found or tested.
 
-   Usage: node check.mjs <base-url> <trace-id> [--out <dir>]
-     or:  BASE_URL=... TRACE_ID=... OUT_DIR=... node check.mjs
+   With --expected <file> (the JSON seed.py writes and names on stdout), it also checks that the plotted values
+   equal the ones seed.py computed from the rows it wrote (values.mjs).
+
+   Usage: node check.mjs <base-url> <trace-id> [--out <dir>] [--expected <file>]
+     or:  BASE_URL=... TRACE_ID=... OUT_DIR=... EXPECTED=... node check.mjs
    Screenshots go to <dir> (default: a new folder under the OS temp dir). CHROMIUM_ARGS replaces the
    SwiftShader flags (e.g. CHROMIUM_ARGS="--ignore-gpu-blocklist" for a real GPU). Exit code 1 on any FAIL. */
 
 import { chromium } from "playwright";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { checkBarsMouse, checkBarsTouch, checkColumns, checkTable, sameDay } from "./values.mjs";
 
-const USAGE = `usage: node check.mjs <base-url> <trace-id> [--out <dir>]
-  e.g. node check.mjs http://127.0.0.1:8001 <the trace id seed.py printed>
-  (or set BASE_URL, TRACE_ID and OUT_DIR; CHROMIUM_ARGS overrides the SwiftShader flags)`;
+const USAGE = `usage: node check.mjs <base-url> <trace-id> [--out <dir>] [--expected <file>]
+  e.g. node check.mjs http://127.0.0.1:8001 <the trace id seed.py printed> --expected <the file it named>
+  (or set BASE_URL, TRACE_ID, OUT_DIR and EXPECTED; CHROMIUM_ARGS overrides the SwiftShader flags)`;
 
 const { values: opts, positionals } = parseArgs({
   allowPositionals: true,
-  options: { out: { type: "string" }, help: { type: "boolean", short: "h" } },
+  options: { out: { type: "string" }, expected: { type: "string" }, help: { type: "boolean", short: "h" } },
 });
 if (opts.help) {
   console.log(USAGE);
@@ -36,6 +40,16 @@ if (!BASE || !TRACE) {
   process.exit(2);
 }
 const outArg = opts.out ?? process.env.OUT_DIR;
+const expectedArg = opts.expected ?? process.env.EXPECTED;
+let EXPECTED = null;
+if (expectedArg) {
+  try {
+    EXPECTED = JSON.parse(readFileSync(expectedArg, "utf8"));
+  } catch (error) {
+    console.error(`can't read the expected values ${expectedArg}: ${error.message}`);
+    process.exit(2);
+  }
+}
 
 const SWIFTSHADER = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 const GL_ARGS = process.env.CHROMIUM_ARGS ? process.env.CHROMIUM_ARGS.split(/\s+/).filter(Boolean) : SWIFTSHADER;
@@ -793,6 +807,42 @@ try {
       return [shown && closed, `tap -> tip with "${COPY.pt.started}"=${shown}; closed after a scroll=${closed}`];
     });
   });
+
+  if (EXPECTED) {
+    const helpers = { settled, until, frames, shot };
+    await withContext(gl, { ...DESKTOP, reducedMotion: "reduce" }, "values pt desktop", async ({ page }) => {
+      await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+      await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+      const args = { page, lang: "pt", expected: EXPECTED, helpers };
+      const other = await sameDay(EXPECTED, page, "pt");
+      check("V0 the expected file is of the page's UTC day", !other, other ?? `today ${EXPECTED.today}`);
+      if (other) return;
+      await attempt("V1 [pt] time per step table equals the oracle", () => checkTable(args));
+      await attempt("V2 questions-per-day tips equal the oracle (mouse)", () => checkColumns({ ...args, kind: "daily" }));
+      await attempt("V3 daily-spending tips equal the oracle (mouse)", () => checkColumns({ ...args, kind: "spend" }));
+      let bars = null;
+      await attempt("V4 3D chart: every bar's tip equals the table and the oracle (mouse hover)", async () => {
+        bars = await checkBarsMouse(args);
+        return bars.bars;
+      });
+      await attempt("V5 3D chart: bar heights follow the values (yaw 0, per step)", async () => {
+        if (!bars) throw new Error("the bars weren't mapped");
+        return bars.heights;
+      });
+    });
+    await withContext(gl, { ...DESKTOP, reducedMotion: "reduce" }, "values en desktop", async ({ page }) => {
+      await page.goto(dashUrl("en"), { waitUntil: "networkidle" });
+      if (await sameDay(EXPECTED, page, "en")) return;
+      await attempt("V1 [en] time per step table equals the oracle", () => checkTable({ page, lang: "en", expected: EXPECTED }));
+    });
+    await withContext(gl, { ...PHONE, reducedMotion: "reduce" }, "values pt phone", async ({ page }) => {
+      await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+      await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+      if (await sameDay(EXPECTED, page, "pt")) return;
+      await attempt("V6 3D chart: every reachable bar's tip equals the oracle (tap, phone)", () =>
+        checkBarsTouch({ page, lang: "pt", expected: EXPECTED, helpers }));
+    });
+  }
 
   await withContext(gl, { ...DESKTOP, javaScriptEnabled: false }, "dash pt no-js", async ({ page, requests }) => {
     await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });

@@ -24,7 +24,7 @@ Run from the repository root, with Postgres up.
 | Admin tests (the login, the removal action, the read-only tables and the public 404) | `uv run pytest tests/dashboard/test_admin.py -q` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
-| Browser check of the visual layer (manual, not in CI; needs a running dashboard on a database seeded by `tools/browser-check/seed.py`: create, migrate, seed and serve as in `docs/features/02-transparency/tasks/11-visual-layer/manual-check.md`, "Setup") | once: `cd tools/browser-check && npm ci && npx playwright install chromium`; then, in `tools/browser-check`, `node check.mjs <base-url> <trace-id>` (screenshots to `--out <dir>`, default a new folder under the OS temp dir; exits 1 on any FAIL) |
+| Browser check of the visual layer (manual, not in CI; needs a running dashboard on a database seeded by `tools/browser-check/seed.py`: create, migrate, seed and serve as in `docs/features/02-transparency/tasks/11-visual-layer/manual-check.md`, "Setup") | once: `cd tools/browser-check && npm ci && npx playwright install chromium`; then, in `tools/browser-check`, `node check.mjs <base-url> <trace-id> --expected <file>` (the trace id and the expected-values file are what `seed.py` prints; without `--expected` the plotted values aren't checked; screenshots to `--out <dir>`, default a new folder under the OS temp dir; exits 1 on any FAIL) |
 
 ## Practices
 

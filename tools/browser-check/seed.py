@@ -4,25 +4,46 @@ It writes traces on each of the last 30 UTC days (spans of every step on those o
 14 `budget_daily` rows, a fresh gateway state (its `models_sha256` the models file's, so the chain shows),
 and one trace with a retrieval of four hits, claims citing two sources, one source, a source not among the
 hits (#99) and none, and an `answer` span with a fallback.
-It prints that trace's id, the second argument of check.mjs.
+It prints that trace's id (the second argument of check.mjs) and the path of a JSON file of the values the
+dashboard should plot (check.mjs's `--expected`), computed here from the rows written, following docs/lld.md
+"Dashboard pages" (time per step, activity figures, budget figures), not by the dashboard's code.
 
 Usage: uv run python tools/browser-check/seed.py <database-url> [models-file] [--force-database-name]
+                                                [--expected-out <file>]
 (models-file defaults to config/models.local.yaml). It refuses a database that already holds traces, budget
 rows or a gateway state, and one whose name doesn't contain "check" unless --force-database-name is given.
 """
 
 import argparse
 import hashlib
+import json
 import random
 import sys
+import tempfile
 import uuid
-from datetime import UTC, datetime, timedelta
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 THROWAWAY_MARK = "check"  # a throwaway database's name contains it (zorzo_check)
+# The oracle (docs/lld.md "Dashboard pages"): the pipeline's order of the time per step's columns, the
+# questions-per-day series (each stored outcome, `cached` counted as answered) and the windows.
+PIPELINE = (
+    "guard", "route", "cache", "retrieve", "rerank", "assess", "reformulate", "answer", "verify", "repair",
+    "finish",
+)  # fmt: skip
+SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
+SERIES_OF = {"cached": "answered"}
+STEP_DAYS = 14
+QUESTION_DAYS = 30  # the default `window` (DASH_WINDOWS)
+SPEND_DAYS = 14
+WHOLE = Decimal(1)
+COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
 MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states")
 REPO = Path(__file__).resolve().parents[2]
@@ -139,7 +160,58 @@ FALLBACK_STEP = "answer"
 FALLBACK_REASON = "rate_limited"
 
 
-def seed_days(conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime) -> None:
+@dataclass
+class Ledger:
+    """What the seed wrote, for the oracle: each trace's UTC day and outcome, each span's trace day, step and
+    latency, each budget day's cost."""
+
+    traces: list[tuple[date, str]] = field(default_factory=list)
+    spans: list[tuple[date, str, int]] = field(default_factory=list)
+    budget: dict[date, Decimal] = field(default_factory=dict)
+
+
+def expected(ledger: Ledger, today: date) -> dict:
+    """The figures the dashboard should show for these rows (none expired: every row expires days later)."""
+    step_days = [today - timedelta(days=back) for back in range(STEP_DAYS - 1, -1, -1)]
+    latencies: dict[tuple[date, str], list[int]] = defaultdict(list)
+    for day, step, latency in ledger.spans:
+        if day in step_days:
+            latencies[day, step].append(latency)
+    present = {step for _, step in latencies}
+    known = [step for step in PIPELINE if step in present]
+    steps = known + sorted(present - set(PIPELINE))
+
+    def mean(values: list[int]) -> int | None:
+        return int((Decimal(sum(values)) / len(values)).quantize(WHOLE, ROUND_HALF_UP)) if values else None
+
+    question_days = [today - timedelta(days=back) for back in range(QUESTION_DAYS - 1, -1, -1)]
+    counts = {day: dict.fromkeys(SERIES, 0) for day in question_days}
+    for day, outcome in ledger.traces:
+        series = SERIES_OF.get(outcome, outcome)
+        if day in counts and series in counts[day]:
+            counts[day][series] += 1
+    spend_days = [today - timedelta(days=back) for back in range(SPEND_DAYS - 1, -1, -1)]
+    return {
+        "today": today.isoformat(),
+        "steps": steps,
+        "step_ms": {
+            day.isoformat(): {step: mean(latencies.get((day, step), [])) for step in steps}
+            for day in step_days
+        },
+        "series": list(SERIES),
+        "questions": {
+            day.isoformat(): {**by_series, "total": sum(by_series.values())}
+            for day, by_series in counts.items()
+        },
+        "spend": {
+            day.isoformat(): str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP)) for day in spend_days
+        },
+    }
+
+
+def seed_days(
+    conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime, ledger: Ledger
+) -> None:
     """Traces on each of the last 30 days, with spans of every step on those of the last 14."""
     for back in range(DAYS_OF_TRACES):
         day = today - timedelta(days=back)
@@ -164,6 +236,7 @@ def seed_days(conn: psycopg.Connection, rng: random.Random, now: datetime, today
                     Jsonb({"question": "Which AWS services has he used?", "events": [], "cut": []}),
                 ),
             ).fetchone()[0]
+            ledger.traces.append((created.date(), outcome))
             if back >= DAYS_OF_SPANS:
                 continue
             started = created
@@ -175,14 +248,16 @@ def seed_days(conn: psycopg.Connection, rng: random.Random, now: datetime, today
                     " VALUES (%s, %s, %s, %s)",
                     (trace_id, step, started, latency),
                 )
+                ledger.spans.append((created.date(), step, latency))
                 started += timedelta(milliseconds=latency)
 
 
 def seed_budget_and_gateway(
-    conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime, models: Path
+    conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime, models: Path, ledger: Ledger
 ) -> None:
     for back in range(DAYS_OF_SPANS):
-        cost = round(BUDGET_COST[0] + rng.random() * BUDGET_COST[1], BUDGET_DIGITS)
+        cost = Decimal(str(round(BUDGET_COST[0] + rng.random() * BUDGET_COST[1], BUDGET_DIGITS)))
+        ledger.budget[(today - timedelta(days=back)).date()] = cost
         conn.execute(
             "INSERT INTO budget_daily (day, cost_usd, requests) VALUES (%s, %s, %s)",
             ((today - timedelta(days=back)).date(), cost, BUDGET_REQUESTS),
@@ -194,7 +269,7 @@ def seed_budget_and_gateway(
     )
 
 
-def seed_trace(conn: psycopg.Connection, now: datetime) -> str:
+def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
     """The trace with claims and sources; returns its id."""
     created = now - TRACE_AGE
     trace_id = conn.execute(
@@ -217,7 +292,9 @@ def seed_trace(conn: psycopg.Connection, now: datetime) -> str:
             ),
         ),
     ).fetchone()[0]
+    ledger.traces.append((created.date(), "answered"))
     for step, start, latency, model in SPANS:
+        ledger.spans.append((created.date(), step, latency))
         conn.execute(
             "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider,"
             " fallback_reason, tokens_in, tokens_out, cost_usd)"
@@ -247,6 +324,11 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help=f'seed a database whose name lacks "{THROWAWAY_MARK}"',
     )
+    parser.add_argument(
+        "--expected-out",
+        type=Path,
+        help="where to write the expected values (default: a new file in the OS temp dir)",
+    )
     args = parser.parse_args(argv)
     if not args.models_file.is_file():
         print(f"models file not found: {args.models_file}", file=sys.stderr)
@@ -267,9 +349,20 @@ def main(argv: list[str]) -> int:
             if conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]:
                 print(f"refusing: {table} already has rows; seed a fresh, migrated database", file=sys.stderr)
                 return 1
-        seed_days(conn, rng, now, today)
-        seed_budget_and_gateway(conn, rng, now, today, args.models_file)
-        print(seed_trace(conn, now))
+        ledger = Ledger()
+        seed_days(conn, rng, now, today, ledger)
+        seed_budget_and_gateway(conn, rng, now, today, args.models_file, ledger)
+        trace_id = seed_trace(conn, now, ledger)
+    out = args.expected_out
+    if out is None:
+        handle, name = tempfile.mkstemp(prefix="browser-check-expected-", suffix=".json")
+        out = Path(name)
+        with open(handle, "w", encoding="utf-8") as file:
+            json.dump(expected(ledger, today.date()), file, indent=1)
+    else:
+        out.write_text(json.dumps(expected(ledger, today.date()), indent=1), encoding="utf-8")
+    print(trace_id)
+    print(f"expected values: {out}")
     return 0
 
 

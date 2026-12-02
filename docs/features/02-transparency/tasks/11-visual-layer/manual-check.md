@@ -11,7 +11,8 @@ real browser, with a mouse and with touch, and compares both pages with the prot
    `budget_daily` rows, a fresh `gateway_states` row whose `models_sha256` is that of
    `config/models.local.yaml`, and one trace with a retrieval of four hits, claims citing two sources, one
    source, a source not among the hits (`#99`) and none, and an `answer` span with a `fallback_reason`); the
-   seed prints that trace's id, and refuses a database whose name lacks "check" or that already holds
+   seed prints that trace's id and the path of a JSON file of the values the pages should plot (computed from
+   the rows it wrote, by the rules of `docs/lld.md` "Dashboard pages"), and refuses a database whose name lacks "check" or that already holds
    traces, budget rows or a gateway state:
 
    ```
@@ -24,7 +25,8 @@ real browser, with a mouse and with touch, and compares both pages with the prot
    127.0.0.1:8001 rag_dashboard.wsgi:application`, and open http://127.0.0.1:8001/dash/?lang=pt and the
    trace's `/dash/t/<id>?lang=pt`. Repeat what follows in English (`?lang=en`) where it says so. The
    automated part of this script runs with `cd tools/browser-check && node check.mjs http://127.0.0.1:8001
-   <id>` (setup in `apps/dashboard/AGENTS.md`, its commands table).
+   <id> --expected <file>` (setup in `apps/dashboard/AGENTS.md`, its commands table); with `--expected` it also
+   checks every plotted value against that file.
 3. For touch: the devtools' device toolbar (a touch device at 390 px) and a real phone on the same network
    (bind to the laptop's address instead of 127.0.0.1).
 
