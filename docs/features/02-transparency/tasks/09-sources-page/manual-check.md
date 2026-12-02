@@ -31,4 +31,4 @@ first paint.
 | 390 | pt | [sources-pt-phone.png](sources-pt-phone.png) | Portuguese interface, titles and kinds as stored |
 | 360 | en | [sources-en-360.png](sources-en-360.png) | one card per row, no sideways scroll |
 
-Awaiting the owner's review.
+Reviewed by André on 2026-12-02: approved at every width (the prototype has no sources page).

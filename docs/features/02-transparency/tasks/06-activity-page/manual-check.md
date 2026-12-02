@@ -38,4 +38,4 @@ gunicorn with `APP_ENV=local`; screenshots by headless Chrome at each width, in 
   (`career_fact`, `faq`, plan decision); "reused answer" ("resposta reaproveitada") is cut by the outcome
   column on the desktop table, as the prototype cuts "não está nas fontes".
 
-Pending: the owner's review of these screenshots against the prototype.
+Reviewed by André on 2026-12-02: approved against the prototype at every width.

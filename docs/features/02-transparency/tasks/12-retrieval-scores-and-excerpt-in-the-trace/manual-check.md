@@ -21,4 +21,4 @@ model provider. Screenshots in `screens/`: `trace-sources-1536.png`, `trace-sour
 `trace-sources-390.png` and `trace-sources-390-pt.png`. A Playwright check found nothing wider than the
 viewport at 360, 390, 820 and 1536 px in both languages; 360 px was measured, not screenshotted.
 
-Awaiting the owner's review.
+Reviewed by André on 2026-12-02: approved against the prototype at every width.
