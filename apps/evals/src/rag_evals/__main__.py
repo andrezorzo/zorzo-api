@@ -1,6 +1,6 @@
 """The eval command (LLD "6.12 Eval run").
 
-    python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE]
+    python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE] [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
 stores a full run and links it to its candidate when it passes. Exits 0 on a passing run (or a partial run
@@ -10,6 +10,7 @@ that finished) and 1 on a failing run or any failure. The contract is in apps/ev
 import argparse
 import asyncio
 import json
+import math
 import sys
 import time
 from collections.abc import Collection, Sequence
@@ -145,7 +146,9 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         wiring = await _wiring(
             settings, config, db, args.version, embedder, (gateway, judge_gateway), budget, layers
         )
-        report = await run_eval(config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers)
+        report = await run_eval(
+            config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers, pause_s=args.pause
+        )
         store = PgEvalStore(db)
         run_id, linked = await save(
             report,
@@ -277,6 +280,17 @@ async def _warm_reranker(level: Reranker) -> None:
         log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
 
 
+def _seconds(text: str) -> float:
+    """A pause in seconds: a number, at least 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"a pause is at least 0 seconds: {text!r}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -287,6 +301,13 @@ def main() -> None:
     )
     parser.add_argument("--layer", choices=LAYERS, help="only this layer; not stored")
     parser.add_argument("--models", type=Path, help="models config (default: the API's)")
+    parser.add_argument(
+        "--pause",
+        type=_seconds,
+        default=0.0,
+        metavar="SECONDS",
+        help="sleep between cases, never after the last (default: 0)",
+    )
     args = parser.parse_args()
     try:
         settings = EvalSettings()  # type: ignore[call-arg]

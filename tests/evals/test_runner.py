@@ -1,5 +1,6 @@
 """F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface."""
 
+import asyncio
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
+PAUSE_S = 2.5  # any pause: the sleep is patched
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
@@ -186,3 +188,33 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     assert vectors.langs == ["pt"]
     [score] = report.scores
     assert score.recall == 1.0
+
+
+async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F02-T13 AC1: `--pause` sleeps between cases, never before the first or after the last."""
+    expect = Expect(outcomes=("answered",), sources=("faq-pt",))
+    ids = ("pt-aws", "pt-azure", "pt-gcp")
+    selected = tuple(Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ids)
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompt=""
+    )
+    timeline: list[object] = []
+
+    class TimedVectors(MirroredVectors):
+        async def search(self, *args: Any, **kwargs: Any) -> list[SearchHit]:
+            timeline.append("case")
+            return await super().search(*args, **kwargs)
+
+    async def sleep(seconds: float) -> None:
+        timeline.append(("sleep", seconds))
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)  # the runner calls `asyncio.sleep`
+    unused: Any = None  # the retrieval layer runs no model
+    wiring = EvalWiring(
+        agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
+        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
+        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+    )  # fmt: skip
+    report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
+    assert len(report.scores) == len(ids)
+    assert timeline == ["case", ("sleep", PAUSE_S), "case", ("sleep", PAUSE_S), "case"]

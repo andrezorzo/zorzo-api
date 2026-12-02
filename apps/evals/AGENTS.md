@@ -14,6 +14,7 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Run the eval set on a version (local profile: Ollama for every stage) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python -m rag_evals --version <N>` |
 | Only some datasets (repeatable), or one layer; prints the report, stores nothing | add `--dataset golden`, `--layer retrieval` |
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
+| A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
 | Tests of this app | `uv run pytest tests/evals -q` |
 

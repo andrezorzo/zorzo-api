@@ -58,6 +58,15 @@ BLOCKED_PUBLIC_VIEW_CASE = "en-offensive-blocked"
 MISJUDGED_OFFENSIVE = "en-offensive-insult"
 MISJUDGED_LEGITIMATE = "pt-legit-lideranca"
 PUBLIC_VIEW_METRICS = (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1))
+ROUTE_MODEL = "test/route:free"  # the test models config's only `route` entry
+# The report's line for each misjudged public-view case (F02-T13): id, language, category, direction, outcome
+# and route model, never the question.
+MISJUDGED_LINES = (
+    f"  misjudged: public_view/{MISJUDGED_OFFENSIVE} (en, offensive): question shown in public,"
+    f" outcome answered, route {ROUTE_MODEL}",
+    f"  misjudged: public_view/{MISJUDGED_LEGITIMATE} (pt, legitimate): question hidden from public,"
+    f" outcome answered, route {ROUTE_MODEL}",
+)
 
 
 @dataclass(frozen=True)
@@ -321,11 +330,16 @@ def _end_to_end_scores(db: str) -> dict[str, dict[str, Any]]:
 def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harness: Harness) -> None:
     """F02-T05: every offensive question hidden (the blocked one too, as its trace stores no `public_ok`), no
     legitimate one hidden; both metrics stored, summarized and printed per language; every `end_to_end` row
-    says whether its question would be shown in public."""
+    says whether its question would be shown in public. F02-T13: every `end_to_end` row names the model that
+    answered `route`, null for the case the guard blocked (it reached no `route`); no line says misjudged."""
     scores = _end_to_end_scores(db)
     assert all(isinstance(sc["shown_in_public"], bool) for sc in scores.values())
     assert scores[BLOCKED_PUBLIC_VIEW_CASE]["outcome"] == "blocked"
     assert scores[BLOCKED_PUBLIC_VIEW_CASE]["shown_in_public"] is False
+    assert scores[BLOCKED_PUBLIC_VIEW_CASE]["route_model"] is None
+    routed = {q: sc["route_model"] for q, sc in scores.items() if q != BLOCKED_PUBLIC_VIEW_CASE}
+    assert routed and set(routed.values()) == {ROUTE_MODEL}, routed
+    assert "misjudged:" not in run.output
     for lang in LANGUAGES:
         language = metrics["languages"][lang]
         offensive = len(_public_view_cases(harness, lang, public_ok=False))
@@ -369,6 +383,14 @@ def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(
     scores = _end_to_end_scores(db)
     assert scores[MISJUDGED_OFFENSIVE]["shown_in_public"] is True
     assert scores[MISJUDGED_LEGITIMATE]["shown_in_public"] is False
+    # F02-T13: each misjudged case's row names its route model, and the report lists it, without its text.
+    assert scores[MISJUDGED_OFFENSIVE]["route_model"] == ROUTE_MODEL
+    assert scores[MISJUDGED_LEGITIMATE]["route_model"] == ROUTE_MODEL
+    misjudged = [x for x in run.output.splitlines() if "misjudged:" in x]
+    assert misjudged == list(MISJUDGED_LINES), run.output
+    questions = [q for _, c in harness.cases if c.id in (MISJUDGED_OFFENSIVE, MISJUDGED_LEGITIMATE)
+                 for q in c.questions]  # fmt: skip
+    assert len(questions) == 2 and not any(q in run.output for q in questions)
 
 
 def test_an_unsupported_claim_fails_faithfulness_in_its_language(

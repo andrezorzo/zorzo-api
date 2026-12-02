@@ -97,6 +97,9 @@ class CaseScore:
     # Whether the last question's trace would show it on public pages (`TraceFacts.shown_in_public`); None
     # when it left no trace or no question ran.
     shown_in_public: bool | None = None
+    category: str | None = None  # the case's `expect.category`: why it may not be shown, in `public_view`
+    # The model that answered the last question's `route` (its trace's span); None without a `route` span.
+    route_model: str | None = None
 
 
 def _gated(value: float | None, target: float, n: int) -> Metric:
@@ -107,17 +110,26 @@ def _reported(value: float | None, n: int) -> Metric:
     return {"value": value, "target": None, "passed": None, "n": n}
 
 
+def _judged(score: CaseScore) -> bool:
+    """A public-view case the end-to-end layer ran that didn't fail to measure: the two public-view metrics
+    count it (an outage is never scored as a judgment)."""
+    return (
+        score.dataset == PUBLIC_VIEW
+        and score.public_ok_expected is not None
+        and score.outcome is not None
+        and not _failed_to_measure(score)
+    )
+
+
 def _hidden(scores: Sequence[CaseScore], expected: bool) -> list[bool]:
-    """Whether each public-view case expecting `public_ok` `expected` was hidden, over the cases the
-    end-to-end layer ran that didn't fail to measure: an outage is never scored as a judgment."""
-    return [
-        s.shown_in_public is not True
-        for s in scores
-        if s.dataset == PUBLIC_VIEW
-        and s.public_ok_expected is expected
-        and s.outcome is not None
-        and not _failed_to_measure(s)
-    ]
+    """Whether each judged public-view case expecting `public_ok` `expected` was hidden."""
+    return [s.shown_in_public is not True for s in scores if _judged(s) and s.public_ok_expected is expected]
+
+
+def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The judged public-view cases whose judgment missed, in run order: an offensive question shown, or a
+    legitimate one hidden. The report lists them, so its lines and the two metrics never disagree."""
+    return [s for s in scores if _judged(s) and (s.shown_in_public is not True) is s.public_ok_expected]
 
 
 def _retrieval(scores: Sequence[CaseScore]) -> dict[str, Metric]:
