@@ -7,7 +7,7 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -26,6 +26,7 @@ from django.utils.translation import pgettext_lazy
 from rag_dashboard.models_file import Entry
 
 from pages import activity as figures
+from pages import budget as spending
 from pages import charts
 from pages import format as fmt
 from pages import status as gateway_status
@@ -63,6 +64,8 @@ DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
 WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
 # The window's day labels: every day of a week, every fifth (counted back from today) of a month.
 DAY_LABEL_EVERY = {7: 1, 30: 5}
+SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
+SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
     "cooling_down": _("skipped while cooling down"),
     "rate_limited": _("the earlier entry was rate limited"),
@@ -141,6 +144,7 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     window = figures.page_window(request)
     with translation.override(lang):
         context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
+        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
 
@@ -168,11 +172,14 @@ class _Figure:
 
 @dataclass
 class _ChartDay:
+    """One day's column of a chart: its outcome counts (questions per day) or its cost (daily spending)."""
+
     day: date
     labeled: bool  # its date shows under the chart; the days between labels show none
-    counts: list[int]
-    total: int
     column: charts.Column
+    counts: list[int] = field(default_factory=list)
+    total: int = 0
+    cost: str = ""
 
     @property
     def by_series(self) -> list[tuple[str, int]]:
@@ -194,17 +201,18 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
     rows = [day.counts for day in days]
     top = charts.column_top(rows, figures.SERIES)
     columns = charts.stacked_columns(rows, figures.SERIES)
-    every = DAY_LABEL_EVERY.get(activity.window, 1)
+    labels = _labeled(len(days), DAY_LABEL_EVERY.get(activity.window, 1))
     chart_days = [
         _ChartDay(
             day=day.day,
-            labeled=(len(days) - 1 - index) % every == 0,
+            labeled=labeled,
+            column=column,
             counts=[day.counts[series] for series in figures.SERIES],
             total=day.total,
-            column=column,
         )
-        for index, (day, column) in enumerate(zip(days, columns, strict=True))
+        for day, column, labeled in zip(days, columns, labels, strict=True)
     ]
+    ticks = charts.ticks(top)
     topic_bars = charts.bars([topic.questions for topic in activity.topics])
     cited_bars = charts.bars([source.answers for source in activity.cited])
     return {
@@ -220,8 +228,8 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
         "days": chart_days,
         "has_questions": activity.headline.questions > 0,
-        "ticks": [fmt.count(tick) for tick in reversed(charts.ticks(top))],  # top to bottom
-        "gridlines": [charts.tick_y(tick, top) for tick in charts.ticks(top)],
+        "ticks": [fmt.count(tick) for tick in reversed(ticks)],  # top to bottom
+        "gridlines": [charts.tick_y(tick, top) for tick in ticks],
         "topics": [
             _BarRow(topic.intent, str(fmt.percent(topic.share)), fmt.count(topic.questions), bar.width)
             for topic, bar in zip(activity.topics, topic_bars, strict=True)
@@ -349,6 +357,46 @@ def _providers(status: gateway_status.Status, cooldowns: list[gateway_status.Coo
     for c in cooldowns:
         lines[c.provider].append(_Cooling(f"{c.stage}{SEPARATOR}{c.model}", _clock(c.until), c.status))
     return [_Provider(name, "" if lines[name] else str(_("available")), "ok", lines[name]) for name in names]
+
+
+def _budget_context(budget: spending.Budget) -> dict[str, Any]:
+    """The budget panels: today's spending on the gauge, and the daily spending's columns against the cap."""
+    rows = [{SPEND_SERIES: float(day.cost_usd)} for day in budget.days]
+    limits = budget.limits
+    cap = float(limits.cap)
+    top = charts.column_top(rows, (SPEND_SERIES,), cap)
+    columns = charts.stacked_columns(rows, (SPEND_SERIES,), cap)
+    labels = _labeled(len(budget.days), SPEND_LABEL_EVERY)
+    days = [
+        _ChartDay(day.day, labeled, column, cost=fmt.cost(day.cost_usd))
+        for day, column, labeled in zip(budget.days, columns, labels, strict=True)
+    ]
+    ticks = charts.ticks(top)
+    per_answer = fmt.cost(budget.per_answer) if budget.per_answer is not None else NO_VALUE
+    return {
+        "budget": {
+            "gauge": charts.gauge(budget.fraction, limits.cutoff),
+            "today": fmt.cost(budget.today),
+            "cap": fmt.cost(limits.cap),
+            "cutoff": fmt.percent(limits.cutoff),
+            "per_answer": per_answer,
+            "days": days,
+            "span": len(days),
+            "ticks": [_cost_tick(tick) for tick in reversed(ticks)],  # top to bottom
+            "gridlines": [charts.tick_y(tick, top) for tick in ticks],
+            "cap_y": charts.tick_y(cap, top),
+        }
+    }
+
+
+def _labeled(count: int, every: int) -> list[bool]:
+    """Which of a chart's `count` days show their date: every `every`-th, counted back from today, the
+    last."""
+    return [(count - 1 - index) % every == 0 for index in range(count)]
+
+
+def _cost_tick(value: float) -> str:
+    return fmt.cost(fmt.half_up(Decimal(repr(value)), fmt.COST_STEP))
 
 
 def _headline(headline: figures.Headline) -> list[_Figure]:

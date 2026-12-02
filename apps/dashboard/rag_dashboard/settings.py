@@ -20,8 +20,10 @@ if not _database_url:
     raise RuntimeError("DATABASE_URL is required")
 
 DATABASES = {"default": dj_database_url.parse(_database_url)}
-# Read only by the retention command (LLD "6.11 Retention"), so the pages never depend on the file.
-LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
+# Read by the retention command (LLD "6.11 Retention") and, for the budget's cap and cutoff, by the served
+# pages once at start (`wsgi.py`). The default is the repository's file, wherever the process runs from
+# (gunicorn serves with `--chdir apps/dashboard`).
+LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", BASE_DIR.parent.parent / "config" / "limits.yaml"))
 # Read by `/dash/` for the active chain (F02-T07), by the API's rule (LLD "Configuration"): the variable, else
 # config/models.local.yaml with APP_ENV=local, else config/models.yaml (blank counts as unset: the API can't
 # start on one). A relative path is read from the repository root, where the API runs (`/app` in the image),

@@ -18,6 +18,11 @@ BAR_WIDTH = 100  # a horizontal bar's viewBox width: its length is a percentage 
 NICE_STEPS = (1, 2, 5, 10)  # the axis tops out at 1, 2 or 5 x 10^n (10 is the next power's 1)
 TICK_PARTS = 4  # ticks at each quarter of the axis
 DECIMALS = 2  # places kept in viewBox numbers
+# The budget gauge (prototype `drawGauge`): a half circle in a 220 x 130 viewBox that keeps its aspect ratio,
+# so its cutoff label can be SVG text. The tick crosses the track from inside to outside it; the label sits
+# past the tick's outer end.
+GAUGE_CX, GAUGE_CY, GAUGE_R = 110, 112, 92
+GAUGE_TICK_IN, GAUGE_TICK_OUT, GAUGE_LABEL_OUT = 13, 9, 22
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,26 @@ class Column:
 class Bar:
     value: float
     width: float
+
+
+@dataclass(frozen=True)
+class Tick:
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+
+
+@dataclass(frozen=True)
+class Gauge:
+    """The gauge's paths and the cutoff mark's points; `fill` is None when nothing was spent."""
+
+    track: str
+    tint: str  # the track from the cutoff to the cap
+    fill: str | None
+    tick: Tick
+    label_x: float
+    label_y: float
 
 
 def nice_max(value: float) -> float:
@@ -96,3 +121,34 @@ def bars(values: Sequence[float]) -> list[Bar]:
     """One horizontal bar per value, scaled to the largest."""
     largest = max(values, default=0)
     return [Bar(value, round(value / largest * BAR_WIDTH, DECIMALS) if largest else 0) for value in values]
+
+
+def gauge(fraction: float, cutoff: float) -> Gauge:
+    """The half-circle gauge filled to `fraction` of the cap (stopping at the cap) with its cutoff marked at
+    `cutoff`, both shares of the cap."""
+    filled = min(1.0, max(0.0, fraction))
+    tick_in = _gauge_point(cutoff, GAUGE_R - GAUGE_TICK_IN)
+    tick_out = _gauge_point(cutoff, GAUGE_R + GAUGE_TICK_OUT)
+    label = _gauge_point(cutoff, GAUGE_R + GAUGE_LABEL_OUT)
+    return Gauge(
+        track=_gauge_arc(0, 1),
+        tint=_gauge_arc(cutoff, 1),
+        fill=_gauge_arc(0, filled) if filled > 0 else None,
+        tick=Tick(*tick_in, *tick_out),
+        label_x=label[0],
+        label_y=label[1],
+    )
+
+
+def _gauge_point(share: float, radius: float = GAUGE_R) -> tuple[float, float]:
+    """The point at `share` of the half circle, from its left end over the top to its right end."""
+    angle = math.pi * (1 - share)
+    x = GAUGE_CX + radius * math.cos(angle)
+    y = GAUGE_CY - radius * math.sin(angle)
+    return round(x, DECIMALS) + 0.0, round(y, DECIMALS) + 0.0  # + 0.0 turns -0.0 into 0.0
+
+
+def _gauge_arc(start: float, end: float) -> str:
+    """The arc between two shares; never more than half a circle, so its large-arc flag is always 0."""
+    (x0, y0), (x1, y1) = _gauge_point(start), _gauge_point(end)
+    return f"M {x0:g} {y0:g} A {GAUGE_R} {GAUGE_R} 0 0 1 {x1:g} {y1:g}"
