@@ -1,4 +1,5 @@
-"""The trace page, `/dash/t/<id>` (LLD "Dashboard pages"): one stored trace, read from the database only.
+"""The public pages (LLD "Dashboard pages"): the activity page, `/dash/`, and the trace page, `/dash/t/<id>`,
+read from the database only.
 
 Every response, the expired and removed pages included, carries the language it was rendered in and the
 edge cache's `max-age` (`DASH_CACHE_TTL`).
@@ -7,18 +8,23 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 from data.models import PublicTrace, TraceSpan
+from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
+from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
 
+from pages import activity as figures
+from pages import charts
 from pages import format as fmt
 from pages.http import public_page
 from pages.language import page_language
@@ -48,6 +54,12 @@ VERDICTS = {
     "unsupported": pgettext_lazy("verdict", "removed: not supported by the sources"),
     "gap": pgettext_lazy("verdict", "not covered by the sources"),
 }
+SERIES_LABELS = {series: OUTCOMES[series] for series in figures.SERIES}
+# Date formats (Django's `date` filter) in the page language: a chart's day, a recent question's moment.
+DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
+WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
+# The window's day labels: every day of a week, every fifth (counted back from today) of a month.
+DAY_LABEL_EVERY = {7: 1, 30: 5}
 FALLBACK_REASONS = {
     "cooling_down": _("skipped while cooling down"),
     "rate_limited": _("the earlier entry was rate limited"),
@@ -112,6 +124,15 @@ class _Claim:
     refs: list[str]
 
 
+def activity_page(request: HttpRequest) -> HttpResponse:
+    lang = page_language(request)
+    window = figures.page_window(request)
+    with translation.override(lang):
+        context = _activity_context(figures.activity(window), lang)
+        response = render(request, "pages/activity.html", context)
+    return public_page(response, lang)
+
+
 def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
     lang = page_language(request)
     with translation.override(lang):
@@ -124,6 +145,109 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
         else:
             response = render(request, "pages/trace.html", _trace_context(trace))
     return public_page(response, lang)
+
+
+@dataclass
+class _Figure:
+    label: str
+    value: fmt.Measure
+    tone: str = ""
+
+
+@dataclass
+class _ChartDay:
+    day: date
+    labeled: bool  # its date shows under the chart; the days between labels show none
+    counts: list[int]
+    total: int
+    column: charts.Column
+
+    @property
+    def by_series(self) -> list[tuple[str, int]]:
+        """Each series' label and count, as the column's hover title shows them."""
+        return [(str(SERIES_LABELS[s]), n) for s, n in zip(figures.SERIES, self.counts, strict=True)]
+
+
+@dataclass
+class _BarRow:
+    label: str
+    share: str
+    count: str
+    width: float
+    kind: str = ""
+
+
+def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
+    days = activity.days
+    rows = [day.counts for day in days]
+    top = charts.column_top(rows, figures.SERIES)
+    columns = charts.stacked_columns(rows, figures.SERIES)
+    every = DAY_LABEL_EVERY.get(activity.window, 1)
+    chart_days = [
+        _ChartDay(
+            day=day.day,
+            labeled=(len(days) - 1 - index) % every == 0,
+            counts=[day.counts[series] for series in figures.SERIES],
+            total=day.total,
+            column=column,
+        )
+        for index, (day, column) in enumerate(zip(days, columns, strict=True))
+    ]
+    topic_bars = charts.bars([topic.questions for topic in activity.topics])
+    cited_bars = charts.bars([source.answers for source in activity.cited])
+    return {
+        "active_tab": "overview",
+        "day_format": str(DAY_FORMAT),
+        "when_format": str(WHEN_FORMAT),
+        "page_query": urlencode({"window": activity.window}),
+        "window": activity.window,
+        "windows": figures.WINDOWS,
+        "rendered_at": datetime.now(UTC),
+        "cache_ttl": settings.DASH_CACHE_TTL,
+        "headline": _headline(activity.headline),
+        "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
+        "days": chart_days,
+        "has_questions": activity.headline.questions > 0,
+        "ticks": [fmt.count(tick) for tick in reversed(charts.ticks(top))],  # top to bottom
+        "gridlines": [charts.tick_y(tick, top) for tick in charts.ticks(top)],
+        "topics": [
+            _BarRow(topic.intent, str(fmt.percent(topic.share)), fmt.count(topic.questions), bar.width)
+            for topic, bar in zip(activity.topics, topic_bars, strict=True)
+        ],
+        "cited": [
+            _BarRow(source.title, "", fmt.count(source.answers), bar.width, source.kind)
+            for source, bar in zip(activity.cited, cited_bars, strict=True)
+        ],
+        "source_count": activity.source_count,
+        "recent": [
+            {
+                "id": row.id,
+                "created_at": row.created_at,
+                "question": row.question,
+                "outcome": row.outcome,
+                "outcome_label": _label(OUTCOMES, row.outcome),
+                "time": fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
+            }
+            for row in activity.recent
+        ],
+        "lang": lang,
+    }
+
+
+def _headline(headline: figures.Headline) -> list[_Figure]:
+    def measure(value: Any, show: Any) -> fmt.Measure:
+        return fmt.Measure(NO_VALUE) if value is None else show(value)
+
+    return [
+        _Figure(str(_("Conversations")), fmt.Measure(fmt.count(headline.conversations))),
+        _Figure(str(_("Questions")), fmt.Measure(fmt.count(headline.questions))),
+        _Figure(str(_("Median time")), measure(headline.median_ms, fmt.seconds)),
+        _Figure(str(_("p95 time")), measure(headline.p95_ms, fmt.seconds)),
+        _Figure(str(_("Success")), measure(headline.success, fmt.percent)),
+        _Figure(str(_("Fallback")), measure(headline.fallback, fmt.percent), "lilac"),
+        _Figure(str(_("Input tokens")), measure(headline.tokens_in, fmt.tokens), "lilac"),
+        _Figure(str(_("Output tokens")), measure(headline.tokens_out, fmt.tokens), "lilac"),
+    ]
 
 
 def _find(trace_id: str) -> PublicTrace | None:

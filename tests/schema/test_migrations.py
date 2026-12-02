@@ -57,6 +57,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "public_ok",
         "removed_at",
         "payload",
+        "session_hash",  # F02-T06
     },
     "trace_spans": {
         "id",
@@ -200,6 +201,23 @@ def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
             " judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@a', '{}', true, 'p/m', 'staging')"
         )
+
+
+# The trace insert of the API image before F02-T06 (`rag_core.adapters.trace_store`), as it was.
+PREVIOUS_TRACE_INSERT = """
+INSERT INTO public_traces (id, expires_at, outcome, intent, lang, corpus_version, model_config_version,
+                           latency_ms, cost_usd, public_ok, payload)
+VALUES (gen_random_uuid(), now() + interval '1 day', 'answered', 'about_andre', 'en', NULL, 'v1',
+        1200, 0, true, '{}'::jsonb)
+RETURNING session_hash
+"""
+
+
+def test_the_previous_apis_trace_insert_still_works(database_url: str) -> None:
+    """F02-T06 AC4: the migration is additive, so the image before it keeps writing traces."""
+    with psycopg.connect(database_url) as conn:
+        assert _one(conn.execute(PREVIOUS_TRACE_INSERT)) is None
+        conn.rollback()
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

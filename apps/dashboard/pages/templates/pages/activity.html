@@ -1,0 +1,97 @@
+{% extends "pages/base.html" %}{% load i18n l10n %}
+{% block title %}{% translate "Overview" %}{% endblock %}
+{% block stage_class %}stage--activity{% endblock %}
+{% block meta %}<span class="mono">{% blocktranslate with time=rendered_at|date:"H:i:s" ttl=cache_ttl %}updated {{ time }} UTC · cached up to {{ ttl }} s{% endblocktranslate %}</span>{% endblock %}
+{% block content %}
+<svg class="defs" aria-hidden="true" focusable="false"><defs><linearGradient id="bar-fill" x1="0" y1="0" x2="1" y2="0"><stop class="bar-from" offset="0"/><stop class="bar-to" offset="1"/></linearGradient></defs></svg>
+<div class="col col-a">
+  <section class="panel p-kpis" aria-labelledby="h-kpis">
+    <div class="panel-head">
+      <h1 id="h-kpis">{% translate "Headline figures" %}</h1>
+      <nav class="seg" aria-label="{% translate 'Window' %}">{% for days in windows %}<a href="?window={{ days }}&amp;lang={{ lang }}"{% if days == window %} class="is-active" aria-current="true"{% endif %}>{% blocktranslate count days=days %}{{ days }} day{% plural %}{{ days }} days{% endblocktranslate %}</a>{% endfor %}</nav>
+    </div>
+    <dl class="kpis">
+      {% for figure in headline %}<div><dt>{{ figure.label }}</dt><dd{% if figure.tone %} class="{{ figure.tone }}"{% endif %}>{{ figure.value.number }}{% if figure.value.unit %}<small>{{ figure.value.unit }}</small>{% endif %}</dd></div>
+      {% endfor %}
+    </dl>
+  </section>
+
+  <section class="panel p-topics" aria-labelledby="h-topics">
+    <div class="panel-head"><h2 id="h-topics">{% translate "Topics" %}</h2><span class="hint">{% blocktranslate count days=window %}intent of each question that has one, {{ days }} day{% plural %}intent of each question that has one, {{ days }} days{% endblocktranslate %}</span></div>
+    {% if topics %}
+    <ul class="hbars">
+      {% for topic in topics %}<li><span class="topic mono">{{ topic.label }}</span><svg class="track" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="track-bg" width="100" height="8"/><rect class="fill" width="{{ topic.width|unlocalize }}" height="8"/></svg><span class="pct">{{ topic.share }}</span><span class="n">{{ topic.count }}</span></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">{% translate "No topics in this window yet." %}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel p-cited" aria-labelledby="h-cited">
+    <div class="panel-head"><h2 id="h-cited">{% translate "Most cited sources" %}</h2><a class="more" href="/dash/sources?lang={{ lang }}">{% blocktranslate count total=source_count %}see the {{ total }} source{% plural %}see the {{ total }} sources{% endblocktranslate %}</a></div>
+    {% if cited %}
+    <ol class="cited">
+      {% for source in cited %}<li><span class="rank">{{ forloop.counter|stringformat:"02d" }}</span><span class="title">{{ source.label }} <span class="kind mono">{{ source.kind }}</span></span><span class="count"><svg class="bar" viewBox="0 0 100 4" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="{{ source.width|unlocalize }}" height="4"/></svg>{{ source.count }}</span></li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">{% translate "No cited sources in this window yet." %}</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="col col-b">
+  <section class="panel p-daily" aria-labelledby="h-daily">
+    <div class="panel-head">
+      <h2 id="h-daily">{% translate "Questions per day × outcome" %}</h2>
+      <ul class="legend">{% for key, label in series %}<li><i class="swatch series-{{ key }}" aria-hidden="true"></i>{{ label }}</li>{% endfor %}</ul>
+    </div>
+    {% if has_questions %}
+    <div class="columns">
+      <div class="y-axis mono" aria-hidden="true">{% for tick in ticks %}<span>{{ tick }}</span>{% endfor %}</div>
+      <svg class="plot" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <g class="grid">{% for y in gridlines %}<line x1="0" x2="1000" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
+        {% for day in days %}<g class="col-day"><title>{{ day.day|date:day_format }}{% for label, count in day.by_series %} · {{ label }} {{ count }}{% endfor %}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% endfor %}
+      </svg>
+      <div class="x-axis mono days--{{ window }}" aria-hidden="true">{% for day in days %}<span>{% if day.labeled %}{{ day.day|date:day_format }}{% endif %}</span>{% endfor %}</div>
+    </div>
+    <table class="sr">
+      <caption>{% translate "Questions per day × outcome" %}</caption>
+      <thead><tr><th scope="col">{% translate "day" %}</th>{% for key, label in series %}<th scope="col">{{ label }}</th>{% endfor %}<th scope="col">{% translate "total" %}</th></tr></thead>
+      <tbody>
+        {% for day in days %}<tr><th scope="row">{{ day.day|date:day_format }}</th>{% for count in day.counts %}<td>{{ count }}</td>{% endfor %}<td>{{ day.total }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">{% translate "No questions in this window yet." %}</p>
+    {% endif %}
+  </section>
+
+  <section class="panel p-recent" aria-labelledby="h-recent">
+    <div class="panel-head"><h2 id="h-recent">{% translate "Recent questions" %}</h2><span class="hint">{% translate "only the public ones answered or not in my sources" %}</span></div>
+    {% if recent %}
+    <table class="recent">
+      <thead><tr><th>{% translate "when" %}</th><th>{% translate "question" %}</th><th>{% translate "outcome" %}</th><th class="num">{% translate "time" %}</th><th><span class="sr">{% translate "trace" %}</span></th></tr></thead>
+      <tbody>
+        {% for row in recent %}
+        <tr>
+          <td class="when">{{ row.created_at|date:when_format }}</td>
+          <td class="q" title="{{ row.question }}">{{ row.question }}</td>
+          <td><span class="chip chip--{{ row.outcome }}">{{ row.outcome_label }}</span></td>
+          <td class="num">{{ row.time }}</td>
+          <td class="go-cell"><a class="go" href="/dash/t/{{ row.id }}?lang={{ lang }}" aria-label="{% blocktranslate with question=row.question %}Open the trace of: {{ question }}{% endblocktranslate %}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3h4v4M13 3 7.5 8.5M12 9.5V13H3V4h3.5"/></svg></a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">{% translate "No public questions yet." %}</p>
+    {% endif %}
+  </section>
+</div>
+
+<div class="col col-c"></div>
+{% endblock %}

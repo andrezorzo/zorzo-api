@@ -20,7 +20,7 @@
     <div class="meta">
       {% block meta %}{% endblock %}
       <nav class="lang" aria-label="{% translate 'Language' %}">
-        {% for code, name in languages %}{% if code == lang %}<span class="is-active" aria-current="true">{{ code|upper }}</span>{% else %}<a href="?lang={{ code }}" hreflang="{{ code }}" lang="{{ code }}" title="{{ name }}">{{ code|upper }}</a>{% endif %}{% endfor %}
+        {% for code, name in languages %}{% if code == lang %}<span class="is-active" aria-current="true">{{ code|upper }}</span>{% else %}<a href="?lang={{ code }}{% if page_query %}&amp;{{ page_query }}{% endif %}" hreflang="{{ code }}" lang="{{ code }}" title="{{ name }}">{{ code|upper }}</a>{% endif %}{% endfor %}
       </nav>
     </div>
   </header>

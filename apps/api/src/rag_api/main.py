@@ -222,12 +222,14 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.local_rerankers = build_rerankers(settings)
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
+    # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
+    app.state.session_key = settings.salt_seed.get_secret_value().encode()
     app.state.gate = Gate(
         TurnstileBotCheck(settings.turnstile_secret.get_secret_value(), limits.timeout_turnstile),
         PostgresRateLimiter(db),
         app.state.gateway.event_log,
         limits,
-        settings.salt_seed.get_secret_value().encode(),
+        app.state.session_key,
         settings.app_env,
         app.state.defenses,
     )

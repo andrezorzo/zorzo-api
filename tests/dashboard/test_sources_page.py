@@ -24,7 +24,7 @@ from tests.conftest import (
     ingest_fixture_corpus,
     run_ingest,
 )
-from tests.dashboard.test_trace_page import PLAIN_STATIC_STORAGE, visible_text
+from tests.dashboard.conftest import PLAIN_STATIC_STORAGE, visible_text
 
 FIXTURE_CORPUS = ROOT / "tests/fixtures/corpus"
 REMOVED_FILE, REMOVED_KEY = "site-en.md", "site-design"  # the fixture document the second ingest leaves out

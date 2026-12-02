@@ -304,3 +304,114 @@ msgstr ""
 "cosseno dos vetores); — quer dizer que só a busca por palavras o encontrou. "
 "<b>rerank:</b> o score do reranker, ou o score combinado da busca quando "
 "nenhum nível de rerank respondeu."
+
+# F02-T06: the activity page
+
+msgid "Conversations"
+msgstr "Conversas"
+
+msgid "Questions"
+msgstr "Perguntas"
+
+msgid "Median time"
+msgstr "Tempo mediano"
+
+msgid "p95 time"
+msgstr "Tempo p95"
+
+msgid "Success"
+msgstr "Sucesso"
+
+msgid "Fallback"
+msgstr "Fallback"
+
+msgid "Input tokens"
+msgstr "Tokens de entrada"
+
+msgid "Output tokens"
+msgstr "Tokens de saída"
+
+msgctxt "date format of a chart's day"
+msgid "m/d"
+msgstr "d/m"
+
+msgctxt "date format of a recent question"
+msgid "m/d H:i"
+msgstr "d/m H:i"
+
+#, python-format
+msgid "updated %(time)s UTC · cached up to %(ttl)s s"
+msgstr "atualizado %(time)s UTC · foto de até %(ttl)s s"
+
+msgid "Headline figures"
+msgstr "Números de destaque"
+
+msgid "Window"
+msgstr "Janela"
+
+#, python-format
+msgid "%(days)s day"
+msgid_plural "%(days)s days"
+msgstr[0] "%(days)s dia"
+msgstr[1] "%(days)s dias"
+
+msgid "Topics"
+msgstr "Assuntos"
+
+#, python-format
+msgid "intent of each question that has one, %(days)s day"
+msgid_plural "intent of each question that has one, %(days)s days"
+msgstr[0] "intent de cada pergunta que tem um, %(days)s dia"
+msgstr[1] "intent de cada pergunta que tem um, %(days)s dias"
+
+msgid "No topics in this window yet."
+msgstr "Nenhum assunto nesta janela ainda."
+
+msgid "Most cited sources"
+msgstr "Fontes mais citadas"
+
+#, python-format
+msgid "see the %(total)s source"
+msgid_plural "see the %(total)s sources"
+msgstr[0] "ver a %(total)s fonte"
+msgstr[1] "ver as %(total)s fontes"
+
+msgid "No cited sources in this window yet."
+msgstr "Nenhuma fonte citada nesta janela ainda."
+
+msgid "Questions per day × outcome"
+msgstr "Perguntas por dia × resultado"
+
+msgid "day"
+msgstr "dia"
+
+msgid "total"
+msgstr "total"
+
+msgid "No questions in this window yet."
+msgstr "Nenhuma pergunta nesta janela ainda."
+
+msgid "Recent questions"
+msgstr "Perguntas recentes"
+
+msgid "only the public ones answered or not in my sources"
+msgstr "só as públicas respondidas ou fora das fontes"
+
+msgid "when"
+msgstr "quando"
+
+msgid "question"
+msgstr "pergunta"
+
+msgid "outcome"
+msgstr "resultado"
+
+msgid "trace"
+msgstr "trace"
+
+#, python-format
+msgid "Open the trace of: %(question)s"
+msgstr "Abrir o trace de: %(question)s"
+
+msgid "No public questions yet."
+msgstr "Nenhuma pergunta pública ainda."

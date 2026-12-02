@@ -10,9 +10,9 @@ from rag_core.ports import StoredTrace
 
 INSERT_TRACE = text("""
 INSERT INTO public_traces (id, expires_at, outcome, intent, lang, corpus_version, model_config_version,
-                           latency_ms, cost_usd, public_ok, payload)
+                           latency_ms, cost_usd, public_ok, payload, session_hash)
 VALUES (:id, :expires_at, :outcome, :intent, :lang, :corpus_version, :model_config_version,
-        :latency_ms, :cost_usd, :public_ok, CAST(:payload AS jsonb))
+        :latency_ms, :cost_usd, :public_ok, CAST(:payload AS jsonb), :session_hash)
 """)
 INSERT_SPAN = text("""
 INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, fallback_reason,
@@ -50,6 +50,7 @@ class PostgresTraceStore:
                     "cost_usd": trace.cost_usd,
                     "public_ok": facts.shown_in_public,
                     "payload": json.dumps(trace.payload, ensure_ascii=False),
+                    "session_hash": facts.session_hash,
                 },
             )
             if trace.spans:

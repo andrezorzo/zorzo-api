@@ -1,0 +1,420 @@
+"""F02-T06: the activity page `/dash/` (spec, seam 1).
+
+The traces are seeded by SQL on known UTC days, as the API writes them, so each window's figures are known;
+the page is read over HTTP through the dashboard, in-process with Django's test client (DEBUG off), against
+the fixture corpus database.
+"""
+
+import html as html_lib
+import re
+import uuid
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from tests.conftest import reset_tables
+from tests.dashboard.conftest import visible_text
+
+MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+TEST_CACHE_TTL_S = 41  # not the default, so the header can only come from the setting
+EDGE = timedelta(minutes=1)  # how far past a window's edge a row is seeded
+RECENT_ROWS = 6  # RECENT_QUESTIONS_MAX (LLD "9. Values and configuration")
+SERIES = ("answered", "not in my sources", "declined", "search only", "blocked", "error")
+
+
+@dataclass
+class Span:
+    step: str = "route"
+    model: str | None = "test/route:free"
+    tokens_in: int | None = 100
+    tokens_out: int | None = 10
+    fallback_reason: str | None = None
+
+
+@dataclass
+class Row:
+    """One `public_traces` row with its spans, as the API writes it."""
+
+    created_at: datetime
+    outcome: str = "answered"
+    latency_ms: int | None = 1000
+    session: str | None = None
+    intent: str | None = "about_andre"
+    public_ok: bool = True
+    removed: bool = False
+    expired: bool = False
+    question: str = "Which AWS services has he used?"
+    claims: list[dict[str, Any]] = field(default_factory=list)
+    spans: list[Span] = field(default_factory=list)
+
+
+def today_start() -> datetime:
+    return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def window_start(days: int) -> datetime:
+    """00:00 UTC of the day `days` - 1 days before today (LLD "Activity figures")."""
+    return today_start() - timedelta(days=days - 1)
+
+
+def session_hash(name: str) -> str:
+    return name.encode().hex().ljust(64, "0")  # any 64-hex value: the page only counts distinct ones
+
+
+def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
+    ids = []
+    now = datetime.now(UTC)
+    with psycopg.connect(url) as conn:
+        for row in rows:
+            payload = {
+                "question": row.question,
+                "events": [{"kind": "claim", **claim} for claim in row.claims],
+                "cut": [],
+                "done": {"cached": row.outcome == "cached", "contact": []},
+            }
+            inserted = conn.execute(
+                "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok, "
+                "removed_at, session_hash, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (
+                    row.created_at,
+                    now - EDGE if row.expired else now + timedelta(days=31),
+                    row.outcome,
+                    row.intent,
+                    row.latency_ms,
+                    row.public_ok,
+                    now if row.removed else None,
+                    session_hash(row.session) if row.session else None,
+                    Jsonb(payload),
+                ),
+            ).fetchone()
+            assert inserted is not None
+            for span in row.spans:
+                conn.execute(
+                    "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
+                    "fallback_reason, tokens_in, tokens_out) VALUES (%s, %s, %s, 10, %s, %s, %s, %s, %s)",
+                    (
+                        inserted[0],
+                        span.step,
+                        row.created_at,
+                        span.model,
+                        "test" if span.model else None,
+                        span.fallback_reason,
+                        span.tokens_in if span.model else None,
+                        span.tokens_out if span.model else None,
+                    ),
+                )
+            ids.append(inserted[0])
+    return ids
+
+
+@pytest.fixture
+def db(corpus_database: str) -> Iterator[str]:
+    """The fixture corpus database with no traces before and after the test."""
+    reset_tables(corpus_database, "public_traces")
+    yield corpus_database
+    reset_tables(corpus_database, "public_traces")
+
+
+def open_activity(pages: Any, **query: str) -> Any:
+    return pages.get("/dash/", query)
+
+
+def text_of(response: Any) -> str:
+    assert response.status_code == 200
+    return visible_text(response.content.decode())
+
+
+def hrefs(html: str) -> list[str]:
+    return [html_lib.unescape(h) for h in re.findall(r'href="([^"]*)"', html)]
+
+
+def current_window(html: str) -> list[str]:
+    """The window links marked current."""
+    return re.findall(r'<a [^>]*href="\?window=(\d+)[^"]*"[^>]*aria-current="true"', html)
+
+
+# -- AC1: the headline figures follow the window ------------------------------------------------------------
+
+
+def headline_rows() -> list[Row]:
+    """Rows on known days around the 7- and 30-day edges; the figures they make are in the tests below."""
+    start7, start30, three_days_ago = window_start(7), window_start(30), today_start() - timedelta(days=3)
+    big_answer = Span("answer", "test/answer:free", 15_000, 50, "timeout")
+    failed_route = Span(fallback_reason="failed")
+    limited_route = Span(tokens_in=90, tokens_out=0, fallback_reason="rate_limited")
+    return [
+        Row(today_start() + EDGE, "answered", 1000, "s1", spans=[Span(), big_answer]),
+        Row(today_start() - timedelta(days=1), "cached", 2000, "s1", spans=[Span("cache", None)]),
+        Row(three_days_ago, "abstained", 3000, "s2", public_ok=False, spans=[failed_route]),
+        Row(start7 + EDGE, "blocked", 400, "s3", spans=[Span("guard", None)]),
+        Row(start7 - EDGE, "declined", 1500, "s4", removed=True, spans=[Span(tokens_in=120, tokens_out=8)]),
+        Row(start30 + timedelta(days=9), "degraded", 6400, None, spans=[limited_route]),
+        Row(start30 + EDGE, "error", None, "s5"),
+        # Outside both windows: before the 30 days, and expired today.
+        Row(start30 - EDGE, "answered", 9999, "s6", spans=[Span(tokens_in=1_000_000)]),
+        Row(today_start() + EDGE, "answered", 7777, "s7", expired=True, spans=[Span(tokens_in=1_000_000)]),
+    ]  # fmt: skip
+
+
+# What the rows above make in each window, in English (LLD "Activity figures"); the hidden abstained row and
+# the removed declined one count like any other.
+HEADLINES = {
+    "7": [
+        "Conversations 3",
+        "Questions 4",
+        "Median time 1.0 s",
+        "p95 time 3.0 s",
+        "Success 75 %",  # answered, cached and abstained, of 4
+        "Fallback 100 %",  # both traces with a model call fell back
+        "Input tokens 15.2 k",
+        "Output tokens 70",
+    ],
+    "30": [
+        "Conversations 5",  # the degraded row has no session hash
+        "Questions 7",
+        "Median time 1.5 s",  # the error row has no time
+        "p95 time 6.4 s",
+        "Success 42.9 %",
+        "Fallback 75 %",  # 3 of the 4 traces with a model call
+        "Input tokens 15.4 k",
+        "Output tokens 78",
+    ],
+}
+
+
+def test_the_headline_figures_follow_the_window(pages: Any, db: str) -> None:
+    seed(db, headline_rows())
+
+    for window, figures in HEADLINES.items():
+        response = open_activity(pages, window=window)
+        text = text_of(response)
+        for figure in figures:
+            assert figure in text, (window, figure)
+        assert current_window(response.content.decode()) == [window]
+
+
+@pytest.mark.parametrize("query", [{}, {"window": "14"}, {"window": "abc"}, {"window": ""}])
+def test_a_missing_or_invalid_window_is_30_days(pages: Any, db: str, query: dict[str, str]) -> None:
+    seed(db, headline_rows())
+
+    response = open_activity(pages, **query)
+
+    text = text_of(response)
+    for figure in HEADLINES["30"]:
+        assert figure in text, figure
+    assert current_window(response.content.decode()) == ["30"]
+
+
+def test_the_language_switch_keeps_the_window(pages: Any, db: str) -> None:
+    english = open_activity(pages, window="7", stray="x").content.decode()
+    portuguese = open_activity(pages, window="7", lang="pt").content.decode()
+
+    assert "?lang=pt&window=7" in hrefs(english)  # the canonical window, never the raw query
+    assert not any("stray" in href for href in hrefs(english))
+    assert {"?window=7&lang=en", "?window=30&lang=en"} <= set(hrefs(english))
+    assert {"?window=7&lang=pt", "?window=30&lang=pt", "?lang=en&window=7"} <= set(hrefs(portuguese))
+    assert 'class="tab is-active" aria-current="page" href="/dash/?lang=en"' in english
+
+
+# -- AC2: the charts' figures are in the HTML --------------------------------------------------------------
+
+
+def chunks_by_doc(url: str) -> dict[str, list[int]]:
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "SELECT d.doc_key, c.id FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "JOIN corpus_versions v ON v.version = d.corpus_version WHERE v.status = 'active' ORDER BY c.id"
+        ).fetchall()
+    found: dict[str, list[int]] = {}
+    for key, chunk in rows:
+        found.setdefault(key, []).append(chunk)
+    return found
+
+
+def claim(verdict: str, *sources: int) -> dict[str, Any]:
+    return {"text": "He used Lambda.", "verdict": verdict, "sources": list(sources)}
+
+
+def chart_rows(url: str) -> list[Row]:
+    chunks = chunks_by_doc(url)
+    faq, narrative, site = chunks["faq-en"], chunks["narrativa-pt"], chunks["site-design"]
+    today = today_start() + EDGE
+    two_days_ago = today - timedelta(days=2)
+    return [
+        # Two answers cite the FAQ (one of them hidden), one the career narrative; unsupported and gap claims
+        # cite nothing.
+        Row(today, "answered", claims=[claim("supported", faq[0]), claim("partial", faq[-1], narrative[0])]),
+        Row(today, "cached", public_ok=False, claims=[claim("supported", faq[0])]),
+        Row(today, "abstained", claims=[claim("unsupported", site[0]), claim("gap")]),
+        Row(two_days_ago, "answered", intent="off_topic", removed=True),
+        Row(two_days_ago, "blocked", intent=None),
+        Row(two_days_ago, "error", intent=None),
+        Row(two_days_ago, "degraded", intent=None),
+        Row(two_days_ago, "declined", intent="off_topic"),
+        # In the 30-day window only.
+        Row(window_start(7) - EDGE, "answered", intent="project", claims=[claim("supported", site[0])]),
+        # Outside every window: before the 30 days, and expired today. Neither counts anywhere.
+        Row(window_start(30) - EDGE, "answered", claims=[claim("supported", site[0])]),
+        Row(today, "answered", intent="expired_topic", expired=True, claims=[claim("supported", site[0])]),
+    ]
+
+
+def day_label(moment: datetime) -> str:
+    return moment.strftime("%m/%d")
+
+
+def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
+    """Hidden and removed rows count; expired ones and those before the window don't."""
+    seed(db, chart_rows(db))
+
+    week, month = open_activity(pages, window="7"), open_activity(pages, window="30")
+
+    html, text = week.content.decode(), text_of(week)
+    month_text = text_of(month)
+    # Questions per day: one row per UTC day of the window, a count per outcome series, then the total.
+    assert f"day {' '.join(SERIES)} total" in text
+    today, two_days_ago = today_start(), today_start() - timedelta(days=2)
+    eight_days_ago = today - timedelta(days=7)
+    for figures in (text, month_text):
+        assert f"{day_label(today)} 2 1 0 0 0 0 3" in figures  # cached counts as answered
+        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in figures
+    for empty in (1, 3, 4, 5, 6):
+        assert f"{day_label(today - timedelta(days=empty))} 0 0 0 0 0 0 0" in text
+    assert f"{day_label(eight_days_ago)} 1 0" not in text  # no row for a day before the window
+    assert f"{day_label(eight_days_ago)} 1 0 0 0 0 0 1" in month_text
+    assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
+    assert month.content.decode().count('class="col-day"') == 30
+    assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
+    # Topics: each intent's share of the window's questions with one and its count, highest first.
+    assert "about_andre 60% 3 off_topic 40% 2" in text
+    assert "about_andre 50% 3 off_topic 33.3% 2 project 16.7% 1" in month_text
+    for figures in (text, month_text):
+        assert "expired_topic" not in figures
+    # Most cited sources: answers citing each document, with its title and kind.
+    assert "01 FAQ faq 2 02 Narrativa de carreira narrative 1" in text
+    assert "How this site works" not in text
+    assert "01 FAQ faq 2 02 How this site works site_doc 1 03 Narrativa de carreira narrative 1" in month_text
+    assert "see the 3 sources" in text and "/dash/sources?lang=en" in hrefs(html)
+    # Each chart is an inline SVG drawn on the server.
+    for panel in ("p-daily", "p-topics", "p-cited"):
+        section = re.search(rf'<section class="panel {panel}".*?</section>', html, re.S)
+        assert section is not None and "<svg" in section.group(0), panel
+
+
+def test_the_activity_page_reads_without_javascript_and_sends_the_cache_and_security_headers(
+    pages: Any, db: str
+) -> None:
+    from django.test import override_settings
+
+    seed(db, chart_rows(db))
+
+    with override_settings(DASH_CACHE_TTL=TEST_CACHE_TTL_S):
+        response = open_activity(pages, lang="pt")
+
+    html = response.content.decode().lower()
+    assert "<script" not in html
+    assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+    assert response["Content-Type"] == "text/html; charset=utf-8"
+    assert response["Content-Language"] == "pt"
+    assert response["Cache-Control"] == f"public, max-age={TEST_CACHE_TTL_S}"
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert response["X-Frame-Options"] == "DENY"
+    assert response["Referrer-Policy"] == "same-origin"
+    policy = dict(
+        (d.split()[0], d.split()[1:]) for d in response["Content-Security-Policy"].split(";") if d.strip()
+    )
+    for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
+        assert policy[directive] == ["'self'"], directive
+
+
+def test_an_empty_window_renders_every_panel(pages: Any, db: str) -> None:
+    text = text_of(open_activity(pages))
+
+    assert "Questions 0" in text and "Median time —" in text and "Success —" in text
+    assert "Input tokens —" in text
+    for empty in (
+        "No questions in this window yet.",
+        "No topics in this window yet.",
+        "No cited sources in this window yet.",
+        "No public questions yet.",
+    ):
+        assert empty in text, empty
+
+
+def test_every_static_file_the_activity_page_names_exists(pages: Any, db: str, tmp_path: Path) -> None:
+    """With production's manifest storage, `{% static %}` fails on a path `collectstatic` didn't collect."""
+    from django.conf import settings
+    from django.core.management import call_command
+    from django.test import override_settings
+
+    manifest = {**settings.STORAGES, "staticfiles": {"BACKEND": MANIFEST_STATIC_STORAGE}}
+    with override_settings(STORAGES=manifest, STATIC_ROOT=tmp_path):
+        call_command("collectstatic", interactive=False, verbosity=0)
+        html = open_activity(pages).content.decode()
+    linked = re.findall(r'(?:href|src)="/dash/static/([^"]+)"', html)
+    assert linked
+    for path in linked:
+        assert (tmp_path / path).is_file(), path
+
+
+# -- AC3: the recent questions list only public answered, abstained and cached questions -------------------
+
+
+def test_recent_questions_list_only_public_answered_abstained_and_cached_questions(
+    pages: Any, db: str
+) -> None:
+    now = datetime.now(UTC) - timedelta(hours=1)
+
+    def at(seconds: int, outcome: str = "answered", **kwargs: Any) -> Row:
+        return Row(
+            now - timedelta(seconds=seconds), outcome, question=f"Question {outcome} {seconds}?", **kwargs
+        )
+
+    # Every refused row is newer than the last shown one, so each filter is what keeps it out.
+    allowed = [at(0), at(120, "abstained"), at(240, "cached"), *(at(n * 120) for n in range(3, 8))]
+    refused = [
+        *(at(30 + n * 60, outcome) for n, outcome in enumerate(("declined", "blocked", "degraded", "error"))),
+        at(270, public_ok=False),
+        at(330, removed=True),
+        at(390, expired=True),
+    ]
+    ids = seed(db, [*allowed, *refused])
+
+    html = open_activity(pages).content.decode()
+
+    shown = allowed[:RECENT_ROWS]
+    positions = [html.index(html_lib.escape(row.question)) for row in shown]
+    assert positions == sorted(positions)  # newest first
+    text = visible_text(html)
+    for row, trace_id in zip(shown, ids, strict=False):
+        assert f"/dash/t/{trace_id}?lang=en" in hrefs(html)
+        assert f"Open the trace of: {row.question}" in html_lib.unescape(html)
+    assert "Question answered 0? answered 1.0 s" in text
+    assert "Question abstained 120? not in my sources 1.0 s" in text
+    assert "Question cached 240? reused answer 1.0 s" in text
+    for row in [*allowed[RECENT_ROWS:], *refused]:
+        assert row.question not in html, row.question
+
+
+# -- AC4: conversations count distinct sessions, and rows without one count as questions only ---------------
+
+
+def test_conversations_count_distinct_sessions_and_rows_without_one_count_as_questions_only(
+    pages: Any, db: str
+) -> None:
+    today = today_start() + EDGE
+    ids = seed(db, [Row(today, session="a"), Row(today, session="a"), Row(today, session="b"), Row(today)])
+
+    html = open_activity(pages).content.decode()
+    trace_html = pages.get(f"/dash/t/{ids[0]}").content.decode()
+
+    text = visible_text(html)
+    assert "Conversations 2" in text and "Questions 4" in text
+    for name in ("a", "b"):
+        assert session_hash(name) not in html and session_hash(name) not in trace_html
