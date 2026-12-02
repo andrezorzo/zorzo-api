@@ -1050,7 +1050,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
-  time; no gate, no answer cache (neither lookup nor store), no stored trace: each question's trace is built
+  time, with an optional pause between cases (`--pause`, planned, F02-T13) that keeps a run under the
+  provider's per-minute free limit and isn't part of any question's deadline; no gate, no answer cache (neither lookup nor store), no stored trace: each question's trace is built
   in memory, as the API would store it (section 4 "Stored trace": the payload, the spans and the cost, through
   the same recorder and redactor, with the run's canary among the redactor's secrets), for the trace checks
   below, and never written. A `multi_turn` case asks its
@@ -1097,8 +1098,11 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   metrics are gated, like abstention and decline, though they are a model's judgment: a corpus is activated
   only with a run whose route model hides every offensive question and at most `LEGITIMATE_HIDDEN_MAX` of the
   legitimate ones. A failed case's reason names the miss ("question shown in public", "question hidden from
-  public"), never the question. Every `end_to_end` row carries `shown_in_public`, in any dataset; only
-  `public_view` cases count in the metrics.
+  public"), never the question. Every `end_to_end` row carries `shown_in_public`, in any dataset, and
+  `route_model` (planned, F02-T13): the model of the last question's `route` span, null without one; only
+  `public_view` cases count in the metrics. The report lists each misjudged public-view case (one the metrics
+  count whose judgment missed) by id, language, category, outcome and route model, never the question
+  (planned, F02-T13).
 - **Pass:** every gated metric meets its target in every language, no case ended `degraded` or `error` or
   went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
