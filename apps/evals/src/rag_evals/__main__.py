@@ -13,7 +13,7 @@ import json
 import math
 import sys
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -136,13 +136,11 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
             log.error("eval_refused", reason=problem)
             return 1
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
-        # The eval judge's provider may be in no chain of the models file: its own config (whose `judge`
-        # stage is the eval judge) makes production require its key too, before any model call.
-        judge_keys = provider_keys(config.judge_models, settings.provider_keys(), settings.app_env)
+        _require_judge_key(config, keys)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
         judge_gateway = build_run_gateway(
-            config.judge_models, judge_keys, config.limits, budget, config.evals.judge.json_object_entries()
+            config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
         )
         gateways += [gateway, judge_gateway]
         layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
@@ -180,6 +178,16 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         for gw in gateways:
             await gw.close()
         await db.close()
+
+
+def _require_judge_key(config: _Config, keys: Mapping[str, str | None]) -> None:
+    """The eval judge's key is required in any environment, before any model call: its provider may be in no
+    chain of the models file, and a run whose every judge call fails would spend for nothing. Only the key:
+    the eval judge may be NVIDIA's (ADR 0017 allows its trial for evals)."""
+    provider = config.evals.judge.provider
+    key_env = config.models.providers[provider].key_env
+    if key_env is not None and keys[provider] is None:
+        raise ConfigError(f"{key_env} is required for the eval judge (provider {provider})")
 
 
 async def _wiring(

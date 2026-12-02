@@ -27,7 +27,8 @@ expected source missing from the version (before any model call) or any other fa
 
 - `config/evals.yaml` can spend real money: `run_budget_usd` is 0.50, so the chains' paid entry covers the free
   entries' 429s up to that cap (owner's decision, 2026-12-02), and the eval judge is Groq's free Qwen
-  (`GROQ_API_KEY`). A run with the production
+  (`GROQ_API_KEY`, required in any environment: without it the command refuses to start). The run's paid
+  spend comes from the production OpenRouter key's credit. A run with the production
   models file (`APP_ENV=production`, or `--models config/models.yaml`) still uses the free quotas shared with
   visitors (OpenRouter's: about 50 requests a day without account credit, about 1,000 only after it; Google AI
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
