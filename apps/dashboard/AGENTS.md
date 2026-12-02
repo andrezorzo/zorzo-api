@@ -24,6 +24,7 @@ Run from the repository root, with Postgres up.
 | Admin tests (the login, the removal action, the read-only tables and the public 404) | `uv run pytest tests/dashboard/test_admin.py -q` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
+| Browser check of the visual layer (manual, needs a running dashboard with seeded data; not in CI; how to seed: `docs/features/02-transparency/tasks/11-visual-layer/manual-check.md`, "Setup") | once: `cd tools/browser-check && npm ci && npx playwright install chromium`; then `node check.mjs <base-url> <trace-id>` (e.g. `node check.mjs http://127.0.0.1:8001 <trace uuid>`; screenshots to `--out <dir>`, default under the OS temp dir; exits 1 on any FAIL) |
 
 ## Practices
 
