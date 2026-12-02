@@ -24,7 +24,12 @@ from rag_core.adapters.factory import (
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
 from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgVectorStore, check_text_search
-from rag_core.adapters.postgres import Database, checkpoint_setup_connection, open_checkpoint_pool
+from rag_core.adapters.postgres import (
+    SHORT_STATEMENT_S,
+    Database,
+    checkpoint_setup_connection,
+    open_checkpoint_pool,
+)
 from rag_core.adapters.rate_limit import PostgresRateLimiter
 from rag_core.adapters.status_store import PostgresStatusStore
 from rag_core.adapters.trace_store import PostgresTraceStore
@@ -64,6 +69,9 @@ CHECKPOINT_POOL_CLOSE_S = 1.0
 # stops the API after this, loudly, instead of leaving it starting for good. Migrations may outlast a request
 # statement, so the bound is the whole step, not each statement.
 CHECKPOINT_SETUP_S = 60.0
+# The gateway state's in-flight write at shutdown (F02-T07): it is one short statement, so it gets that long,
+# then is cancelled, before the closes after it start their own `SHUTDOWN_DRAIN_S`, within Docker's 10 s.
+STATUS_STOP_S = SHORT_STATEMENT_S
 
 log = structlog.get_logger()
 
@@ -206,7 +214,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
                 app.state.gateway, PostgresStatusStore(db), app.state.models_sha256
             )
             app.state.status.start()
-            shutdown.push_async_callback(app.state.status.stop, SHUTDOWN_DRAIN_S)
+            shutdown.push_async_callback(app.state.status.stop, STATUS_STOP_S)
             yield
 
     app = FastAPI(title="rag-api", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
