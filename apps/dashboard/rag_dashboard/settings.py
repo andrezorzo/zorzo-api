@@ -22,6 +22,12 @@ if not _database_url:
 DATABASES = {"default": dj_database_url.parse(_database_url)}
 # Read only by the retention command (LLD "6.11 Retention"), so the pages never depend on the file.
 LIMITS_FILE = Path(os.environ.get("LIMITS_FILE", "config/limits.yaml"))
+# Read by `/dash/` for the active chain (F02-T07), by the API's rule (LLD "Configuration"): the variable, else
+# config/models.local.yaml with APP_ENV=local, else config/models.yaml. An unreadable file never fails a page.
+MODELS_FILE = Path(
+    os.environ.get("MODELS_FILE", "").strip()
+    or ("config/models.local.yaml" if APP_ENV == "local" else "config/models.yaml")
+)
 # The snapshot pull (LLD "7. Background processes"). The key is UptimeRobot's read-only key, a secret of the
 # env file; unset or blank skips the pull. Django's error reporter masks settings whose name holds `KEY`.
 UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None

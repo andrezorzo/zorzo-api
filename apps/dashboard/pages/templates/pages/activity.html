@@ -93,5 +93,30 @@
   </section>
 </div>
 
-<div class="col col-c"></div>
+<div class="col col-c">
+  <section class="panel p-status" aria-labelledby="h-status">
+    <div class="panel-head"><h2 id="h-status">{% translate "Status now" %}</h2><span class="mode"><i class="dot dot--{{ mode_tone }}" aria-hidden="true"></i>{{ mode_line }}</span></div>
+    {% if uptime %}<p class="uptime">{% blocktranslate with days=uptime.days %}Uptime {{ days }} d{% endblocktranslate %} <b class="mono">{{ uptime.value }}</b> <span class="hint mono">UptimeRobot · {{ uptime.taken_at }} UTC</span></p>
+    {% else %}<p class="uptime">{% translate "Uptime unavailable" %}</p>
+    {% endif %}
+    <ul class="providers">
+      {% for provider in providers %}<li><span class="name">{{ provider.name }}</span>{% if provider.cooling %}<ul class="cooling">{% for line in provider.cooling %}<li><span class="entry mono">{{ line.entry }}</span> <span class="until">{% blocktranslate with time=line.until %}until {{ time }} UTC{% endblocktranslate %}</span> <span class="code mono">{{ line.status }}</span></li>{% endfor %}</ul>{% else %}<span class="state state--{{ provider.state }}"><i class="dot dot--{% if provider.state == "available" %}ok{% else %}unknown{% endif %}" aria-hidden="true"></i>{{ provider.label }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section class="panel p-chain" aria-labelledby="h-chain">
+    <div class="panel-head"><h2 id="h-chain">{% translate "Active chain" %}</h2><span class="hint">{% translate "entries in fallback order" %}</span></div>
+    {% if chain == "shown" %}
+    <ul class="chain">
+      {% for stage in chain_stages %}<li><span class="step">{{ stage.name }}</span><span class="models">{% for entry in stage.entries %}{% if not forloop.first %}<span class="arrow" aria-hidden="true">→</span>{% endif %}<span class="m{% if entry.paused %} paused{% endif %}"{% if entry.title %} title="{{ entry.title }}"{% endif %}>{{ entry.name }}{% if entry.paid %} <span class="paid">{% translate "paid" %}</span>{% endif %}{% if entry.paused %} <span class="sr">{% translate "paused" %}</span>{% endif %}</span>{% empty %}<span class="none">{% translate "no remote entries" %}</span>{% endfor %}</span></li>
+      {% endfor %}
+    </ul>
+    {% elif chain == "unknown" %}
+    <p class="empty">{% translate "the running chain is unknown" %}</p>
+    {% else %}
+    <p class="empty">{% translate "chain unavailable" %}</p>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

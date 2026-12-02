@@ -18,14 +18,17 @@ from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
+from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
+from rag_dashboard.models_file import Entry, StageChain
 
 from pages import activity as figures
 from pages import charts
 from pages import format as fmt
+from pages import status as gateway_status
 from pages.http import public_page
 from pages.language import page_language
 
@@ -73,6 +76,15 @@ DEGRADED_REASONS = {
     "quota_exhausted": _("the free quota ran out"),
     "deadline": _("the time limit was reached"),
 }
+# The search-only reasons of the status panel, as the gateway state names them (F02-T07).
+MODE_REASONS = {
+    "models_unavailable": _("models unavailable"),
+    "budget_exhausted": _("today's budget is spent"),
+    "quota_exhausted": _("free quota exhausted"),
+}
+CLOCK_FORMAT = "H:i:s"  # a time of the status panel, always in UTC
+STATUS_DAY_FORMAT = pgettext_lazy("date format of a status time not today's", "m/d")
+SEPARATOR = " · "
 NOTICES = {
     STATUS_EXPIRED: (
         _("Trace expired"),
@@ -128,7 +140,7 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
     with translation.override(lang):
-        context = _activity_context(figures.activity(window), lang)
+        context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
 
@@ -232,6 +244,115 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         ],
         "lang": lang,
     }
+
+
+@dataclass
+class _Cooling:
+    entry: str  # "<stage> · <model>"
+    until: str
+    status: str
+
+
+@dataclass
+class _Provider:
+    name: str
+    state: str  # "available", "unknown", or "cooling" with its lines
+    label: str
+    cooling: list[_Cooling]
+
+
+@dataclass
+class _ChainEntry:
+    name: str  # provider/model, as the file writes them
+    paid: bool
+    paused: bool
+    title: str
+
+
+@dataclass
+class _ChainStage:
+    name: str
+    entries: list[_ChainEntry]
+
+
+def _clock(moment: datetime) -> str:
+    """A time of the status panel in UTC, with the date when it isn't today's."""
+    shown = format_date(moment, CLOCK_FORMAT)
+    if moment.astimezone(UTC).date() == datetime.now(UTC).date():
+        return shown
+    return f"{format_date(moment, str(STATUS_DAY_FORMAT))} {shown}"
+
+
+def _status_context(status: gateway_status.Status) -> dict[str, Any]:
+    state = status.state
+    if state is not None:
+        mode = [str(_("normal mode"))] if state.mode == "normal" else [str(_("search-only mode"))]
+        if state.reason is not None:
+            mode.append(_label(MODE_REASONS, state.reason))
+        mode.append(str(_("as of %(time)s UTC") % {"time": _clock(state.taken_at)}))
+    elif status.last_taken_at is not None:
+        mode = [
+            str(_("state unknown")),
+            str(_("last state at %(time)s UTC") % {"time": _clock(status.last_taken_at)}),
+        ]
+    elif status.unknown == "missing":
+        mode = [str(_("state unknown")), str(_("no state yet"))]
+    else:
+        mode = [str(_("state unknown"))]
+    cooling = state.cooldowns if state is not None else []
+    paused = {(c.stage, c.provider, c.model): c for c in cooling}
+    uptime = status.uptime
+    return {
+        "mode_line": SEPARATOR.join(mode),
+        "mode_tone": "unknown" if state is None else "ok" if state.mode == "normal" else "wait",
+        "uptime": None
+        if uptime is None
+        else {"days": uptime.days, "value": fmt.uptime(uptime.percent), "taken_at": _clock(uptime.taken_at)},
+        "providers": _providers(status.stages, state),
+        "chain": status.chain,
+        "chain_stages": [
+            _ChainStage(
+                stage.name,
+                [_chain_entry(e, paused.get((stage.name, e.provider, e.model))) for e in stage.entries],
+            )
+            for stage in status.stages
+        ],
+    }
+
+
+def _chain_entry(entry: Entry, cooling: gateway_status.Cooling | None) -> _ChainEntry:
+    name = f"{entry.provider}/{entry.model}"
+    title = (
+        str(
+            _("paused until %(time)s UTC (%(status)s)")
+            % {"time": _clock(cooling.until), "status": cooling.status}
+        )
+        if cooling is not None
+        else ""
+    )
+    return _ChainEntry(name, entry.paid, cooling is not None, title)
+
+
+def _providers(stages: list[StageChain], state: gateway_status.State | None) -> list[_Provider]:
+    """Each provider of the models file's chains, in order of first appearance (then any other a cooldown
+    names): available, its cooling entries, or unknown with the state."""
+    names = list(dict.fromkeys([e.provider for stage in stages for e in stage.entries]))
+    cooldowns = state.cooldowns if state is not None else []
+    names += [c.provider for c in cooldowns if c.provider not in names]
+    providers = []
+    for name in dict.fromkeys(names):
+        lines = [
+            _Cooling(f"{c.stage}{SEPARATOR}{c.model}", _clock(c.until), c.status)
+            for c in cooldowns
+            if c.provider == name
+        ]
+        if state is None:
+            providers.append(_Provider(name, "unknown", str(_("unknown")), []))
+        elif lines:
+            providers.append(_Provider(name, "cooling", "", lines))
+        else:
+            providers.append(_Provider(name, "available", str(_("available")), []))
+    return providers
 
 
 def _headline(headline: figures.Headline) -> list[_Figure]:

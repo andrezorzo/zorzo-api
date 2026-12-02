@@ -1,7 +1,7 @@
 """How figures read on the pages, with the decimal mark of the active language (F02-T01, "Costs")."""
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from django.utils.formats import number_format
 
@@ -70,6 +70,12 @@ def percent(ratio: float) -> Measure:
     value = _half_up(Decimal(repr(ratio)) * PERCENT, ONE_DECIMAL)
     decimals = 0 if value == value.to_integral_value() else 1
     return Measure(_number(value, decimals), "%", spaced=False)
+
+
+def uptime(percent: float) -> Measure:
+    """An uptime with one decimal, rounded down and a trailing `.0` kept (`99.9%`, `100.0%`): the page never
+    shows more uptime than was measured (F02-T07)."""
+    return Measure(_number(Decimal(repr(percent)).quantize(ONE_DECIMAL, ROUND_DOWN), 1), "%", spaced=False)
 
 
 def tokens(total: int) -> Measure:

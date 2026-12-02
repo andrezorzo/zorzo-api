@@ -1,0 +1,83 @@
+"""F02-T07 AC3: the dashboard's reader of the models file (`rag_dashboard/models_file.py`), for the active
+chain panel.
+
+It takes only each stage's chain (provider, model, paid) and the SHA-256 of the file's bytes; the core's
+validator is the file's owner (ADR 0015).
+"""
+
+import hashlib
+from pathlib import Path
+
+import pytest
+from rag_dashboard.models_file import Entry, ModelsFileError, StageChain, read_chains
+
+ROOT = Path(__file__).resolve().parents[2]
+TEST_MODELS = ROOT / "tests/fixtures/models.test.yaml"
+
+MODELS = """
+providers:
+  groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
+stages:
+  route:
+    max_tokens: 100
+    chain:
+      - {provider: groq, model: llama-3.1-8b-instant}
+  rerank:
+    max_tokens: 1
+    chain: []
+  answer:
+    max_tokens: 900
+    chain:
+      - {provider: groq, model: llama-3.3-70b}
+      - {provider: openrouter, model: "openai/gpt-4o-mini", paid: true,
+         price: {input_per_mtok: 0.15, output_per_mtok: 0.6}}
+"""
+
+
+def test_the_reader_takes_only_the_chains_in_the_files_order(tmp_path: Path) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(MODELS)
+    chains = read_chains(path)
+    assert chains.stages == [
+        StageChain("route", [Entry("groq", "llama-3.1-8b-instant", paid=False)]),
+        StageChain("rerank", []),
+        StageChain(
+            "answer",
+            [
+                Entry("groq", "llama-3.3-70b", paid=False),
+                Entry("openrouter", "openai/gpt-4o-mini", paid=True),
+            ],
+        ),
+    ]
+    assert chains.sha256 == hashlib.sha256(MODELS.encode()).hexdigest()
+
+
+def test_the_hash_is_of_the_files_bytes() -> None:
+    assert read_chains(TEST_MODELS).sha256 == hashlib.sha256(TEST_MODELS.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("stages: [", id="not YAML"),
+        pytest.param("- a list", id="not a mapping"),
+        pytest.param("providers: {}", id="no stages"),
+        pytest.param("stages: {answer: {chain: {provider: groq}}}", id="chain not a list"),
+        pytest.param("stages: {answer: {chain: [{provider: groq}]}}", id="no model"),
+        pytest.param("stages: {answer: {chain: [{provider: '', model: m}]}}", id="empty provider"),
+        pytest.param("stages: {answer: {chain: [{provider: groq, model: 7}]}}", id="model not a string"),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: groq, model: m, paid: 'yes'}]}}", id="paid not a bool"
+        ),
+    ],
+)
+def test_the_reader_refuses_a_malformed_file(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(text)
+    with pytest.raises(ModelsFileError):
+        read_chains(path)
+
+
+def test_the_reader_refuses_a_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(ModelsFileError):
+        read_chains(tmp_path / "missing.yaml")
