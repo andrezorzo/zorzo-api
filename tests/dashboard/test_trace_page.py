@@ -42,6 +42,7 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+ADMIN_COOKIES = "sessionid=not-a-session; csrftoken=not-a-token"  # what a browser that used the admin sends
 
 
 @pytest.fixture
@@ -506,6 +507,18 @@ def test_pages_send_the_cache_and_security_headers(
             404: open_trace(pages, uuid.uuid4()),
             410: open_trace(pages, removed["id"]),
         }
+        # The admin's session, CSRF and message middleware run on every page (F02-T10): a cookie or a
+        # `Vary: Cookie` on a public page would reach the edge cache. Sent with the admin's cookies too.
+        others = [
+            pages.get(path, HTTP_COOKIE=ADMIN_COOKIES)
+            for path in ("/dash/", "/dash/sources", f"/dash/t/{found['id']}")
+        ]
+
+    for response in [*responses.values(), *others]:
+        assert response.status_code in responses, response.status_code
+        assert not response.cookies, response.status_code
+        assert "Set-Cookie" not in response
+        assert "cookie" not in response.get("Vary", "").lower(), response.status_code
 
     for status, response in responses.items():
         assert response.status_code == status

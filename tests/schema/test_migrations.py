@@ -72,7 +72,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "tokens_out",
         "cost_usd",
     },
-    "trace_removals": {"id", "trace_id", "removed_at", "reason"},
+    "trace_removals": {"id", "trace_id", "removed_at", "reason", "removed_by"},  # removed_by: F02-T10
     "questions_log": {"id", "trace_id", "created_at", "question_scrubbed", "intent", "outcome"},
     "defense_events": {"id", "created_at", "trace_id", "layer", "category", "action", "example_scrubbed"},
     "log_events": {"id", "at", "level", "source", "component", "event", "trace_id", "fields"},
@@ -218,6 +218,29 @@ def test_the_previous_apis_trace_insert_still_works(database_url: str) -> None:
     with psycopg.connect(database_url) as conn:
         assert _one(conn.execute(PREVIOUS_TRACE_INSERT)) is None
         conn.rollback()
+
+
+def test_a_removal_written_without_who_still_inserts(database_url: str) -> None:
+    """F02-T10 AC4: `removed_by` is nullable with no default, so the column list before it still inserts."""
+    with psycopg.connect(database_url) as conn:
+        trace = _one(
+            conn.execute(
+                "INSERT INTO public_traces (expires_at, outcome) "
+                "VALUES (now() + interval '1 day', 'answered') RETURNING id"
+            )
+        )
+        removed_by = _one(
+            conn.execute("INSERT INTO trace_removals (trace_id) VALUES (%s) RETURNING removed_by", (trace,))
+        )
+        default = _one(
+            conn.execute(
+                "SELECT column_default FROM information_schema.columns "
+                "WHERE table_name = 'trace_removals' AND column_name = 'removed_by'"
+            )
+        )
+        conn.rollback()
+    assert removed_by is None
+    assert default is None
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

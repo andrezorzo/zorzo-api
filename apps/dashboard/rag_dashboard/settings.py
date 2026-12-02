@@ -1,4 +1,10 @@
-"""Django settings. Fails fast when DATABASE_URL is missing or DASH_CACHE_TTL is invalid."""
+"""Django settings. Fails fast when DATABASE_URL is missing or DASH_CACHE_TTL is invalid.
+
+One module for both processes of the dashboard image: the public pages and, with `DASH_ADMIN=on`, the owner's
+admin (LLD "3. Security", admin). The admin's apps, middleware and context processors are installed in both,
+since Django's admin checks (run by `migrate` too) require them; the public views never read the session, the
+user or messages, so no public response sets a cookie or varies on `Cookie`.
+"""
 
 import os
 from pathlib import Path
@@ -28,20 +34,53 @@ UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None
 UPTIMEROBOT_MONITOR_ID = os.environ.get("UPTIMEROBOT_MONITOR_ID", "").strip() or None
 UPTIMEROBOT_ENDPOINT = os.environ.get("UPTIMEROBOT_ENDPOINT", "").strip() or "https://api.uptimerobot.com/v3"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
-INSTALLED_APPS = ["django.contrib.staticfiles", "django.contrib.postgres", "csp", "data", "pages"]
+INSTALLED_APPS = [
+    # No autodiscovery: the owner's admin site (`data.admin.owner_site`) is the only admin, so the user and
+    # group admins `django.contrib.auth` registers on the default site exist nowhere.
+    "django.contrib.admin.apps.SimpleAdminConfig",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "django.contrib.postgres",
+    "csp",
+    "data",
+    "pages",
+]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    # No CsrfViewMiddleware: on a malformed `csrftoken` cookie it sets a new one and `Vary: Cookie` on any
+    # response, public pages included. Every admin view, its login and logout are `csrf_protect`ed by Django
+    # (`AdminSite.admin_view`, `LoginView`, `LogoutView`), and the public pages serve only GETs.
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",  # X-Frame-Options: DENY
     "csp.middleware.CSPMiddleware",
 ]
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],  # the admin's header without the password change link
         "APP_DIRS": True,
-        "OPTIONS": {"context_processors": []},
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ]
+        },
     }
+]
+# Django's four standard validators, checked by `createsuperuser` and `changepassword` (LLD "3. Security").
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 # The pages load only the dashboard's own files: no inline script or style, no CDN (F02-T01).
 CONTENT_SECURITY_POLICY = {
@@ -80,7 +119,10 @@ ALLOWED_HOSTS = (
 )
 USE_TZ = True
 TIME_ZONE = "UTC"
-ROOT_URLCONF = "rag_dashboard.urls"
+# `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
+# public pages, which have no admin route (LLD "9. Values and configuration").
+DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
+ROOT_URLCONF = "rag_dashboard.admin_urls" if DASH_ADMIN else "rag_dashboard.urls"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

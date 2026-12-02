@@ -49,6 +49,25 @@ services:
     ports:
       - "127.0.0.1:8001:8001"
 
+  dashboard-admin:  # the owner's admin (/dash/admin/), local only: production reaches it through the SSH tunnel
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: dashboard
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
+      DASH_ADMIN: "on"  # serves only /dash/admin/; the dashboard service has no admin route
+    # The image's command with the admin's bind. The account: `docker compose -f infra/compose.yaml run --rm
+    # dashboard-admin python apps/dashboard/manage.py createsuperuser` (apps/dashboard/AGENTS.md).
+    command:
+      ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8002", "--workers", "2", "rag_dashboard.wsgi:application"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8002:8002"
+
   ollama:
     image: ollama/ollama:0.40.17
     environment:
