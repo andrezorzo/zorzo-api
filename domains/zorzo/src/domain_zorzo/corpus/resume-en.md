@@ -5,7 +5,7 @@ kind: resume
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # Résumé — André de Castro Zorzo
@@ -132,10 +132,10 @@ Elasticsearch, Kibana, PHP, AngularJS, MySQL.
 
 Software Developer, April 2003 to March 2006, Greater Porto Alegre, Brazil.
 
-- **Open source:** co-developed Cyclos, an open-source Java platform for Local Exchange & Trading Systems
-  (LETS) and community currency management.
+- **Open source:** co-developed Cyclos, an open-source platform for Local Exchange & Trading Systems
+  (LETS) and community currency management, on both its first version in PHP and the later one in Java.
 - **Product development:** led full-cycle development of InStrodi's Punch Card system in PHP/MySQL, and
-  maintained QCMS, a CMS used across multiple client project sites.
+  maintained QCMS, the PHP CMS of InStrodi's own website.
 
 ## Experience: Governo do Estado do RS
 
