@@ -44,6 +44,15 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
+# What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
+# `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
+# `Vary: Cookie`.
+ADMIN_COOKIES = (
+    "sessionid=not-a-session; csrftoken=not-a-token",
+    "sessionid=x",
+    "sessionid=",
+)
 
 
 @pytest.fixture
@@ -508,6 +517,19 @@ def test_pages_send_the_cache_and_security_headers(
             404: open_trace(pages, uuid.uuid4()),
             410: open_trace(pages, removed["id"]),
         }
+        # A cookie or a `Vary: Cookie` on a public page would reach the edge cache, so the admin's middleware
+        # runs only in the admin process (F02-T10). Sent with the cookies a browser that used the admin has.
+        others = [
+            pages.get(path, HTTP_COOKIE=cookies)
+            for path in ("/dash/", "/dash/sources", f"/dash/t/{found['id']}")
+            for cookies in ADMIN_COOKIES
+        ]
+
+    for response in [*responses.values(), *others]:
+        assert response.status_code in responses, response.status_code
+        assert not response.cookies, response.status_code
+        assert "Set-Cookie" not in response
+        assert "cookie" not in response.get("Vary", "").lower(), response.status_code
 
     for status, response in responses.items():
         assert response.status_code == status
@@ -520,6 +542,47 @@ def test_pages_send_the_cache_and_security_headers(
         )
         for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
             assert policy[directive] == ["'self'"], (status, directive)
+
+
+def raise_error(request: Any) -> Any:
+    raise RuntimeError("a bug")
+
+
+def assert_no_cookie(response: Any) -> None:
+    assert not response.cookies, response.status_code
+    assert "Set-Cookie" not in response
+    assert "cookie" not in response.get("Vary", "").lower(), response.status_code
+
+
+def test_error_pages_set_no_cookie(pages: Any) -> None:
+    """Django's default error views carry `requires_csrf_token`, which replaces a malformed `csrftoken` with a
+    `Set-Cookie` and `Vary: Cookie`; the public process's own handlers don't (F02-T10)."""
+    from types import ModuleType
+
+    from django.test import Client, override_settings
+    from django.urls import path
+    from rag_dashboard import urls as public_urls
+
+    for unmatched in ("/dash/nope", "/dash/admin/", "/nope", "/dash/static/nope.css", "/dash/t/x/"):
+        for cookies in ADMIN_COOKIES:
+            response = pages.get(unmatched, HTTP_COOKIE=cookies)
+            assert response.status_code == 404, unmatched
+            assert_no_cookie(response)
+    assert pages.get("/dash/nope").content == b"Not found"
+    # A flood of query parameters (past DATA_UPLOAD_MAX_NUMBER_FIELDS) stays a 404: it reads no query.
+    flood = "&".join(f"p{n}=1" for n in range(TOO_MANY_FIELDS))
+    assert pages.get(f"/dash/nope?{flood}").status_code == 404
+
+    # A bug in a view: the public URLconf's handlers, with one route that raises.
+    failing = ModuleType("failing_urls")
+    failing.urlpatterns = [path("dash/fail", raise_error), *public_urls.urlpatterns]  # type: ignore[attr-defined]
+    failing.handler500 = public_urls.handler500  # type: ignore[attr-defined]
+    with override_settings(ROOT_URLCONF=failing):
+        client = Client(raise_request_exception=False)
+        for cookies in ADMIN_COOKIES:
+            response = client.get("/dash/fail", HTTP_COOKIE=cookies)
+            assert response.status_code == 500
+            assert_no_cookie(response)
 
 
 def test_stored_text_is_escaped(

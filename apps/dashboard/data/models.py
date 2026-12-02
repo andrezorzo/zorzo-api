@@ -152,6 +152,9 @@ class TraceRemoval(models.Model):
     trace = models.ForeignKey(PublicTrace, on_delete=models.CASCADE)
     removed_at = models.DateTimeField(db_default=Now())
     reason = models.TextField(null=True)
+    # The admin user's name of who ran "remove from public view": text, not a key to `auth_user`, so the
+    # record outlives the account; null on rows written before it (LLD "4. Data", `trace_removals`).
+    removed_by = models.TextField(null=True)
 
     class Meta:
         db_table = "trace_removals"
