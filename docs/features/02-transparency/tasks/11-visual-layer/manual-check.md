@@ -6,15 +6,24 @@ real browser, with a mouse and with touch, and compares both pages with the prot
 
 ## Setup
 
-1. With Postgres up, make a migrated throwaway database and seed it with: traces with spans of several steps
-   on each of the last 14 UTC days (and some older traces without spans, for the 30-day charts),
-   `budget_daily` rows for the last 14 days, a fresh `gateway_states` row (its `models_sha256` the SHA-256 of
-   `config/models.local.yaml`, so the chain shows), and one trace with a retrieval of four hits, claims citing
-   two sources, one source, a source not among the hits (`#99`) and none, and an `answer` span with a
-   `fallback_reason`.
+1. With Postgres up, make a throwaway database, migrate it and seed it with `tools/browser-check/seed.py`
+   (traces with spans of every step on each of the last 14 UTC days and older ones without spans, 14
+   `budget_daily` rows, a fresh `gateway_states` row whose `models_sha256` is that of
+   `config/models.local.yaml`, and one trace with a retrieval of four hits, claims citing two sources, one
+   source, a source not among the hits (`#99`) and none, and an `answer` span with a `fallback_reason`); the
+   seed refuses a database that already holds traces and prints that trace's id:
+
+   ```
+   docker exec zorzo-postgres-1 createdb -U zorzo zorzo_check
+   APP_ENV=local DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo_check uv run python apps/dashboard/manage.py migrate
+   uv run python tools/browser-check/seed.py postgresql://zorzo:zorzo@localhost:5432/zorzo_check
+   ```
+
 2. Serve it: `APP_ENV=local DATABASE_URL=<that database> uv run gunicorn --chdir apps/dashboard --bind
    127.0.0.1:8001 rag_dashboard.wsgi:application`, and open http://127.0.0.1:8001/dash/?lang=pt and the
-   trace's `/dash/t/<id>?lang=pt`. Repeat what follows in English (`?lang=en`) where it says so.
+   trace's `/dash/t/<id>?lang=pt`. Repeat what follows in English (`?lang=en`) where it says so. The
+   automated part of this script runs with `cd tools/browser-check && node check.mjs http://127.0.0.1:8001
+   <id>` (setup in `apps/dashboard/AGENTS.md`, its commands table).
 3. For touch: the devtools' device toolbar (a touch device at 390 px) and a real phone on the same network
    (bind to the laptop's address instead of 127.0.0.1).
 
