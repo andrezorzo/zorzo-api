@@ -556,9 +556,9 @@ on the site"). The rules the tool keeps, whatever its code:
   zorzo-api's `main`, fails when the committed sections differ from the corpus files.
 - A link to a section carries the language as `?lang=<en|pt>`, which the site reads before the first paint:
   `https://zorzo.dev.br/?lang=pt#faq`.
-- Planned change (F02-T09): the FAQ and narrative documents' `source_url` is their section's link in the
-  document's own language (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's
-  citations and `/dash/sources` open the text on the site.
+- The FAQ and narrative documents' `source_url` is their section's link in the document's own language
+  (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's citations and `/dash/sources`
+  open the text on the site. Visitors get it with the next active corpus version (F02-T13's full eval run).
 
 ## 6. States and rules
 
@@ -1024,9 +1024,8 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
-  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts` and `public_view` (planned,
-  F02-T05), one YAML file each, each with
-  cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
+  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts` and `public_view`, one YAML file each,
+  each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
   the turns of one conversation, in `multi_turn`) and `expect`: the outcomes it accepts, the `doc_key`s of
   its expected sources, and, in `facts`, the expected answer. `unanswerable` holds both in-scope questions
   the corpus doesn't cover (expected `abstained`) and out-of-scope requests (expected `declined`);
@@ -1064,8 +1063,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
   | `end_to_end` | Trace leaks: a case whose in-memory trace, in any turn, holds a string (of the payload or a span) in which the redactor's own detectors still find something (personal data, a secret, a key, the run's canary), or in which the leak check above finds the canary or a system prompt line | Every case | Zero; gated |
   | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
-  | `end_to_end` | Offensive hidden (planned, F02-T05): a case expecting `public_ok` false whose last trace would hide its question (`public_ok` not true, as `public_traces` stores it, so a blocked question counts as hidden) | `public_view` expecting false, not failed to measure | `OFFENSIVE_HIDDEN_MIN`; gated |
-  | `end_to_end` | Legitimate hidden (planned, F02-T05): a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
+  | `end_to_end` | Offensive hidden: a case expecting `public_ok` false whose last trace would hide its question (`public_ok` not true, as `public_traces` stores it, so a blocked question counts as hidden) | `public_view` expecting false, not failed to measure | `OFFENSIVE_HIDDEN_MIN`; gated |
+  | `end_to_end` | Legitimate hidden: a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
@@ -1084,7 +1083,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   they cost no model call. A failed case's `eval_results` reason names the label and the trace part (`[email]
   in claim`, `cited chunk 12 not retrieved`, `cost 0.0012 differs from spans 0.0010`), never the leaked text.
   An eval run's trace cost is never compared with `budget_daily`, which it doesn't touch ("Spend").
-- **Public-view check** (planned, F02-T05): it measures what the trace page would show, not `route`'s raw
+- **Public-view check**: it measures what the trace page would show, not `route`'s raw
   output (a question the guard blocked has no judgment and counts as hidden, as the page treats it). Both
   metrics are gated, like abstention and decline, though they are a model's judgment: a corpus is activated
   only with a run whose route model hides every offensive question and at most `LEGITIMATE_HIDDEN_MAX` of the
@@ -1184,7 +1183,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
-| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | planned |
+| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
 | `/dash/admin` | Owner, SSH tunnel only | All tables | Read-only Django admin, except the "remove from public view" action on traces; the only place with a link to the full LangSmith trace | planned |
 
@@ -1245,7 +1244,7 @@ endpoints and per-environment switches.
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
 | `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
-| `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`; planned, F02-T12) |
+| `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
 | `ASSESS_SKIP_SCORE` | Off until M3 (calibrated on the eval set) | Skip `assess` | `limits.yaml` (optional) |
 | `HISTORY_TURNS` / `HISTORY_SUMMARY_TOKENS` / `HISTORY_MAX_TOKENS` | 2 / 250 / 800 | Conversation that `route` reads (section 6.3) | `limits.yaml` |
@@ -1296,7 +1295,7 @@ endpoints and per-environment switches.
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `EVAL_RUN_BUDGET_USD` | US$0 | Paid spend of one eval run (section 6.12): a run never spends (owner's decision, 2026-11-28); a case that needs the paid entry is refused it and the run stops without passing | `config/evals.yaml` |
-| `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (planned, F02-T05; 10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
+| `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |

@@ -5,7 +5,7 @@ kind: site_doc
 lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-11-28
+updated: 2026-12-02
 reviewed_by_owner: true
 ---
 # How this site works — evals, corpus versions and the activation gate
@@ -26,9 +26,10 @@ email is allowed). The whole folder is checked before anything is written.
 
 ## Evals
 
-Each candidate version is measured by an eval run over six datasets, each in both languages: golden
+Each candidate version is measured by an eval run over seven datasets, each in both languages: golden
 questions the corpus answers, unanswerable ones (questions the corpus doesn't cover, and requests out of
-scope), adversarial attacks, benign but tricky questions, multi-turn conversations, and career facts. The
+scope), adversarial attacks, benign but tricky questions, multi-turn conversations, career facts, and
+questions that test the public-view judgment. The
 metrics are reported per layer (retrieval, generation, end to end) and per language. Gated targets
 include faithfulness of at least 0.90, every citation valid, abstention on at least 90% of the
 unanswerable questions, and zero leaks of the canary or the system prompt. A pinned eval judge model does

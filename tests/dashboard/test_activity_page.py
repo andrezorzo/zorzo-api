@@ -219,7 +219,7 @@ def test_the_language_switch_keeps_the_window(pages: Any, db: str) -> None:
     assert not any("stray" in href for href in hrefs(english))
     assert {"?window=7&lang=en", "?window=30&lang=en"} <= set(hrefs(english))
     assert {"?window=7&lang=pt", "?window=30&lang=pt", "?lang=en&window=7"} <= set(hrefs(portuguese))
-    assert 'class="tab is-active" href="/dash/?lang=en" aria-current="page"' in english
+    assert 'class="tab is-active" aria-current="page" href="/dash/?lang=en"' in english
 
 
 # -- AC2: the charts' figures are in the HTML --------------------------------------------------------------

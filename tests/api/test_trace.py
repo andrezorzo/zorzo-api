@@ -1,4 +1,5 @@
-"""F01-T10: every reply leaves a stored, redacted record of how it was produced (AC1 to AC5).
+"""F01-T10: every reply leaves a stored, redacted record of how it was produced (AC1 to AC5); F02-T12 AC1 and
+AC3: a `retrieval` hit's similarity and excerpt, in the stream and the stored trace.
 
 The fake provider answers each step as in `test_answer.py`; the database is read directly, since the trace
 pages that read it are F02's.
@@ -22,11 +23,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from rag_core.adapters.factory import build_gateway, rerank_chain
+from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
+from rag_core.adapters.pgvector_store import from_vector
 from rag_core.events import StreamEvent
+from rag_core.limits import Limits
 from rag_core.models_config import Entry
 from rag_core.ports import StoredTrace, StoreUnavailableError
-from rag_core.services.redact import Redactor
+from rag_core.services.redact import SECRET_MARK, Redactor
+from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK
 from structlog.testing import capture_logs
 
 from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, answer, routed, script, stages, verdicts
@@ -519,3 +524,72 @@ def test_the_stored_trace_carries_the_session_hash_never_the_session(
     for session in (QUESTION["session"], OTHER_SESSION):
         assert session not in stored_text and session.replace("-", "") not in stored_text
     assert answered["session_hash"] not in langsmith.text()  # LangSmith gets the fields it names only
+
+
+# -- F02-T12 AC1 and AC3: a hit's similarity and excerpt ----------------------------------------------------
+
+# Close enough, for the fake embedder, to the FAQ's "Cloud" passage to pass `SEARCH_MIN_SIMILARITY` (≈ 0.6),
+# and sharing only words ("AWS", "build", "events") with others.
+VECTOR_QUESTION = "Which AWS services has he used to build serverless pipelines that process events?"
+CLOUD_WORD = "Kinesis"  # a word of the "Cloud" passage, inside its excerpt
+
+
+def ask_vector_question(client: TestClient, fake: FakeOpenRouter) -> Stream:
+    script(fake, route=routed(standalone=VECTOR_QUESTION))
+    return ask(client, {**QUESTION, "q": VECTOR_QUESTION})
+
+
+def chunks_of(url: str, ids: list[int]) -> dict[int, tuple[str, list[float]]]:
+    """Each chunk's stored text and vector."""
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "SELECT id, content, embedding::text FROM chunks WHERE id = ANY(%s)", (ids,)
+        ).fetchall()
+    return {r[0]: (r[1], from_vector(r[2])) for r in rows}
+
+
+async def test_a_retrieval_hit_carries_the_similarity_and_the_excerpt(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    stream = ask_vector_question(client, fake)
+    hits = stream.only("retrieval")[-1].data["hits"]
+    assert hits and all({"score", "similarity", "excerpt"} <= set(hit) for hit in hits)
+
+    [question] = await HashEmbedder().embed([VECTOR_QUESTION])
+    chunks = chunks_of(corpus_database, [hit["id"] for hit in hits])
+    floor = cast(Limits, cast(FastAPI, client.app).state.limits).search_min_similarity
+    matched = [hit for hit in hits if hit["similarity"] is not None]
+    assert len(matched) == 1 and CLOUD_WORD in chunks[matched[0]["id"]][0]  # the vector search's match
+    for hit in matched:
+        cosine = sum(a * b for a, b in zip(question, chunks[hit["id"]][1], strict=True))
+        assert hit["similarity"] == pytest.approx(cosine) and hit["similarity"] >= floor
+    assert len(hits) > len(matched)  # the others came from the full-text search only: similarity null
+    for hit in hits:
+        flat = " ".join(chunks[hit["id"]][0].split())
+        if len(flat) <= EXCERPT_CHARS:
+            assert hit["excerpt"] == flat
+        else:  # the FAQ's "Experience" passage: cut at a word, with the mark
+            kept = hit["excerpt"].removesuffix(EXCERPT_MARK)
+            assert len(hit["excerpt"]) <= EXCERPT_CHARS and kept != hit["excerpt"]
+            assert flat.startswith(kept) and flat[len(kept)] == " "
+
+    trace = trace_of(corpus_database, stream)
+    stored = [e for e in trace["payload"]["events"] if e["kind"] == "retrieval"]
+    assert stored[-1]["hits"] == hits  # nothing to redact: the stream's hits as they are
+
+
+def test_the_excerpt_is_redacted_in_the_stored_trace(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    app: Any = client.app
+    app.state.redactor = Redactor(app.state.domain.pii_allowlist, [CLOUD_WORD])
+    stream = ask_vector_question(client, fake)
+    sent = {hit["id"]: hit for hit in stream.only("retrieval")[-1].data["hits"]}
+    [cloud] = [i for i, hit in sent.items() if CLOUD_WORD in hit["excerpt"]]  # the visitor's stream: as is
+
+    trace = trace_of(corpus_database, stream)
+    [retrieval] = [e for e in trace["payload"]["events"] if e["kind"] == "retrieval"]
+    stored = {hit["id"]: hit for hit in retrieval["hits"]}
+    assert CLOUD_WORD not in stored[cloud]["excerpt"]
+    assert stored[cloud]["excerpt"] == sent[cloud]["excerpt"].replace(CLOUD_WORD, SECRET_MARK)
+    assert stored[cloud]["similarity"] == sent[cloud]["similarity"]  # numbers pass unchanged

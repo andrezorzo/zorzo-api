@@ -70,7 +70,25 @@ class Hit(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: int = Field(description="Chunk id, as in corpus.json of the same version")
     title: str
-    score: float
+    score: float = Field(
+        description="The rerank score of the level that answered, or the fused (RRF) score when no rerank "
+        "level answered"
+    )
+    # Optional in the schema, so streams recorded before they existed stay valid; the API always sends them.
+    similarity: float | None = Field(
+        default=None,
+        description="Cosine similarity between the question's vector and the passage's, when the vector "
+        "side of the fusion matched the passage (at `SEARCH_MIN_SIMILARITY` or above, among the nearest); "
+        "null when only the full-text search found it",
+    )
+    excerpt: str | None = Field(
+        default=None,
+        description="The start of the passage's stored text (Markdown marks included), whitespace runs as "
+        "one space, at most `EXCERPT_CHARS` characters; a longer text is cut at its last space within "
+        "`EXCERPT_CHARS` - 3 characters, or inside its first word when that alone is longer, and ends with "
+        "`...` (three ASCII dots). The API always sends a string; null only in streams recorded before the "
+        "field",
+    )
 
 
 class Retrieval(StreamEvent):

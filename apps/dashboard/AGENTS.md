@@ -12,9 +12,9 @@ Run from the repository root, with Postgres up.
 | Apply migrations | `APP_ENV=local DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python apps/dashboard/manage.py migrate` |
 | Create a migration | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py makemigrations data -n <what_changes>` |
 | Run the retention job (LLD "6.11 Retention"; nightly on the VPS through `infra/systemd/`) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py retention` |
-| Serve the pages (http://127.0.0.1:8001/dash/ and /dash/t/<id>; in compose, the `dashboard` service) | `APP_ENV=local DATABASE_URL=… uv run gunicorn --chdir apps/dashboard --bind 127.0.0.1:8001 rag_dashboard.wsgi:application` |
+| Serve the pages (http://127.0.0.1:8001/dash/, /dash/sources and /dash/t/<id>; in compose, the `dashboard` service) | `APP_ENV=local DATABASE_URL=… uv run gunicorn --chdir apps/dashboard --bind 127.0.0.1:8001 rag_dashboard.wsgi:application` |
 | Compile the translations after editing `pages/locale/pt/LC_MESSAGES/django.po` (commit the `.po` and the `.mo`; the image has no `gettext`) | `cd apps/dashboard/pages && APP_ENV=local DATABASE_URL=… uv run python ../manage.py compilemessages` (needs GNU gettext); without it, `uvx --from babel==2.17.0 pybabel compile -i locale/pt/LC_MESSAGES/django.po -o locale/pt/LC_MESSAGES/django.mo` |
-| Page tests (Django's test client, in-process, against the database the real API writes) | `uv run pytest tests/dashboard/test_*_page.py -q` |
+| Page tests (Django's test client, in-process, against the database the real API or ingest writes) | `uv run pytest tests/dashboard/test_*_page.py -q` |
 | Pull the external snapshots (LLD "7. Background processes"; every `SNAPSHOT_INTERVAL` on the VPS through `infra/systemd/`; skipped without `UPTIMEROBOT_API_KEY`) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py pull_snapshots` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
