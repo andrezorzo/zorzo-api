@@ -1,0 +1,15 @@
+# Review nits left for later
+
+Findings the F02-T10 reviews rated as nits, left out of the PR on purpose: none of them opens a write path or
+changes what a visitor sees. A later cleanup task picks them up.
+
+| File | Problem | Suggested fix | Status |
+| --- | --- | --- | --- |
+| `apps/dashboard/data/admin.py` | The traces list loads each trace's whole `payload` (events, cut) only to show `payload.question`; a payload that is valid JSON but not an object makes `.get` raise and the list answer 500. | In `PublicTraceAdmin.get_queryset`, annotate `KeyTextTransform("question", "payload")` and `defer("payload")`, and show the annotation. | open |
+| `infra/compose.yaml` | The comment repeats the `createsuperuser` command that `apps/dashboard/AGENTS.md` owns, and names another service (`dashboard-admin` vs `dashboard`). | Keep only the pointer to `apps/dashboard/AGENTS.md`. | open |
+| `apps/dashboard/rag_dashboard/settings.py` | The admin's `sessionid` and `csrftoken` keep Django's default names on `localhost`, so other local services on other ports receive them, and another local Django app can overwrite them. | Admin-specific `SESSION_COOKIE_NAME`/`CSRF_COOKIE_NAME` in the admin process; document a dedicated loopback host for the tunnel. | open |
+| `tests/dashboard/test_admin.py` | PEP 8 house rule: bare `timedelta(days=1)`, `timedelta(minutes=1)` and the latency `1000` in `seed_trace`. | Module constants after the imports. | open |
+| `tests/dashboard/test_admin.py`, `test_activity_page.py`, `test_retention.py` | Three hand-written `INSERT INTO public_traces` seeders with the same payload shape (simplify). | One shared seeder in `tests/dashboard/conftest.py`. | open |
+| `tests/dashboard/test_admin.py`, `test_retention.py`, `test_snapshots.py` | Three copies of the `manage.py` subprocess runner (simplify); F02-T08 adds `run_dashboard` in `tests/dashboard/conftest.py`. | Use one runner after both tasks merge. | open |
+| `apps/dashboard/templates/admin/base_site.html` | The `userlinks` override copies Django's markup to hide the (refused) password-change link, so it can drift on a Django upgrade (simplify). | Re-check on each Django upgrade, or accept the dead link (it answers 403). | open |
+| plan deviation | Django's outcome filter links use `?outcome=`, not the contract's `outcome__exact` (both work); a refused `delete_selected` answers 302/200 (Django ignores an unknown action), not 403 — the test asserts nothing changes. | None; recorded. | recorded |
