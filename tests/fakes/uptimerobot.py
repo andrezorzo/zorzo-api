@@ -8,8 +8,10 @@ document (`https://cdn.uptimerobot.com/api/openapi.yaml`, read on 2026-12-01). I
 `mode` makes it fail: "server_error" (500, `000-013`), "unauthorized" (401, `000-005`), "rate_limited" (429,
 `000-014`), "hang", "garbage" (a 200 that isn't JSON), "no_uptime" (a 200 without `uptime`), a 200 whose
 `uptime` is wrong ("out_of_range", "negative", "huge", "boolean", "string"), or a 200 whose window is wrong
-("bad_dates": not ISO 8601; "reversed": `from` after `to`). "offset" answers well, with the window's times
-written at +05:00 instead of UTC.
+("bad_dates": not ISO 8601; "reversed": `from` after `to`; "edge": a time UTC can't hold; "sub_second":
+`from` and `to` in the same second). "offset" answers well, with the window's times written at +05:00
+instead of UTC, and "ancient" answers well with a window in the year 500. Every JSON answer is kept in
+`answers`.
 """
 
 import asyncio
@@ -42,12 +44,20 @@ BAD_UPTIMES: dict[str, object] = {
 }
 BAD_DATE = "last month"
 ANSWER_OFFSET = timezone(timedelta(hours=5))  # the "offset" mode's zone
+# Modes that answer a fixed window, (from, to), instead of echoing the request's.
+FIXED_WINDOWS = {
+    "bad_dates": (BAD_DATE, "2026-12-01T00:00:00Z"),
+    "edge": ("0001-01-01T00:00:00+05:00", "2026-12-01T00:00:00Z"),  # before 0001-01-01 in UTC
+    "sub_second": ("2026-12-01T00:00:00.400Z", "2026-12-01T00:00:00.900Z"),
+    "ancient": ("0500-01-01T00:00:00Z", "0500-01-31T00:00:00Z"),
+}
 
 
 class FakeUptimeRobot:
     def __init__(self) -> None:
         self.mode = "ok"
         self.requests: list[httpx.Request] = []
+        self.answers: list[dict[str, object]] = []
         self._server: FakeServer | None = None
         self._base = ""
 
@@ -61,8 +71,7 @@ class FakeUptimeRobot:
         if self.mode == "garbage":
             return httpx.Response(HTTP_OK, text="<html>")
         start_at, end_at = request.url.params.get("from", ""), request.url.params.get("to", "")
-        if self.mode == "bad_dates":
-            start_at = BAD_DATE
+        start_at, end_at = FIXED_WINDOWS.get(self.mode, (start_at, end_at))
         if self.mode == "offset":
             start_at, end_at = (
                 datetime.fromisoformat(t).astimezone(ANSWER_OFFSET).isoformat() for t in (start_at, end_at)
@@ -79,6 +88,7 @@ class FakeUptimeRobot:
         }
         if self.mode == "no_uptime":
             del stats["uptime"]
+        self.answers.append(stats)
         return httpx.Response(HTTP_OK, json=stats)
 
     def serve(self) -> str:

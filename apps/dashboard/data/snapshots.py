@@ -50,7 +50,8 @@ Puller = Callable[[httpx.Client], list[Row] | None]
 
 
 def _iso(moment: datetime) -> str:
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    """A UTC time as ISO 8601 to the second, in the `Z` form (`isoformat` pads the year to four digits)."""
+    return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
@@ -86,19 +87,22 @@ def _is_uptime(value: object) -> bool:
 
 
 def _window(start: object, end: object) -> tuple[str, str] | None:
-    """The window as UTC `Z` times, or `None` unless both are ISO 8601 (the `Z` form too) and `from` comes
-    before `to`. A time without an offset is UTC."""
+    """The window as UTC `Z` times to the second, or `None` unless both are ISO 8601 (the `Z` form too), both
+    fit in UTC and `from` comes before `to` once cut to the second, so the stored strings keep that order. A
+    time without an offset is UTC."""
     if not isinstance(start, str) or not isinstance(end, str):
         return None
     try:
         start_at, end_at = (_utc(datetime.fromisoformat(value)) for value in (start, end))
-    except ValueError:
+    except (ValueError, OverflowError):  # not ISO 8601, or past the calendar's edge once in UTC
         return None
     return (_iso(start_at), _iso(end_at)) if start_at < end_at else None
 
 
 def _utc(moment: datetime) -> datetime:
-    return moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    """In UTC, cut to the second."""
+    aware = moment.astimezone(UTC) if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    return aware.replace(microsecond=0)
 
 
 def _json(response: httpx.Response) -> object:

@@ -127,10 +127,25 @@ def test_the_window_is_stored_in_utc(db: str) -> None:
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
+    [answer] = fake.answers
+    assert str(answer["from"]).endswith("+05:00") and str(answer["to"]).endswith("+05:00")
     sent = fake.requests[0].url.params  # the UTC `Z` times the pull asked for
     [(_, _, _, _, payload)] = snapshots(db)
     assert payload == {"uptime_percent": UPTIME, "from": sent["from"], "to": sent["to"]}
-    assert sent["to"].endswith("Z")
+    assert str(payload["from"]).endswith("Z") and str(payload["to"]).endswith("Z")
+
+
+def test_a_window_before_the_year_1000_is_stored_as_iso_8601(db: str) -> None:
+    fake = FakeUptimeRobot()
+    fake.mode = "ancient"
+
+    result = run_pull(
+        db, UPTIMEROBOT_API_KEY=TEST_KEY, UPTIMEROBOT_MONITOR_ID=MONITOR_ID, UPTIMEROBOT_ENDPOINT=fake.serve()
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [(_, _, _, _, payload)] = snapshots(db)
+    assert payload == {"uptime_percent": UPTIME, "from": "0500-01-01T00:00:00Z", "to": "0500-01-31T00:00:00Z"}
 
 
 # (fake mode, env overrides, error class, HTTP status, UptimeRobot code); a `None` override unsets it.
@@ -148,6 +163,8 @@ FAILURES = [
     pytest.param("string", {}, "InvalidResponse", 200, None, id="string"),
     pytest.param("bad_dates", {}, "InvalidResponse", 200, None, id="bad_dates"),
     pytest.param("reversed", {}, "InvalidResponse", 200, None, id="reversed"),
+    pytest.param("edge", {}, "InvalidResponse", 200, None, id="edge"),
+    pytest.param("sub_second", {}, "InvalidResponse", 200, None, id="sub_second"),
     pytest.param("ok", {"UPTIMEROBOT_ENDPOINT": REFUSED}, "ConnectError", None, None, id="refused"),
     pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": None}, "ConfigError", None, None, id="no_monitor"),
     pytest.param("ok", {"UPTIMEROBOT_MONITOR_ID": "../account"}, "ConfigError", None, None, id="bad_monitor"),

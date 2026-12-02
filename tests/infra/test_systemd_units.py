@@ -1,4 +1,5 @@
-"""F01-T15 AC6: the systemd units that run the retention job nightly (LLD "7. Background processes")."""
+"""The systemd units of the background jobs (LLD "7. Background processes"): the retention job nightly
+(F01-T15 AC6) and the snapshot pull every SNAPSHOT_INTERVAL (F02-T03 AC4)."""
 
 import configparser
 import shlex
@@ -6,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
-SNAPSHOT_COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -41,9 +42,6 @@ def test_the_retention_service_fails_without_a_compose_file() -> None:
     assert check[2] == 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 
 
-# F02-T03 AC4: the snapshot pull every SNAPSHOT_INTERVAL.
-
-
 def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:
     service = parse(UNITS / "zorzo-snapshots.service")["Service"]
     timer = parse(UNITS / "zorzo-snapshots.timer")["Timer"]
@@ -67,4 +65,4 @@ def test_the_snapshot_service_fails_without_a_compose_file() -> None:
     assert "COMPOSE_FILE" not in service.get("Environment", "")
     check = shlex.split(service["ExecStartPre"])
     assert check[:2] == ["/bin/sh", "-c"]
-    assert check[2] == SNAPSHOT_COMPOSE_FILE_CHECK
+    assert check[2] == COMPOSE_FILE_CHECK
