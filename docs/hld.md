@@ -194,7 +194,7 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 | Site bucket | Static site (HTML, JS, the Three.js brain) and `/data/` (brain and corpus data, manifest) | S3, private, read through CloudFront |
 | Reverse proxy | Checks the origin secret, routes to API or dashboard, never buffers streams | Caddy |
 | API | Gate, guard, agent, retrieval, rerank, verification, SSE | FastAPI + LangGraph |
-| Dashboard | Public pages, schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
+| Dashboard | Public pages, the owner's admin (SSH tunnel only), schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
 | Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate S3 bucket | Postgres 17 + pgvector |
 | Local models | Embeddings; in the local profile, also answers | Ollama |
 | Ingest job | Corpus → database; brain data → S3 | Python, one-shot |
