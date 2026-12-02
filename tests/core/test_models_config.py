@@ -1,7 +1,6 @@
 """AC7: the models config loads into a validated model, and `model_config_version` follows its content."""
 
 from pathlib import Path
-from urllib.parse import urlparse
 
 import pytest
 import yaml
@@ -85,8 +84,7 @@ def test_the_production_file_has_no_nvidia_provider() -> None:
     for name, provider in raw["providers"].items():
         base_url = str(provider["base_url"])
         assert "${" not in base_url, f"{name}: the production base URLs are written out"
-        host = (urlparse(base_url).hostname or "").lower()
-        assert not (host == "nvidia.com" or host.endswith(".nvidia.com")), name
+        assert "nvidia" not in base_url.lower(), name  # any host or path naming NVIDIA, trailing dot included
         assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name
 
 

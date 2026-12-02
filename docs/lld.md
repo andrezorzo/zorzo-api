@@ -360,7 +360,8 @@ domain pieces, not ports (section 6.5).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
 - **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
-  passes through `MODELS_FILE`. An entry enters after a probe passes: every call of its stage's schema, in
+  passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test
+  checks that none names NVIDIA. An entry enters after a probe passes: every call of its stage's schema, in
   English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answered and valid (a model
   whose reasoning uses up `max_tokens` answers empty and fails). The probes set the order of each chain until
   the per-stage model eval matrix (F02-T14); the file's comment records each probe and why an entry left.
