@@ -6,8 +6,9 @@ from pathlib import Path
 
 import psycopg
 from rag_core.evals.datasets import load_eval_set
-from rag_core.evals.stage import STAGE_DATASETS
-from rag_evals.probe import PROBE_CASES, checked_datasets
+from rag_core.evals.stage import STAGE_DATASETS, ProbeCall
+from rag_core.services.gateway import OK, CallRecord
+from rag_evals.probe import PROBE_CASES, PROBE_FAILURE_MAX, checked_datasets, probe_problems
 
 from tests.evals.conftest import FIXTURE_CORPUS, LANGUAGES, Ran, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
@@ -62,34 +63,33 @@ def test_a_probe_passes_when_every_call_of_the_stage_answers_valid_in_both_langu
         assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
 
 
-def test_a_streamed_answer_that_isnt_the_contract_is_a_schema_miss(
+def test_a_streamed_answer_that_isnt_the_contract_is_recorded_as_a_schema_miss(
     db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     Script(fake, stage_domain.cases)
     fake.script(ANSWER_MODEL, Reply("Here is my answer, in prose."))  # the first streamed answer (English)
     entry = f"openrouter/{ANSWER_MODEL}"
     ran = probe(db, fake, tmp_path, stage_domain, "--stage", "answer", "--entry", entry)
-    assert ran.code == 1, ran.output
     result = ran.line("probe")
     missed = [c for c in result["calls"] if not c["valid"]]
     assert [(c["call"], c["lang"], c["answered"]) for c in missed] == [("answer", "en", True)]
-    assert "probe: FAILED: answer (en): schema_miss" in ran.output
+    assert "probe answer en: FAIL schema_miss" in ran.output
+    # One failed call among the probe's is within `PROBE_FAILURE_MAX`: every call answered valid elsewhere.
+    assert ran.code == 0 and result["passed"] is True, ran.output
 
 
-def test_a_probe_fails_on_an_empty_answer_and_names_the_call(
+def test_an_empty_answer_is_recorded_and_named(
     db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     Script(fake, stage_domain.cases)
     fake.script(ANSWER_MODEL, "no_text")  # the first streamed answer (the English golden case's) ends empty
     entry = f"openrouter/{ANSWER_MODEL}"
     ran = probe(db, fake, tmp_path, stage_domain, "--stage", "answer", "--entry", entry)
-    assert ran.code == 1, ran.output
     result = ran.line("probe")
-    assert result["passed"] is False
     failed = [c for c in result["calls"] if not c["valid"]]
     empty = {"call": "answer", "lang": "en", "answered": False, "valid": False, "tokens_out": 0}
     assert [{k: v for k, v in c.items() if k != "seconds"} for c in failed] == [empty]
-    assert "probe: FAILED: answer (en): empty" in ran.output
+    assert "probe answer en: FAIL empty" in ran.output
     for lang in LANGUAGES:  # the contract fallback too, asked by the probe in each language
         assert {c["call"] for c in result["calls"] if c["lang"] == lang} >= ANSWER_CALLS
     # Only the candidate is asked in its stage: no other answer entry, no paid one.
@@ -138,3 +138,51 @@ def test_a_paid_entry_the_run_budget_cant_cover_is_never_called_and_the_probe_st
     assert ran.code == 1, ran.output
     assert PAID_ANSWER not in fake.models_called()
     assert "probe: stopped" in ran.output and ran.line("probe")["passed"] is False
+
+
+def _asked(*calls: tuple[str, str, str]) -> list[tuple[ProbeCall, CallRecord]]:
+    """(call, lang, outcome) triples as the probe keeps them."""
+    return [
+        (
+            ProbeCall(
+                call=call, lang=lang, answered=outcome == OK, valid=outcome == OK, tokens_out=1, seconds=0.5
+            ),
+            CallRecord(
+                entry="route:test/x",
+                call=call,
+                outcome=outcome,  # type: ignore[arg-type]
+                tokens_out=1,
+                seconds=0.5,
+            ),
+        )
+        for call, lang, outcome in calls
+    ]
+
+
+def _every_route_call_valid() -> list[tuple[str, str, str]]:
+    return [(kind, lang, OK) for lang in LANGUAGES for kind in sorted(ROUTE_CALLS)]
+
+
+def test_a_probe_passes_with_a_few_failed_calls_when_every_call_answered_valid_in_each_language() -> None:
+    # Owner's decision, 2026-12-03: a passing probe shows the model can make every call; its reliability is
+    # the measured failure rate, so a few transient failures (429, 503, a timeout) don't fail it.
+    calls = [*_every_route_call_valid(), *_every_route_call_valid(), ("route", "en", "timeout")]
+    assert 1 / len(calls) <= PROBE_FAILURE_MAX
+    assert probe_problems(_asked(*calls), "route", LANGUAGES) == []
+
+
+def test_a_probe_fails_when_more_than_the_allowed_share_of_calls_failed() -> None:
+    calls = [*_every_route_call_valid(), ("route", "en", "rate_limited"), ("route", "pt", "rate_limited")]
+    assert 2 / len(calls) > PROBE_FAILURE_MAX
+    problems = probe_problems(_asked(*calls), "route", LANGUAGES)
+    assert problems == [
+        f"2 of {len(calls)} calls failed (at most {PROBE_FAILURE_MAX:.0%}): route (en): rate_limited; "
+        "route (pt): rate_limited"
+    ]
+
+
+def test_a_probe_fails_when_a_call_never_answered_valid_in_a_language() -> None:
+    calls = [c for c in _every_route_call_valid() if c[:2] != ("reformulate", "pt")]
+    calls += [(*c[:2], OK) for c in _every_route_call_valid()] * 3  # plenty of valid calls elsewhere
+    calls = [c for c in calls if c[:2] != ("reformulate", "pt")] + [("reformulate", "pt", "schema_miss")]
+    assert probe_problems(_asked(*calls), "route", LANGUAGES) == ["reformulate never answered valid in pt"]

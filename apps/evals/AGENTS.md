@@ -26,10 +26,10 @@ exits 0 on a passing run, or a partial run that finished, and 1 on a failing run
 expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
-`probe: passed`, `probe: FAILED: <call> (<lang>): <kind>` (or `<call> never ran in <lang>`) or `probe: stopped:
-<reason>` (the run's budget ran out; it asks nothing more) on stderr, then one line `{"probe": {...}}`; it
-exits 0 when every call of the stage ran in every language and every call to the entry answered valid, and 1
-otherwise. Both commands check the expected sources of the probe cases' datasets (and a stage-candidate run's
+`probe: passed`, `probe: FAILED: <reasons>` (`<call> never answered valid in <lang>`, or `<n> of <m> calls
+failed ...` naming each) or `probe: stopped: <reason>` (the run's budget ran out; it asks nothing more) on
+stderr, then one line `{"probe": {...}}`; it exits 0 when the probe passed by the rule of `docs/lld.md`
+section 3 "Configuration" (production chains), and 1 otherwise. Both commands check the expected sources of the probe cases' datasets (and a stage-candidate run's
 stage's) before any model call. A stage-candidate run
 prints the probe's lines, then the report and summary as above; it exits 0 when it finished (no verdict) and 1
 when the probe failed (the results file then holds the probe's calls and no metrics), its budget stopped it

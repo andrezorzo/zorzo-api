@@ -5,8 +5,9 @@
 Pins the stage to the entry alone and asks the probe's eval cases (`PROBE_CASES`: a golden and a multi-turn
 case per language) through the run wiring the eval command builds, on corpus version N for the passages, and
 asks on its own, through the graph's steps, every call of the stage's schema the cases didn't reach
-(`STAGE_CALLS`). Prints one line per call to the entry and a verdict: passed when every call of the stage ran
-in every language and every call to the entry answered and was valid. Exits 0 when it passed, 1 otherwise.
+(`STAGE_CALLS`). Prints one line per call to the entry and a verdict: passed when every call of the stage
+answered valid at least once in every language and at most `PROBE_FAILURE_MAX` of the entry's calls failed.
+Exits 0 when it passed, 1 otherwise.
 It stores nothing.
 """
 
@@ -14,7 +15,7 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -66,6 +67,10 @@ PROBE_LAYERS: tuple[Layer, ...] = (
 # A router that picks another free model per call is probed several times (LLD "Configuration").
 ROUTER_PROVIDER, ROUTER_MODEL = "openrouter", "openrouter/free"
 ROUTER_REPEAT = 3
+# The share of the entry's probe calls that may fail (owner's decision, 2026-12-03): a probe shows the model
+# can make every call; its reliability is the run's measured failure rate, so a few transient failures (a 429,
+# a 503, a timeout) don't fail it.
+PROBE_FAILURE_MAX = 0.20
 PROG = "rag-evals probe"  # how its refusals start
 # The calls' names in the probe's lines and the results file, by the gateway's call record name.
 CALL_NAMES = {
@@ -184,7 +189,7 @@ async def run_probe(
                     return False
             for lang in languages:
                 question = next(case.questions[0] for _, case in selected if case.lang == lang)
-                missing = [k for k in STAGE_CALLS[stage] if k not in _ran(asked[this_pass:], lang)]
+                missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
                 if missing and await ask(lang, _force_missing(missing, question, wiring)):
                     return False
         return True
@@ -193,13 +198,7 @@ async def run_probe(
         lines = [*(_line(call, record) for call, record in asked), f"probe: stopped: {BUDGET_REACHED}"]
         result = ProbeResult(passed=False, calls=[call for call, _ in asked])
         return Probe(result, gateway.stats(since=start), tuple(lines), stopped=True)
-    problems = [f"{call.call} ({call.lang}): {record.outcome}" for call, record in asked if not call.valid]
-    problems += [
-        f"{kind} never ran in {lang}"
-        for lang in languages
-        for kind in STAGE_CALLS[stage]
-        if kind not in _ran(asked, lang)
-    ]
+    problems = probe_problems(asked, stage, languages)
     lines = [_line(call, record) for call, record in asked]
     lines.append("probe: passed" if not problems else f"probe: FAILED: {'; '.join(problems)}")
     result = ProbeResult(passed=not problems, calls=[call for call, _ in asked])
@@ -217,9 +216,28 @@ def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
     )
 
 
-def _ran(asked: Sequence[tuple[ProbeCall, CallRecord]], lang: str) -> set[str]:
-    """The calls asked in `lang`, by their names."""
-    return {call.call for call, _ in asked if call.lang == lang}
+def probe_problems(
+    asked: Sequence[tuple[ProbeCall, CallRecord]], stage: CandidateStage, languages: Collection[str]
+) -> list[str]:
+    """Why the probe failed; empty when it passed: every call of the stage answered valid at least once in
+    each language, and at most `PROBE_FAILURE_MAX` of the entry's calls failed."""
+    problems = [
+        f"{kind} never answered valid in {lang}"
+        for lang in languages
+        for kind in STAGE_CALLS[stage]
+        if kind not in _valid(asked, lang)
+    ]
+    failed = [(call, record) for call, record in asked if not call.valid]
+    if asked and len(failed) / len(asked) > PROBE_FAILURE_MAX:
+        named = "; ".join(f"{call.call} ({call.lang}): {record.outcome}" for call, record in failed)
+        share = f"{len(failed)} of {len(asked)} calls failed (at most {PROBE_FAILURE_MAX:.0%})"
+        problems.append(f"{share}: {named}")
+    return problems
+
+
+def _valid(asked: Sequence[tuple[ProbeCall, CallRecord]], lang: str) -> set[str]:
+    """The calls that answered valid in `lang`, by their names."""
+    return {call.call for call, _ in asked if call.lang == lang and call.valid}
 
 
 async def _force_missing(kinds: Sequence[str], question: str, wiring: EvalWiring) -> None:
