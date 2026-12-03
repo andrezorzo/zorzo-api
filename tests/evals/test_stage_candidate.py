@@ -96,7 +96,8 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
 ) -> None:
     script = Script(fake, stage_domain.cases)
     # A route call after the probe answers 429: the candidate, alone in its stage, cools down.
-    probe_routes = stage_domain.probe_questions()
+    # The probe's route calls: one per question it asks, plus one per language before its own reformulate.
+    probe_routes = stage_domain.probe_questions() + len(LANGUAGES)
     asked = [0]
 
     def route(body: dict[str, Any]) -> Behavior:

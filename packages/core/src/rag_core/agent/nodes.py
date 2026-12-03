@@ -268,8 +268,22 @@ async def _answer_contract(
     except _CanaryLeakError:
         return LEAKED
     if answer is None:
-        answer = cast(AnswerContract | None, await ctx.call("answer", "answer", prompt, AnswerContract))
+        answer = await _ask_contract(prompt, ctx)
     return answer
+
+
+async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:
+    """The answer asked with the contract as output schema: the streamed draft's fallback."""
+    return cast(AnswerContract | None, await ctx.call("answer", "answer", prompt, AnswerContract))
+
+
+async def answer_contract_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
+    """The streamed draft's fallback on its own (the probe's, never the graph's): the answer asked with the
+    contract as output schema."""
+    ctx = runtime.context
+    with stage(ctx.sink, "answer"):
+        answer = await _ask_contract(_answer_messages(state, ctx), ctx)
+    return {"answer": answer} if answer is not None else _no_answer(ctx)
 
 
 async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Completion:

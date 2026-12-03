@@ -3,9 +3,11 @@
     python -m rag_evals.probe --version N --stage STAGE --entry PROVIDER/MODEL [--repeat N] [--models FILE]
 
 Pins the stage to the entry alone and asks the probe's eval cases (`PROBE_CASES`: a golden and a multi-turn
-case per language, so route, assess, answer and verify run) through the run wiring the eval command builds,
-on corpus version N for the passages. Prints one line per call to the entry and a verdict: passed when every
-call answered and was valid, in every language. Exits 0 when it passed, 1 otherwise. It stores nothing.
+case per language) through the run wiring the eval command builds, on corpus version N for the passages, and
+asks on its own, through the graph's steps, every call of the stage's schema the cases didn't reach
+(`STAGE_CALLS`). Prints one line per call to the entry and a verdict: passed when every call of the stage ran
+in every language and every call to the entry answered and was valid. Exits 0 when it passed, 1 otherwise.
+It stores nothing.
 """
 
 import argparse
@@ -15,14 +17,16 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import structlog
 import yaml
 from pydantic import ValidationError
 from rag_core.adapters.factory import ConfigError, provider_keys
+from rag_core.agent.graph import run_steps
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import Case, Dataset, EvalSet
-from rag_core.evals.runner import EvalWiring, Layer, MissingSourcesError, run_eval
+from rag_core.evals.runner import CollectingSink, EvalWiring, Layer, MissingSourcesError, run_eval
 from rag_core.evals.stage import (
     CANDIDATE_STAGES,
     CandidateStage,
@@ -65,6 +69,22 @@ CALL_NAMES = {
     "Verdicts": "verify",
 }
 ANSWERED = frozenset({OK, "schema_miss"})  # the model wrote text, valid or not
+# Every call of each stage's schema, which the probe asks in every language (LLD "Configuration").
+STAGE_CALLS: dict[CandidateStage, tuple[str, ...]] = {
+    "route": ("route", "assess", "reformulate"),
+    "answer": ("answer", "answer_contract"),
+    "judge": ("verify",),
+}
+# The graph's steps that ask a call on its own (`run_steps`), when no case reached it: the steps before it
+# give it its inputs (the routed query, the passages, the answer).
+FORCED_STEPS: dict[str, tuple[str, ...]] = {
+    "route": ("route",),
+    "assess": ("route", "retrieve", "assess"),
+    "reformulate": ("route", "reformulate"),
+    "answer": ("route", "retrieve", "answer"),
+    "answer_contract": ("route", "retrieve", "answer_contract"),
+    "verify": ("route", "retrieve", "answer", "verify"),
+}
 
 
 @dataclass(frozen=True)
@@ -101,23 +121,40 @@ async def run_probe(
     wiring: EvalWiring,
     gateway: ModelGateway,
     entry: str,
+    stage: CandidateStage,
     *,
     repeat: int = 1,
     pause_s: float = 0,
 ) -> Probe:
-    """Asks the probe's cases `repeat` times, one at a time (`pause_s` between them), and judges the calls to
-    `entry` (an entry id). The gateway must record its calls (`build_run_gateway`)."""
+    """Asks the probe's cases `repeat` times, one at a time (`pause_s` between them), plus, on each pass and
+    in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and judges the calls to
+    `entry` (an entry id, `stage`'s candidate). The gateway must record its calls (`build_run_gateway`)."""
     selected = probe_cases(eval_set)
+    languages = dict.fromkeys(case.lang for _, case in selected)
     start = len(gateway.stats().calls)
     asked: list[tuple[str, CallRecord]] = []
-    for n in range(repeat * len(selected)):
-        name, case = selected[n % len(selected)]
-        if n and pause_s:
-            await asyncio.sleep(pause_s)
-        before = len(gateway.stats().calls)
-        single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
-        await run_eval(single, version, wiring, layers=PROBE_LAYERS)
-        asked += [(case.lang, c) for c in gateway.stats().since(before).calls if c.entry == entry]
+
+    def entry_calls(lang: str, before: int) -> list[tuple[str, CallRecord]]:
+        return [(lang, c) for c in gateway.stats().since(before).calls if c.entry == entry]
+
+    for _ in range(repeat):
+        this_pass = len(asked)
+        for name, case in selected:
+            if asked and pause_s:
+                await asyncio.sleep(pause_s)
+            before = len(gateway.stats().calls)
+            single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
+            await run_eval(single, version, wiring, layers=PROBE_LAYERS)
+            asked += entry_calls(case.lang, before)
+        # A call of the stage the cases didn't reach is asked on its own, through the graph's own steps, with
+        # the language's first probe case (golden: one question).
+        for lang in languages:
+            ran = {CALL_NAMES.get(c.call, c.call) for code, c in asked[this_pass:] if code == lang}
+            question = next(case.questions[0] for _, case in selected if case.lang == lang)
+            for kind in (k for k in STAGE_CALLS[stage] if k not in ran):
+                before = len(gateway.stats().calls)
+                await _force(kind, question, wiring)
+                asked += entry_calls(lang, before)
     calls = [
         ProbeCall(
             call=CALL_NAMES.get(c.call, c.call),
@@ -131,13 +168,29 @@ async def run_probe(
     ]
     pairs = list(zip(calls, (record for _, record in asked), strict=True))
     problems = [f"{call.call} ({call.lang}): {record.outcome}" for call, record in pairs if not call.valid]
-    called = {call.lang for call in calls}
-    languages = dict.fromkeys(case.lang for _, case in selected)
-    problems += [f"no call to the entry in {lang}" for lang in languages if lang not in called]
+    ran_in = {(call.lang, call.call) for call in calls}
+    problems += [
+        f"{kind} never ran in {lang}"
+        for lang in languages
+        for kind in STAGE_CALLS[stage]
+        if (lang, kind) not in ran_in
+    ]
     lines = [_line(call, record) for call, record in pairs]
     lines.append("probe: passed" if not problems else f"probe: FAILED: {'; '.join(problems)}")
     result = ProbeResult(passed=not problems, calls=calls)
     return Probe(result, gateway.stats().since(start), tuple(lines))
+
+
+async def _force(kind: str, question: str, wiring: EvalWiring) -> None:
+    """Asks the call `kind` on `question` through `FORCED_STEPS[kind]` (the graph's steps, in a new
+    conversation, under `REQUEST_DEADLINE`). A run cut by the deadline leaves the call unasked, and the
+    verdict names it."""
+    deadline_at = asyncio.get_running_loop().time() + wiring.limits.request_deadline
+    context = wiring.context(CollectingSink(), uuid4(), deadline_at)
+    try:
+        await run_steps(question, FORCED_STEPS[kind], context)
+    except TimeoutError:
+        log.warning("probe_call_cut", call=kind)
 
 
 def _line(call: ProbeCall, record: CallRecord) -> str:
@@ -166,6 +219,7 @@ async def _main(
                 run.wiring,
                 run.gateway,
                 candidate_key(config, args.stage),
+                args.stage,
                 repeat=args.repeat or default_repeat(args.entry),
             )
     except (VersionRefusedError, MissingSourcesError) as exc:

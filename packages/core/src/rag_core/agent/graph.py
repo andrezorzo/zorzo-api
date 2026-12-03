@@ -8,7 +8,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import structlog
@@ -16,6 +16,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
 
 from rag_core.agent import nodes
 from rag_core.agent.context import AgentContext, answer_language
@@ -31,6 +32,16 @@ from rag_core.units import MS_PER_S
 log = structlog.get_logger()
 
 Agent = CompiledStateGraph[AgentState, AgentContext, AgentState, AgentState]
+# The steps `run_steps` can run on their own, by name.
+STEPS = {
+    "route": nodes.route_step,
+    "retrieve": nodes.retrieve_step,
+    "assess": nodes.assess_step,
+    "reformulate": nodes.reformulate_step,
+    "answer": nodes.answer_step,
+    "answer_contract": nodes.answer_contract_step,
+    "verify": nodes.verify_step,
+}
 
 
 @dataclass(frozen=True)
@@ -121,6 +132,20 @@ async def remember_degraded_turn(
     await agent.aupdate_state(
         {"configurable": {"thread_id": str(session)}}, {"conversation": turn.model_dump()}, as_node="guard"
     )
+
+
+async def run_steps(question: str, steps: Sequence[str], context: AgentContext) -> AgentState:
+    """Runs the named steps (`STEPS`) in order on one question, in a new conversation, outside the graph and
+    its edges, until one ends the run or goes search-only; returns the state. The probe uses it to ask a call
+    its cases didn't reach (F02-T14). Under the context's deadline; it sends no `done`."""
+    state: dict[str, Any] = {"question": question}
+    runtime = Runtime(context=context)
+    async with asyncio.timeout_at(context.deadline_at):
+        for name in steps:
+            state |= await STEPS[name](cast(AgentState, state), runtime)
+            if "outcome" in state or "degraded" in state:
+                break
+    return cast(AgentState, state)
 
 
 async def run_agent(

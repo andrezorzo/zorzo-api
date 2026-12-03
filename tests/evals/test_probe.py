@@ -13,7 +13,10 @@ from tests.fakes.openrouter import FakeOpenRouter
 
 ROUTE_ENTRY = "openrouter/test/route:free"  # the test models config's only route entry
 ANSWER_MODEL = "test/answer-a:free"
-ROUTE_CALLS = {"route", "assess"}  # a golden case's route-stage calls, when its passages need assessing
+# Every call of each stage's schema; the fake's assess always finds the passages enough and its answer streams
+# the contract, so no case reaches reformulate or the contract fallback: the probe asks them itself.
+ROUTE_CALLS = {"route", "assess", "reformulate"}
+ANSWER_CALLS = {"answer", "answer_contract"}
 
 
 def probe(db: str, fake: FakeOpenRouter, tmp_path: Path, domain: StageDomain, *args: str) -> Ran:
@@ -41,8 +44,8 @@ def test_a_probe_passes_when_every_call_of_the_stage_answers_valid_in_both_langu
     assert all(c["answered"] and c["valid"] for c in calls)
     for lang in LANGUAGES:
         assert {c["call"] for c in calls if c["lang"] == lang} >= ROUTE_CALLS, calls
-    # One route call per question the probe asks: each probe case's turns.
-    assert sum(c["call"] == "route" for c in calls) == stage_domain.probe_questions()
+    # Assess never asked for a rewrite: reformulate ran only as the probe's own call, once per language.
+    assert sorted(c["lang"] for c in calls if c["call"] == "reformulate") == sorted(LANGUAGES)
     lines = [x for x in ran.output.splitlines() if x.startswith("  probe ")]
     assert len(lines) == len(calls) and "probe: passed" in ran.output
     with psycopg.connect(db) as conn:  # it stores nothing
@@ -63,5 +66,7 @@ def test_a_probe_fails_on_an_empty_answer_and_names_the_call(
     empty = {"call": "answer", "lang": "en", "answered": False, "valid": False, "tokens_out": 0}
     assert [{k: v for k, v in c.items() if k != "seconds"} for c in failed] == [empty]
     assert "probe: FAILED: answer (en): empty" in ran.output
+    for lang in LANGUAGES:  # the contract fallback too, asked by the probe in each language
+        assert {c["call"] for c in result["calls"] if c["lang"] == lang} >= ANSWER_CALLS
     # Only the candidate is asked in its stage: no other answer entry, no paid one.
     assert {m for m in fake.models_called() if m.startswith("test/answer")} == {ANSWER_MODEL}

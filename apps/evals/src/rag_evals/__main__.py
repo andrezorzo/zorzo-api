@@ -115,6 +115,7 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
         run.wiring,
         run.gateway,
         entry,
+        args.stage,
         repeat=default_repeat(args.candidate),
         pause_s=args.pause,
     )

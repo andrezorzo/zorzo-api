@@ -16,7 +16,7 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
 | A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
-| Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
+| Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone, plus, through the graph's own steps, every call of the stage's schema they didn't reach, in each language; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
 | Stage-candidate run (F02-T14): the probe, then only the stage's datasets with the candidate alone in its stage (no paid entry), the other stages on the models file's chains; writes the results file, stores nothing | add `--stage <stage> --candidate <provider>/<model> --results <file>` (all three; no `--dataset` or `--layer`; `--pause` and `--models` apply) |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
@@ -26,8 +26,9 @@ exits 0 on a passing run, or a partial run that finished, and 1 on a failing run
 expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
-`probe: passed` or `probe: FAILED: <call> (<lang>): <kind>` on stderr, then one line `{"probe": {...}}`; it
-exits 0 when every call to the entry answered valid, in every language, and 1 otherwise. A stage-candidate run
+`probe: passed` or `probe: FAILED: <call> (<lang>): <kind>` (or `<call> never ran in <lang>`) on stderr, then one line `{"probe": {...}}`; it
+exits 0 when every call of the stage ran in every language and every call to the entry answered valid, and 1
+otherwise. A stage-candidate run
 prints the probe's lines, then the report and summary as above; it exits 0 when it finished (no verdict) and 1
 when the probe failed (the results file then holds the probe's calls and no metrics), its budget stopped it
 (no results file) or anything else failed. The entry's or candidate's provider must be in the models config,
