@@ -20,3 +20,9 @@ computes from the rows it inserts. What it can't promise:
 - **Hidden tops.** Up to 5 bars per step whose top may be covered are left out of the height fit.
 - **The oracle's scope.** It follows docs/lld.md "Dashboard pages" for the rows the seed writes (an expired
   trace, a hidden trace and an unknown step included); removed traces and unknown outcomes aren't seeded.
+- **Seed shape (accepted after the last review round).** The height check places a small step's floor only
+  between two adjacent fitted steps. `seed.py` refuses a small step at either end, but not every shape the
+  check can't measure: a small step next to the unknown step (one span, never fitted), two adjacent small
+  steps, or a step that sits near the 5% threshold (the unknown step's 77 ms is close to 5% of the largest
+  daily mean) would make the check FAIL on a correct page, or the seed refuse needlessly. The current seed
+  passes; a seed change must keep each small step between two steps with at least 4 days of values.
