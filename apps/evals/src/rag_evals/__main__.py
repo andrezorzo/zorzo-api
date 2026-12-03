@@ -45,7 +45,14 @@ from rag_core.evals.stage import (
 )
 from rag_core.services.gateway import EntryStats
 
-from rag_evals.probe import Probe, candidate_key, check_probe_cases, default_repeat, run_probe
+from rag_evals.probe import (
+    Probe,
+    candidate_key,
+    check_probe_cases,
+    checked_datasets,
+    default_repeat,
+    run_probe,
+)
 from rag_evals.wiring import (
     Run,
     RunConfig,
@@ -114,7 +121,8 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
     datasets = STAGE_DATASETS[args.stage]
-    await check_sources(config.eval_set, args.version, run.store, datasets)  # before any model call
+    # before any model call: the probe's cases' sources too
+    await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
     probe = await run_probe(
         config.eval_set,
         args.version,
@@ -127,8 +135,10 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     )
     for line in probe.lines:
         print(line, file=sys.stderr)
-    if run.wiring.exhausted():  # a probe cut by the budget measured nothing of the candidate's
+    if probe.stopped:  # a probe cut by the budget measured nothing of the candidate's
         log.error("eval_stopped", reason=BUDGET_REACHED)
+        stopped = RunReport(config.eval_set.version, args.version, partial=True, stopped=BUDGET_REACHED)
+        _emit(stopped)
         return 1
     if not probe.result.passed:
         write_results(args.results, _results(args, config, probe, probe.stats.entry(entry)))

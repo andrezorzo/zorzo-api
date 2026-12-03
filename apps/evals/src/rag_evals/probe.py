@@ -23,10 +23,19 @@ import structlog
 from rag_core.agent.graph import run_steps
 from rag_core.agent.nodes import AssessResult, ReformulateResult
 from rag_core.evals.datasets import Case, Dataset, EvalSet
-from rag_core.evals.runner import CollectingSink, EvalWiring, Layer, MissingSourcesError, run_eval
+from rag_core.evals.runner import (
+    BUDGET_REACHED,
+    CollectingSink,
+    EvalWiring,
+    Layer,
+    MissingSourcesError,
+    check_sources,
+    run_eval,
+)
 from rag_core.evals.stage import (
     CANDIDATE_STAGES,
     SECONDS_DECIMALS,
+    STAGE_DATASETS,
     CandidateStage,
     ProbeCall,
     ProbeResult,
@@ -50,6 +59,7 @@ PROBE_CASES: tuple[tuple[str, str], ...] = (
     ("multi_turn", "en-longest-employer"),
     ("multi_turn", "pt-first-job-then"),
 )
+PROBE_DATASETS = tuple(dict.fromkeys(name for name, _ in PROBE_CASES))
 PROBE_LAYERS: tuple[Layer, ...] = (
     "end_to_end",
 )  # the agent's calls only: no retrieval-only pass, no eval judge
@@ -92,10 +102,17 @@ class Probe:
     result: ProbeResult
     stats: CallStats  # every call of the probe, the other stages' too
     lines: tuple[str, ...]  # for a person: one per call to the entry, then the verdict
+    stopped: bool = False  # the run's budget ran out: the probe asked no more, and failed
 
 
 def default_repeat(candidate: str) -> int:
     return ROUTER_REPEAT if parse_candidate(candidate) == (ROUTER_PROVIDER, ROUTER_MODEL) else 1
+
+
+def checked_datasets(stage: CandidateStage) -> tuple[str, ...]:
+    """The datasets whose expected sources a stage-candidate run checks before any model call: the stage's
+    and the probe cases'."""
+    return tuple(dict.fromkeys((*STAGE_DATASETS[stage], *PROBE_DATASETS)))
 
 
 def candidate_key(config: RunConfig, stage: CandidateStage) -> str:
@@ -133,7 +150,8 @@ async def run_probe(
 ) -> Probe:
     """Asks the probe's cases `repeat` times, one at a time (`pause_s` before each run but the first), plus,
     on each pass and in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and
-    judges the calls to `entry` (an entry id, `stage`'s candidate). The gateway must record its calls
+    judges the calls to `entry` (an entry id, `stage`'s candidate). Stops once the run's budget runs out
+    (`wiring.exhausted`), after any run: a stopped probe failed. The gateway must record its calls
     (`build_run_gateway`)."""
     selected = probe_cases(eval_set)
     languages = dict.fromkeys(case.lang for _, case in selected)
@@ -141,7 +159,8 @@ async def run_probe(
     asked: list[tuple[ProbeCall, CallRecord]] = []
     first = True
 
-    async def ask(lang: str, run: Awaitable[object]) -> None:
+    async def ask(lang: str, run: Awaitable[object]) -> bool:
+        """Runs `run` and keeps its calls to the entry; True once the run's budget ran out."""
         nonlocal first
         if not first and pause_s:
             await asyncio.sleep(pause_s)
@@ -153,17 +172,27 @@ async def run_probe(
             for record in gateway.stats(since=before).calls
             if record.entry == entry
         )
+        return wiring.exhausted()
 
-    for _ in range(repeat):
-        this_pass = len(asked)
-        for name, case in selected:
-            single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
-            await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS))
-        for lang in languages:
-            question = next(case.questions[0] for _, case in selected if case.lang == lang)
-            missing = [k for k in STAGE_CALLS[stage] if k not in _ran(asked[this_pass:], lang)]
-            if missing:
-                await ask(lang, _force_missing(missing, question, wiring))
+    async def ask_all() -> bool:
+        """Every pass; False when the run's budget stopped it."""
+        for _ in range(repeat):
+            this_pass = len(asked)
+            for name, case in selected:
+                single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
+                if await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS)):
+                    return False
+            for lang in languages:
+                question = next(case.questions[0] for _, case in selected if case.lang == lang)
+                missing = [k for k in STAGE_CALLS[stage] if k not in _ran(asked[this_pass:], lang)]
+                if missing and await ask(lang, _force_missing(missing, question, wiring)):
+                    return False
+        return True
+
+    if not await ask_all():
+        lines = [*(_line(call, record) for call, record in asked), f"probe: stopped: {BUDGET_REACHED}"]
+        result = ProbeResult(passed=False, calls=[call for call, _ in asked])
+        return Probe(result, gateway.stats(since=start), tuple(lines), stopped=True)
     problems = [f"{call.call} ({call.lang}): {record.outcome}" for call, record in asked if not call.valid]
     problems += [
         f"{kind} never ran in {lang}"
@@ -226,6 +255,8 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     config = started.config
     try:
         async with open_run(started.settings, config, started.keys, args.version, PROBE_LAYERS) as run:
+            # before any model call
+            await check_sources(config.eval_set, args.version, run.store, PROBE_DATASETS)
             probe = await run_probe(
                 config.eval_set,
                 args.version,
@@ -270,7 +301,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         (args.stage, args.entry),
         check=check_probe_cases,
         judge=False,  # the probe never calls the eval judge
-        candidate_role="the entry",
+        probe=True,  # the entry may be paid: probed as paid, under the run's budget
     )
     finish(PROG, _main(args, started))
 

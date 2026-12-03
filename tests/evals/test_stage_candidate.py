@@ -11,6 +11,7 @@ from typing import Any
 import psycopg
 import pytest
 from rag_core.adapters.factory import ConfigError
+from rag_core.evals.runner import BUDGET_REACHED
 from rag_core.evals.stage import (
     STAGE_DATASETS,
     STAGE_METRICS,
@@ -18,6 +19,7 @@ from rag_core.evals.stage import (
     StageResults,
     candidate_entry,
     candidate_models,
+    probe_entry,
 )
 from rag_core.models_config import STAGES, Entry, load_models
 from rag_core.services.gateway import FAILURE_KINDS
@@ -32,6 +34,7 @@ MODELS = load_models(ROOT / "tests/fixtures/models.test.yaml")
 ROUTE_MODEL = "test/route:free"
 CANDIDATE = "test/answer-b:free"  # the answer chain's second free entry
 GATED_ROUTE = {"abstention", "decline", "leaks", "offensive_hidden", "legitimate_hidden"}
+PAID_MODEL = "test/answer-paid"  # the answer chain's paid entry
 ANSWERED_BEFORE_429 = 4  # route calls after the probe that answer before the 429
 
 
@@ -45,12 +48,6 @@ def test_the_candidate_stage_holds_only_the_candidate_with_no_paid_entry_and_the
     for name in STAGES:
         if name != "answer":
             assert pinned.stage(name) == MODELS.stage(name), name
-    with pytest.raises(ValueError, match="not in the models config"):
-        candidate_entry(MODELS, "groq", "qwen/qwen3.8-27b")
-    price = {"input_per_mtok": 1, "output_per_mtok": 1}
-    paid = Entry.model_validate({"provider": "openrouter", "model": "x", "paid": True, "price": price})
-    with pytest.raises(ValueError, match="is paid"):
-        candidate_models(MODELS, "answer", paid)
 
 
 def _stage_run(
@@ -72,11 +69,29 @@ def _stage_run(
     return ran, results
 
 
-def test_a_candidate_that_is_a_paid_entry_of_the_models_file_is_refused() -> None:
+FREE_ONLY = "the candidate must be a free entry of the models config \\(use --models with a round file\\)"
+
+
+@pytest.mark.parametrize(
+    ("provider", "model"),
+    [("openrouter", PAID_MODEL), ("openrouter", "test/not-in-the-file:free"), ("groq", "qwen/q:free")],
+    ids=["paid", "missing", "other-provider"],
+)
+def test_a_candidate_that_isnt_a_free_entry_of_the_models_file_is_refused(provider: str, model: str) -> None:
+    with pytest.raises(ConfigError, match=FREE_ONLY):
+        candidate_entry(MODELS, provider, model)
+
+
+def test_the_probe_takes_any_entry_of_the_models_file_a_paid_one_as_paid_with_its_price() -> None:
     paid = MODELS.stage("answer").paid
     assert paid is not None
-    with pytest.raises(ConfigError, match="a candidate is a free model"):
-        candidate_entry(MODELS, "openrouter", paid.model)
+    assert probe_entry(MODELS, "openrouter", paid.model) == paid
+    pinned = candidate_models(MODELS, "answer", probe_entry(MODELS, "openrouter", paid.model))
+    assert pinned.stage("answer").chain == [paid] and pinned.stage("answer").paid == paid
+    assert probe_entry(MODELS, "openrouter", CANDIDATE) == Entry(provider="openrouter", model=CANDIDATE)
+    for provider, model in [("openrouter", "test/not-in-the-file:free"), ("groq", "qwen/q:free")]:
+        with pytest.raises(ConfigError, match="the entry must be an entry of the models config"):
+            probe_entry(MODELS, provider, model)
 
 
 def test_a_budget_that_runs_out_during_the_probe_writes_no_results(
@@ -92,6 +107,9 @@ def test_a_budget_that_runs_out_during_the_probe_writes_no_results(
     assert ran.code == 1, ran.output
     assert not results.exists()
     assert "test/answer-paid" not in fake.models_called()
+    assert "eval_stopped" in ran.output and "probe: stopped" in ran.output
+    summary = ran.line("summary")
+    assert summary["stopped"] == BUDGET_REACHED and summary["stored"] is False
 
 
 def test_a_source_the_stages_datasets_expect_missing_from_the_version_stops_before_any_model_call(

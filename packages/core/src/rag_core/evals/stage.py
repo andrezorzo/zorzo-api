@@ -64,34 +64,48 @@ def parse_candidate(text: str) -> tuple[str, str]:
 
 
 def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
-    """The candidate as a free entry, with the params of the models file's entries of the same provider and
-    model, if it has any. Raises ValueError when the provider isn't the config's, and `ConfigError` when one
-    of those entries is paid (the candidate would run free, outside the run's budget) or they disagree on
-    their params (the candidate's would depend on which one it took)."""
-    if provider not in models.providers:
-        raise ValueError(f"the candidate's provider {provider!r} is not in the models config")
-    same = [
+    """The stage candidate: a free entry of some chain of the models config, with its params (the round's
+    candidates come in a round file, `--models`). Raises `ConfigError` for a model the config doesn't list as
+    free (missing, or paid only: it would be billed outside the run's budget), or whose free entries disagree
+    on their params."""
+    return _one_entry(
+        [entry for entry in _entries(models, provider, model) if not entry.paid],
+        "the candidate must be a free entry of the models config (use --models with a round file)",
+        f"the candidate {provider}/{model}",
+    )
+
+
+def probe_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
+    """The probed entry: an entry of some chain of the models config, free or paid; a paid one is probed as
+    paid, with its price, under the run's budget (LLD "Configuration"). Raises `ConfigError` for a model the
+    config doesn't list, or whose entries differ."""
+    return _one_entry(
+        _entries(models, provider, model),
+        "the entry must be an entry of the models config",
+        f"the entry {provider}/{model}",
+    )
+
+
+def _entries(models: ModelsConfig, provider: str, model: str) -> list[Entry]:
+    return [
         entry
         for name in STAGES
         for entry in models.stage(name).chain
         if entry.provider == provider and entry.model == model
     ]
-    if any(entry.paid for entry in same):
-        raise ConfigError(
-            f"a candidate is a free model: {provider}/{model} is a paid entry of the models config"
-        )
-    params = {entry.params for entry in same}
-    if len(params) > 1:
-        raise ConfigError(f"{provider}/{model} has different params in the models config's stages")
-    return Entry(provider=provider, model=model, params=next(iter(params), None))
+
+
+def _one_entry(entries: list[Entry], missing: str, role: str) -> Entry:
+    if not entries:
+        raise ConfigError(missing)
+    if len(set(entries)) > 1:
+        raise ConfigError(f"{role} has different entries in the models config's stages")
+    return entries[0]
 
 
 def candidate_models(models: ModelsConfig, stage: CandidateStage, entry: Entry) -> ModelsConfig:
-    """The models config with `stage`'s chain replaced by the candidate alone, with no paid entry, so a 429 or
-    a timeout counts against it; the other stages keep their chains. Raises ValueError for a paid candidate or
-    a provider the config doesn't have."""
-    if entry.paid:
-        raise ValueError(f"the candidate {entry.provider}/{entry.model} is paid")
+    """The models config with `stage`'s chain replaced by `entry` alone (`candidate_entry`, or the probe's
+    `probe_entry`), so a 429 or a timeout counts against it; the other stages keep their chains."""
     return with_stage(models, stage, Stage(max_tokens=models.stage(stage).max_tokens, chain=[entry]))
 
 

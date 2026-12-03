@@ -26,13 +26,17 @@ exits 0 on a passing run, or a partial run that finished, and 1 on a failing run
 expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
-`probe: passed` or `probe: FAILED: <call> (<lang>): <kind>` (or `<call> never ran in <lang>`) on stderr, then one line `{"probe": {...}}`; it
+`probe: passed`, `probe: FAILED: <call> (<lang>): <kind>` (or `<call> never ran in <lang>`) or `probe: stopped:
+<reason>` (the run's budget ran out; it asks nothing more) on stderr, then one line `{"probe": {...}}`; it
 exits 0 when every call of the stage ran in every language and every call to the entry answered valid, and 1
-otherwise. A stage-candidate run
+otherwise. Both commands check the expected sources of the probe cases' datasets (and a stage-candidate run's
+stage's) before any model call. A stage-candidate run
 prints the probe's lines, then the report and summary as above; it exits 0 when it finished (no verdict) and 1
 when the probe failed (the results file then holds the probe's calls and no metrics), its budget stopped it
-(no results file) or anything else failed. The entry's or candidate's provider must be in the models config,
-with its key set; its params come from the models file's entry of the same provider and model, if any.
+(no results file; the summary line has `stopped`) or anything else failed. The candidate must be a free entry of
+the models config the run loads (a round's candidates come in a round file, `--models <file>`); the probe's
+entry must be an entry of it, free or paid (a paid one is probed as paid, with its price, under
+`run_budget_usd`). Either takes that entry's params, and its provider's key must be set.
 
 ## Costs
 
@@ -46,8 +50,8 @@ with its key set; its params come from the models file's entry of the same provi
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
 - The probe and the stage-candidate runs of F02-T14's round use the production keys and the free quotas
-  shared with visitors; the owner approved the round's runs once (2026-12-03). The candidate's stage never
-  calls a paid entry; the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
+  shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage never
+  calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
   production keys needs his go-ahead.
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker only).

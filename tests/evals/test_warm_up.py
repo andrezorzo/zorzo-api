@@ -87,7 +87,7 @@ def _stub_command(
     start_up = {  # the start-up's seams, in the module the commands share
         "EvalSettings": lambda: settings,
         "configure_logging": lambda *args: None,
-        "read_config": lambda *args: config,
+        "read_config": lambda *args, **kwargs: config,
         "provider_keys": lambda *args: {},
     }
     seams = {"open_run": _open_run, "run_eval": run_eval, "save": save}
