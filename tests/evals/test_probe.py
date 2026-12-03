@@ -96,6 +96,19 @@ def test_an_empty_answer_is_recorded_and_named(
     assert {m for m in fake.models_called() if m.startswith("test/answer")} == {ANSWER_MODEL}
 
 
+def test_a_probe_whose_calls_keep_failing_fails_and_names_why(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    Script(fake, stage_domain.cases)
+    fake.always(ANSWER_MODEL, "no_text")  # every call to the entry ends empty
+    entry = f"openrouter/{ANSWER_MODEL}"
+    ran = probe(db, fake, tmp_path, stage_domain, "--stage", "answer", "--entry", entry)
+    assert ran.code == 1, ran.output
+    assert ran.line("probe")["passed"] is False
+    assert "probe: FAILED: answer never answered valid in en" in ran.output
+    assert "calls failed (at most 20%)" in ran.output
+
+
 def test_the_sources_checked_before_any_call_cover_the_stages_datasets_and_the_probe_cases() -> None:
     probe_datasets = {name for name, _ in PROBE_CASES}
     for stage, datasets in STAGE_DATASETS.items():
@@ -182,7 +195,7 @@ def test_a_probe_fails_when_more_than_the_allowed_share_of_calls_failed() -> Non
 
 
 def test_a_probe_fails_when_a_call_never_answered_valid_in_a_language() -> None:
-    calls = [c for c in _every_route_call_valid() if c[:2] != ("reformulate", "pt")]
-    calls += [(*c[:2], OK) for c in _every_route_call_valid()] * 3  # plenty of valid calls elsewhere
-    calls = [c for c in calls if c[:2] != ("reformulate", "pt")] + [("reformulate", "pt", "schema_miss")]
+    # Few failures overall, but reformulate never answered valid in Portuguese.
+    calls = [c for c in _every_route_call_valid() * 4 if c[:2] != ("reformulate", "pt")]
+    calls.append(("reformulate", "pt", "schema_miss"))
     assert probe_problems(_asked(*calls), "route", LANGUAGES) == ["reformulate never answered valid in pt"]

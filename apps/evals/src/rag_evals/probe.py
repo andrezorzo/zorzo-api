@@ -228,7 +228,7 @@ def probe_problems(
         if kind not in _valid(asked, lang)
     ]
     failed = [(call, record) for call, record in asked if not call.valid]
-    if asked and len(failed) / len(asked) > PROBE_FAILURE_MAX:
+    if len(failed) > PROBE_FAILURE_MAX * len(asked):
         named = "; ".join(f"{call.call} ({call.lang}): {record.outcome}" for call, record in failed)
         share = f"{len(failed)} of {len(asked)} calls failed (at most {PROBE_FAILURE_MAX:.0%})"
         problems.append(f"{share}: {named}")
