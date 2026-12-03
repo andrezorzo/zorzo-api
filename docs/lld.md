@@ -399,7 +399,10 @@ domain pieces, not ports (section 6.5).
   names NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe passes: every call of its stage's schema, in
   English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answers valid at least once in
   each language, and at most `PROBE_FAILURE_MAX` of the calls to the entry fail (a model whose reasoning uses
-  up `max_tokens` answers empty, and a call that never answers valid fails the probe). A probe shows the model
+  up `max_tokens` answers empty, and a call that never answers valid fails the probe). A call of the stage still
+  not answered valid in a language is forced again, up to `PROBE_FORCE_ATTEMPTS` times in all, each new try
+  after the entry's cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the
+  tries. Every failed try counts toward the share. A probe shows the model
   can make every call; its reliability is the failure rate the stage-candidate run measures, so a lone 429,
   503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of the first round's `route`
   failed on one such call). The probe command (planned, F02-T14) runs
@@ -1475,6 +1478,7 @@ endpoints and per-environment switches.
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
+| `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |

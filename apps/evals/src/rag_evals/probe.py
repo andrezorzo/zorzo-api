@@ -17,6 +17,7 @@ import json
 import sys
 from collections.abc import Awaitable, Collection, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -67,10 +68,13 @@ PROBE_LAYERS: tuple[Layer, ...] = (
 # A router that picks another free model per call is probed several times (LLD "Configuration").
 ROUTER_PROVIDER, ROUTER_MODEL = "openrouter", "openrouter/free"
 ROUTER_REPEAT = 3
-# The share of the entry's probe calls that may fail (owner's decision, 2026-12-03): a probe shows the model
-# can make every call; its reliability is the run's measured failure rate, so a few transient failures (a 429,
-# a 503, a timeout) don't fail it.
+# The probe's tolerance (LLD "Configuration", production chains): the share of the calls to the entry that may
+# fail, whatever the kind, and how many times a call still not answered valid in a language is forced.
 PROBE_FAILURE_MAX = 0.20
+PROBE_FORCE_ATTEMPTS = 3
+# A forced call asked again waits out the entry's cooldown first (a 429's `Retry-After`, else
+# `BREAKER_COOLDOWN`), up to this long; a longer one (a day's quota) ends the attempts.
+PROBE_COOLDOWN_WAIT_MAX_S = 120
 PROG = "rag-evals probe"  # how its refusals start
 # The calls' names in the probe's lines and the results file, by the gateway's call record name.
 CALL_NAMES = {
@@ -189,9 +193,12 @@ async def run_probe(
                     return False
             for lang in languages:
                 question = next(case.questions[0] for _, case in selected if case.lang == lang)
-                missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
-                if missing and await ask(lang, _force_missing(missing, question, wiring)):
-                    return False
+                for attempt in range(PROBE_FORCE_ATTEMPTS):
+                    missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
+                    if not missing or (attempt and not await _cooled_down(gateway, entry)):
+                        break
+                    if await ask(lang, _force_missing(missing, question, wiring)):
+                        return False
         return True
 
     if not await ask_all():
@@ -214,6 +221,20 @@ def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
         tokens_out=record.tokens_out,
         seconds=round(record.seconds, SECONDS_DECIMALS),
     )
+
+
+async def _cooled_down(gateway: ModelGateway, entry: str) -> bool:
+    """Waits out `entry`'s cooldown when it ends within `PROBE_COOLDOWN_WAIT_MAX_S`; False when it doesn't."""
+    until = max(
+        (c.until for c in gateway.cooldowns() if f"{c.stage}:{c.provider}/{c.model}" == entry), default=None
+    )
+    if until is None:
+        return True
+    wait_s = (until - datetime.now(UTC)).total_seconds()
+    if wait_s > PROBE_COOLDOWN_WAIT_MAX_S:
+        return False
+    await asyncio.sleep(max(wait_s, 0))
+    return True
 
 
 def probe_problems(

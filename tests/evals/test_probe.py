@@ -90,6 +90,7 @@ def test_an_empty_answer_is_recorded_and_named(
     empty = {"call": "answer", "lang": "en", "answered": False, "valid": False, "tokens_out": 0}
     assert [{k: v for k, v in c.items() if k != "seconds"} for c in failed] == [empty]
     assert "probe answer en: FAIL empty" in ran.output
+    assert ran.code == 0 and result["passed"] is True, ran.output  # a lone failed call among the probe's
     for lang in LANGUAGES:  # the contract fallback too, asked by the probe in each language
         assert {c["call"] for c in result["calls"] if c["lang"] == lang} >= ANSWER_CALLS
     # Only the candidate is asked in its stage: no other answer entry, no paid one.
@@ -106,7 +107,19 @@ def test_a_probe_whose_calls_keep_failing_fails_and_names_why(
     assert ran.code == 1, ran.output
     assert ran.line("probe")["passed"] is False
     assert "probe: FAILED: answer never answered valid in en" in ran.output
-    assert "calls failed (at most 20%)" in ran.output
+    assert f"calls failed (at most {PROBE_FAILURE_MAX:.0%})" in ran.output
+
+
+def test_a_forced_call_that_fails_once_is_asked_again(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    Script(fake, stage_domain.cases)
+    # The first reformulate (a call only the probe forces) gets a 429, then the entry cools down for 1 s.
+    fake.script_schema("ReformulateResult", "rate_limited_briefly")
+    ran = probe(db, fake, tmp_path, stage_domain, "--stage", "route", "--entry", ROUTE_ENTRY)
+    assert ran.code == 0, ran.output
+    reformulate = [(c["lang"], c["valid"]) for c in ran.line("probe")["calls"] if c["call"] == "reformulate"]
+    assert reformulate.count(("en", False)) == 1 and ("en", True) in reformulate, reformulate
 
 
 def test_the_sources_checked_before_any_call_cover_the_stages_datasets_and_the_probe_cases() -> None:
@@ -177,8 +190,7 @@ def _every_route_call_valid() -> list[tuple[str, str, str]]:
 
 
 def test_a_probe_passes_with_a_few_failed_calls_when_every_call_answered_valid_in_each_language() -> None:
-    # Owner's decision, 2026-12-03: a passing probe shows the model can make every call; its reliability is
-    # the measured failure rate, so a few transient failures (429, 503, a timeout) don't fail it.
+    # LLD "Configuration", production chains: a few failed calls don't fail a probe.
     calls = [*_every_route_call_valid(), *_every_route_call_valid(), ("route", "en", "timeout")]
     assert 1 / len(calls) <= PROBE_FAILURE_MAX
     assert probe_problems(_asked(*calls), "route", LANGUAGES) == []
