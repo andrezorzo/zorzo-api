@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-02 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-03 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -385,7 +385,10 @@ domain pieces, not ports (section 6.5).
   the local profile's Ollama is `${OLLAMA_URL}/v1`; optional `key_env` and `kind`: `openrouter`, whose
   reported cost is read, or `openai` for any other OpenAI-compatible endpoint) and `stages`, exactly `route`, `rerank`, `answer` and `judge`, each with
   `max_tokens` and an ordered `chain` of `{provider, model}` entries; a paid entry has `paid: true` and
-  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). Only `rerank` may have an empty
+  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). An entry may also have `params`
+  (planned, F02-T14), passed to its call: only `reasoning_effort` and `json_mode` are allowed, and any other
+  key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
+  the loaded config, they change `model_config_version`. Only `rerank` may have an empty
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
   calls of the graph map onto these stages (`assess` and `reformulate` to `route`, `repair` to `answer`).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
@@ -395,8 +398,17 @@ domain pieces, not ports (section 6.5).
   checks that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL
   names NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe passes: every call of its stage's schema, in
   English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answered and valid (a model
-  whose reasoning uses up `max_tokens` answers empty and fails). The probes set the order of each chain until
-  the per-stage model eval matrix (F02-T14); the file's comment records each probe and why an entry left.
+  whose reasoning uses up `max_tokens` answers empty and fails). The probe command (planned, F02-T14) runs
+  those calls through the gateway adapter the API uses; a router that picks a different model per call
+  (`openrouter/free`) is probed three times and may stand only just before the paid entry, never as the eval
+  judge. The probes set the order of each chain until the per-stage model eval matrix (F02-T14, planned);
+  from then on each round's stage-candidate runs (section 6.12) order each stage's free entries, paid entry
+  last: a candidate that misses a gated target in either language ranks below every one that meets them all;
+  within each group by failure rate (failures over requests), then the stage's main metric (`route`: the mean
+  of abstention, decline and offensive hidden; `answer` and `judge`: faithfulness), then latency p95; then, if
+  the top two share a provider, the best entry of another provider moves to second, so one provider's rate
+  limit never stops a stage. The round's record in the task folder shows the rule applied to the numbers, and
+  the file's comment points to it.
   The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
   rerank answered 422 on real passages (2026-12-02), and no other free reranker allowed in production has
   passed a probe. ADR 0009's chain stands with its provider level empty until one does.
@@ -1181,6 +1193,20 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
   `alert_states` or `gateway_states`. Free quotas are the provider account's, shared with visitors.
+- **Stage-candidate run** (planned, F02-T14): one free candidate pinned alone in one stage (`route`, `answer`
+  or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
+  against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
+  It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
+  `multi_turn` and `public_view`; `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`.
+  It is a partial run, so it stores nothing and gives no verdict; its output is a results file (JSON, one per
+  run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
+  the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
+  the cases that failed to measure, with no question or answer text, so the site can publish it as is
+  (zorzo-site LLD, "Blog").
+- **Per-call stats** (planned, F02-T14): the run's gateway counts, per entry and in memory, requests,
+  successes, failures by kind (429, timeout, empty answer, schema miss, other) and each call's latency; the
+  results file reads the candidate's. They live in the gateway, where empty answers and schema misses are
+  decided, since LiteLLM's own counters see neither and reset with the cooldown window.
 
 ## 7. Background processes
 
@@ -1538,13 +1564,13 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   `snowflake-arctic-embed2`, `qwen3-embedding:0.6b`), starting with `bge-m3`: decided by recall at M1.
 - [ ] `GUARD_THRESHOLD`: calibrated at M3 on the `adversarial` and `benign_tricky` datasets.
 - [ ] Chat model of the local profile (Ollama): quick eval.
-- [ ] Free models per stage (route, answer, judge): the per-stage model eval matrix, F02-T14 (owner's decision,
-  2026-12-02), run locally, its results published as a static post on the site; until then the chains' order
-  comes from probes (section 3 "Configuration"). Google's `gemini-3.1-flash-lite` and `gemma-4-31b-it` stay out
-  until a probe passes: on 2026-12-02 they answered only 503 ("high demand") or timed out for about 20 minutes.
+- [ ] Free models per stage (route, answer, judge): answered by F02-T14's first round (plan approved
+  2026-12-03), whose record sets the chains' order by the rule in section 3 "Configuration"; it re-probes
+  Google's `gemini-3.1-flash-lite` and `gemma-4-31b-it`, which on 2026-12-02 answered only 503 ("high demand")
+  or timed out for about 20 minutes.
 - [ ] Groq (ADR 0017): its useful free models (`qwen3.8-27b`, `gpt-oss`) reason by default, and reasoning counts
-  toward `max_tokens`; they join the chains after a code task adds per-entry parameters that turn reasoning
-  off or down, and their entries pass a probe.
+  toward `max_tokens`; F02-T14 adds the entry `params` that turn it off or down (section 3 "Configuration"), and
+  they join the chains if their entries pass a probe and rank in that round.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
@@ -1553,7 +1579,7 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,
   with the agreement measurement (F01-T17).
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
-  per-stage model eval matrix (F02-T14).
+  per-stage model eval matrix (F02-T14), whose per-call stats count both per entry (section 6.12).
 - [ ] A provider answering with `Retry-After: 0` makes LiteLLM skip the failure count, so such an entry never
   cools: rare, left untreated.
 - [ ] The admin's link to the full LangSmith trace (section 8, "Dashboard pages"): the root run's id is the trace
