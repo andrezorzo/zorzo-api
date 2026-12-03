@@ -5,7 +5,7 @@ on zorzo, on the fixture corpus."""
 import json
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -86,18 +86,26 @@ class Ran:
         return payload
 
 
-def ingest(db: str, tmp_path: Path) -> int:
-    return ingest_candidate(db, tmp_path / "data", FIXTURE_CORPUS)
+def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
+    return ingest_candidate(db, tmp_path / "data", source)
 
 
 def run_command(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, domain: StageDomain, *args: str, module: str = "rag_evals"
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    domain: StageDomain,
+    *args: str,
+    module: str = "rag_evals",
+    evals: Mapping[str, object] | None = None,
 ) -> Ran:
+    """The command (`module`) on the stage domain; `evals` replaces keys of the test eval config."""
     result = run_evals(
         db,
         fake,
         tmp_path / "config",
         *args,
+        evals=evals,
         domain=STAGE_DOMAIN,
         domains_dir=domain.domains_dir,
         module=module,

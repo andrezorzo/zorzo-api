@@ -25,10 +25,12 @@ import structlog
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.datasets import DATASETS
 from rag_core.evals.runner import (
+    BUDGET_REACHED,
     LAYERS,
     Layer,
     MissingSourcesError,
     RunReport,
+    check_sources,
     report_lines,
     run_eval,
     save,
@@ -111,6 +113,8 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     """The stage-candidate run (LLD "6.12 Eval run"): the probe, then, if it passed, the stage's datasets; the
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
+    datasets = STAGE_DATASETS[args.stage]
+    await check_sources(config.eval_set, args.version, run.store, datasets)  # before any model call
     probe = await run_probe(
         config.eval_set,
         args.version,
@@ -123,6 +127,9 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     )
     for line in probe.lines:
         print(line, file=sys.stderr)
+    if run.wiring.exhausted():  # a probe cut by the budget measured nothing of the candidate's
+        log.error("eval_stopped", reason=BUDGET_REACHED)
+        return 1
     if not probe.result.passed:
         write_results(args.results, _results(args, config, probe, probe.stats.entry(entry)))
         log.error("probe_failed", stage=args.stage, candidate=args.candidate)
@@ -130,9 +137,7 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     if args.pause:
         await asyncio.sleep(args.pause)
     start = run.gateway.call_count()
-    report = await run_eval(
-        config.eval_set, args.version, run.wiring, datasets=STAGE_DATASETS[args.stage], pause_s=args.pause
-    )
+    report = await run_eval(config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause)
     _emit(report)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's
         return 1

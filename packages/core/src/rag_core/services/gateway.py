@@ -163,6 +163,8 @@ class Completion:
     # Why the last earlier entry of the stage's chain didn't answer (`FALLBACK_REASONS`); None when the
     # first entry tried answered.
     fallback_reason: str | None = None
+    # Its call record's index in the gateway (`schema_missed`); None when the gateway records no calls.
+    record: int | None = None
 
 
 @dataclass
@@ -538,9 +540,11 @@ class ModelGateway:
             log.warning("model_empty_answer", stage=stage, model=entry.model)
             self._record(stage, entry, STREAM_CALL, "empty", result.tokens_out, started)
             return
-        self._record(stage, entry, STREAM_CALL, OK, result.tokens_out, started)
+        record = self._record(stage, entry, STREAM_CALL, OK, result.tokens_out, started)
         usage = Usage(result.tokens_in, result.tokens_out)
-        outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
+        outcome.completion = Completion(
+            result.text, None, usage, cost, entry.provider, entry.model, record=record
+        )
 
     async def _paid_reservation(
         self, stage: StageName, messages: list[dict[str, str]], deadline_at: float, spend: RequestSpend
@@ -610,6 +614,12 @@ class ModelGateway:
         """The call records after the first `since` (none unless the gateway records calls): a snapshot."""
         return CallStats(tuple((self._calls or [])[since:]))
 
+    def schema_missed(self, completion: Completion) -> None:
+        """The caller found that a streamed answer isn't what it asked for (a stream has no schema): its call
+        record says so, as a schema miss."""
+        if self._calls is not None and completion.record is not None:
+            self._calls[completion.record] = replace(self._calls[completion.record], outcome="schema_miss")
+
     def call_count(self) -> int:
         """How many call records the gateway holds: a `since` for a later `stats`."""
         return len(self._calls or ())
@@ -622,10 +632,13 @@ class ModelGateway:
         outcome: Outcome,
         tokens_out: int,
         started: float,
-    ) -> None:
-        if self._calls is not None:
-            seconds = time.perf_counter() - started
-            self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
+    ) -> int | None:
+        """Records a request; returns its record's index, None when the gateway records no calls."""
+        if self._calls is None:
+            return None
+        seconds = time.perf_counter() - started
+        self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
+        return len(self._calls) - 1
 
     def _record_failure(
         self, stage: StageName, entry: Entry, call: str, exc: BaseException, started: float

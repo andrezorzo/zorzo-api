@@ -3,11 +3,14 @@ datasets only, and the results file, run as a subprocess on the fixture corpus w
 (`Script`, as in the harness tests)."""
 
 import json
+import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
+from rag_core.adapters.factory import ConfigError
 from rag_core.evals.stage import (
     STAGE_DATASETS,
     STAGE_METRICS,
@@ -21,9 +24,9 @@ from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
-from tests.evals.conftest import LANGUAGES, StageDomain, ingest, run_command
+from tests.evals.conftest import FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
-from tests.fakes.openrouter import Behavior, FakeOpenRouter
+from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 MODELS = load_models(ROOT / "tests/fixtures/models.test.yaml")
 ROUTE_MODEL = "test/route:free"
@@ -51,15 +54,58 @@ def test_the_candidate_stage_holds_only_the_candidate_with_no_paid_entry_and_the
 
 
 def _stage_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, domain: StageDomain, stage: str, candidate: str
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    domain: StageDomain,
+    stage: str,
+    candidate: str,
+    source: Path = FIXTURE_CORPUS,
+    evals: Mapping[str, object] | None = None,
 ) -> tuple[Any, Path]:
-    version = ingest(db, tmp_path)
+    version = ingest(db, tmp_path, source)
     results = tmp_path / "results" / f"{stage}.json"
     ran = run_command(
         db, fake, tmp_path, domain, "--version", str(version),
-        "--stage", stage, "--candidate", candidate, "--results", str(results),
+        "--stage", stage, "--candidate", candidate, "--results", str(results), evals=evals,
     )  # fmt: skip
     return ran, results
+
+
+def test_a_candidate_that_is_a_paid_entry_of_the_models_file_is_refused() -> None:
+    paid = MODELS.stage("answer").paid
+    assert paid is not None
+    with pytest.raises(ConfigError, match="a candidate is a free model"):
+        candidate_entry(MODELS, "openrouter", paid.model)
+
+
+def test_a_budget_that_runs_out_during_the_probe_writes_no_results(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    # Every free answer fails, so the answer stage needs its paid entry, which a budget of 0 refuses; and a
+    # route reply the probe finds malformed fails the probe.
+    Script(fake, stage_domain.cases, failing={case.id for _, case in stage_domain.cases})
+    fake.script_schema("RouteResult", Reply("not the route's JSON"))
+    ran, results = _stage_run(
+        db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}", evals={"run_budget_usd": 0.0}
+    )
+    assert ran.code == 1, ran.output
+    assert not results.exists()
+    assert "test/answer-paid" not in fake.models_called()
+
+
+def test_a_source_the_stages_datasets_expect_missing_from_the_version_stops_before_any_model_call(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    source = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, source)
+    (source / "site-en.md").unlink()  # `site-design`, which golden cases expect (none of the probe's)
+    Script(fake, stage_domain.cases)
+    ran, results = _stage_run(db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free", source)
+    assert ran.code == 1, ran.output
+    assert "(site-design)" in ran.output
+    assert fake.requests == []  # the probe never ran
+    assert not results.exists()
 
 
 def test_only_the_stages_datasets_run(

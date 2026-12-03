@@ -264,10 +264,12 @@ async def _answer_contract(
     """The streamed answer; when it isn't the contract, asked again with the contract as output schema (no
     more tokens). None when the chain can't answer, `LEAKED` when the draft held the canary."""
     try:
-        answer = read_answer((await _stream_draft(prompt, ctx)).text)
+        draft = await _stream_draft(prompt, ctx)
     except _CanaryLeakError:
         return LEAKED
+    answer = read_answer(draft.text)
     if answer is None:
+        ctx.gateway.schema_missed(draft)  # the stream's per-call record: answered, but not the contract
         answer = await _ask_contract(prompt, ctx)
     return answer
 

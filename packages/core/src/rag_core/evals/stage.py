@@ -65,16 +65,22 @@ def parse_candidate(text: str) -> tuple[str, str]:
 
 def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
     """The candidate as a free entry, with the params of the models file's entries of the same provider and
-    model, if it has any. Raises ValueError when the provider isn't the config's, and `ConfigError` when those
-    entries disagree on their params (the candidate's would depend on which one it took)."""
+    model, if it has any. Raises ValueError when the provider isn't the config's, and `ConfigError` when one
+    of those entries is paid (the candidate would run free, outside the run's budget) or they disagree on
+    their params (the candidate's would depend on which one it took)."""
     if provider not in models.providers:
         raise ValueError(f"the candidate's provider {provider!r} is not in the models config")
-    params = {
-        entry.params
+    same = [
+        entry
         for name in STAGES
         for entry in models.stage(name).chain
         if entry.provider == provider and entry.model == model
-    }
+    ]
+    if any(entry.paid for entry in same):
+        raise ConfigError(
+            f"a candidate is a free model: {provider}/{model} is a paid entry of the models config"
+        )
+    params = {entry.params for entry in same}
     if len(params) > 1:
         raise ConfigError(f"{provider}/{model} has different params in the models config's stages")
     return Entry(provider=provider, model=model, params=next(iter(params), None))

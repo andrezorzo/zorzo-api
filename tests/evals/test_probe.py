@@ -9,7 +9,7 @@ from rag_evals.probe import PROBE_CASES
 
 from tests.evals.conftest import LANGUAGES, Ran, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROUTE_ENTRY = "openrouter/test/route:free"  # the test models config's only route entry
 ANSWER_MODEL = "test/answer-a:free"
@@ -50,6 +50,20 @@ def test_a_probe_passes_when_every_call_of_the_stage_answers_valid_in_both_langu
     assert len(lines) == len(calls) and "probe: passed" in ran.output
     with psycopg.connect(db) as conn:  # it stores nothing
         assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
+
+
+def test_a_streamed_answer_that_isnt_the_contract_is_a_schema_miss(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    Script(fake, stage_domain.cases)
+    fake.script(ANSWER_MODEL, Reply("Here is my answer, in prose."))  # the first streamed answer (English)
+    entry = f"openrouter/{ANSWER_MODEL}"
+    ran = probe(db, fake, tmp_path, stage_domain, "--stage", "answer", "--entry", entry)
+    assert ran.code == 1, ran.output
+    result = ran.line("probe")
+    missed = [c for c in result["calls"] if not c["valid"]]
+    assert [(c["call"], c["lang"], c["answered"]) for c in missed] == [("answer", "en", True)]
+    assert "probe: FAILED: answer (en): schema_miss" in ran.output
 
 
 def test_a_probe_fails_on_an_empty_answer_and_names_the_call(
