@@ -115,11 +115,22 @@ def build_run_gateway(
 ) -> ModelGateway:
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
     cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. `json_object`
-    names the entries asked for JSON mode instead of a schema (`LiteLLMModels`)."""
+    names the entries asked for JSON mode instead of a schema (`LiteLLMModels`). It records every call for its
+    per-call stats (`ModelGateway.stats`): a run is bounded, so its records are."""
     from rag_core.adapters.alerts import LogAlerter, LogAlertStore
     from rag_core.adapters.event_log import LogEventLog
 
-    return _gateway(models, keys, limits, budget, LogAlertStore(), LogAlerter(), LogEventLog(), json_object)
+    return _gateway(
+        models,
+        keys,
+        limits,
+        budget,
+        LogAlertStore(),
+        LogAlerter(),
+        LogEventLog(),
+        json_object,
+        record_calls=True,
+    )
 
 
 def _gateway(
@@ -131,6 +142,8 @@ def _gateway(
     alerter: Alerter,
     event_log: EventLog,
     json_object: Collection[str] = (),
+    *,
+    record_calls: bool = False,
 ) -> ModelGateway:
     from rag_core.adapters.litellm_models import LiteLLMModels
     from rag_core.services.alerts import Alerts
@@ -142,6 +155,7 @@ def _gateway(
         Alerts(alert_store, alerter, limits),
         event_log,
         limits,
+        record_calls=record_calls,
     )
 
 
