@@ -16,12 +16,22 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
 | A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
+| Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
+| Stage-candidate run (F02-T14): the probe, then only the stage's datasets with the candidate alone in its stage (no paid entry), the other stages on the models file's chains; writes the results file, stores nothing | add `--stage <stage> --candidate <provider>/<model> --results <file>` (all three; no `--dataset` or `--layer`; `--pause` and `--models` apply) |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
 `{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, stored, run_id, linked). It
 exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget stopped, an
 expected source missing from the version (before any model call) or any other failure.
+
+The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
+`probe: passed` or `probe: FAILED: <call> (<lang>): <kind>` on stderr, then one line `{"probe": {...}}`; it
+exits 0 when every call to the entry answered valid, in every language, and 1 otherwise. A stage-candidate run
+prints the probe's lines, then the report and summary as above; it exits 0 when it finished (no verdict) and 1
+when the probe failed (the results file then holds the probe's calls and no metrics), its budget stopped it
+(no results file) or anything else failed. The entry's or candidate's provider must be in the models config,
+with its key set; its params come from the models file's entry of the same provider and model, if any.
 
 ## Costs
 
@@ -34,6 +44,10 @@ expected source missing from the version (before any model call) or any other fa
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
+- The probe and the stage-candidate runs of F02-T14's round use the production keys and the free quotas
+  shared with visitors; the owner approved the round's runs once (2026-12-03). The candidate's stage never
+  calls a paid entry; the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
+  production keys needs his go-ahead.
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker only).
 - Tests use the fake provider server and the fake embedder, reranker and classifier: no real call.

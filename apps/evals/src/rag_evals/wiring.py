@@ -1,0 +1,279 @@
+"""What the eval command and the probe share (LLD "6.12 Eval run"): the config read from files, the checks
+before any model call, and a run's graph, gateways and services, wired as the API wires them."""
+
+import asyncio
+import time
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import UUID
+
+import anyio
+import structlog
+from rag_core.adapters.defense_log import LogDefenseLog
+from rag_core.adapters.eval_store import PgEvalStore
+from rag_core.adapters.factory import (
+    ConfigError,
+    build_classifier,
+    build_embedder,
+    build_rerankers,
+    build_run_gateway,
+    refuse_nvidia_in_production,
+    rerank_chain,
+)
+from rag_core.adapters.language import FastTextLanguageDetector
+from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check_text_search
+from rag_core.adapters.postgres import Database
+from rag_core.adapters.run_budget import RunBudget
+from rag_core.agent import memory
+from rag_core.agent.context import AgentContext, AgentServices
+from rag_core.agent.graph import build_graph
+from rag_core.domain import (
+    DomainConfig,
+    Intent,
+    Prompts,
+    check_domain,
+    load_domain,
+    load_examples,
+    load_intents,
+    load_prompts,
+)
+from rag_core.evals.config import EvalConfig, load_eval_config
+from rag_core.evals.datasets import EvalSet, load_eval_set
+from rag_core.evals.judge import JudgedClaim, judge_claims
+from rag_core.evals.leaks import LeakCheck
+from rag_core.evals.runner import EvalWiring, Layer
+from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
+from rag_core.limits import Limits, load_limits
+from rag_core.models_config import ModelsConfig, config_version, load_models
+from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
+from rag_core.services.answer_cache import DisabledAnswerCache
+from rag_core.services.gateway import ModelGateway, RequestSpend
+from rag_core.services.guard import CanaryWatch, new_canary, with_canary
+from rag_core.services.redact import Redactor
+from rag_core.services.suggestion import Suggestions
+
+from rag_evals.settings import EvalSettings
+
+log = structlog.get_logger()
+
+
+@dataclass(frozen=True)
+class RunConfig:
+    """Everything read from files, before the run touches the database or a model."""
+
+    domain: DomainConfig
+    intents: dict[str, Intent]
+    prompts: Prompts  # as loaded, without the canary
+    eval_set: EvalSet
+    evals: EvalConfig
+    limits: Limits
+    models: ModelsConfig  # the run's: with a stage candidate, its stage holds the candidate alone
+    judge_models: ModelsConfig
+    model_config_version: str  # of `models`
+
+
+class VersionRefusedError(Exception):
+    """The corpus version can't be evaluated: missing, or embedded by another model than the one loaded."""
+
+
+def read_config(
+    settings: EvalSettings, models_file: Path | None, candidate: tuple[CandidateStage, str] | None = None
+) -> RunConfig:
+    """The run's config; `candidate` (a stage and `<provider>/<model>`) pins that stage to the candidate alone
+    (`candidate_models`). Raises ValueError (a candidate whose provider isn't the config's included),
+    `DomainError`, `OSError` or a YAML error."""
+    domain = load_domain(settings.domain)
+    intents = load_intents(settings.domain, domain.document_kinds)
+    check_domain(domain, intents)
+    prompts = load_prompts(settings.domain, intents)
+    limits = load_limits(settings.limits_file)
+    models = load_models(models_file or settings.models_path)
+    if candidate is not None:
+        stage, text = candidate
+        models = candidate_models(models, stage, candidate_entry(models, *parse_candidate(text)))
+    evals = load_eval_config(settings.evals_file)
+    return RunConfig(
+        domain=domain,
+        intents=intents,
+        prompts=prompts,
+        eval_set=load_eval_set(settings.domain, domain.languages),
+        evals=evals,
+        limits=limits,
+        models=models,
+        judge_models=evals.judge.models(models),
+        model_config_version=config_version(models, limits, prompts, intents),
+    )
+
+
+def check_provider(
+    models: ModelsConfig,
+    name: str,
+    keys: Mapping[str, str | None],
+    app_env: str,
+    role: str = "the eval judge",
+) -> None:
+    """The provider `name` of `role` (the eval judge, a stage candidate), before any model call: in production
+    it can't be NVIDIA's (ADR 0017), and its key is required in any environment (it may be in no chain of the
+    models file, and a run whose every call to it fails would spend for nothing)."""
+    provider = models.providers[name]
+    refuse_nvidia_in_production(name, provider, app_env)
+    if provider.key_env is not None and keys[name] is None:
+        raise ConfigError(f"{provider.key_env} is required for {role} (provider {name})")
+
+
+async def version_problem(db: Database, config: RunConfig, version: int, embed_tag: str) -> str | None:
+    """Why the version can't be evaluated: missing, or embedded by another model than the one loaded."""
+    tag = await PgCorpusStore(db, config.domain.languages).embed_model_tag(version)
+    if tag is None:
+        return f"corpus version {version} does not exist"
+    if tag != embed_tag:
+        return f"corpus version {version} was embedded by {tag}, not by the loaded {embed_tag}"
+    return None
+
+
+@dataclass(frozen=True)
+class Run:
+    """An open run: its gateways (the agent's, which records every call, and the eval judge's), its wiring
+    and its store."""
+
+    gateway: ModelGateway
+    judge_gateway: ModelGateway
+    wiring: EvalWiring
+    store: PgEvalStore
+
+
+@asynccontextmanager
+async def open_run(
+    settings: EvalSettings,
+    config: RunConfig,
+    keys: Mapping[str, str | None],
+    version: int,
+    layers: Collection[Layer],
+) -> AsyncIterator[Run]:
+    """The run on corpus version `version`, closed on exit. Raises `VersionRefusedError` before any model
+    call when the version can't be evaluated."""
+    db = Database(settings.database_url)
+    gateways: list[ModelGateway] = []
+    try:
+        await check_text_search(db, config.domain.languages.values())
+        embedder = build_embedder(settings)
+        problem = await version_problem(db, config, version, embedder.tag)
+        if problem is not None:
+            raise VersionRefusedError(problem)
+        budget = RunBudget(config.evals.run_budget_usd)
+        gateway = build_run_gateway(config.models, keys, config.limits, budget)
+        judge_gateway = build_run_gateway(
+            config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
+        )
+        gateways += [gateway, judge_gateway]
+        wiring = await build_wiring(
+            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers
+        )
+        yield Run(gateway, judge_gateway, wiring, PgEvalStore(db))
+    finally:
+        for gw in gateways:
+            await gw.close()
+        await db.close()
+
+
+async def build_wiring(
+    settings: EvalSettings,
+    config: RunConfig,
+    db: Database,
+    version: int,
+    embedder: Embedder,
+    gateways: tuple[ModelGateway, ModelGateway],
+    budget: RunBudget,
+    layers: Collection[Layer],
+) -> EvalWiring:
+    """The graph and its services as the API wires them, less the gate, the answer cache and the stored
+    trace, plus the eval judge (the second gateway)."""
+    gateway, judge_gateway = gateways
+    domain, limits = config.domain, config.limits
+    canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
+    prompts = with_canary(config.prompts, canary)
+    watch = CanaryWatch(canary)
+    classifier = build_classifier(settings)
+    local = build_rerankers(settings)
+    detector = FastTextLanguageDetector()
+    await warm_models(layers, classifier, detector, local)
+    vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
+    rerankers = rerank_chain(gateway, local)
+    cache = DisabledAnswerCache()  # nothing looked up or stored: a cached answer would measure nothing
+    suggestions = Suggestions(load_examples(settings.domain, domain.languages), embedder)
+    redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
+    defenses = LogDefenseLog()
+
+    services = AgentServices(
+        gateway=gateway,
+        embedder=embedder,
+        store=vectors,
+        rerankers=rerankers,
+        limits=limits,
+        prompts=prompts,
+        intents=config.intents,
+        languages=tuple(domain.languages),
+        classifier=classifier,
+        defenses=defenses,
+        suggestions=suggestions,
+        cache=cache,
+        canary=watch,
+        redactor=redactor,
+        contact=domain.contact,
+        link_hosts=domain.link_hosts,
+    )
+
+    def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:
+        return services.context(sink, version, deadline_at, trace_id, now=time.time())
+
+    async def judge(claims: Sequence[JudgedClaim]) -> list[bool]:
+        loop = asyncio.get_running_loop()
+        return await judge_claims(
+            judge_gateway,
+            config.eval_set.judge_prompt,
+            claims,
+            deadline_at=loop.time() + limits.request_deadline,
+            spend=RequestSpend(limits.request_cost_cap_usd),
+        )
+
+    return EvalWiring(
+        agent=build_graph(memory.in_memory()),
+        context=context,
+        embedder=embedder,
+        vectors=vectors,
+        rerankers=rerankers,
+        limits=limits,
+        store=PgEvalStore(db),
+        judge=judge,
+        detector=detector,
+        leaks=LeakCheck(watch, prompts),
+        redactor=redactor,
+        exhausted=lambda: budget.exhausted,
+        targets=config.evals.targets,
+        languages=tuple(domain.languages),
+        judge_agreement=config.evals.judge.agreement,
+    )
+
+
+async def warm_models(
+    layers: Collection[Layer],
+    classifier: InjectionClassifier,
+    detector: LanguageDetector,
+    local: Sequence[Reranker],
+) -> None:
+    """The models load together, as the API's startup does; the cases then run one at a time, so their
+    latencies aren't skewed by each other. The retrieval layer runs no guard and detects no language, so a
+    retrieval-only run loads neither model."""
+    warm_ups = [_warm_reranker(level) for level in local]
+    if set(layers) != {"retrieval"}:
+        warm_ups += [anyio.to_thread.run_sync(classifier.warm), anyio.to_thread.run_sync(detector.warm)]
+    await asyncio.gather(*warm_ups)
+
+
+async def _warm_reranker(level: Reranker) -> None:
+    try:
+        await anyio.to_thread.run_sync(level.warm)
+    except Exception:  # the rerank chain falls to the next level, as in the API
+        log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)

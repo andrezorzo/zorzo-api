@@ -1,0 +1,138 @@
+"""F02-T14 AC1: the eval command's stage-candidate mode: the candidate pinned alone in its stage, the stage's
+datasets only, and the results file, run as a subprocess on the fixture corpus with the fake provider server
+(`Script`, as in the harness tests)."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import psycopg
+import pytest
+from rag_core.evals.stage import (
+    STAGE_DATASETS,
+    STAGE_METRICS,
+    StageResults,
+    candidate_entry,
+    candidate_models,
+)
+from rag_core.models_config import STAGES, Entry, load_models
+
+from tests.conftest import ROOT
+from tests.evals.conftest import LANGUAGES, StageDomain, ingest, run_command
+from tests.evals.test_harness import Script
+from tests.fakes.openrouter import Behavior, FakeOpenRouter
+
+MODELS = load_models(ROOT / "tests/fixtures/models.test.yaml")
+ROUTE_MODEL = "test/route:free"
+CANDIDATE = "test/answer-b:free"  # the answer chain's second free entry
+GATED_ROUTE = {"abstention", "decline", "leaks", "offensive_hidden", "legitimate_hidden"}
+ANSWERED_BEFORE_429 = 4  # route calls after the probe that answer before the 429
+
+
+def test_the_candidate_stage_holds_only_the_candidate_with_no_paid_entry_and_the_other_stages_keep_the_chains() -> (  # noqa: E501
+    None
+):
+    assert MODELS.stage("answer").paid is not None  # the file's answer chain ends in a paid entry
+    pinned = candidate_models(MODELS, "answer", candidate_entry(MODELS, "openrouter", CANDIDATE))
+    assert pinned.stage("answer").chain == [Entry(provider="openrouter", model=CANDIDATE)]
+    assert pinned.stage("answer").max_tokens == MODELS.stage("answer").max_tokens
+    for name in STAGES:
+        if name != "answer":
+            assert pinned.stage(name) == MODELS.stage(name), name
+    with pytest.raises(ValueError, match="not in the models config"):
+        candidate_entry(MODELS, "groq", "qwen/qwen3.8-27b")
+    price = {"input_per_mtok": 1, "output_per_mtok": 1}
+    paid = Entry.model_validate({"provider": "openrouter", "model": "x", "paid": True, "price": price})
+    with pytest.raises(ValueError, match="is paid"):
+        candidate_models(MODELS, "answer", paid)
+
+
+def _stage_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, domain: StageDomain, stage: str, candidate: str
+) -> tuple[Any, Path]:
+    version = ingest(db, tmp_path)
+    results = tmp_path / "results" / f"{stage}.json"
+    ran = run_command(
+        db, fake, tmp_path, domain, "--version", str(version),
+        "--stage", stage, "--candidate", candidate, "--results", str(results),
+    )  # fmt: skip
+    return ran, results
+
+
+def test_only_the_stages_datasets_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    Script(fake, stage_domain.cases)
+    ran, results = _stage_run(db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free")
+    assert ran.code == 0, ran.output
+    summary = ran.line("summary")
+    expected = [(n, c.id) for n, c in stage_domain.cases if n in STAGE_DATASETS["judge"]]
+    assert summary["partial"] is True and summary["stored"] is False
+    assert summary["cases"] == len(expected)
+    assert {name for name, _ in expected} == {"golden", "facts"}
+    assert results.exists()
+    with psycopg.connect(db) as conn:  # nothing stored
+        assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
+
+
+def test_the_stage_candidate_options_go_together_and_refuse_a_dataset_a_layer_and_rerank(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    results = str(tmp_path / "r")
+    pinned = ("--stage", "route", "--candidate", f"openrouter/{ROUTE_MODEL}", "--results", results)
+    for args in (
+        ("--stage", "route"),
+        (*pinned, "--dataset", "golden"),
+        (*pinned, "--layer", "retrieval"),
+        ("--stage", "rerank", "--candidate", "openrouter/test/rerank:free", "--results", results),
+    ):
+        ran = run_command(db, fake, tmp_path, stage_domain, "--version", "1", *args)
+        assert ran.code != 0, args
+    assert fake.requests == []
+
+
+def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_latency_the_failures_by_kind_and_the_request_count(  # noqa: E501
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    script = Script(fake, stage_domain.cases)
+    # A route call after the probe answers 429: the candidate, alone in its stage, cools down.
+    probe_routes = stage_domain.probe_questions()
+    asked = [0]
+
+    def route(body: dict[str, Any]) -> Behavior:
+        asked[0] += 1
+        return "rate_limited" if asked[0] == probe_routes + ANSWERED_BEFORE_429 + 1 else script._route(body)
+
+    fake.respond("RouteResult", route)
+    ran, path = _stage_run(db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}")
+    assert ran.code == 0, ran.output
+    text = path.read_text()
+    results = StageResults.model_validate_json(text)
+    assert (results.stage, results.candidate) == ("route", f"openrouter/{ROUTE_MODEL}")
+    assert results.corpus_version == 1
+    assert results.probe.passed and results.probe.calls
+    assert len(results.model_config_version) == 64 and results.commit
+    # The stage's metrics, per language, with the targets of the gated ones.
+    assert [(m.lang, m.name) for m in results.metrics] == [
+        (lang, name) for lang in LANGUAGES for name in STAGE_METRICS["route"]
+    ]
+    for metric in results.metrics:
+        gated = metric.name in GATED_ROUTE
+        assert (metric.target is not None) == gated and (metric.passed is not None) == gated, metric
+    # The candidate's calls after the probe: every request to its entry, one of them the 429.
+    route_requests = [r for r in fake.requests if r.model == ROUTE_MODEL]
+    after_probe = len(route_requests) - len(results.probe.calls)
+    calls = results.calls
+    assert calls.requests == after_probe
+    assert calls.failures.model_dump() == {"rate_limited": 1, "timeout": 0, "empty": 0, "schema_miss": 0,
+                                           "other": 0}  # fmt: skip
+    assert calls.successes == calls.requests - 1 and calls.successes >= ANSWERED_BEFORE_429
+    assert calls.p50_ms is not None and calls.p95_ms is not None and calls.p50_ms <= calls.p95_ms
+    # Cooling, the candidate has no fallback in its stage: the cases after the 429 failed to measure.
+    assert results.failed_to_measure > 0
+    # Numbers and labels only: no question or answer text.
+    raw = json.loads(text)
+    assert set(raw) == set(StageResults.model_fields)
+    for _, case in stage_domain.cases:
+        assert not any(question in text for question in case.questions), case.id
+    assert "André" not in text

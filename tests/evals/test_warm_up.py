@@ -5,6 +5,8 @@ before any setup (F02-T13)."""
 import argparse
 import re
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -14,7 +16,8 @@ from rag_core.evals.config import load_eval_config
 from rag_core.evals.runner import LAYERS, Layer, RunReport
 from rag_core.models_config import NVIDIA_KEY_ENV, ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
-from rag_evals.__main__ import _check_judge_provider, _seconds, _warm_models
+from rag_evals.__main__ import _seconds
+from rag_evals.wiring import check_provider, warm_models
 
 from tests.conftest import ROOT
 
@@ -44,7 +47,7 @@ async def test_only_the_models_the_layers_use_are_warmed(
     layers: tuple[Layer, ...], guard_models: bool
 ) -> None:
     classifier, detector, reranker = Model(), Model(), Model()
-    await _warm_models(layers, cast(Any, classifier), cast(Any, detector), [cast(Any, reranker)])
+    await warm_models(layers, cast(Any, classifier), cast(Any, detector), [cast(Any, reranker)])
     assert reranker.warmed
     assert (classifier.warmed, detector.warmed) == (guard_models, guard_models)
 
@@ -60,15 +63,10 @@ def test_a_pause_below_zero_or_not_a_finite_number_is_refused(text: str) -> None
         _seconds(text)
 
 
-class _Closing:
-    """A database or gateway stand-in: the command only closes it."""
-
-    async def close(self) -> None:
-        return None
-
-
-async def _no_op(*args: Any, **kwargs: Any) -> None:
-    return None
+@asynccontextmanager
+async def _open_run(*args: Any) -> AsyncIterator[Any]:
+    """The run's database, gateways and wiring, stubbed."""
+    yield SimpleNamespace(gateway=None, judge_gateway=None, wiring=None, store=None)
 
 
 def _stub_command(
@@ -88,16 +86,10 @@ def _stub_command(
     seams = {
         "EvalSettings": lambda: settings,
         "configure_logging": lambda *args: None,
-        "_read_config": lambda *args: config,
-        "Database": lambda url: _Closing(),
-        "check_text_search": _no_op,
-        "build_embedder": lambda s: SimpleNamespace(tag="t"),
-        "_version_problem": _no_op,
+        "read_config": lambda *args: config,
         "provider_keys": lambda *args: {},
-        "build_run_gateway": lambda *args: _Closing(),
-        "_wiring": _no_op,
+        "open_run": _open_run,
         "run_eval": run_eval,
-        "PgEvalStore": lambda db: None,
         "save": save,
     }
     for name, value in {**seams, **stubs}.items():
@@ -141,7 +133,7 @@ def test_the_eval_judges_key_is_required_in_any_environment(app_env: str) -> Non
     assert key_env is not None
     keys: dict[str, str | None] = {name: "test-key" for name in MODELS.providers} | {JUDGE: None}
     with pytest.raises(ConfigError, match=f"{key_env} is required for the eval judge"):
-        _check_judge_provider(MODELS, JUDGE, keys, app_env)
+        check_provider(MODELS, JUDGE, keys, app_env)
 
 
 @pytest.mark.parametrize(("app_env", "refused"), [("production", True), ("local", False)])
@@ -151,13 +143,13 @@ def test_an_nvidia_eval_judge_is_refused_in_production_only(app_env: str, refuse
     keys: dict[str, str | None] = {NVIDIA: "test-key"}
     if refused:
         with pytest.raises(ConfigError, match=re.escape(NVIDIA_REFUSAL)):
-            _check_judge_provider(models, NVIDIA, keys, app_env)
+            check_provider(models, NVIDIA, keys, app_env)
     else:
-        _check_judge_provider(models, NVIDIA, keys, app_env)
+        check_provider(models, NVIDIA, keys, app_env)
 
 
 def test_a_keyless_eval_judge_provider_is_accepted() -> None:
-    _check_judge_provider(_with("ollama", KEYLESS), "ollama", {"ollama": None}, "production")
+    check_provider(_with("ollama", KEYLESS), "ollama", {"ollama": None}, "production")
 
 
 def test_the_command_refuses_a_judge_without_its_key_before_any_setup(
@@ -175,11 +167,12 @@ def test_the_command_refuses_a_judge_without_its_key_before_any_setup(
     )
     touched: list[str] = []
 
-    def database(url: str) -> _Closing:
+    @asynccontextmanager
+    async def open_run(*args: Any) -> AsyncIterator[Any]:
         touched.append("database")
-        return _Closing()
+        yield None
 
-    passed = _stub_command(monkeypatch, config, settings, provider_keys=provider_keys, Database=database)
+    passed = _stub_command(monkeypatch, config, settings, provider_keys=provider_keys, open_run=open_run)
     assert _exit_code(monkeypatch) == 1
     assert f"{key_env} is required for the eval judge" in capsys.readouterr().err
     assert touched == [] and passed == {}

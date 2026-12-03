@@ -1,0 +1,105 @@
+"""The per-stage model eval's test domain (F02-T14): the harness's copy of zorzo, whose fixture eval set takes
+the probe's case ids (`PROBE_CASES`, which name zorzo's own cases), so the probe runs the cases it would run
+on zorzo, on the fixture corpus."""
+
+import json
+import shutil
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_evals.probe import PROBE_CASES
+
+from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.fakes.openrouter import FakeOpenRouter
+
+FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
+FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
+ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
+STAGE_DOMAIN = "stage"
+LANGUAGES = ("en", "pt")
+# The fixture cases that take the probe's ids, in `PROBE_CASES`' order: a golden and a multi-turn case per
+# language.
+RENAMED = ("en-experience", "pt-migracao", "en-aws-follow-up", "pt-carreira")
+
+
+@dataclass(frozen=True)
+class StageDomain:
+    domains_dir: Path
+    eval_set: EvalSet
+
+    @property
+    def cases(self) -> list[tuple[str, Case]]:
+        return [(name, case) for name, dataset in self.eval_set.datasets.items() for case in dataset.cases]
+
+    def probe_questions(self) -> int:
+        """The questions the probe asks, once: each probe case's turns."""
+        ids = {case_id for _, case_id in PROBE_CASES}
+        return sum(len(case.questions) for _, case in self.cases if case.id in ids)
+
+
+@pytest.fixture(scope="session")
+def stage_domain(tmp_path_factory: pytest.TempPathFactory) -> Iterator[StageDomain]:
+    folder = tmp_path_factory.mktemp("stage-domains")
+    package = folder / f"domain_{STAGE_DOMAIN}"
+    shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
+    for dataset in FIXTURE_EVALS.glob("*.yaml"):
+        text = dataset.read_text()
+        for old, (_, new) in zip(RENAMED, PROBE_CASES, strict=True):
+            text = text.replace(f"- id: {old}\n", f"- id: {new}\n")
+        (package / "evals" / dataset.name).write_text(text)
+    sys.path.insert(0, str(folder))
+    try:
+        yield StageDomain(folder, load_eval_set(STAGE_DOMAIN, LANGUAGES))
+    finally:
+        sys.path.remove(str(folder))
+        sys.modules.pop(f"domain_{STAGE_DOMAIN}", None)
+
+
+@pytest.fixture
+def db() -> Iterator[str]:
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture
+def fake() -> FakeOpenRouter:
+    return FakeOpenRouter()
+
+
+@dataclass
+class Ran:
+    code: int
+    stdout: str
+    output: str  # stdout and stderr
+
+    def line(self, key: str) -> dict[str, Any]:
+        """The last stdout JSON line keyed `key` (`summary`, `probe`)."""
+        lines = [x for x in self.stdout.splitlines() if x.startswith(f'{{"{key}"')]
+        assert lines, self.output
+        payload: dict[str, Any] = json.loads(lines[-1])[key]
+        return payload
+
+
+def ingest(db: str, tmp_path: Path) -> int:
+    return ingest_candidate(db, tmp_path / "data", FIXTURE_CORPUS)
+
+
+def run_command(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, domain: StageDomain, *args: str, module: str = "rag_evals"
+) -> Ran:
+    result = run_evals(
+        db,
+        fake,
+        tmp_path / "config",
+        *args,
+        domain=STAGE_DOMAIN,
+        domains_dir=domain.domains_dir,
+        module=module,
+    )
+    return Ran(result.returncode, result.stdout, result.stdout + result.stderr)
