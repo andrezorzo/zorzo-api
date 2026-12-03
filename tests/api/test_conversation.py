@@ -197,7 +197,7 @@ def test_only_the_conversation_is_stored(
 def answer_language_asked(fake: FakeOpenRouter) -> str:
     """The language the last `answer` call was told to write in."""
     system = [r for r in fake.requests if r.model == ANSWER_A][-1].body["messages"][0]["content"]
-    match = re.search(r"Answer in the language `(\w+)`", system)
+    match = re.search(r"Answer only in the language `(\w+)`", system)
     assert match
     return match.group(1)
 
