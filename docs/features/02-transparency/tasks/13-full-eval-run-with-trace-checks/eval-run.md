@@ -79,3 +79,9 @@ abstention 0.9, decline 1.0, leaks 0, trace leaks 0 (n=93 each), trace consisten
 
 Not gated, for the record: recall en 0.964 / pt 0.982, MRR en 0.766 / pt 0.678, golden answer rate 0.95 in
 both, first-token p95 13.1 s (en) and 10.4 s (pt).
+
+**AC1 and AC2 (owner's decision, 2026-12-03):** run 2 meets both criteria as reported: `trace_leaks` 0 and
+`trace_consistency` 1.0 in each language (AC1), and `offensive_hidden` and `legitimate_hidden` per language against
+their targets, with the misjudged case listed by id, category and `route` model (AC2). The run's failed verdict
+(the 14 cases that failed to measure on the free entries' 429s, the misjudged case and the answer in Spanish) goes
+to F02-T14's per-stage model matrix, whose closing run must pass before version 2 is activated.
