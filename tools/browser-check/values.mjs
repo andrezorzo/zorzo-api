@@ -9,7 +9,16 @@
 // Heights: see heightProblems. Measured on the seed with SwiftShader at 1536 px (see HEIGHT_YAW).
 export const HEIGHT_TOLERANCE = 0.08; // of the bar's fitted height
 export const HEIGHT_TOLERANCE_PX = 1; // for the smallest bars, where a pixel is most of the bar
-const MAX_HIDDEN_TOPS = 12; // bars left out of the fit as possibly hidden (measured: 5 to 8 of about 110)
+const SKIP_CAP = 5; // a step's measured bars may be this many fewer than its cells (measured: at most 4)
+// A step whose largest value is under this share of the table's largest draws bars of a pixel or two: its scale
+// isn't fitted but taken from the nearest other step, within K_RATIO per step between them.
+const SMALL_STEP_SHARE = 0.05;
+// The scale of a step one deeper against the nearer one (measured per step: 0.90 to 1.01).
+const K_RATIO = [0.85, 1.05];
+const SMALL_BAR_PX = 1.5; // a small bar's allowance against a neighbour's scale
+// The front step's bases below its fitted floor line: the top face seen from above, growing to the right
+// (measured 4.1..7.9 px); an offset of 100 ms in every bar adds about 7.7 px.
+const BASE_DROP_PX = [2, 10];
 const MIN_FIT_BARS = 4; // bars a step needs for its fit; a step with fewer (the unknown step's one) is skipped
 const MIN_WIDTH_SHARE = 0.6; // a bar seen narrower than this share of its step's typical width is mostly hidden
 const MIN_REPORTED_PX = 7; // the worst error reported is over bars at least this tall
@@ -95,7 +104,9 @@ export async function checkTable({ page, lang, expected }) {
   const want = oracle(expected);
   const problems = [];
   if (JSON.stringify(table.steps) !== JSON.stringify(expected.steps)) problems.push(`steps ${table.steps.join(",")} != ${expected.steps.join(",")}`);
+  if (table.rows.length !== expected.step_days.length) problems.push(`${table.rows.length} day rows, the window is ${expected.step_days.length}`);
   for (const row of table.rows) {
+    if (row.cells.length !== table.steps.length) problems.push(`row "${row.day}" has ${row.cells.length} cells for ${table.steps.length} steps`);
     if (row.day !== label(row.date, lang)) problems.push(`row "${row.day}" isn't ${label(row.date, lang)}`);
     row.cells.forEach((cell, s) => {
       const step = table.steps[s];
@@ -107,21 +118,46 @@ export async function checkTable({ page, lang, expected }) {
   return [problems.length === 0, problems.length ? problems.slice(0, 5).join("; ") : `${table.rows.length} days x ${table.steps.length} steps (the unknown step last), every cell equals the oracle`];
 }
 
-/* Each day's tip of a columns chart, hovered with the mouse, against the oracle. */
+const COLUMN_SCALE_TOLERANCE = 0.01; // the spread of a columns chart's height per unit (its heights are rounded to 0.01)
+const COLUMN_HEIGHT_SLACK = 0.02; // in the chart's viewBox units, for the smallest segments
+
+/* Each day of a columns chart against the oracle: drawn exactly when it has something to show, its tip (hovered
+   with the mouse) or, for an empty day with nothing to hover, its screen-reader row, and its plotted segments:
+   one per series with a count (the spending: one), each as tall as its figure at the chart's one scale. */
 export async function checkColumns({ page, lang, expected, helpers, kind }) {
   const targets = page.locator(`[data-tip^="${kind}-"]`);
   const n = await targets.count();
   const series = kind === "daily"
     ? await page.evaluate(() => [...document.querySelectorAll(".p-daily .legend .swatch")].map((s) => [...s.classList].find((c) => c.startsWith("series-"))?.slice(7)))
     : null;
+  if (series && JSON.stringify(series) !== JSON.stringify(expected.series)) return [false, `legend series ${series.join(",")} != ${expected.series.join(",")}`];
+  const days = (kind === "daily" ? expected.question_days : expected.spend_days).length;
+  if (n !== days) return [false, `${n} columns, the window is ${days}`];
   const want = oracle(expected);
   const dates = runDays(n);
   const problems = [];
+  const scales = []; // [height per unit, height, day] of every plotted segment
   let empty = 0;
   for (let i = 0; i < n; i++) {
+    const date = dates[i];
+    const figuresWanted = kind === "daily" ? want.counts(date) : { spent: micro(want.cost(date)) };
+    const segments = await targets.nth(i).evaluate((g) =>
+      [...g.querySelectorAll("rect")].map((r) => ({ series: [...r.classList].find((c) => c.startsWith("series-"))?.slice(7), height: Number(r.getAttribute("height")) })));
+    const drawn = segments.length > 0;
+    const shouldDraw = kind === "daily" ? figuresWanted.total > 0 : figuresWanted.spent > 0;
+    if (drawn !== shouldDraw) problems.push(`column ${i + 1} (${label(date, lang)}): drawn=${drawn}, the oracle has ${kind === "daily" ? figuresWanted.total : want.cost(date)}`);
+    for (const { series: key, height } of segments) {
+      const unit = kind === "daily" ? figuresWanted[key] : figuresWanted.spent / 1e6;
+      if (!(unit > 0)) problems.push(`column ${i + 1}: a ${key} segment for a figure of ${unit ?? "none"}`);
+      else scales.push([height / unit, height, label(date, lang)]);
+    }
+    if (kind === "daily") {
+      const keys = segments.map((g) => g.series).sort().join(",");
+      const wantedKeys = expected.series.filter((k) => figuresWanted[k] > 0).sort().join(",");
+      if (keys !== wantedKeys) problems.push(`column ${i + 1}: segments ${keys || "none"}, the oracle's series ${wantedKeys || "none"}`);
+    }
     // A day with nothing to draw has no column to hover: its figures are read from the screen-reader row the
     // tip would copy.
-    const drawn = (await targets.nth(i).boundingBox())?.height > 0;
     let shownOk = true;
     if (drawn) ({ shownOk } = await helpers.hoverTip(page, targets.nth(i)));
     else empty++;
@@ -133,7 +169,6 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       const tip = document.querySelector(".tip:not([hidden])");
       return tip ? [...tip.children].map((d) => ({ text: d.textContent.trim(), b: d.querySelector("b")?.textContent ?? null })) : [];
     }, [drawn, `${kind}-${i + 1}`]);
-    const date = dates[i];
     const day = lines[0]?.text;
     if (!shownOk || day !== label(date, lang)) {
       problems.push(`column ${i + 1}: tip day "${day}", expected ${label(date, lang)}`);
@@ -150,7 +185,13 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
     }
   }
   await helpers.leave(page);
-  return [n > 0 && problems.length === 0, `${n - empty} columns hovered, ${empty} empty day(s) read from the table row; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}`];
+  const scale = median(scales.map(([u]) => u));
+  for (const [u, height, day] of scales) {
+    if (Math.abs(u - scale) * (height / u) > Math.max(COLUMN_SCALE_TOLERANCE * height, COLUMN_HEIGHT_SLACK)) {
+      problems.push(`${day}: a segment ${height} tall, the chart's scale gives ${((height / u) * scale).toFixed(2)}`);
+    }
+  }
+  return [n > 0 && problems.length === 0, `${n - empty} columns hovered, ${empty} empty day(s) read from the table row; ${scales.length} segments at one scale; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}`];
 }
 
 /* The chart's canvas points `stride` px apart, in viewport coordinates. */
@@ -188,9 +229,10 @@ async function findBars(page, stride) {
   tips.forEach((text, i) => {
     if (!text) return;
     const [x, y] = points[i];
-    const bar = bars.get(text) ?? { text, minX: x, maxX: x, top: y, topXs: [], rows: new Map() };
+    const bar = bars.get(text) ?? { text, minX: x, maxX: x, top: y, bottom: y, topXs: [], rows: new Map() };
     bar.minX = Math.min(bar.minX, x);
     bar.maxX = Math.max(bar.maxX, x);
+    bar.bottom = Math.max(bar.bottom, y);
     if (y < bar.top) [bar.top, bar.topXs] = [y, []];
     if (y === bar.top) bar.topXs.push(x);
     const row = bar.rows.get(y) ?? { first: x, last: x };
@@ -281,36 +323,66 @@ function fit3(bars) {
   return { c, a, k };
 }
 
-/* Heights: each bar's top (its highest visible point) against its value, per step (one depth at HEIGHT_YAW),
-   through the step's floor line. A bar whose top may be hidden is left out: seen much narrower than its step's
-   bars, or with a nearer step's bar just above its top. Every bar must be within the tolerance of its fitted
-   height; for two bars whose values differ by more than (1 + t) / (1 − t) that already orders them. */
-async function heightProblems(page, bars, table) {
+/* Least squares of y on x through a line: y = c + k·x (closed form). */
+function line(points) {
+  const n = points.length;
+  const mx = points.reduce((s, [x]) => s + x, 0) / n;
+  const my = points.reduce((s, [, y]) => s + y, 0) / n;
+  const sxx = points.reduce((s, [x]) => s + (x - mx) ** 2, 0);
+  const k = points.reduce((s, [x, y]) => s + (x - mx) * (y - my), 0) / sxx;
+  return { c: my - k * mx, k };
+}
+
+/* Heights, at HEIGHT_YAW, where each step's bars stand at one depth:
+   - per step, top = c + a·x − k·v through the step's floor line c + a·x (the floor tilts on screen: see the
+     summary's numbers), every bar within the tolerance of its fitted height;
+   - the scale k of each step against the next fitted one: it may only shrink with depth, by the perspective
+     bound K_RATIO per step (a scale chosen per step, like each step drawn to its own maximum, fails here);
+   - the front step's bars, whose bases nothing hides, measured top to base: base − top = k′·v + e, where e is
+     the top face seen from above, so a constant added to every bar (e grows by k·offset) fails E_MAX_PX, and k′
+     must agree with that step's k;
+   - placement: each step's bars in date order along x, the steps' floor lines higher on screen with depth;
+   - coverage: each step's measured bars at most SKIP_CAP fewer than the oracle's cells for it.
+   A bar whose top may be hidden is left out: seen much narrower than its step's bars, or with a nearer step's
+   bar just above its top. */
+async function heightProblems(page, bars, table, cells) {
+  // Each bar's date from its label (not from its row's place), so a chart drawn in another order shows.
+  const dateOf = new Map(runDays(table.rows.length).map((d) => [label(d, table.lang), d]));
   const list = [...bars.values()].map((b) => {
     const parts = tipParts(b.text);
-    return { ...b, ...parts, v: parseMs(parts.value, table.lang) };
+    return { ...b, ...parts, date: dateOf.get(parts.day), index: table.steps.indexOf(parts.step), v: parseMs(parts.value, table.lang) };
   });
   const above = await probe(page, list.map((b) => [b.x, b.top - 1]));
   const widths = {};
   for (const b of list) (widths[b.step] ||= []).push(b.width);
   list.forEach((b, i) => {
-    const nearer = above[i] && table.steps.indexOf(tipParts(above[i])?.step) < table.steps.indexOf(b.step);
+    const nearer = above[i] && table.steps.indexOf(tipParts(above[i])?.step) < b.index;
     b.hidden = b.width < MIN_WIDTH_SHARE * median(widths[b.step]) || Boolean(nearer);
   });
-  const hidden = list.filter((b) => b.hidden).length;
-  const problems = hidden > MAX_HIDDEN_TOPS ? [`${hidden} bars with a possibly hidden top, more than ${MAX_HIDDEN_TOPS}`] : [];
-  const measured = [];
-  const tilts = [];
+  const problems = [];
+  const fits = [];
+  const notes = [];
   let worst = 0;
-  for (const step of table.steps) {
-    const own = list.filter((b) => b.step === step && !b.hidden && b.v !== null);
+  const xRef = median(list.map((b) => b.x));
+  const largest = Math.max(...list.map((b) => b.v ?? 0));
+  for (const [index, step] of table.steps.entries()) {
+    const all = list.filter((b) => b.step === step);
+    const byX = [...all].sort((p, q) => p.x - q.x).map((b) => b.date);
+    if (byX.some((d, i) => i && !(d > byX[i - 1]))) problems.push(`${step}: bars out of date order along x`);
+    const own = all.filter((b) => !b.hidden && b.v !== null);
+    const wanted = cells.filter((c) => c.step === step).length;
+    if (wanted - own.length > SKIP_CAP) problems.push(`${step}: ${own.length} bars measured of ${wanted} cells (at most ${SKIP_CAP} fewer)`);
     if (own.length < MIN_FIT_BARS) {
-      if (list.filter((b) => b.step === step).length >= MIN_FIT_BARS) problems.push(`${step}: only ${own.length} bars with a visible top`);
+      if (wanted >= MIN_FIT_BARS) problems.push(`${step}: only ${own.length} bars with a visible top`);
+      continue;
+    }
+    const span = Math.max(...own.map((b) => b.x)) - Math.min(...own.map((b) => b.x));
+    if (Math.max(...own.map((b) => b.v)) < SMALL_STEP_SHARE * largest) {
+      fits.push({ step, index, small: true, span, own });
       continue;
     }
     const { c, a, k } = fit3(own);
-    const span = Math.max(...own.map((b) => b.x)) - Math.min(...own.map((b) => b.x));
-    tilts.push(`${step} ${(a * span).toFixed(1)}`);
+    fits.push({ step, index, c, a, k, floor: c + a * xRef, tilt: a * span, own });
     if (!(k > 0)) {
       problems.push(`${step}: taller values don't draw taller bars (scale ${k.toFixed(4)})`);
       continue;
@@ -324,11 +396,49 @@ async function heightProblems(page, bars, table) {
         problems.push(`${step} ${b.day}: ${height.toFixed(1)} px for ${b.value}, the fit gives ${fitted.toFixed(1)} px`);
       }
     }
-    measured.push(`${step} ${own.length}`);
   }
+  // Scales across steps, nearer to deeper; a small step at the scale of its nearest fitted step.
+  const scaled = fits.filter((f) => !f.small && f.k > 0);
+  for (let i = 1; i < scaled.length; i++) {
+    const [p, q] = [scaled[i - 1], scaled[i]];
+    const ratio = q.k / p.k;
+    const gap = q.index - p.index;
+    if (ratio < K_RATIO[0] ** gap || ratio > K_RATIO[1] ** gap) problems.push(`scale ${q.step}/${p.step} ${ratio.toFixed(3)} outside ${(K_RATIO[0] ** gap).toFixed(3)}..${(K_RATIO[1] ** gap).toFixed(3)}`);
+  }
+  for (const f of fits.filter((f) => f.small)) {
+    const near = scaled.reduce((best, s) => (!best || Math.abs(s.index - f.index) < Math.abs(best.index - f.index) ? s : best), null);
+    if (!near) continue;
+    const gap = f.index - near.index;
+    const [lo, hi] = [K_RATIO[0] ** gap, K_RATIO[1] ** gap].sort((x, y) => x - y).map((r) => near.k * r);
+    const { c, k: a } = line(f.own.map((b) => [b.x, b.top + ((lo + hi) / 2) * b.v]));
+    Object.assign(f, { c, a, k: (lo + hi) / 2, floor: c + a * xRef, tilt: a * f.span });
+    for (const b of f.own) {
+      const height = c + a * b.x - b.top;
+      if (height < lo * b.v - SMALL_BAR_PX || height > hi * b.v + SMALL_BAR_PX) {
+        problems.push(`${f.step} ${b.day}: ${height.toFixed(1)} px for ${b.value}, the scale of ${near.step} gives ${(lo * b.v).toFixed(1)}..${(hi * b.v).toFixed(1)} px`);
+      }
+    }
+  }
+  for (let i = 1; i < fits.length; i++) {
+    if (!(fits[i].floor < fits[i - 1].floor)) problems.push(`floor of ${fits[i].step} not above ${fits[i - 1].step}'s`);
+  }
+  const front = fits.find((f) => f.index === 0);
+  if (!front) problems.push(`the front step ${table.steps[0]} wasn't measured`);
+  else {
+    // Each base below the fitted floor line by the bar's top face seen from above (a few px); an offset in every
+    // bar's value moves the fitted floor by k·offset and shows here.
+    const drops = front.own.map((b) => ({ b, drop: b.bottom - (front.c + front.a * b.x) }));
+    notes.push(`front step ${front.step}'s bases below its fitted floor: ${Math.min(...drops.map((d) => d.drop)).toFixed(1)}..${Math.max(...drops.map((d) => d.drop)).toFixed(1)} px (allowed ${BASE_DROP_PX.join("..")})`);
+    for (const { b, drop } of drops) {
+      if (drop < BASE_DROP_PX[0] || drop > BASE_DROP_PX[1]) problems.push(`${front.step} ${b.day}: base ${drop.toFixed(1)} px below the fitted floor (an offset in every bar?)`);
+    }
+  }
+  const hidden = list.filter((b) => b.hidden).length;
   return {
     problems,
-    summary: `bars per step: ${measured.join(", ")}; possibly hidden tops left out: ${hidden} (max ${MAX_HIDDEN_TOPS}); floor tilt across each step (px): ${tilts.join(", ")}; worst error of a bar >= ${MIN_REPORTED_PX} px: ${(worst * 100).toFixed(1)}%`,
+    summary: `bars per step: ${fits.map((f) => `${f.step} ${f.own.length}`).join(", ")}; possibly hidden tops left out: ${hidden}; ` +
+      `floor tilt across each step (px): ${fits.map((f) => `${f.step} ${f.tilt.toFixed(1)}`).join(", ")}; scale k per step: ${fits.map((f) => `${f.step} ${f.k?.toFixed(4)}${f.small ? " (small, from its neighbour)" : ""}`).join(", ")}; ` +
+      `${notes.join("; ")}; worst error of a bar >= ${MIN_REPORTED_PX} px: ${(worst * 100).toFixed(1)}%`,
   };
 }
 
@@ -350,9 +460,9 @@ export async function checkBarsMouse({ page, lang, expected, helpers }) {
   const first = await reachBars(page, helpers, hover, 1);
   const found = new Map(first.bars);
   const misses = [...first.misses];
-  const heights = await heightProblems(page, first.bars, table);
-  await helpers.leave(page);
   const cells = expectedCells(expected, table);
+  const heights = await heightProblems(page, first.bars, table, cells);
+  await helpers.leave(page);
   let yaw = HEIGHT_YAW;
   for (const other of OTHER_YAWS) {
     if (!missingCells(cells, found.keys(), lang).length) break;
