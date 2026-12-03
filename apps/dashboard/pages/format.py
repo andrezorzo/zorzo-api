@@ -9,6 +9,7 @@ SCORE_DECIMALS = 3
 SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
 COST_DECIMALS = 6  # the cost columns' scale
 COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
+WHOLE_MS = Decimal(1)
 ONE_DECIMAL = Decimal("0.1")
 TWO_DECIMALS = Decimal("0.01")
 MS_PER_S = 1000
@@ -61,6 +62,11 @@ def score(value: float) -> str:
 def half_up(value: Decimal, step: Decimal) -> Decimal:
     """Rounded half up to `step`'s places (Decimal's default rounding is half even)."""
     return value.quantize(step, ROUND_HALF_UP)
+
+
+def whole_ms(ms: Decimal) -> int:
+    """A time in ms rounded half up to a whole ms (a step's mean, a span's start)."""
+    return int(half_up(ms, WHOLE_MS))
 
 
 def seconds(ms: int) -> Measure:

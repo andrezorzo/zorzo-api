@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,12 @@ from tests.conftest import (
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
-from tests.dashboard.conftest import visible_text
+from tests.dashboard.conftest import (
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
@@ -44,6 +50,7 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+MS = Decimal(1)  # the timeline's starts, in whole ms
 TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
 # What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
 # `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
@@ -126,9 +133,12 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     assert f"Language {trace['lang'] or '—'}" in text
     assert f"Intent {trace['intent'] or '—'}" in text
     assert f"Corpus version {trace['corpus_version'] if trace['corpus_version'] is not None else '—'}" in text
+    origin = min((span["started_at"] for span in trace["spans"]), default=None)
     for span in trace["spans"]:
         assert f"{span['step']} " in text
         assert f"{en_number(span['latency_ms'])} ms" in text
+        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / 1000
+        assert f"started at {en_number(int(start.quantize(MS, ROUND_HALF_UP)))} ms" in text  # F02-T11
         if span["model"] is not None:
             assert f"{span['model']} · {span['provider']}" in text
             assert f"{en_number(span['tokens_in'])} / {en_number(span['tokens_out'])}" in text
@@ -497,9 +507,26 @@ def test_the_page_reads_without_javascript(
 
     html = open_trace(pages, trace["id"]).content.decode()
 
-    assert "<script" not in html.lower()
-    assert " style=" not in html.lower() and "<style" not in html.lower()  # the CSP allows no inline style
+    assert page_scripts(html) == ["pages/js/light.js", "pages/js/tips.js", "pages/js/trace.js"]
+    assert_no_inline_style(html)
     shows_the_trace(visible_text(html), trace, stream)  # every figure is in the HTML as served
+
+
+def test_the_light_is_decorative(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    """On the trace page and on the expired and removed notices, which load only the light's script."""
+    found = an_answered_trace(api, fake, corpus_database)
+    removed = an_answered_trace(api, fake, corpus_database)
+    set_column(corpus_database, removed["id"], "removed_at = now()")
+
+    light = ["pages/js/light.js"]
+    trace_scripts = [*light, "pages/js/tips.js", "pages/js/trace.js"]
+    for trace_id, scripts in ((found["id"], trace_scripts), (uuid.uuid4(), light), (removed["id"], light)):
+        html = open_trace(pages, trace_id).content.decode()
+        assert_the_light_is_decorative(html)
+        assert page_scripts(html) == scripts, trace_id
+        assert_no_inline_style(html)
 
 
 def test_pages_send_the_cache_and_security_headers(
@@ -636,7 +663,7 @@ def test_every_static_file_the_pages_name_exists(
         call_command("collectstatic", interactive=False, verbosity=0)
         for trace_id in (trace["id"], uuid.uuid4()):  # the trace page and the notice page
             html = open_trace(pages, trace_id).content.decode()
-            linked = re.findall(r'(?:href|src)="/dash/static/([^"]+)"', html)
+            linked = re.findall(r'(?:href|src|data-three)="/dash/static/([^"]+)"', html)
             assert linked, trace_id
             for path in linked:
                 assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected

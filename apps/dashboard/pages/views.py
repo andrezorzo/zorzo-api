@@ -8,7 +8,7 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -35,7 +35,8 @@ from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
 MIN_BAR_WIDTH = 3  # a step too short to see still gets a sliver
-MS_PER_S = 1000
+US_PER_MS = 1000
+ONE_US = timedelta(microseconds=1)
 EXPIRY_DEPTH = 1  # "expires in 29 days", not "29 days, 23 hours"
 SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
@@ -117,6 +118,7 @@ class _Row:
     cost: str = NO_VALUE
     fallback: str = ""
     cut: bool = False
+    start: str = ""  # ms after the first span's start, for the timeline's tooltip
     x: float = 0
     width: float = 0
 
@@ -136,7 +138,8 @@ class _Claim:
     text: str
     verdict: str
     verdict_label: str
-    refs: list[str]
+    refs: list[tuple[str, int | None]]  # "[2]" with the hit's number, or "#<chunk id>" (not among the hits)
+    cites: list[int]  # the numbers of the hits it cites, which the highlight reads
 
 
 def activity_page(request: HttpRequest) -> HttpResponse:
@@ -144,6 +147,7 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     window = figures.page_window(request)
     with translation.override(lang):
         context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
+        context.update(_steps_context(figures.step_times()))
         context.update(_budget_context(spending.budget(window, spending.budget_limits())))
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
@@ -251,6 +255,26 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
             for row in activity.recent
         ],
         "lang": lang,
+    }
+
+
+def _steps_context(times: figures.StepTimes) -> dict[str, Any]:
+    """The time per step and day: a table, one row per UTC day and one column per step, which the 3D chart
+    replaces when it can draw. Each cell is its step (a phone card's label), its figure as shown ("—" with no
+    span that day) and the whole ms the chart reads."""
+    return {
+        "step_days": figures.STEP_DAYS,
+        "steps": times.steps,
+        "step_rows": [
+            (
+                day.day,
+                [
+                    (step, fmt.milliseconds(ms) if ms is not None else NO_VALUE, ms)
+                    for step, ms in zip(times.steps, day.ms, strict=True)
+                ],
+            )
+            for day in times.days
+        ],
     }
 
 
@@ -486,7 +510,10 @@ def _claims(claims: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[_C
             text=claim["text"],
             verdict=claim["verdict"],
             verdict_label=_label(VERDICTS, claim["verdict"]),
-            refs=[f"[{numbers[s]}]" if s in numbers else f"#{s}" for s in claim["sources"]],
+            refs=[
+                (f"[{numbers[s]}]", numbers[s]) if s in numbers else (f"#{s}", None) for s in claim["sources"]
+            ],
+            cites=[numbers[s] for s in claim["sources"] if s in numbers],
         )
         for claim in claims
     ]
@@ -498,17 +525,20 @@ def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
     if not spans:
         return []
     origin = spans[0].started_at
-    starts = [(span.started_at - origin).total_seconds() * MS_PER_S for span in spans]
-    scale = max([latency_ms or 0, *(s + span.latency_ms for s, span in zip(starts, spans, strict=True))]) or 1
+    starts = [Decimal((span.started_at - origin) // ONE_US) / US_PER_MS for span in spans]  # in ms
+    ends = [start + span.latency_ms for start, span in zip(starts, spans, strict=True)]
+    scale = float(max([Decimal(latency_ms or 0), *ends])) or 1
     return [_row(span, start, scale) for start, span in zip(starts, spans, strict=True)]
 
 
-def _row(span: TraceSpan, start: float, scale: float) -> _Row:
+def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
+    start = float(start_ms)
     x = min(start / scale * TIMELINE_WIDTH, TIMELINE_WIDTH - MIN_BAR_WIDTH)
     width = max(span.latency_ms / scale * TIMELINE_WIDTH, MIN_BAR_WIDTH)
     row = _Row(
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
+        start=fmt.milliseconds(fmt.whole_ms(start_ms)),
         fallback=_label(FALLBACK_REASONS, span.fallback_reason),
         x=round(x, BAR_DECIMALS),
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),
