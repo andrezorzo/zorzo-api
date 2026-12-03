@@ -10,10 +10,11 @@ real browser, with a mouse and with touch, and compares both pages with the prot
    (traces with spans of every step on each of the last 14 UTC days and older ones without spans, 14
    `budget_daily` rows, a fresh `gateway_states` row whose `models_sha256` is that of
    `config/models.local.yaml`, and one trace with a retrieval of four hits, claims citing two sources, one
-   source, a source not among the hits (`#99`) and none, and an `answer` span with a `fallback_reason`); the
-   seed prints that trace's id and the path of a JSON file of the values the pages should plot (computed from
-   the rows it wrote, by the rules of `docs/lld.md` "Dashboard pages"), and refuses a database whose name lacks "check" or that already holds
-   traces, budget rows or a gateway state:
+   source, a source not among the hits (`#99`) and none, and an `answer` span with a `fallback_reason`; also an
+   expired trace, a hidden one and one span of a step the pipeline's order doesn't know); the seed prints that
+   trace's id and the path of a JSON file of the values the pages should plot (computed from the rows it wrote,
+   by the rules of `docs/lld.md` "Dashboard pages"), and refuses a database whose name lacks "check" or that
+   already holds traces, budget rows or a gateway state:
 
    ```
    docker exec zorzo-postgres-1 createdb -U zorzo zorzo_check

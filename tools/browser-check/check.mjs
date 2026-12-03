@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { checkBarsMouse, checkBarsTouch, checkColumns, checkTable, sameDay } from "./values.mjs";
+import { checkBarsMouse, checkBarsTouch, checkColumns, checkTable, dayNote } from "./values.mjs";
 
 const USAGE = `usage: node check.mjs <base-url> <trace-id> [--out <dir>] [--expected <file>]
   e.g. node check.mjs http://127.0.0.1:8001 <the trace id seed.py printed> --expected <the file it named>
@@ -333,6 +333,30 @@ async function pixelDiff(ctx, a, b, colors = []) {
   }
 }
 
+/* A mouse drag across the chart's canvas from its middle, `dx` px to the right. */
+async function drag(page, dx) {
+  const box = await page.locator(".steps3d canvas").boundingBox();
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  for (let i = 1; i <= DRAG_STEPS; i++) await page.mouse.move(cx + (dx * i) / DRAG_STEPS, cy);
+  await page.mouse.up();
+}
+
+/* The mouse moved to a point outside the charts. */
+async function leave(page) {
+  const away = await outsidePoint(page, "[data-tip], .steps3d");
+  await page.mouse.move(away.x, away.y);
+}
+
+/* Whether the chart's tip comes to show `text`. */
+const tipShows = (page, text) =>
+  until(page, (want) => {
+    const tip = document.querySelector(".steps3d .tip");
+    return !tip.hidden && tip.textContent.trim() === want;
+  }, text);
+
 /* Screenshots of the chart's canvas until two in a row match (the eased turn has stopped). */
 async function settled(page) {
   const canvas = page.locator(".steps3d canvas");
@@ -527,13 +551,7 @@ try {
         await sleep(STILL_MS / 2);
         hidden.push(await chartTipHidden(page));
         const still = await canvas.screenshot();
-        const box = await canvas.boundingBox();
-        const cx = box.x + box.width / 2;
-        const cy = box.y + box.height / 2;
-        await page.mouse.move(cx, cy);
-        await page.mouse.down();
-        for (let i = 1; i <= DRAG_STEPS; i++) await page.mouse.move(cx + (DRAG_PX * i) / DRAG_STEPS, cy);
-        await page.mouse.up();
+        await drag(page, DRAG_PX);
         await page.mouse.move(away.x, away.y);
         hidden.push(await chartTipHidden(page));
         const after = await settled(page);
@@ -616,11 +634,18 @@ try {
     const head = page.locator("#h-steps");
     let bar = null;
     /* The bar found by the tap scan, back at the scroll position it was found at. */
-    const needBar = async () => {
+    /* The bar found by the tap scan, back at the scroll position it was found at, tapped; the chart sways, so
+       when the tap misses it the scan finds a bar again (a tap that opens the tip leaves it open). */
+    const openBar = async () => {
       if (!bar) throw new Error("no bar found on the phone layout");
       await page.evaluate((y) => scrollTo(0, y), bar.scroll);
       if (!(await until(page, (y) => scrollY === y, bar.scroll))) throw new Error("can't scroll back to the bar");
       await frames(page, 2);
+      await page.touchscreen.tap(bar.x, bar.y);
+      if (await until(page, () => !document.querySelector(".steps3d .tip").hidden)) return bar;
+      const found = await scanGrid(page, "touch");
+      if (!found) throw new Error("no bar under the grid any more");
+      bar = { ...found, scroll: bar.scroll };
       return bar;
     };
 
@@ -644,8 +669,7 @@ try {
     });
 
     await attempt("AC2 touch: a scroll closes the chart's tip", async () => {
-      const { x, y } = await needBar();
-      await page.touchscreen.tap(x, y);
+      const { x, y } = await openBar();
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const y0 = await scrollY(page);
       await page.evaluate(() => scrollBy(0, 40));
@@ -657,8 +681,7 @@ try {
     });
 
     await attempt("AC2 touch: a tap outside closes the chart's tip", async () => {
-      const { x, y } = await needBar();
-      await page.touchscreen.tap(x, y);
+      const { x, y } = await openBar();
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       await tapOutside(page, "[data-tip], .steps3d", head);
       const closed = await chartTipHidden(page);
@@ -667,8 +690,7 @@ try {
 
     let firstColumnTip = null;
     await attempt("AC2 touch: bar then a questions-per-day column -> one tip", async () => {
-      const { x, y } = await needBar();
-      await page.touchscreen.tap(x, y);
+      const { x, y } = await openBar();
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const col = await page.locator('[data-tip="daily-1"]').boundingBox();
       const inView = col.y > 0 && col.y + col.height < PHONE.viewport.height;
@@ -699,8 +721,7 @@ try {
     });
 
     await attempt("AC2 touch: the page scrolls over the chart after a tap", async () => {
-      const { x, y } = await needBar();
-      await page.touchscreen.tap(x, y);
+      const { x, y } = await openBar();
       const open = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
       const y0 = await scrollY(page);
       await swipe(page, cdp, x, y, -2 * SWIPE_PX);
@@ -809,38 +830,34 @@ try {
   });
 
   if (EXPECTED) {
-    const helpers = { settled, until, frames, shot };
-    await withContext(gl, { ...DESKTOP, reducedMotion: "reduce" }, "values pt desktop", async ({ page }) => {
-      await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
-      await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
-      const args = { page, lang: "pt", expected: EXPECTED, helpers };
-      const other = await sameDay(EXPECTED, page, "pt");
-      check("V0 the expected file is of the page's UTC day", !other, other ?? `today ${EXPECTED.today}`);
-      if (other) return;
-      await attempt("V1 [pt] time per step table equals the oracle", () => checkTable(args));
-      await attempt("V2 questions-per-day tips equal the oracle (mouse)", () => checkColumns({ ...args, kind: "daily" }));
-      await attempt("V3 daily-spending tips equal the oracle (mouse)", () => checkColumns({ ...args, kind: "spend" }));
-      let bars = null;
-      await attempt("V4 3D chart: every bar's tip equals the table and the oracle (mouse hover)", async () => {
-        bars = await checkBarsMouse(args);
-        return bars.bars;
+    const helpers = { settled, until, frames, shot, hoverTip, visibleTips, drag, leave, tipShows };
+    /* A reduced-motion context on the dashboard in `lang`, its chart drawn, for `fn`. */
+    const valuesContext = (label, options, lang, fn) =>
+      withContext(gl, { ...options, reducedMotion: "reduce" }, label, async ({ page }) => {
+        await page.goto(dashUrl(lang), { waitUntil: "networkidle" });
+        await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+        await fn({ page, lang, expected: EXPECTED, helpers });
       });
-      await attempt("V5 3D chart: bar heights follow the values (yaw 0, per step)", async () => {
-        if (!bars) throw new Error("the bars weren't mapped");
-        return bars.heights;
+    check("V0 the seed's day and the run's", true, dayNote(EXPECTED));
+    for (const lang of LANGS) {
+      await valuesContext(`values ${lang} desktop`, DESKTOP, lang, async (args) => {
+        await attempt(`V1 [${lang}] time per step table equals the oracle`, () => checkTable(args));
+        await attempt(`V2 [${lang}] questions-per-day tips equal the oracle (mouse)`, () => checkColumns({ ...args, kind: "daily" }));
+        await attempt(`V3 [${lang}] daily-spending tips equal the oracle (mouse)`, () => checkColumns({ ...args, kind: "spend" }));
+        if (lang !== "pt") return;
+        let bars = null;
+        await attempt("V4 3D chart: every bar's tip equals the table and the oracle (mouse hover)", async () => {
+          bars = await checkBarsMouse(args);
+          return bars.bars;
+        });
+        await attempt("V5 3D chart: bar heights follow the values (per step, one depth)", async () => {
+          if (!bars) throw new Error("the bars weren't mapped");
+          return bars.heights;
+        });
       });
-    });
-    await withContext(gl, { ...DESKTOP, reducedMotion: "reduce" }, "values en desktop", async ({ page }) => {
-      await page.goto(dashUrl("en"), { waitUntil: "networkidle" });
-      if (await sameDay(EXPECTED, page, "en")) return;
-      await attempt("V1 [en] time per step table equals the oracle", () => checkTable({ page, lang: "en", expected: EXPECTED }));
-    });
-    await withContext(gl, { ...PHONE, reducedMotion: "reduce" }, "values pt phone", async ({ page }) => {
-      await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
-      await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
-      if (await sameDay(EXPECTED, page, "pt")) return;
-      await attempt("V6 3D chart: every reachable bar's tip equals the oracle (tap, phone)", () =>
-        checkBarsTouch({ page, lang: "pt", expected: EXPECTED, helpers }));
+    }
+    await valuesContext("values pt phone", PHONE, "pt", async (args) => {
+      await attempt("V6 3D chart: every reachable bar's tip equals the oracle (tap, phone)", () => checkBarsTouch(args));
     });
   }
 

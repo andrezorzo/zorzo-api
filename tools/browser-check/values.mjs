@@ -1,107 +1,171 @@
 /* The value checks of check.mjs (run with --expected <file>, the JSON seed.py writes): the figures the dashboard
    plots must equal the oracle seed.py computed from the rows it wrote. The time per step's table, every bar of
    the 3D chart (its tip, by mouse hover and by tap, and its height against the others of its step), and each
-   day's tip of the questions-per-day and daily-spending columns. */
+   day's tip of the questions-per-day and daily-spending columns.
 
-// A bar's height is measured at yaw 0, where the bars of one step stand at one depth, so their screen heights
-// are proportional to their values up to perspective. Measured on the seed with SwiftShader at 1536 px: the
-// largest error of a bar 7 px or taller against the fit of its step was 5.0%, a 2-5 px bar's 0.44 px.
+   Days are matched by date: the page's rows are the run's last UTC days, and a day the oracle doesn't list (a
+   run on a later day than the seed) is expected empty, since the seeded rows keep their dates. */
+
+// Heights: see heightProblems. Measured on the seed with SwiftShader at 1536 px (see HEIGHT_YAW).
 export const HEIGHT_TOLERANCE = 0.08; // of the bar's fitted height
 export const HEIGHT_TOLERANCE_PX = 1; // for the smallest bars, where a pixel is most of the bar
-const MIN_FIT_BARS = 4; // measurable bars a step needs for its fit
+const MAX_HIDDEN_TOPS = 12; // bars left out of the fit as possibly hidden (measured: 5 to 8 of about 110)
+const MIN_FIT_BARS = 4; // bars a step needs for its fit; a step with fewer (the unknown step's one) is skipped
 const MIN_WIDTH_SHARE = 0.6; // a bar seen narrower than this share of its step's typical width is mostly hidden
+const MIN_REPORTED_PX = 7; // the worst error reported is over bars at least this tall
+// px between the probes, except at HEIGHT_YAW, probed at 1 px: there some bars show only through 2 px gaps
+// between nearer bars, which a coarser grid misses or cuts below their top.
+const STRIDE = 3;
 const DRAG_PX_PER_RADIAN = 160; // steps3d.js's
 const START_YAW = -0.22; // steps3d.js's
-const OTHER_YAWS = [-1.1, 0.5]; // steps3d.js's limits, for bars hidden at yaw 0
+const HEIGHT_YAW = 0; // where the bars of one step stand at one depth
+const OTHER_YAWS = [-1.1, 0.5]; // steps3d.js's limits, for bars hidden at HEIGHT_YAW
+const DAY_MS = 86_400_000;
 
-const LABEL = {
-  pt: (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`,
-  en: (iso) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}`,
-};
-const GROUPING = { pt: ".", en: "," };
-
-/* "1.120 ms" (pt) or "1,120 ms" (en) as 1120; "—" as null. */
-export function parseMs(text, lang) {
+const label = (iso, lang) => (lang === "pt" ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : `${iso.slice(5, 7)}/${iso.slice(8, 10)}`);
+/* A figure as the page writes it, without its grouping and with "." as the decimal mark. */
+const unlocalize = (text, lang) => {
   const t = text.trim();
-  if (t === "—") return null;
-  return Number(t.replace(/\s*ms$/, "").split(GROUPING[lang]).join(""));
-}
-const parseCount = (text, lang) => Number(text.trim().split(GROUPING[lang]).join(""));
-/* "US$ 0,02525" (pt) or "US$ 0.02525" (en) in millionths of a dollar. */
-function parseCost(text, lang) {
-  let t = text.trim().replace(/^US\$\s*/, "");
-  t = lang === "pt" ? t.split(".").join("").replace(",", ".") : t.split(",").join("");
-  return Math.round(Number(t) * 1e6);
-}
-const micro = (s) => Math.round(Number(s) * 1e6);
+  return lang === "pt" ? t.split(".").join("").replace(",", ".") : t.split(",").join("");
+};
+export const parseMs = (text, lang) => (text.trim() === "—" ? null : Number(unlocalize(text.replace(/\s*ms\s*$/, ""), lang)));
+const parseCount = (text, lang) => Number(unlocalize(text, lang));
+const micro = (dollars) => Math.round(Number(dollars) * 1e6);
+const parseCost = (text, lang) => micro(unlocalize(text.replace(/^\s*US\$\s*/, ""), lang));
 const tipParts = (text) => {
   const m = text.match(/^(.+) · (\S+) (.+)$/);
   return m ? { step: m[1], day: m[2], value: m[3] } : null;
 };
 
-/* The time per step's table as the page holds it. */
-const readTable = (page) =>
-  page.evaluate(() => {
+/* The run's last `count` UTC dates, oldest first. */
+function runDays(count) {
+  const today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+  return Array.from({ length: count }, (_, i) => new Date(today - (count - 1 - i) * DAY_MS).toISOString().slice(0, 10));
+}
+
+/* The oracle's days by date, and what a day it doesn't list should show. */
+function oracle(expected) {
+  const by = (list) => new Map(list.map((d) => [d.date, d]));
+  const steps = by(expected.step_days);
+  const questions = by(expected.question_days);
+  const spend = by(expected.spend_days);
+  const zero = Object.fromEntries([...expected.series, "total"].map((s) => [s, 0]));
+  return {
+    ms: (date, step) => steps.get(date)?.ms[step] ?? null,
+    counts: (date) => questions.get(date)?.counts ?? zero,
+    cost: (date) => spend.get(date)?.cost ?? "0",
+  };
+}
+
+/* The oracle's cells with a value, on the days the page shows. */
+function expectedCells(expected, table) {
+  const dates = new Set(table.rows.map((r) => r.date));
+  return expected.step_days
+    .filter((d) => dates.has(d.date))
+    .flatMap((d) => Object.entries(d.ms).filter(([, v]) => v !== null).map(([step]) => ({ date: d.date, step })));
+}
+
+/* V0: the seed's day against the run's; a difference is reported, not failed (days are matched by date). */
+export function dayNote(expected) {
+  const today = runDays(1)[0];
+  const behind = Math.round((Date.parse(today) - Date.parse(expected.today)) / DAY_MS);
+  return behind === 0 ? `seeded and run on ${today}` : `seeded on ${expected.today}, run on ${today} (${behind} day(s) later): days after the seed are expected empty`;
+}
+
+/* The time per step's table as the page holds it, each row with the run's date at its position. */
+const readTable = async (page) => {
+  const table = await page.evaluate(() => {
     const t = document.querySelector("table.steps-table");
     if (!t) return null;
-    const steps = [...t.querySelectorAll("thead th[data-step]")].map((h) => h.dataset.step);
-    const rows = [...t.tBodies[0].rows].map((row) => ({
-      day: row.cells[0].textContent.trim(),
-      cells: [...row.querySelectorAll("td")].map((c) => ({ text: c.textContent.trim(), ms: c.dataset.ms ?? null })),
-    }));
-    return { steps, rows };
+    return {
+      steps: [...t.querySelectorAll("thead th[data-step]")].map((h) => h.dataset.step),
+      rows: [...t.tBodies[0].rows].map((row) => ({
+        day: row.cells[0].textContent.trim(),
+        cells: [...row.querySelectorAll("td")].map((c) => ({ text: c.textContent.trim(), ms: c.dataset.ms ?? null })),
+      })),
+    };
   });
-
-/* The page's last day of the time per step must be the oracle's today (a seed of another UTC day can't match). */
-export async function sameDay(expected, page, lang) {
-  const table = await readTable(page);
-  const last = table?.rows.at(-1)?.day;
-  return last === LABEL[lang](expected.today) ? null : `the page's last day is ${last}, the expected file's ${LABEL[lang](expected.today)}`;
-}
+  if (table) runDays(table.rows.length).forEach((date, i) => (table.rows[i].date = date));
+  return table;
+};
 
 export async function checkTable({ page, lang, expected }) {
   const table = await readTable(page);
   if (!table) return [false, "no time per step table"];
-  const days = Object.keys(expected.step_ms);
-  const wantDays = days.map(LABEL[lang]);
-  const gotDays = table.rows.map((r) => r.day);
+  const want = oracle(expected);
   const problems = [];
   if (JSON.stringify(table.steps) !== JSON.stringify(expected.steps)) problems.push(`steps ${table.steps.join(",")} != ${expected.steps.join(",")}`);
-  if (JSON.stringify(gotDays) !== JSON.stringify(wantDays)) problems.push(`days ${gotDays.join(",")} != ${wantDays.join(",")}`);
-  let cells = 0;
-  table.rows.forEach((row, d) => {
-    const want = expected.step_ms[days[d]] ?? {};
+  for (const row of table.rows) {
+    if (row.day !== label(row.date, lang)) problems.push(`row "${row.day}" isn't ${label(row.date, lang)}`);
     row.cells.forEach((cell, s) => {
-      cells++;
       const step = table.steps[s];
-      const value = want[step] ?? null;
-      const shown = parseMs(cell.text, lang);
+      const value = want.ms(row.date, step);
       const ms = cell.ms === null ? null : Number(cell.ms);
-      if (shown !== value || ms !== value) problems.push(`${step} ${row.day}: "${cell.text}" data-ms=${cell.ms}, expected ${value ?? "—"}`);
+      if (parseMs(cell.text, lang) !== value || ms !== value) problems.push(`${step} ${row.day}: "${cell.text}" data-ms=${cell.ms}, expected ${value ?? "—"}`);
     });
-  });
-  return [problems.length === 0, problems.length ? problems.slice(0, 5).join("; ") : `${table.rows.length} days x ${table.steps.length} steps, ${cells} cells equal the oracle`];
+  }
+  return [problems.length === 0, problems.length ? problems.slice(0, 5).join("; ") : `${table.rows.length} days x ${table.steps.length} steps (the unknown step last), every cell equals the oracle`];
 }
 
-/* Every point of the chart's canvas, probed by a pointerup of type touch dispatched on the chart (the handler a
-   tap runs, which raycasts at once, without waiting for a frame): the tip each point opens, with its points. */
-const probeAll = (page, step = 1) =>
-  page.evaluate((step) => {
-    const host = document.querySelector(".steps3d");
-    const tip = host.querySelector(".tip");
-    const r = host.querySelector("canvas").getBoundingClientRect();
-    const out = {};
-    for (let y = Math.ceil(r.top); y < r.bottom; y += step) {
-      for (let x = Math.ceil(r.left); x < r.right; x += step) {
-        host.dispatchEvent(new PointerEvent("pointerup", { pointerType: "touch", clientX: x, clientY: y, bubbles: true }));
-        if (!tip.hidden) (out[tip.textContent.trim()] ||= []).push([x, y]);
+/* Each day's tip of a columns chart, hovered with the mouse, against the oracle. */
+export async function checkColumns({ page, lang, expected, helpers, kind }) {
+  const targets = page.locator(`[data-tip^="${kind}-"]`);
+  const n = await targets.count();
+  const series = kind === "daily"
+    ? await page.evaluate(() => [...document.querySelectorAll(".p-daily .legend .swatch")].map((s) => [...s.classList].find((c) => c.startsWith("series-"))?.slice(7)))
+    : null;
+  const want = oracle(expected);
+  const dates = runDays(n);
+  const problems = [];
+  let empty = 0;
+  for (let i = 0; i < n; i++) {
+    // A day with nothing to draw has no column to hover: its figures are read from the screen-reader row the
+    // tip would copy.
+    const drawn = (await targets.nth(i).boundingBox())?.height > 0;
+    let shownOk = true;
+    if (drawn) ({ shownOk } = await helpers.hoverTip(page, targets.nth(i)));
+    else empty++;
+    const lines = await page.evaluate(([drawn, id]) => {
+      if (!drawn) {
+        const row = document.getElementById(id);
+        return row ? [...row.cells].map((c, j) => ({ text: c.textContent.trim(), b: j ? c.textContent.trim() : null })) : [];
       }
+      const tip = document.querySelector(".tip:not([hidden])");
+      return tip ? [...tip.children].map((d) => ({ text: d.textContent.trim(), b: d.querySelector("b")?.textContent ?? null })) : [];
+    }, [drawn, `${kind}-${i + 1}`]);
+    const date = dates[i];
+    const day = lines[0]?.text;
+    if (!shownOk || day !== label(date, lang)) {
+      problems.push(`column ${i + 1}: tip day "${day}", expected ${label(date, lang)}`);
+      continue;
     }
-    tip.hidden = true;
-    return out;
-  }, step);
+    const figures = lines.slice(1).map((l) => l.b);
+    if (kind === "daily") {
+      const counts = want.counts(date);
+      const expectedRow = [...series.map((s) => counts[s]), counts.total];
+      const got = figures.map((f) => (f === null ? null : parseCount(f, lang)));
+      if (JSON.stringify(got) !== JSON.stringify(expectedRow)) problems.push(`${day}: ${JSON.stringify(got)} != ${JSON.stringify(expectedRow)} (${series.join(",")},total)`);
+    } else if (!(figures.length === 1 && figures[0] !== null && parseCost(figures[0], lang) === micro(want.cost(date)))) {
+      problems.push(`${day}: ${figures.join(",")} != US$ ${want.cost(date)}`);
+    }
+  }
+  await helpers.leave(page);
+  return [n > 0 && problems.length === 0, `${n - empty} columns hovered, ${empty} empty day(s) read from the table row; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}`];
+}
 
-const probeAt = (page, points) =>
+/* The chart's canvas points `stride` px apart, in viewport coordinates. */
+async function gridPoints(page, stride) {
+  const r = await page.locator(".steps3d canvas").boundingBox();
+  const points = [];
+  for (let y = Math.ceil(r.y); y < r.y + r.height; y += stride) {
+    for (let x = Math.ceil(r.x); x < r.x + r.width; x += stride) points.push([x, y]);
+  }
+  return points;
+}
+
+/* The tip each point opens, by a pointerup of type touch dispatched on the chart: the handler a tap runs,
+   which raycasts at once without waiting for a frame. */
+const probe = (page, points) =>
   page.evaluate((points) => {
     const host = document.querySelector(".steps3d");
     const tip = host.querySelector(".tip");
@@ -113,51 +177,86 @@ const probeAt = (page, points) =>
     return out;
   }, points);
 
-/* A bar's point to hover or tap: the one of its points nearest their middle. */
-function middle(points) {
-  const mx = points.reduce((s, p) => s + p[0], 0) / points.length;
-  const my = points.reduce((s, p) => s + p[1], 0) / points.length;
-  return points.reduce((best, p) => (Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(best[0] - mx, best[1] - my) ? p : best));
+/* The bars a probe every `stride` px finds: per tip, its x range, its top (the highest point seen) with the x
+   in the middle of that row's hits, and a point to hover or tap: the middle of its middle row's hits when that
+   point hits it too (inside the bar, away from an edge a real pointer could round across), else that row's
+   first hit. */
+async function findBars(page, stride) {
+  const points = await gridPoints(page, stride);
+  const tips = await probe(page, points);
+  const bars = new Map();
+  tips.forEach((text, i) => {
+    if (!text) return;
+    const [x, y] = points[i];
+    const bar = bars.get(text) ?? { text, minX: x, maxX: x, top: y, topXs: [], rows: new Map() };
+    bar.minX = Math.min(bar.minX, x);
+    bar.maxX = Math.max(bar.maxX, x);
+    if (y < bar.top) [bar.top, bar.topXs] = [y, []];
+    if (y === bar.top) bar.topXs.push(x);
+    const row = bar.rows.get(y) ?? { first: x, last: x };
+    row.last = x;
+    bar.rows.set(y, row);
+    bars.set(text, bar);
+  });
+  for (const bar of bars.values()) {
+    bar.x = bar.topXs[Math.floor(bar.topXs.length / 2)];
+    bar.width = bar.maxX - bar.minX + stride;
+    const ys = [...bar.rows.keys()];
+    const mid = ys.reduce((s, y) => s + y, 0) / ys.length;
+    const y = ys.reduce((best, y) => (Math.abs(y - mid) < Math.abs(best - mid) ? y : best));
+    const { first, last } = bar.rows.get(y);
+    bar.centre = [first, y];
+    bar.middle = [first + Math.floor((last - first) / (2 * stride)) * stride, y];
+    delete bar.rows;
+    delete bar.topXs;
+  }
+  const list = [...bars.values()];
+  const middles = await probe(page, list.map((b) => b.middle));
+  list.forEach((b, i) => {
+    if (middles[i] === b.text) b.centre = b.middle;
+    delete b.middle;
+  });
+  return bars;
 }
 
-/* Turns the chart to `yaw` with a mouse drag from its start yaw (reduced motion, so it doesn't sway). */
-async function turnTo(page, helpers, yaw, current) {
-  const canvas = page.locator(".steps3d canvas");
-  const box = await canvas.boundingBox();
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  const dx = (yaw - current) * DRAG_PX_PER_RADIAN;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(cx + (dx * i) / 10, cy);
-  await page.mouse.up();
-  await page.mouse.move(2, 2);
-  await helpers.settled(page);
+/* Every bar found, each confirmed with a real input (`act` at its middle point must show its tip). */
+async function reachBars(page, helpers, act, stride, known = new Map()) {
+  const bars = await findBars(page, stride);
+  const misses = [];
+  for (const [text, bar] of bars) {
+    if (known.has(text)) continue;
+    await act(bar.centre);
+    if (!(await helpers.tipShows(page, text))) misses.push(text);
+  }
+  return { bars, misses };
 }
 
-/* The value a bar's tip claims against the table and the oracle; the table's text is what a tip should show. */
-function valueProblems(found, table, expected, lang) {
+/* The value a bar's tip claims against the table and the oracle (the table's text is what a tip should show). */
+function valueProblems(texts, table, expected) {
+  const want = oracle(expected);
   const problems = [];
-  const days = Object.keys(expected.step_ms);
-  for (const text of found) {
+  for (const text of texts) {
     const parts = tipParts(text);
-    if (!parts) {
-      problems.push(`unreadable tip "${text}"`);
-      continue;
-    }
-    const d = table.rows.findIndex((r) => r.day === parts.day);
-    const s = table.steps.indexOf(parts.step);
-    const cell = d >= 0 && s >= 0 ? table.rows[d].cells[s] : null;
-    const want = d >= 0 ? expected.step_ms[days[d]]?.[parts.step] : undefined;
-    if (!cell || cell.text !== parts.value || parseMs(parts.value, lang) !== want) {
-      problems.push(`${parts.step} ${parts.day}: tip ${parts.value}, table ${cell?.text ?? "none"}, expected ${want ?? "none"}`);
+    const row = parts && table.rows.find((r) => r.day === parts.day);
+    const s = parts ? table.steps.indexOf(parts.step) : -1;
+    const cell = row && s >= 0 ? row.cells[s] : null;
+    const value = row ? want.ms(row.date, parts.step) : undefined;
+    if (!cell || cell.text !== parts.value || parseMs(parts.value, table.lang) !== value) {
+      problems.push(`${text}: table ${cell?.text ?? "none"}, expected ${value ?? "none"}`);
     }
   }
   return problems;
 }
 
-/* Least squares of top = c + a·x − k·v over a step's bars (the floor line c + a·x, the scale k). */
-function fit(bars) {
+function missingCells(cells, texts, lang) {
+  const seen = [...texts];
+  return cells.filter(({ date, step }) => !seen.some((t) => t.startsWith(`${step} · ${label(date, lang)} `)));
+}
+
+const median = (values) => [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)];
+
+/* Least squares of the bars' tops on their values and x: top = c + a·x − k·v (a, the floor line's tilt). */
+function fit3(bars) {
   const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   const B = [0, 0, 0];
   for (const b of bars) {
@@ -182,169 +281,108 @@ function fit(bars) {
   return { c, a, k };
 }
 
-const median = (values) => [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)];
-
-/* Heights at yaw 0: each bar's top (its highest visible point), the bars whose top may be hidden left out (seen
-   much narrower than their step's bars, or with a nearer step's bar just above their top). */
-export async function heightProblems(page, scan, table, lang) {
-  const bars = Object.entries(scan).map(([text, points]) => {
-    const parts = tipParts(text);
-    const top = Math.min(...points.map((p) => p[1]));
-    const xs = points.filter((p) => p[1] === top).map((p) => p[0]).sort((a, b) => a - b);
-    const all = points.map((p) => p[0]);
-    return { ...parts, text, x: xs[Math.floor(xs.length / 2)], top, width: Math.max(...all) - Math.min(...all) + 1, v: parseMs(parts.value, lang) };
+/* Heights: each bar's top (its highest visible point) against its value, per step (one depth at HEIGHT_YAW),
+   through the step's floor line. A bar whose top may be hidden is left out: seen much narrower than its step's
+   bars, or with a nearer step's bar just above its top. Every bar must be within the tolerance of its fitted
+   height; for two bars whose values differ by more than (1 + t) / (1 − t) that already orders them. */
+async function heightProblems(page, bars, table) {
+  const list = [...bars.values()].map((b) => {
+    const parts = tipParts(b.text);
+    return { ...b, ...parts, v: parseMs(parts.value, table.lang) };
   });
-  const above = await probeAt(page, bars.map((b) => [b.x, b.top - 1]));
+  const above = await probe(page, list.map((b) => [b.x, b.top - 1]));
   const widths = {};
-  for (const b of bars) (widths[b.step] ||= []).push(b.width);
-  bars.forEach((b, i) => {
+  for (const b of list) (widths[b.step] ||= []).push(b.width);
+  list.forEach((b, i) => {
     const nearer = above[i] && table.steps.indexOf(tipParts(above[i])?.step) < table.steps.indexOf(b.step);
     b.hidden = b.width < MIN_WIDTH_SHARE * median(widths[b.step]) || Boolean(nearer);
   });
-  const problems = [];
-  const summary = [];
+  const hidden = list.filter((b) => b.hidden).length;
+  const problems = hidden > MAX_HIDDEN_TOPS ? [`${hidden} bars with a possibly hidden top, more than ${MAX_HIDDEN_TOPS}`] : [];
+  const measured = [];
+  const tilts = [];
   let worst = 0;
   for (const step of table.steps) {
-    const list = bars.filter((b) => b.step === step && !b.hidden && b.v !== null);
-    if (list.length < MIN_FIT_BARS) {
-      problems.push(`${step}: only ${list.length} bars with a visible top`);
+    const own = list.filter((b) => b.step === step && !b.hidden && b.v !== null);
+    if (own.length < MIN_FIT_BARS) {
+      if (list.filter((b) => b.step === step).length >= MIN_FIT_BARS) problems.push(`${step}: only ${own.length} bars with a visible top`);
       continue;
     }
-    const { c, a, k } = fit(list);
+    const { c, a, k } = fit3(own);
+    const span = Math.max(...own.map((b) => b.x)) - Math.min(...own.map((b) => b.x));
+    tilts.push(`${step} ${(a * span).toFixed(1)}`);
     if (!(k > 0)) {
       problems.push(`${step}: taller values don't draw taller bars (scale ${k.toFixed(4)})`);
       continue;
     }
-    for (const b of list) {
-      b.h = c + a * b.x - b.top;
-      b.pred = k * b.v;
-      const off = Math.abs(b.h - b.pred);
-      if (b.pred >= 7) worst = Math.max(worst, off / b.pred);
-      if (off > Math.max(HEIGHT_TOLERANCE * b.pred, HEIGHT_TOLERANCE_PX)) {
-        problems.push(`${step} ${b.day}: ${b.h.toFixed(1)} px for ${b.value}, the fit gives ${b.pred.toFixed(1)} px`);
+    for (const b of own) {
+      const height = c + a * b.x - b.top;
+      const fitted = k * b.v;
+      const off = Math.abs(height - fitted);
+      if (fitted >= MIN_REPORTED_PX) worst = Math.max(worst, off / fitted);
+      if (off > Math.max(HEIGHT_TOLERANCE * fitted, HEIGHT_TOLERANCE_PX)) {
+        problems.push(`${step} ${b.day}: ${height.toFixed(1)} px for ${b.value}, the fit gives ${fitted.toFixed(1)} px`);
       }
     }
-    for (const x of list) {
-      for (const y of list) {
-        if (x.v >= y.v * (1 + 2 * HEIGHT_TOLERANCE) && !(x.h > y.h)) problems.push(`${step}: ${x.day} (${x.value}) not taller than ${y.day} (${y.value})`);
-      }
-    }
-    summary.push(`${step} ${list.length}`);
+    measured.push(`${step} ${own.length}`);
   }
-  return { problems, summary: `bars measured per step: ${summary.join(", ")}; hidden tops left out: ${bars.filter((b) => b.hidden).length}; worst error of a bar >= 7 px: ${(worst * 100).toFixed(1)}%` };
+  return {
+    problems,
+    summary: `bars per step: ${measured.join(", ")}; possibly hidden tops left out: ${hidden} (max ${MAX_HIDDEN_TOPS}); floor tilt across each step (px): ${tilts.join(", ")}; worst error of a bar >= ${MIN_REPORTED_PX} px: ${(worst * 100).toFixed(1)}%`,
+  };
 }
 
-/* The 3D chart with a mouse: every bar found (at yaw 0, then at the limits for any not seen), each found bar
-   hovered with the real mouse, its tip against the table and the oracle; then the heights at yaw 0. */
+/* Turns the chart from `from` to `to` with a mouse drag (reduced motion, so it doesn't sway). */
+async function turn(page, helpers, from, to) {
+  await helpers.drag(page, (to - from) * DRAG_PX_PER_RADIAN);
+  await helpers.leave(page);
+  await helpers.settled(page);
+}
+
+/* The 3D chart with a mouse: every bar found at HEIGHT_YAW (then at the limits while a cell is missing), each
+   hovered with the real mouse; its tip against the table and the oracle; then the heights at HEIGHT_YAW. */
 export async function checkBarsMouse({ page, lang, expected, helpers }) {
-  const table = await readTable(page);
+  const table = { ...(await readTable(page)), lang };
   await page.locator(".steps3d canvas").scrollIntoViewIfNeeded();
   await helpers.settled(page);
-  let yaw = START_YAW;
-  await turnTo(page, helpers, 0, yaw);
-  yaw = 0;
-  const scan0 = await probeAll(page);
-  const found = new Map(Object.entries(scan0).map(([t, p]) => [t, { yaw: 0, points: p }]));
-  const hoverMiss = [];
-  const hover = async (entries) => {
-    for (const [text, { points }] of entries) {
-      const [x, y] = middle(points);
-      await page.mouse.move(x, y);
-      const ok = await helpers.until(page, (want) => {
-        const tip = document.querySelector(".steps3d .tip");
-        return !tip.hidden && tip.textContent.trim() === want;
-      }, text);
-      if (!ok) hoverMiss.push(text);
-    }
-    await page.mouse.move(2, 2);
-  };
-  await hover([...found]);
-  const heights = await heightProblems(page, scan0, table, lang);
-  const wanted = Object.entries(expected.step_ms).flatMap(([day, by]) =>
-    Object.entries(by).filter(([, v]) => v !== null).map(([step]) => `${step} · ${LABEL[lang](day)}`));
-  const missing = () => wanted.filter((key) => ![...found.keys()].some((t) => t.startsWith(`${key} `)));
+  await turn(page, helpers, START_YAW, HEIGHT_YAW);
+  const hover = ([x, y]) => page.mouse.move(x, y);
+  const first = await reachBars(page, helpers, hover, 1);
+  const found = new Map(first.bars);
+  const misses = [...first.misses];
+  const heights = await heightProblems(page, first.bars, table);
+  await helpers.leave(page);
+  const cells = expectedCells(expected, table);
+  let yaw = HEIGHT_YAW;
   for (const other of OTHER_YAWS) {
-    if (!missing().length) break;
-    await turnTo(page, helpers, other, yaw);
+    if (!missingCells(cells, found.keys(), lang).length) break;
+    await turn(page, helpers, yaw, other);
     yaw = other;
-    const scan = await probeAll(page);
-    const fresh = Object.entries(scan).filter(([t]) => !found.has(t)).map(([t, p]) => [t, { yaw: other, points: p }]);
-    fresh.forEach(([t, v]) => found.set(t, v));
-    await hover(fresh);
+    const more = await reachBars(page, helpers, hover, STRIDE, found);
+    for (const [text, bar] of more.bars) if (!found.has(text)) found.set(text, bar);
+    misses.push(...more.misses);
+    await helpers.leave(page);
   }
-  const values = valueProblems([...found.keys()], table, expected, lang);
-  const gone = missing();
+  const values = valueProblems(found.keys(), table, expected);
+  const gone = missingCells(cells, found.keys(), lang);
   await helpers.shot(page, "values-bars-mouse");
   return {
-    bars: [values.length === 0 && gone.length === 0 && hoverMiss.length === 0,
-      `${found.size} bars found (${[...found.values()].filter((v) => v.yaw === 0).length} at yaw 0), ${wanted.length} cells with a value; ` +
-      `tip values != table/oracle: ${values.length ? values.slice(0, 3).join("; ") : "none"}; cells no bar reached: ${gone.length ? gone.join(", ") : "none"}; ` +
-      `real hover didn't show the probed tip: ${hoverMiss.length ? hoverMiss.slice(0, 3).join("; ") : "none"}`],
-    heights: [heights.problems.length === 0, `${heights.summary}; tolerance ${HEIGHT_TOLERANCE * 100}% or ${HEIGHT_TOLERANCE_PX} px; ${heights.problems.length ? heights.problems.slice(0, 4).join("; ") : "order and ratios within it"}`],
+    bars: [values.length === 0 && gone.length === 0 && misses.length === 0,
+      `${found.size} bars found (${first.bars.size} at yaw ${HEIGHT_YAW}), ${cells.length} cells with a value; ` +
+      `tip values != table/oracle: ${values.length ? values.slice(0, 3).join("; ") : "none"}; cells no bar reached: ${gone.length ? gone.map((c) => `${c.step} ${c.date}`).join(", ") : "none"}; ` +
+      `real hover didn't show the probed tip: ${misses.length ? misses.slice(0, 3).join("; ") : "none"}`],
+    heights: [heights.problems.length === 0, `${heights.summary}; tolerance ${HEIGHT_TOLERANCE * 100}% or ${HEIGHT_TOLERANCE_PX} px; ${heights.problems.length ? heights.problems.slice(0, 4).join("; ") : "every bar within it"}`],
   };
 }
 
 /* The 3D chart by touch on the phone (a tap can't turn it): every bar the probe finds, tapped for real. */
 export async function checkBarsTouch({ page, lang, expected, helpers }) {
-  const table = await readTable(page);
+  const table = { ...(await readTable(page)), lang };
   await page.locator(".steps3d canvas").scrollIntoViewIfNeeded();
   await helpers.frames(page, 3);
-  const scan = await probeAll(page);
-  const miss = [];
-  for (const [text, points] of Object.entries(scan)) {
-    const [x, y] = middle(points);
-    await page.touchscreen.tap(x, y);
-    const ok = await helpers.until(page, (want) => {
-      const tip = document.querySelector(".steps3d .tip");
-      return !tip.hidden && tip.textContent.trim() === want;
-    }, text);
-    if (!ok) miss.push(text);
-  }
-  const values = valueProblems(Object.keys(scan), table, expected, lang);
-  const cells = Object.values(expected.step_ms).flatMap((by) => Object.values(by)).filter((v) => v !== null).length;
+  const { bars, misses } = await reachBars(page, helpers, ([x, y]) => page.touchscreen.tap(x, y), STRIDE);
+  const values = valueProblems(bars.keys(), table, expected);
   await helpers.shot(page, "values-bars-touch");
-  return [Object.keys(scan).length > 0 && values.length === 0 && miss.length === 0,
-    `${Object.keys(scan).length} of ${cells} bars reachable at the phone's fixed angle, each tapped; tip values != table/oracle: ${values.length ? values.slice(0, 3).join("; ") : "none"}; tap didn't show the probed tip: ${miss.length ? miss.slice(0, 3).join("; ") : "none"}`];
-}
-
-/* Each day's tip of a columns chart, hovered with the mouse, against the oracle. */
-export async function checkColumns({ page, lang, expected, helpers, kind }) {
-  const targets = page.locator(`[data-tip^="${kind}-"]`);
-  const n = await targets.count();
-  const series = await page.evaluate(() =>
-    [...document.querySelectorAll(".p-daily .legend .swatch")].map((s) => [...s.classList].find((c) => c.startsWith("series-"))?.slice(7)));
-  const oracle = kind === "daily" ? expected.questions : expected.spend;
-  const byLabel = new Map(Object.keys(oracle).map((iso) => [LABEL[lang](iso), iso]));
-  const seen = new Set();
-  const problems = [];
-  for (let i = 0; i < n; i++) {
-    const target = targets.nth(i);
-    await target.scrollIntoViewIfNeeded();
-    await target.hover({ force: true });
-    await helpers.until(page, () => document.querySelectorAll(".tip:not([hidden])").length > 0);
-    const lines = await page.evaluate(() => {
-      const tip = document.querySelector(".tip:not([hidden])");
-      return tip ? [...tip.children].map((d) => ({ text: d.textContent.trim(), b: d.querySelector("b")?.textContent ?? null })) : [];
-    });
-    const day = lines[0]?.text;
-    const iso = byLabel.get(day);
-    if (!iso) {
-      problems.push(`column ${i + 1}: day "${day}" not in the oracle`);
-      continue;
-    }
-    seen.add(iso);
-    const figures = lines.slice(1).map((l) => l.b);
-    if (kind === "daily") {
-      const want = [...series.map((s) => oracle[iso][s]), oracle[iso].total];
-      const got = figures.map((f) => (f === null ? null : parseCount(f, lang)));
-      if (series.some((s) => !(s in oracle[iso])) || JSON.stringify(got) !== JSON.stringify(want)) problems.push(`${day}: ${JSON.stringify(got)} != ${JSON.stringify(want)} (${series.join(",")},total)`);
-    } else {
-      const got = figures.length === 1 && figures[0] !== null ? parseCost(figures[0], lang) : null;
-      if (got !== micro(oracle[iso])) problems.push(`${day}: ${figures.join(",")} != US$ ${oracle[iso]}`);
-    }
-  }
-  await page.mouse.move(2, 2);
-  const unseen = Object.keys(oracle).filter((iso) => !seen.has(iso));
-  return [n > 0 && problems.length === 0 && unseen.length === 0,
-    `${n} columns hovered, ${seen.size}/${Object.keys(oracle).length} oracle days; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}${unseen.length ? `; days without a column: ${unseen.join(",")}` : ""}`];
+  return [bars.size > 0 && values.length === 0 && misses.length === 0,
+    `${bars.size} of ${expectedCells(expected, table).length} bars reachable at the phone's fixed angle, each tapped; tip values != table/oracle: ${values.length ? values.slice(0, 3).join("; ") : "none"}; tap didn't show the probed tip: ${misses.length ? misses.slice(0, 3).join("; ") : "none"}`];
 }

@@ -39,9 +39,6 @@ PIPELINE = (
 )  # fmt: skip
 SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
 SERIES_OF = {"cached": "answered"}
-STEP_DAYS = 14
-QUESTION_DAYS = 30  # the default `window` (DASH_WINDOWS)
-SPEND_DAYS = 14
 WHOLE = Decimal(1)
 COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
@@ -49,8 +46,8 @@ MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states")
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_MODELS = REPO / "config" / "models.local.yaml"
 SEED = 7  # the random generator's seed, so two runs write the same figures
-DAYS_OF_TRACES = 30  # the 30-day charts
-DAYS_OF_SPANS = 14  # the time per step chart
+DAYS_OF_TRACES = 30  # the 30-day charts, and the questions-per-day window (the default `window`)
+DAYS_OF_SPANS = 14  # the time per step chart (STEP_DAYS) and the daily spending (SPEND_DAYS)
 TRACES_PER_DAY = (2, 6)
 LATENCY_MS = (1200, 4200)
 SESSIONS = 40
@@ -159,23 +156,40 @@ SPANS = [
 FALLBACK_STEP = "answer"
 FALLBACK_REASON = "rate_limited"
 
+# Rows that test the oracle's rules: an expired trace (left out everywhere), a hidden one (counted, as
+# "Activity figures" counts hidden traces) and one span of a step the pipeline's order doesn't know (its
+# column last; a single one, so the order among unknown steps can't matter).
+EXPIRED_DAYS_BACK = 2
+HIDDEN_DAYS_BACK = 1
+EDGE_HOUR = 1  # hours after midnight: always in the past for days back
+EXPIRED_MS = 9000  # far above any step's mean, so counting it would show
+UNKNOWN_STEP = "summarize"
+UNKNOWN_MS = 77
+
 
 @dataclass
 class Ledger:
-    """What the seed wrote, for the oracle: each trace's UTC day and outcome, each span's trace day, step and
-    latency, each budget day's cost."""
+    """What the seed wrote, for the oracle: each trace's UTC day, outcome and expiry, each span's trace day,
+    step, latency and trace expiry, each budget day's cost."""
 
-    traces: list[tuple[date, str]] = field(default_factory=list)
-    spans: list[tuple[date, str, int]] = field(default_factory=list)
+    traces: list[tuple[date, str, datetime]] = field(default_factory=list)
+    spans: list[tuple[date, str, int, datetime]] = field(default_factory=list)
     budget: dict[date, Decimal] = field(default_factory=dict)
 
 
-def expected(ledger: Ledger, today: date) -> dict:
-    """The figures the dashboard should show for these rows (none expired: every row expires days later)."""
-    step_days = [today - timedelta(days=back) for back in range(STEP_DAYS - 1, -1, -1)]
+def last_days(today: date, count: int) -> list[date]:
+    """The last `count` UTC days, oldest first, today last."""
+    return [today - timedelta(days=back) for back in range(count - 1, -1, -1)]
+
+
+def expected(ledger: Ledger, now: datetime) -> dict:
+    """The figures the dashboard should show for these rows at `now`: rows past `expires_at` left out, hidden
+    ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too."""
+    today = now.date()
+    step_days = last_days(today, DAYS_OF_SPANS)
     latencies: dict[tuple[date, str], list[int]] = defaultdict(list)
-    for day, step, latency in ledger.spans:
-        if day in step_days:
+    for day, step, latency, expires in ledger.spans:
+        if day in step_days and expires > now:
             latencies[day, step].append(latency)
     present = {step for _, step in latencies}
     known = [step for step in PIPELINE if step in present]
@@ -184,28 +198,31 @@ def expected(ledger: Ledger, today: date) -> dict:
     def mean(values: list[int]) -> int | None:
         return int((Decimal(sum(values)) / len(values)).quantize(WHOLE, ROUND_HALF_UP)) if values else None
 
-    question_days = [today - timedelta(days=back) for back in range(QUESTION_DAYS - 1, -1, -1)]
-    counts = {day: dict.fromkeys(SERIES, 0) for day in question_days}
-    for day, outcome in ledger.traces:
+    counts = {day: dict.fromkeys(SERIES, 0) for day in last_days(today, DAYS_OF_TRACES)}
+    for day, outcome, expires in ledger.traces:
         series = SERIES_OF.get(outcome, outcome)
-        if day in counts and series in counts[day]:
+        if day in counts and series in counts[day] and expires > now:
             counts[day][series] += 1
-    spend_days = [today - timedelta(days=back) for back in range(SPEND_DAYS - 1, -1, -1)]
+
+    def dated(day: date) -> dict:
+        return {"offset": (day - today).days, "date": day.isoformat()}
+
     return {
         "today": today.isoformat(),
         "steps": steps,
-        "step_ms": {
-            day.isoformat(): {step: mean(latencies.get((day, step), [])) for step in steps}
-            for day in step_days
-        },
         "series": list(SERIES),
-        "questions": {
-            day.isoformat(): {**by_series, "total": sum(by_series.values())}
+        "step_days": [
+            {**dated(day), "ms": {step: mean(latencies.get((day, step), [])) for step in steps}}
+            for day in step_days
+        ],
+        "question_days": [
+            {**dated(day), "counts": {**by_series, "total": sum(by_series.values())}}
             for day, by_series in counts.items()
-        },
-        "spend": {
-            day.isoformat(): str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP)) for day in spend_days
-        },
+        ],
+        "spend_days": [
+            {**dated(day), "cost": str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP))}
+            for day in last_days(today, DAYS_OF_SPANS)
+        ],
     }
 
 
@@ -221,13 +238,14 @@ def seed_days(
             if created >= now:  # today's last hour: keep it in the past
                 created = max(today, now - timedelta(minutes=n + 1))
             outcome = rng.choice(OUTCOMES)
+            expires = now + timedelta(days=TTL_DAYS)
             trace_id = conn.execute(
                 "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok,"
                 " cost_usd, session_hash, payload) VALUES (%s, %s, %s, %s, %s, true, %s, %s, %s)"
                 " RETURNING id",
                 (
                     created,
-                    now + timedelta(days=TTL_DAYS),
+                    expires,
                     outcome,
                     rng.choice(INTENTS),
                     rng.randint(*LATENCY_MS),
@@ -236,7 +254,7 @@ def seed_days(
                     Jsonb({"question": "Which AWS services has he used?", "events": [], "cut": []}),
                 ),
             ).fetchone()[0]
-            ledger.traces.append((created.date(), outcome))
+            ledger.traces.append((created.date(), outcome, expires))
             if back >= DAYS_OF_SPANS:
                 continue
             started = created
@@ -248,7 +266,7 @@ def seed_days(
                     " VALUES (%s, %s, %s, %s)",
                     (trace_id, step, started, latency),
                 )
-                ledger.spans.append((created.date(), step, latency))
+                ledger.spans.append((created.date(), step, latency, expires))
                 started += timedelta(milliseconds=latency)
 
 
@@ -269,9 +287,49 @@ def seed_budget_and_gateway(
     )
 
 
+def seed_edge_cases(conn: psycopg.Connection, now: datetime, today: datetime, ledger: Ledger) -> None:
+    """The expired trace, the hidden one and the span of an unknown step."""
+    expired = (
+        today - timedelta(days=EXPIRED_DAYS_BACK, hours=-EDGE_HOUR),
+        now - timedelta(hours=1),
+        "declined",
+        True,
+    )
+    hidden = (
+        today - timedelta(days=HIDDEN_DAYS_BACK, hours=-EDGE_HOUR),
+        now + timedelta(days=TTL_DAYS),
+        "abstained",
+        False,
+    )
+    for created, expires, outcome, public_ok in (expired, hidden):
+        trace_id = conn.execute(
+            "INSERT INTO public_traces (created_at, expires_at, outcome, latency_ms, public_ok, cost_usd,"
+            " payload) VALUES (%s, %s, %s, %s, %s, 0, %s) RETURNING id",
+            (
+                created,
+                expires,
+                outcome,
+                LATENCY_MS[0],
+                public_ok,
+                Jsonb({"question": "Edge case", "events": [], "cut": []}),
+            ),
+        ).fetchone()[0]
+        ledger.traces.append((created.date(), outcome, expires))
+        spans = {step: EXPIRED_MS if expires < now else mean for step, mean in STEPS.items()}
+        if not public_ok:
+            spans[UNKNOWN_STEP] = UNKNOWN_MS
+        for step, latency in spans.items():
+            conn.execute(
+                "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms) VALUES (%s, %s, %s, %s)",
+                (trace_id, step, created, latency),
+            )
+            ledger.spans.append((created.date(), step, latency, expires))
+
+
 def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
     """The trace with claims and sources; returns its id."""
     created = now - TRACE_AGE
+    expires = now + timedelta(days=TRACE_TTL_DAYS)
     trace_id = conn.execute(
         "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, corpus_version,"
         " latency_ms, public_ok, cost_usd, payload)"
@@ -279,7 +337,7 @@ def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
         " RETURNING id",
         (
             created,
-            now + timedelta(days=TRACE_TTL_DAYS),
+            expires,
             TRACE_CORPUS,
             TRACE_LATENCY_MS,
             TRACE_COST,
@@ -292,9 +350,9 @@ def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
             ),
         ),
     ).fetchone()[0]
-    ledger.traces.append((created.date(), "answered"))
+    ledger.traces.append((created.date(), "answered", expires))
     for step, start, latency, model in SPANS:
-        ledger.spans.append((created.date(), step, latency))
+        ledger.spans.append((created.date(), step, latency, expires))
         conn.execute(
             "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider,"
             " fallback_reason, tokens_in, tokens_out, cost_usd)"
@@ -327,7 +385,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--expected-out",
         type=Path,
-        help="where to write the expected values (default: a new file in the OS temp dir)",
+        help="where to write the expected values (default: browser-check-expected-<trace id>.json, temp dir)",
     )
     args = parser.parse_args(argv)
     if not args.models_file.is_file():
@@ -352,15 +410,10 @@ def main(argv: list[str]) -> int:
         ledger = Ledger()
         seed_days(conn, rng, now, today, ledger)
         seed_budget_and_gateway(conn, rng, now, today, args.models_file, ledger)
+        seed_edge_cases(conn, now, today, ledger)
         trace_id = seed_trace(conn, now, ledger)
-    out = args.expected_out
-    if out is None:
-        handle, name = tempfile.mkstemp(prefix="browser-check-expected-", suffix=".json")
-        out = Path(name)
-        with open(handle, "w", encoding="utf-8") as file:
-            json.dump(expected(ledger, today.date()), file, indent=1)
-    else:
-        out.write_text(json.dumps(expected(ledger, today.date()), indent=1), encoding="utf-8")
+    out = args.expected_out or Path(tempfile.gettempdir()) / f"browser-check-expected-{trace_id}.json"
+    out.write_text(json.dumps(expected(ledger, now), indent=1), encoding="utf-8")
     print(trace_id)
     print(f"expected values: {out}")
     return 0
