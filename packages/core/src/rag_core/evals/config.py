@@ -7,7 +7,7 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from rag_core.models_config import Entry, ModelsConfig, Price, Stage, entry_id
+from rag_core.models_config import Entry, ModelsConfig, Price, Stage, entry_id, with_stage
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -47,8 +47,7 @@ class EvalJudge(BaseModel):
         Raises ValueError when the provider isn't one of the config's."""
         if self.provider not in base.providers:
             raise ValueError(f"the eval judge's provider {self.provider!r} is not in the models config")
-        stages = base.stages.model_copy(update={"judge": self.stage()})
-        return base.model_copy(update={"stages": stages})
+        return with_stage(base, "judge", self.stage())
 
 
 class Targets(BaseModel):
