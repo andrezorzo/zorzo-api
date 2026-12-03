@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -185,7 +186,15 @@ def last_days(today: date, count: int) -> list[date]:
     return [today - timedelta(days=back) for back in range(count - 1, -1, -1)]
 
 
-def expected(ledger: Ledger, now: datetime) -> dict:
+def first(cursor: Any) -> Any:
+    """The first column of the one row a query returns (every query here returns one)."""
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("a query that returns one row returned none")
+    return row[0]
+
+
+def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
     """The figures the dashboard should show for these rows at `now`: rows past `expires_at` left out, hidden
     ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too."""
     today = now.date()
@@ -207,7 +216,7 @@ def expected(ledger: Ledger, now: datetime) -> dict:
         if day in counts and series in counts[day] and expires > now:
             counts[day][series] += 1
 
-    def dated(day: date) -> dict:
+    def dated(day: date) -> dict[str, Any]:
         return {"offset": (day - today).days, "date": day.isoformat()}
 
     return {
@@ -229,7 +238,7 @@ def expected(ledger: Ledger, now: datetime) -> dict:
     }
 
 
-def small_step_at_an_end(values: dict) -> str | None:
+def small_step_at_an_end(values: dict[str, Any]) -> str | None:
     """A small step (see SMALL_STEP_SHARE) first or last among the time per step's columns, if any."""
     largest = {step: max((d["ms"][step] or 0) for d in values["step_days"]) for step in values["steps"]}
     top = max(largest.values())
@@ -251,21 +260,24 @@ def seed_days(
                 created = max(today, now - timedelta(minutes=n + 1))
             outcome = rng.choice(OUTCOMES)
             expires = now + timedelta(days=TTL_DAYS)
-            trace_id = conn.execute(
-                "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok,"
-                " cost_usd, session_hash, payload) VALUES (%s, %s, %s, %s, %s, true, %s, %s, %s)"
-                " RETURNING id",
-                (
-                    created,
-                    expires,
-                    outcome,
-                    rng.choice(INTENTS),
-                    rng.randint(*LATENCY_MS),
-                    ANSWERED_COST if outcome == "answered" else 0,
-                    f"{rng.randint(0, SESSIONS):064x}",
-                    Jsonb({"question": "Which AWS services has he used?", "events": [], "cut": []}),
-                ),
-            ).fetchone()[0]
+            trace_id = first(
+                conn.execute(
+                    "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms,"
+                    " public_ok, cost_usd, session_hash, payload)"
+                    " VALUES (%s, %s, %s, %s, %s, true, %s, %s, %s)"
+                    " RETURNING id",
+                    (
+                        created,
+                        expires,
+                        outcome,
+                        rng.choice(INTENTS),
+                        rng.randint(*LATENCY_MS),
+                        ANSWERED_COST if outcome == "answered" else 0,
+                        f"{rng.randint(0, SESSIONS):064x}",
+                        Jsonb({"question": "Which AWS services has he used?", "events": [], "cut": []}),
+                    ),
+                )
+            )
             ledger.traces.append((created.date(), outcome, expires))
             if back >= DAYS_OF_SPANS:
                 continue
@@ -314,18 +326,20 @@ def seed_edge_cases(conn: psycopg.Connection, now: datetime, today: datetime, le
         False,
     )
     for created, expires, outcome, public_ok in (expired, hidden):
-        trace_id = conn.execute(
-            "INSERT INTO public_traces (created_at, expires_at, outcome, latency_ms, public_ok, cost_usd,"
-            " payload) VALUES (%s, %s, %s, %s, %s, 0, %s) RETURNING id",
-            (
-                created,
-                expires,
-                outcome,
-                LATENCY_MS[0],
-                public_ok,
-                Jsonb({"question": "Edge case", "events": [], "cut": []}),
-            ),
-        ).fetchone()[0]
+        trace_id = first(
+            conn.execute(
+                "INSERT INTO public_traces (created_at, expires_at, outcome, latency_ms, public_ok, cost_usd,"
+                " payload) VALUES (%s, %s, %s, %s, %s, 0, %s) RETURNING id",
+                (
+                    created,
+                    expires,
+                    outcome,
+                    LATENCY_MS[0],
+                    public_ok,
+                    Jsonb({"question": "Edge case", "events": [], "cut": []}),
+                ),
+            )
+        )
         ledger.traces.append((created.date(), outcome, expires))
         spans = {step: EXPIRED_MS if expires < now else mean for step, mean in STEPS.items()}
         if not public_ok:
@@ -342,26 +356,28 @@ def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
     """The trace with claims and sources; returns its id."""
     created = now - TRACE_AGE
     expires = now + timedelta(days=TRACE_TTL_DAYS)
-    trace_id = conn.execute(
-        "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, corpus_version,"
-        " latency_ms, public_ok, cost_usd, payload)"
-        " VALUES (%s, %s, 'answered', 'career', 'en', %s, %s, true, %s, %s)"
-        " RETURNING id",
-        (
-            created,
-            expires,
-            TRACE_CORPUS,
-            TRACE_LATENCY_MS,
-            TRACE_COST,
-            Jsonb(
-                {
-                    "question": "What kind of distributed systems has he built on AWS?",
-                    "events": EVENTS,
-                    "cut": [],
-                }
+    trace_id = first(
+        conn.execute(
+            "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, corpus_version,"
+            " latency_ms, public_ok, cost_usd, payload)"
+            " VALUES (%s, %s, 'answered', 'career', 'en', %s, %s, true, %s, %s)"
+            " RETURNING id",
+            (
+                created,
+                expires,
+                TRACE_CORPUS,
+                TRACE_LATENCY_MS,
+                TRACE_COST,
+                Jsonb(
+                    {
+                        "question": "What kind of distributed systems has he built on AWS?",
+                        "events": EVENTS,
+                        "cut": [],
+                    }
+                ),
             ),
-        ),
-    ).fetchone()[0]
+        )
+    )
     ledger.traces.append((created.date(), "answered", expires))
     for step, start, latency, model in SPANS:
         ledger.spans.append((created.date(), step, latency, expires))
@@ -407,7 +423,7 @@ def main(argv: list[str]) -> int:
     now = datetime.now(UTC)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     with psycopg.connect(args.database_url) as conn:
-        name = conn.execute("SELECT current_database()").fetchone()[0]
+        name = first(conn.execute("SELECT current_database()"))
         if THROWAWAY_MARK not in name and not args.force_database_name:
             print(
                 f'refusing: database "{name}" does not look like a throwaway one'
@@ -416,7 +432,7 @@ def main(argv: list[str]) -> int:
             )
             return 1
         for table in MUST_BE_EMPTY:
-            if conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0]:
+            if first(conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})")):
                 print(f"refusing: {table} already has rows; seed a fresh, migrated database", file=sys.stderr)
                 return 1
         ledger = Ledger()
