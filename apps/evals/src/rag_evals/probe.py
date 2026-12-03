@@ -75,6 +75,7 @@ PROBE_FORCE_ATTEMPTS = 3
 # A forced call asked again waits out the entry's cooldown first (a 429's `Retry-After`, else
 # `BREAKER_COOLDOWN`), up to this long; a longer one (a day's quota) ends the attempts.
 PROBE_COOLDOWN_WAIT_MAX_S = 120
+COOLDOWN_MARGIN_S = 1.0  # past the cooldown's end, so the Router's own expiry (set a moment later) has passed
 PROG = "rag-evals probe"  # how its refusals start
 # The calls' names in the probe's lines and the results file, by the gateway's call record name.
 CALL_NAMES = {
@@ -193,9 +194,9 @@ async def run_probe(
                     return False
             for lang in languages:
                 question = next(case.questions[0] for _, case in selected if case.lang == lang)
-                for attempt in range(PROBE_FORCE_ATTEMPTS):
+                for _ in range(PROBE_FORCE_ATTEMPTS):
                     missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
-                    if not missing or (attempt and not await _cooled_down(gateway, entry)):
+                    if not missing or not await _cooled_down(gateway, entry):
                         break
                     if await ask(lang, _force_missing(missing, question, wiring)):
                         return False
@@ -233,7 +234,8 @@ async def _cooled_down(gateway: ModelGateway, entry: str) -> bool:
     wait_s = (until - datetime.now(UTC)).total_seconds()
     if wait_s > PROBE_COOLDOWN_WAIT_MAX_S:
         return False
-    await asyncio.sleep(max(wait_s, 0))
+    if wait_s + COOLDOWN_MARGIN_S > 0:
+        await asyncio.sleep(wait_s + COOLDOWN_MARGIN_S)
     return True
 
 

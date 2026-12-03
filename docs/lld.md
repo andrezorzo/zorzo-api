@@ -400,9 +400,8 @@ domain pieces, not ports (section 6.5).
   English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answers valid at least once in
   each language, and at most `PROBE_FAILURE_MAX` of the calls to the entry fail (a model whose reasoning uses
   up `max_tokens` answers empty, and a call that never answers valid fails the probe). A call of the stage still
-  not answered valid in a language is forced again, up to `PROBE_FORCE_ATTEMPTS` times in all, each new try
-  after the entry's cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the
-  tries. Every failed try counts toward the share. A probe shows the model
+  not answered valid in a language is forced, up to `PROBE_FORCE_ATTEMPTS` times, each try once the entry's
+  cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every failed try counts toward the share. A probe shows the model
   can make every call; its reliability is the failure rate the stage-candidate run measures, so a lone 429,
   503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of the first round's `route`
   failed on one such call). The probe command (planned, F02-T14) runs

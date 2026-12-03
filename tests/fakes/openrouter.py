@@ -33,6 +33,7 @@ from tests.fakes.server import FakeServer, start
 DEFAULT_TEXT = "Hello from the fake model"
 GEN_ID = "gen-1"
 CREATED = 1_700_000_000
+RETRY_AFTER_S, BRIEF_RETRY_AFTER_S = 30, 1  # the `Retry-After` of "rate_limited" and "rate_limited_briefly"
 # Fields OpenRouter sends on every streamed frame (LiteLLM reads them).
 FRAME_FIELDS = {"id": GEN_ID, "object": "chat.completion.chunk", "created": CREATED, "model": "fake"}
 # Failures answered with an error status: 500 and 502 may come after the model ran, 503 and 400 before.
@@ -109,7 +110,7 @@ class FakeOpenRouter:
         responder = self.responders.get(title or "") or self.responders.get(model)
         behavior: Behavior = queue.popleft() if queue else responder(body) if responder else Reply()
         if behavior in ("rate_limited", "rate_limited_briefly"):
-            retry_after = "30" if behavior == "rate_limited" else "1"
+            retry_after = str(RETRY_AFTER_S if behavior == "rate_limited" else BRIEF_RETRY_AFTER_S)
             return httpx.Response(429, headers={"Retry-After": retry_after}, json={"error": {"code": 429}})
         if isinstance(behavior, str) and behavior in STATUS:
             return httpx.Response(STATUS[behavior], json={"error": {"code": STATUS[behavior]}})
