@@ -21,7 +21,7 @@ from rag_core.evals.stage import (
     candidate_models,
     probe_entry,
 )
-from rag_core.models_config import STAGES, Entry, load_models
+from rag_core.models_config import STAGES, Entry, load_models, with_stage
 from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
@@ -80,6 +80,15 @@ FREE_ONLY = "the candidate must be a free entry of the models config \\(use --mo
 def test_a_candidate_that_isnt_a_free_entry_of_the_models_file_is_refused(provider: str, model: str) -> None:
     with pytest.raises(ConfigError, match=FREE_ONLY):
         candidate_entry(MODELS, provider, model)
+
+
+def test_a_candidate_listed_free_in_one_stage_and_paid_in_another_is_refused() -> None:
+    judge, paid = MODELS.stage("judge"), MODELS.stage("answer").paid
+    assert paid is not None
+    paid_copy = Entry(provider="openrouter", model=ROUTE_MODEL, paid=True, price=paid.price)
+    mixed = with_stage(MODELS, "judge", judge.model_copy(update={"chain": [*judge.free, paid_copy]}))
+    with pytest.raises(ConfigError, match=FREE_ONLY):
+        candidate_entry(mixed, "openrouter", ROUTE_MODEL)
 
 
 def test_the_probe_takes_any_entry_of_the_models_file_a_paid_one_as_paid_with_its_price() -> None:

@@ -66,10 +66,13 @@ def parse_candidate(text: str) -> tuple[str, str]:
 def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
     """The stage candidate: a free entry of some chain of the models config, with its params (the round's
     candidates come in a round file, `--models`). Raises `ConfigError` for a model the config doesn't list as
-    free (missing, or paid only: it would be billed outside the run's budget), or whose free entries disagree
-    on their params."""
+    free (missing, or paid in any stage: it would be billed outside the run's budget), or whose entries
+    disagree on their params."""
+    entries = _entries(models, provider, model)
+    if any(entry.paid for entry in entries):
+        entries = []  # paid anywhere: never run as a free candidate
     return _one_entry(
-        [entry for entry in _entries(models, provider, model) if not entry.paid],
+        entries,
         "the candidate must be a free entry of the models config (use --models with a round file)",
         f"the candidate {provider}/{model}",
     )
