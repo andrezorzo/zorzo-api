@@ -12,7 +12,7 @@ import contextlib
 import math
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 import structlog
@@ -22,8 +22,9 @@ from pydantic import BaseModel, ValidationError
 from rag_core.background import BackgroundTasks
 from rag_core.events import DegradedReason
 from rag_core.limits import Limits
-from rag_core.models_config import Entry, ModelsConfig, StageName, entry_id
+from rag_core.models_config import STAGES, Entry, ModelsConfig, StageName, entry_id
 from rag_core.ports import (
+    ActiveCooldown,
     Budget,
     ChatResult,
     ContextTooLongError,
@@ -164,6 +165,9 @@ class ModelGateway:
             "judge": limits.timeout_judge,
         }
         self._cooling: dict[str, Cooldown] = {}
+        # Set whenever a look at the Router finds the cooldowns changed (one started, ended or was renewed):
+        # it wakes the gateway state's writer (F02-T07, LLD "6.6 Circuit breaker").
+        self.cooldowns_changed = asyncio.Event()
         self._background = BackgroundTasks()
 
     # -- operations ---------------------------------------------------------------------------------------
@@ -345,9 +349,10 @@ class ModelGateway:
                 else f"today's budget of US${cap} is spent; questions go search-only",
                 severity=0 if state == "paid_disabled" else 1,  # search-only: told within a minute
             )
+        # Looked at in every mode, so the cooldowns the gateway holds and reports never outlive the Router's.
+        await self._note_cooldowns()
         if state == "degraded":
             return "budget_exhausted"
-        await self._note_cooldowns()
         answer = self.config.stage("answer")
         cooling = [self._cooling.get(entry_id("answer", e)) for e in answer.free]
         all_cooling = bool(cooling) and all(c is not None for c in cooling)
@@ -365,6 +370,28 @@ class ModelGateway:
             limited = all_cooling and all(c is not None and c.status == RATE_LIMITED for c in cooling)
             return "quota_exhausted" if limited else "models_unavailable"
         return None
+
+    def cooldowns(self) -> list[ActiveCooldown]:
+        """The active cooldowns as the gateway last read them from the Router (after each call and in
+        `mode()`), in models-file order: stage, then chain position."""
+        active = []
+        for stage in STAGES:
+            for entry in self.config.stage(stage).chain:
+                cooldown = self._cooling.get(entry_id(stage, entry))
+                if cooldown is None:
+                    continue
+                started_at = datetime.fromtimestamp(cooldown.started_at, UTC)
+                active.append(
+                    ActiveCooldown(
+                        stage=stage,
+                        provider=entry.provider,
+                        model=entry.model,
+                        status=cooldown.status,
+                        started_at=started_at,
+                        until=started_at + timedelta(seconds=cooldown.length_s),
+                    )
+                )
+        return active
 
     async def drain(self, timeout: float | None = None) -> None:
         """Wait for the background work (settles of cancelled calls, alerts, cooldown rows), all of it within
@@ -526,6 +553,8 @@ class ModelGateway:
             if name not in self._cooling or name in restarted:
                 fields = {"entry": name, "status": cooldown.status, "seconds": cooldown.length_s}
                 self.event_log.write("warning", "gateway", "cooldown_started", fields)
+        if now != self._cooling:
+            self.cooldowns_changed.set()
         self._cooling = now
 
     # -- the paid entry's budget --------------------------------------------------------------------------

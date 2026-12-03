@@ -7,8 +7,8 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -18,20 +18,25 @@ from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
+from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
+from rag_dashboard.models_file import Entry
 
 from pages import activity as figures
+from pages import budget as spending
 from pages import charts
 from pages import format as fmt
+from pages import status as gateway_status
 from pages.http import public_page
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
 MIN_BAR_WIDTH = 3  # a step too short to see still gets a sliver
-MS_PER_S = 1000
+US_PER_MS = 1000
+ONE_US = timedelta(microseconds=1)
 EXPIRY_DEPTH = 1  # "expires in 29 days", not "29 days, 23 hours"
 SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
@@ -60,6 +65,8 @@ DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
 WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
 # The window's day labels: every day of a week, every fifth (counted back from today) of a month.
 DAY_LABEL_EVERY = {7: 1, 30: 5}
+SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
+SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
     "cooling_down": _("skipped while cooling down"),
     "rate_limited": _("the earlier entry was rate limited"),
@@ -73,6 +80,15 @@ DEGRADED_REASONS = {
     "quota_exhausted": _("the free quota ran out"),
     "deadline": _("the time limit was reached"),
 }
+# The search-only reasons of the status panel, as the gateway state names them (F02-T07).
+MODE_REASONS = {
+    "models_unavailable": _("models unavailable"),
+    "budget_exhausted": _("today's budget is spent"),
+    "quota_exhausted": _("free quota exhausted"),
+}
+CLOCK_FORMAT = "H:i:s"  # a time of the status panel, always in UTC
+STATUS_DAY_FORMAT = pgettext_lazy("date format of a status time not today's", "m/d")
+SEPARATOR = " · "
 NOTICES = {
     STATUS_EXPIRED: (
         _("Trace expired"),
@@ -102,6 +118,7 @@ class _Row:
     cost: str = NO_VALUE
     fallback: str = ""
     cut: bool = False
+    start: str = ""  # ms after the first span's start, for the timeline's tooltip
     x: float = 0
     width: float = 0
 
@@ -121,14 +138,17 @@ class _Claim:
     text: str
     verdict: str
     verdict_label: str
-    refs: list[str]
+    refs: list[tuple[str, int | None]]  # "[2]" with the hit's number, or "#<chunk id>" (not among the hits)
+    cites: list[int]  # the numbers of the hits it cites, which the highlight reads
 
 
 def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
     with translation.override(lang):
-        context = _activity_context(figures.activity(window), lang)
+        context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
+        context.update(_steps_context(figures.step_times()))
+        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
         response = render(request, "pages/activity.html", context)
     return public_page(response, lang)
 
@@ -156,11 +176,14 @@ class _Figure:
 
 @dataclass
 class _ChartDay:
+    """One day's column of a chart: its outcome counts (questions per day) or its cost (daily spending)."""
+
     day: date
     labeled: bool  # its date shows under the chart; the days between labels show none
-    counts: list[int]
-    total: int
     column: charts.Column
+    counts: list[int] = field(default_factory=list)
+    total: int = 0
+    cost: str = ""
 
     @property
     def by_series(self) -> list[tuple[str, int]]:
@@ -182,17 +205,18 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
     rows = [day.counts for day in days]
     top = charts.column_top(rows, figures.SERIES)
     columns = charts.stacked_columns(rows, figures.SERIES)
-    every = DAY_LABEL_EVERY.get(activity.window, 1)
+    labels = _labeled(len(days), DAY_LABEL_EVERY.get(activity.window, 1))
     chart_days = [
         _ChartDay(
             day=day.day,
-            labeled=(len(days) - 1 - index) % every == 0,
+            labeled=labeled,
+            column=column,
             counts=[day.counts[series] for series in figures.SERIES],
             total=day.total,
-            column=column,
         )
-        for index, (day, column) in enumerate(zip(days, columns, strict=True))
+        for day, column, labeled in zip(days, columns, labels, strict=True)
     ]
+    ticks = charts.ticks(top)
     topic_bars = charts.bars([topic.questions for topic in activity.topics])
     cited_bars = charts.bars([source.answers for source in activity.cited])
     return {
@@ -208,8 +232,8 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
         "days": chart_days,
         "has_questions": activity.headline.questions > 0,
-        "ticks": [fmt.count(tick) for tick in reversed(charts.ticks(top))],  # top to bottom
-        "gridlines": [charts.tick_y(tick, top) for tick in charts.ticks(top)],
+        "ticks": [fmt.count(tick) for tick in reversed(ticks)],  # top to bottom
+        "gridlines": [charts.tick_y(tick, top) for tick in ticks],
         "topics": [
             _BarRow(topic.intent, str(fmt.percent(topic.share)), fmt.count(topic.questions), bar.width)
             for topic, bar in zip(activity.topics, topic_bars, strict=True)
@@ -232,6 +256,171 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         ],
         "lang": lang,
     }
+
+
+def _steps_context(times: figures.StepTimes) -> dict[str, Any]:
+    """The time per step and day: a table, one row per UTC day and one column per step, which the 3D chart
+    replaces when it can draw. Each cell is its step (a phone card's label), its figure as shown ("—" with no
+    span that day) and the whole ms the chart reads."""
+    return {
+        "step_days": figures.STEP_DAYS,
+        "steps": times.steps,
+        "step_rows": [
+            (
+                day.day,
+                [
+                    (step, fmt.milliseconds(ms) if ms is not None else NO_VALUE, ms)
+                    for step, ms in zip(times.steps, day.ms, strict=True)
+                ],
+            )
+            for day in times.days
+        ],
+    }
+
+
+@dataclass
+class _Cooling:
+    entry: str  # "<stage> · <model>"
+    until: str
+    status: str
+
+
+@dataclass
+class _Provider:
+    name: str
+    label: str  # "available" or "unknown"; empty while its entries cool
+    tone: str  # the state's dot and color: ok or unknown
+    cooling: list[_Cooling]
+
+
+@dataclass
+class _ChainEntry:
+    name: str  # provider/model, as the file writes them
+    paid: bool
+    paused: bool
+    title: str
+
+
+@dataclass
+class _ChainStage:
+    name: str
+    entries: list[_ChainEntry]
+
+
+def _clock(moment: datetime) -> str:
+    """A time of the status panel in UTC, with the date when it isn't today's."""
+    shown = format_date(moment, CLOCK_FORMAT)
+    if moment.astimezone(UTC).date() == datetime.now(UTC).date():
+        return shown
+    return f"{format_date(moment, str(STATUS_DAY_FORMAT))} {shown}"
+
+
+def _mode_line(status: gateway_status.Status) -> str:
+    """The mode with its reason and time, or why the state is unknown."""
+    state = status.state
+    if state is not None:
+        mode = [str(_("normal mode")) if state.mode == "normal" else str(_("search-only mode"))]
+        if state.reason is not None:
+            mode.append(_label(MODE_REASONS, state.reason))
+        mode.append(str(_("as of %(time)s UTC") % {"time": _clock(state.taken_at)}))
+        return SEPARATOR.join(mode)
+    if status.last_taken_at is not None:
+        last = str(_("last state at %(time)s UTC") % {"time": _clock(status.last_taken_at)})
+        return SEPARATOR.join([str(_("state unknown")), last])
+    if status.missing:
+        return SEPARATOR.join([str(_("state unknown")), str(_("no state yet"))])
+    return str(_("state unknown"))
+
+
+def _status_context(status: gateway_status.Status) -> dict[str, Any]:
+    state = status.state
+    cooling = {(c.stage, c.provider, c.model): c for c in (state.cooldowns if state is not None else [])}
+    uptime = status.uptime
+    return {
+        "mode_line": _mode_line(status),
+        "mode_tone": "unknown" if state is None else "ok" if state.mode == "normal" else "wait",
+        "uptime": None
+        if uptime is None
+        else {"days": uptime.days, "value": fmt.uptime(uptime.percent), "taken_at": _clock(uptime.taken_at)},
+        "providers": _providers(status, list(cooling.values())),
+        "chain": status.chain,
+        "chain_stages": [
+            _ChainStage(
+                stage.name,
+                [_chain_entry(e, cooling.get((stage.name, e.provider, e.model))) for e in stage.entries],
+            )
+            for stage in status.stages
+        ],
+    }
+
+
+def _chain_entry(entry: Entry, cooling: gateway_status.Cooling | None) -> _ChainEntry:
+    name = f"{entry.provider}/{entry.model}"
+    title = (
+        str(
+            _("paused until %(time)s UTC (%(status)s)")
+            % {"time": _clock(cooling.until), "status": cooling.status}
+        )
+        if cooling is not None
+        else ""
+    )
+    return _ChainEntry(name, entry.paid, cooling is not None, title)
+
+
+def _providers(status: gateway_status.Status, cooldowns: list[gateway_status.Cooling]) -> list[_Provider]:
+    """Each provider with its state: those of the chain shown, in order of first appearance, then any other a
+    cooldown names. When the chain isn't shown (its file isn't the API's, or can't be read), only those the
+    cooldowns name: the page doesn't trust the file to say which providers run."""
+    shown = status.stages if status.chain == "shown" else []
+    names = dict.fromkeys(
+        [*(e.provider for stage in shown for e in stage.entries), *(c.provider for c in cooldowns)]
+    )
+    if status.state is None:
+        return [_Provider(name, str(_("unknown")), "unknown", []) for name in names]
+    lines: dict[str, list[_Cooling]] = defaultdict(list)
+    for c in cooldowns:
+        lines[c.provider].append(_Cooling(f"{c.stage}{SEPARATOR}{c.model}", _clock(c.until), c.status))
+    return [_Provider(name, "" if lines[name] else str(_("available")), "ok", lines[name]) for name in names]
+
+
+def _budget_context(budget: spending.Budget) -> dict[str, Any]:
+    """The budget panels: today's spending on the gauge, and the daily spending's columns against the cap."""
+    rows = [{SPEND_SERIES: float(day.cost_usd)} for day in budget.days]
+    limits = budget.limits
+    cap = float(limits.cap)
+    top = charts.column_top(rows, (SPEND_SERIES,), cap)
+    columns = charts.stacked_columns(rows, (SPEND_SERIES,), cap)
+    labels = _labeled(len(budget.days), SPEND_LABEL_EVERY)
+    days = [
+        _ChartDay(day.day, labeled, column, cost=fmt.cost(day.cost_usd))
+        for day, column, labeled in zip(budget.days, columns, labels, strict=True)
+    ]
+    ticks = charts.ticks(top)
+    per_answer = fmt.cost(budget.per_answer) if budget.per_answer is not None else NO_VALUE
+    return {
+        "budget": {
+            "gauge": charts.gauge(budget.fraction, limits.cutoff),
+            "today": fmt.cost(budget.today),
+            "cap": fmt.cost(limits.cap),
+            "cutoff": fmt.percent(limits.cutoff),
+            "per_answer": per_answer,
+            "days": days,
+            "span": len(days),
+            "ticks": [_cost_tick(tick) for tick in reversed(ticks)],  # top to bottom
+            "gridlines": [charts.tick_y(tick, top) for tick in ticks],
+            "cap_y": charts.tick_y(cap, top),
+        }
+    }
+
+
+def _labeled(count: int, every: int) -> list[bool]:
+    """Which of a chart's `count` days show their date: every `every`-th, counted back from today, the
+    last."""
+    return [(count - 1 - index) % every == 0 for index in range(count)]
+
+
+def _cost_tick(value: float) -> str:
+    return fmt.cost(fmt.half_up(Decimal(repr(value)), fmt.COST_STEP))
 
 
 def _headline(headline: figures.Headline) -> list[_Figure]:
@@ -321,7 +510,10 @@ def _claims(claims: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[_C
             text=claim["text"],
             verdict=claim["verdict"],
             verdict_label=_label(VERDICTS, claim["verdict"]),
-            refs=[f"[{numbers[s]}]" if s in numbers else f"#{s}" for s in claim["sources"]],
+            refs=[
+                (f"[{numbers[s]}]", numbers[s]) if s in numbers else (f"#{s}", None) for s in claim["sources"]
+            ],
+            cites=[numbers[s] for s in claim["sources"] if s in numbers],
         )
         for claim in claims
     ]
@@ -333,17 +525,20 @@ def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
     if not spans:
         return []
     origin = spans[0].started_at
-    starts = [(span.started_at - origin).total_seconds() * MS_PER_S for span in spans]
-    scale = max([latency_ms or 0, *(s + span.latency_ms for s, span in zip(starts, spans, strict=True))]) or 1
+    starts = [Decimal((span.started_at - origin) // ONE_US) / US_PER_MS for span in spans]  # in ms
+    ends = [start + span.latency_ms for start, span in zip(starts, spans, strict=True)]
+    scale = float(max([Decimal(latency_ms or 0), *ends])) or 1
     return [_row(span, start, scale) for start, span in zip(starts, spans, strict=True)]
 
 
-def _row(span: TraceSpan, start: float, scale: float) -> _Row:
+def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
+    start = float(start_ms)
     x = min(start / scale * TIMELINE_WIDTH, TIMELINE_WIDTH - MIN_BAR_WIDTH)
     width = max(span.latency_ms / scale * TIMELINE_WIDTH, MIN_BAR_WIDTH)
     row = _Row(
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
+        start=fmt.milliseconds(fmt.whole_ms(start_ms)),
         fallback=_label(FALLBACK_REASONS, span.fallback_reason),
         x=round(x, BAR_DECIMALS),
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),

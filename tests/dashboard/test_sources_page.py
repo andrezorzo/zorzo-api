@@ -24,7 +24,13 @@ from tests.conftest import (
     ingest_fixture_corpus,
     run_ingest,
 )
-from tests.dashboard.conftest import PLAIN_STATIC_STORAGE, visible_text
+from tests.dashboard.conftest import (
+    PLAIN_STATIC_STORAGE,
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
 
 FIXTURE_CORPUS = ROOT / "tests/fixtures/corpus"
 REMOVED_FILE, REMOVED_KEY = "site-en.md", "site-design"  # the fixture document the second ingest leaves out
@@ -196,8 +202,9 @@ def test_the_sources_page_keeps_the_rules_of_every_page(
         for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
             assert policy[directive] == ["'self'"], (state, directive)
         html = response.content.decode().lower()
-        assert "<script" not in html
-        assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+        assert page_scripts(html) == ["pages/js/light.js"]  # F02-T11: the light, on every public page
+        assert_the_light_is_decorative(response.content.decode())
+        assert_no_inline_style(html)
     html = responses["sources"].content.decode()
     assert "How &lt;b&gt;x&lt;/b&gt; works" in html
     assert "<b>x</b>" not in html

@@ -19,12 +19,19 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables
-from tests.dashboard.conftest import visible_text
+from tests.dashboard.conftest import (
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
 
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 TEST_CACHE_TTL_S = 41  # not the default, so the header can only come from the setting
 EDGE = timedelta(minutes=1)  # how far past a window's edge a row is seeded
 RECENT_ROWS = 6  # RECENT_QUESTIONS_MAX (LLD "9. Values and configuration")
+TIMES = "\N{MULTIPLICATION SIGN}"  # in the panel titles
+STEP_DAYS = 14  # STEP_DAYS (LLD "9. Values and configuration")
 SERIES = ("answered", "not in my sources", "declined", "search only", "blocked", "error")
 
 
@@ -35,6 +42,7 @@ class Span:
     tokens_in: int | None = 100
     tokens_out: int | None = 10
     fallback_reason: str | None = None
+    latency_ms: int = 10
 
 
 @dataclass
@@ -97,11 +105,12 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
             for span in row.spans:
                 conn.execute(
                     "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
-                    "fallback_reason, tokens_in, tokens_out) VALUES (%s, %s, %s, 10, %s, %s, %s, %s, %s)",
+                    "fallback_reason, tokens_in, tokens_out) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         inserted[0],
                         span.step,
                         row.created_at,
+                        span.latency_ms,
                         span.model,
                         "test" if span.model else None,
                         span.fallback_reason,
@@ -115,10 +124,10 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
 
 @pytest.fixture
 def db(corpus_database: str) -> Iterator[str]:
-    """The fixture corpus database with no traces before and after the test."""
-    reset_tables(corpus_database, "public_traces")
+    """The fixture corpus database with no traces, gateway state or snapshot before and after the test."""
+    reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
     yield corpus_database
-    reset_tables(corpus_database, "public_traces")
+    reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
 
 
 def open_activity(pages: Any, **query: str) -> Any:
@@ -307,6 +316,62 @@ def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
         assert section is not None and "<svg" in section.group(0), panel
 
 
+# -- F02-T11 AC1: the time per step, a table the 3D chart replaces -----------------------------------------
+
+
+def step_rows() -> list[Row]:
+    today = today_start() + EDGE
+    two_days_ago = today - timedelta(days=2)
+    return [
+        # Today: two route spans of one hidden trace and one of another, so route's figure is their mean
+        # (100 + 201 + 151) / 3 = 150.67, rounded half up to 151 ms; a step the pipeline's order doesn't know
+        # goes last.
+        Row(today, public_ok=False, spans=[Span("route", latency_ms=100), Span("route", latency_ms=201)]),
+        Row(today, spans=[Span("route", latency_ms=151), Span("retrieve", latency_ms=40), Span("custom")]),
+        # Two days ago: a removed trace's spans count; retrieve has no span that day.
+        Row(two_days_ago, removed=True, spans=[Span("route", latency_ms=30), Span("guard", latency_ms=7)]),
+        # The day before the first day, and expired today: their spans count nowhere (no rerank or answer
+        # column, route's figures unchanged).
+        Row(window_start(STEP_DAYS) - EDGE, spans=[Span("route", latency_ms=9999), Span("rerank")]),
+        Row(today, expired=True, spans=[Span("route", latency_ms=5000), Span("answer")]),
+    ]
+
+
+def step_table(days: dict[int, str]) -> str:
+    """The table's text: caption, header, then one row per UTC day of the last `STEP_DAYS`, today last; a day
+    missing from `days` (by how many days before today) has no span of any step."""
+    header = "Mean time per step and UTC day day guard route retrieve custom"
+    rows = [
+        f"{day_label(today_start() - timedelta(days=back))} {days.get(back, '— — — —')}"
+        for back in range(STEP_DAYS - 1, -1, -1)
+    ]
+    return " ".join([header, *rows])
+
+
+def test_the_time_per_step_shows_each_steps_mean_per_utc_day_as_a_table(pages: Any, db: str) -> None:
+    seed(db, step_rows())
+
+    for query in ({}, {"window": "7"}):  # it doesn't follow the window
+        response = open_activity(pages, **query)
+        html, text = response.content.decode(), text_of(response)
+
+        assert step_table({0: "— 151 ms 40 ms 10 ms", 2: "7 ms 30 ms — —"}) in text, query
+        assert 'data-ms="151"' in html and 'data-ms="9999"' not in html
+        host = re.search(r"<div [^>]*class=\"steps3d\"[^>]*>", html)
+        assert host is not None and " hidden" in host.group(0)
+        assert 'data-three="/dash/static/pages/vendor/three/three.module.min.js"' in host.group(0)
+
+
+def test_with_no_step_in_the_last_days_the_panel_says_so(pages: Any, db: str) -> None:
+    seed(db, [Row(window_start(STEP_DAYS) - EDGE, spans=[Span("route")])])
+
+    response = open_activity(pages)
+
+    assert f"Time per step {TIMES} day No step times in the last 14 days yet." in text_of(response)
+    html = response.content.decode()
+    assert "steps-table" not in html and "data-three" not in html
+
+
 def test_the_activity_page_reads_without_javascript_and_sends_the_cache_and_security_headers(
     pages: Any, db: str
 ) -> None:
@@ -318,8 +383,8 @@ def test_the_activity_page_reads_without_javascript_and_sends_the_cache_and_secu
         response = open_activity(pages, lang="pt")
 
     html = response.content.decode().lower()
-    assert "<script" not in html
-    assert " style=" not in html and "<style" not in html  # the CSP allows no inline style
+    assert page_scripts(html) == ["pages/js/light.js", "pages/js/tips.js", "pages/js/steps3d.js"]
+    assert_no_inline_style(html)
     assert response["Content-Type"] == "text/html; charset=utf-8"
     assert response["Content-Language"] == "pt"
     assert response["Cache-Control"] == f"public, max-age={TEST_CACHE_TTL_S}"
@@ -333,6 +398,12 @@ def test_the_activity_page_reads_without_javascript_and_sends_the_cache_and_secu
         assert policy[directive] == ["'self'"], directive
 
 
+def test_the_light_is_decorative(pages: Any, db: str) -> None:
+    seed(db, chart_rows(db) + step_rows())
+
+    assert_the_light_is_decorative(open_activity(pages).content.decode())
+
+
 def test_an_empty_window_renders_every_panel(pages: Any, db: str) -> None:
     text = text_of(open_activity(pages))
 
@@ -343,22 +414,26 @@ def test_an_empty_window_renders_every_panel(pages: Any, db: str) -> None:
         "No topics in this window yet.",
         "No cited sources in this window yet.",
         "No public questions yet.",
+        "state unknown · no state yet",  # F02-T07: no gateway state written
+        "Uptime unavailable",
     ):
         assert empty in text, empty
 
 
 def test_every_static_file_the_activity_page_names_exists(pages: Any, db: str, tmp_path: Path) -> None:
-    """With production's manifest storage, `{% static %}` fails on a path `collectstatic` didn't collect."""
+    """With production's manifest storage, `{% static %}` fails on a path `collectstatic` didn't collect; the
+    spans put the 3D chart's host, and its three.js URL, on the page."""
     from django.conf import settings
     from django.core.management import call_command
     from django.test import override_settings
 
+    seed(db, step_rows())
     manifest = {**settings.STORAGES, "staticfiles": {"BACKEND": MANIFEST_STATIC_STORAGE}}
     with override_settings(STORAGES=manifest, STATIC_ROOT=tmp_path):
         call_command("collectstatic", interactive=False, verbosity=0)
         html = open_activity(pages).content.decode()
-    linked = re.findall(r'(?:href|src)="/dash/static/([^"]+)"', html)
-    assert linked
+    linked = re.findall(r'(?:href|src|data-three)="/dash/static/([^"]+)"', html)
+    assert any(path.startswith("pages/vendor/three/three.module.min.") for path in linked)
     for path in linked:
         assert (tmp_path / path).is_file(), path
 

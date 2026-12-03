@@ -1,0 +1,13 @@
+{
+  "name": "dashboard-browser-check",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Manual headless browser check of the dashboard's visual layer (F02-T11); not in CI.",
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}

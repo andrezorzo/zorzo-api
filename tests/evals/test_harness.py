@@ -284,7 +284,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     ]
     # An eval run reaches no visitor-facing table: no trace, log, cache, defense row, budget or alert.
     for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
-                  "budget_daily", "alert_states"):  # fmt: skip
+                  "budget_daily", "alert_states", "gateway_states"):  # fmt: skip
         assert count(db, table) == 0, table
 
 
@@ -430,6 +430,22 @@ def test_a_degraded_case_fails_the_run(
         db, "SELECT scores FROM eval_results WHERE question_id = 'pt-migracao' AND layer = 'end_to_end'"
     )
     assert scores["outcome"] == "degraded"
+
+
+def test_an_eval_runs_cooldown_writes_no_gateway_state(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """F02-T07 AC2: only the API writes the gateway state; an eval run's gateway, whose entry cools for a 429,
+    writes none (as it writes no `log_events` or `alert_states` row)."""
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    fake.script(ANSWER_MODELS[0], "rate_limited")  # the first answer cools for its Retry-After
+    run = evals(db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden")
+    assert run.code == 0, run.output
+    answers = [m for m in fake.models_called() if m in ANSWER_MODELS]
+    assert answers[:2] == [ANSWER_MODELS[0], ANSWER_MODELS[1]]  # the 429, then the next entry
+    assert ANSWER_MODELS[0] not in answers[2:]  # cooling: no request while the run lasts
+    assert count(db, "gateway_states") == 0
 
 
 def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(

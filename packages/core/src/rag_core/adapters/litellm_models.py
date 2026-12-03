@@ -40,7 +40,7 @@ from litellm.router_utils.cooldown_handlers import (
 )
 from litellm.types.router import AllowedFailsPolicy, RouterRateLimitError
 
-from rag_core.models_config import Entry, ModelsConfig, Provider, StageName, entry_id
+from rag_core.models_config import STAGES, Entry, ModelsConfig, Provider, StageName, entry_id
 from rag_core.ports import (
     ChatResult,
     ContextTooLongError,
@@ -53,7 +53,6 @@ from rag_core.ports import (
 # LiteLLM prints a "Give Feedback / Get Help" banner to stdout on every error unless told not to.
 litellm.suppress_debug_info = True
 
-STAGES: tuple[StageName, ...] = ("route", "rerank", "answer", "judge")
 KEYLESS = "unused"  # the OpenAI client needs some key; a keyless endpoint (Ollama) ignores it
 FAILS_BEFORE_COOLDOWN = 2  # a timeout, a 5xx or a dropped connection cools an entry on the third
 COOL_AT_ONCE = 0  # allowed fails for a 429, a 401 or a 404

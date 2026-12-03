@@ -225,6 +225,42 @@ class Cooldown:
     length_s: float
 
 
+@dataclass(frozen=True)
+class ActiveCooldown:
+    """A cooldown as the gateway last read it from the Router, named by the models file (F02-T07): never the
+    provider's error text."""
+
+    stage: str
+    provider: str
+    model: str
+    status: str  # the HTTP status that caused it ("429", "500", "408" …)
+    started_at: datetime
+    until: datetime  # `started_at` plus the cooldown's length
+
+
+@dataclass(frozen=True)
+class GatewayStateRow:
+    """The `gateway_states` row (LLD "4. Data"): the API's gateway state as taken at `taken_at`."""
+
+    process_id: UUID  # random per API process start
+    seq: int  # counts up from 1 within a process, one per write
+    taken_at: datetime
+    fresh_until: datetime  # past it, the dashboard shows the state as unknown
+    mode: Literal["normal", "degraded"]
+    reason: str | None  # the gateway's `mode()` reason; None when `normal`
+    cooldowns: tuple[ActiveCooldown, ...]  # in models-file order: stage, then chain position
+    models_sha256: str  # of the bytes of the models file the API loaded
+
+
+class StatusStore(Protocol):
+    """The gateway state for the dashboard (LLD "Concurrency and idempotency"); a store that fails raises
+    `StoreUnavailableError`."""
+
+    async def write(self, row: GatewayStateRow) -> None:
+        """Replace the row, in one conditional statement: always when another process wrote it, otherwise only
+        when `row.seq` is above the stored one."""
+
+
 class ModelRouter(Protocol):
     """The model calls (ADR 0016): one chain entry per call, by its id (`models_config.entry_id`), through
     the LiteLLM Router, which keeps the entries' cooldowns.

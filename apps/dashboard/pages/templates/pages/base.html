@@ -7,9 +7,23 @@
   <title>{% block title %}{% endblock %} · zorzo.dev.br</title>
   <link rel="stylesheet" href="{% static 'pages/fonts/fonts.css' %}">
   <link rel="stylesheet" href="{% static 'pages/styles.css' %}">
+  {% block scripts %}<script type="module" src="{% static 'pages/js/light.js' %}"></script>{% endblock %}
 </head>
 <body>
 <main class="stage {% block stage_class %}{% endblock %}">
+  <svg class="light" viewBox="0 0 1536 864" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="ribbon-grad" x1="0" y1="0" x2="1" y2="0"><stop class="ribbon-from" offset="0"/><stop class="ribbon-mid" offset=".45"/><stop class="ribbon-late" offset=".8"/><stop class="ribbon-to" offset="1"/></linearGradient>
+      <filter id="soft" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="26"/></filter>
+      <filter id="beam-blur" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    </defs>
+    {% block light %}
+    <path class="ribbon" d="M -120 610 C 160 760, 380 820, 520 560 S 900 300, 1060 470 S 1380 640, 1660 260"/>
+    <path class="ribbon ribbon--thin" d="M -120 250 C 160 300, 300 430, 500 330 S 860 120, 1080 330 S 1400 520, 1660 420"/>
+    <path class="beam" pathLength="1000" d="M -120 610 C 160 760, 380 820, 520 560 S 900 300, 1060 470 S 1380 640, 1660 260"/>
+    <path class="beam beam--b" pathLength="1000" d="M -120 250 C 160 300, 300 430, 500 330 S 860 120, 1080 330 S 1400 520, 1660 420"/>
+    {% endblock %}
+  </svg>
   <header class="topbar">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
     <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">

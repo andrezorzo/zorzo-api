@@ -415,3 +415,138 @@ msgstr "Abrir o trace de: %(question)s"
 
 msgid "No public questions yet."
 msgstr "Nenhuma pergunta pública ainda."
+
+# F02-T07: the status and active chain panels
+msgid "Status now"
+msgstr "Status agora"
+
+msgid "normal mode"
+msgstr "modo normal"
+
+msgid "search-only mode"
+msgstr "modo só busca"
+
+msgid "models unavailable"
+msgstr "modelos indisponíveis"
+
+msgid "today's budget is spent"
+msgstr "o orçamento de hoje acabou"
+
+msgid "free quota exhausted"
+msgstr "cota gratuita esgotada"
+
+#, python-format
+msgid "as of %(time)s UTC"
+msgstr "em %(time)s UTC"
+
+msgid "state unknown"
+msgstr "estado desconhecido"
+
+#, python-format
+msgid "last state at %(time)s UTC"
+msgstr "último estado em %(time)s UTC"
+
+msgid "no state yet"
+msgstr "nenhum estado ainda"
+
+msgctxt "date format of a status time not today's"
+msgid "m/d"
+msgstr "d/m"
+
+#, python-format
+msgid "Uptime %(days)s d"
+msgstr "Uptime %(days)s d"
+
+msgid "Uptime unavailable"
+msgstr "Uptime indisponível"
+
+msgid "available"
+msgstr "disponível"
+
+msgid "unknown"
+msgstr "desconhecido"
+
+#, python-format
+msgid "until %(time)s UTC"
+msgstr "até %(time)s UTC"
+
+msgid "Active chain"
+msgstr "Cadeia ativa"
+
+msgid "entries in fallback order"
+msgstr "entradas em ordem de fallback"
+
+msgid "paid"
+msgstr "pago"
+
+msgid "paused"
+msgstr "em pausa"
+
+#, python-format
+msgid "paused until %(time)s UTC (%(status)s)"
+msgstr "em pausa até %(time)s UTC (%(status)s)"
+
+msgid "no remote entries"
+msgstr "nenhuma entrada remota"
+
+msgid "the running chain is unknown"
+msgstr "a cadeia em execução é desconhecida"
+
+msgid "chain unavailable"
+msgstr "cadeia indisponível"
+
+msgid "Today's budget"
+msgstr "Orçamento de hoje"
+
+msgid "today"
+msgstr "hoje"
+
+msgid "of %(cap)s"
+msgstr "de %(cap)s"
+
+msgid "paid cutoff"
+msgstr "corte do pago"
+
+msgid "average cost per answer"
+msgstr "custo médio por resposta"
+
+msgid "Daily spending"
+msgstr "Gasto diário"
+
+msgid "cap %(cap)s"
+msgstr "teto %(cap)s"
+
+msgid "spending"
+msgstr "gasto"
+
+# F02-T11: the time per step and the timeline's tooltip
+msgid "Time per step × day"
+msgstr "Tempo por passo × dia"
+
+msgid "Mean time per step and UTC day"
+msgstr "Tempo médio por passo e dia UTC"
+
+#, python-format
+msgid "mean ms · %(days)s day · drag to turn"
+msgid_plural "mean ms · %(days)s days · drag to turn"
+msgstr[0] "ms médios · %(days)s dia · arraste para girar"
+msgstr[1] "ms médios · %(days)s dias · arraste para girar"
+
+#, python-format
+msgid "mean ms · %(days)s day · tap a bar"
+msgid_plural "mean ms · %(days)s days · tap a bar"
+msgstr[0] "ms médios · %(days)s dia · toque numa barra"
+msgstr[1] "ms médios · %(days)s dias · toque numa barra"
+
+#, python-format
+msgid "No step times in the last %(days)s day yet."
+msgid_plural "No step times in the last %(days)s days yet."
+msgstr[0] "Ainda não há tempos de passo no último %(days)s dia."
+msgstr[1] "Ainda não há tempos de passo nos últimos %(days)s dias."
+
+#, python-format
+msgid "started at %(time)s"
+msgstr "começou em %(time)s"
+
+msgid "duration"
+msgstr "duração"

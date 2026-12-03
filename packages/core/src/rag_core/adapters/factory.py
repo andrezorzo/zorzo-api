@@ -1,11 +1,11 @@
 """Builds the adapters chosen by settings; the apps call these at startup."""
 
 from collections.abc import Collection, Mapping
-from typing import TYPE_CHECKING, get_args
+from typing import TYPE_CHECKING
 
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
-from rag_core.models_config import ModelsConfig, Provider, StageName
+from rag_core.models_config import STAGES, ModelsConfig, Provider
 from rag_core.ports import Alerter, AlertStore, Budget, Embedder, EventLog, InjectionClassifier, Reranker
 from rag_core.services.gateway import ModelGateway
 from rag_core.settings import AppSettings
@@ -66,7 +66,7 @@ def provider_keys(
 ) -> dict[str, str | None]:
     """Each provider's key; in production a provider a chain uses needs its key, and can't be NVIDIA's: its
     hosted trial is for tests and evals only (ADR 0017), whatever file MODELS_FILE names."""
-    used = {e.provider for name in get_args(StageName) for e in models.stage(name).chain}
+    used = {e.provider for name in STAGES for e in models.stage(name).chain}
     found: dict[str, str | None] = {}
     for name, provider in models.providers.items():
         if name in used:

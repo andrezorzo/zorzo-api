@@ -194,7 +194,7 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 | Site bucket | Static site (HTML, JS, the Three.js brain) and `/data/` (brain and corpus data, manifest) | S3, private, read through CloudFront |
 | Reverse proxy | Checks the origin secret, routes to API or dashboard, never buffers streams | Caddy |
 | API | Gate, guard, agent, retrieval, rerank, verification, SSE | FastAPI + LangGraph |
-| Dashboard | Public pages, schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
+| Dashboard | Public pages, the owner's admin (SSH tunnel only), schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
 | Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate S3 bucket | Postgres 17 + pgvector |
 | Local models | Embeddings; in the local profile, also answers | Ollama |
 | Ingest job | Corpus → database; brain data → S3 | Python, one-shot |
@@ -332,7 +332,10 @@ The Django pages are server-rendered from Postgres: public traces, defense event
 sources and status. A scheduled Django command pulls aggregates from LangSmith every 15 min (project
 stats and experiment results, never raw traces) and the uptime figure from the UptimeRobot API, and
 stores them as snapshots, so the pages never call an external service while a visitor waits and LangSmith
-stays within its free plan. The pages are cached briefly at the edge.
+stays within its free plan. The status (degraded mode and breaker state) is what the API itself holds: the
+API keeps one row with its current state up to date, with the time it was taken, and the pages show a row
+too old as unknown, since the dashboard never calls the API (ADR 0015) and the breaker lives in the API's
+memory (details in the LLD, section "6.6 Circuit breaker"). The pages are cached briefly at the edge.
 
 Main failure: a pull fails. The pages show the last snapshot with its timestamp, and the failure is
 logged.
@@ -356,6 +359,8 @@ Main entities and where they live:
   valid only for the same corpus and model configuration versions, with an expiry (ADR 0014).
 - **Eval runs and external snapshots** (Postgres): aggregates from LangSmith and UptimeRobot, kept for the
   trend charts.
+- **API status** (Postgres): one row with the API's current degraded mode and breaker state, rewritten in
+  place by the API while it runs; a row past its freshness limit shows as unknown.
 - **Full traces** (LangSmith): masked, under the provider's 14-day retention.
 
 Rules that shape the design: no visitor personal data is stored anywhere (LGPD/GDPR), within what
@@ -395,8 +400,9 @@ the corpus and the brain data can be rebuilt from git.
 - **Logs:** edge and infrastructure events (fallbacks, breaker trips, rate limits, deploys, ingest runs) go
   to Postgres as structured events from a closed catalog, each carrying the trace id. A metric leads to a
   trace, and the trace leads to its logs.
-- **Metrics:** `/status` shows p50/p95 latency, cost per answer, budget used, the active model chain and
-  breaker state, all computed from traces and counters. Quality metrics come from eval runs.
+- **Metrics:** `/status` shows p50/p95 latency, cost per answer, budget used, computed from traces and
+  counters, and the active model chain and breaker state, from the models configuration and the API status
+  row (section "6.5 Dashboard data"). Quality metrics come from eval runs.
 - **Alerts:** the daily budget reaching its paid cutoff (and then running out) and all answer providers down go to André on Telegram through a bot,
   from the API; site down goes by email straight from UptimeRobot, never through the API, so it arrives
   even when the VPS is down. Each alert fires once per incident, not

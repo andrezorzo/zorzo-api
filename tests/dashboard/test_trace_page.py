@@ -6,11 +6,14 @@ and read back over HTTP through the dashboard, which runs in-process with Django
 same database. Only the `error` outcome is seeded with SQL, since only a bug produces it.
 """
 
+import dataclasses
 import json
 import re
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
+from dataclasses import dataclass
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -22,7 +25,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 
-from tests.api.test_answer import ANSWER_A, ANSWER_B, answer, routed, script
+from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, answer, routed, script
 from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
@@ -33,8 +36,13 @@ from tests.conftest import (
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
-from tests.dashboard.conftest import visible_text
-from tests.fakes.openrouter import FakeOpenRouter, Reply
+from tests.dashboard.conftest import (
+    assert_no_inline_style,
+    assert_the_light_is_decorative,
+    page_scripts,
+    visible_text,
+)
+from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
 # A request whose answer step starts with time left and hangs past the deadline.
@@ -42,6 +50,16 @@ CUT_DEADLINE_S, CUT_RESERVE_S = 3, 2
 FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+MS = Decimal(1)  # the timeline's starts, in whole ms
+TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
+# What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
+# `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
+# `Vary: Cookie`.
+ADMIN_COOKIES = (
+    "sessionid=not-a-session; csrftoken=not-a-token",
+    "sessionid=x",
+    "sessionid=",
+)
 
 
 @pytest.fixture
@@ -115,9 +133,12 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     assert f"Language {trace['lang'] or '—'}" in text
     assert f"Intent {trace['intent'] or '—'}" in text
     assert f"Corpus version {trace['corpus_version'] if trace['corpus_version'] is not None else '—'}" in text
+    origin = min((span["started_at"] for span in trace["spans"]), default=None)
     for span in trace["spans"]:
         assert f"{span['step']} " in text
         assert f"{en_number(span['latency_ms'])} ms" in text
+        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / 1000
+        assert f"started at {en_number(int(start.quantize(MS, ROUND_HALF_UP)))} ms" in text  # F02-T11
         if span["model"] is not None:
             assert f"{span['model']} · {span['provider']}" in text
             assert f"{en_number(span['tokens_in'])} / {en_number(span['tokens_out'])}" in text
@@ -486,9 +507,26 @@ def test_the_page_reads_without_javascript(
 
     html = open_trace(pages, trace["id"]).content.decode()
 
-    assert "<script" not in html.lower()
-    assert " style=" not in html.lower() and "<style" not in html.lower()  # the CSP allows no inline style
+    assert page_scripts(html) == ["pages/js/light.js", "pages/js/tips.js", "pages/js/trace.js"]
+    assert_no_inline_style(html)
     shows_the_trace(visible_text(html), trace, stream)  # every figure is in the HTML as served
+
+
+def test_the_light_is_decorative(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    """On the trace page and on the expired and removed notices, which load only the light's script."""
+    found = an_answered_trace(api, fake, corpus_database)
+    removed = an_answered_trace(api, fake, corpus_database)
+    set_column(corpus_database, removed["id"], "removed_at = now()")
+
+    light = ["pages/js/light.js"]
+    trace_scripts = [*light, "pages/js/tips.js", "pages/js/trace.js"]
+    for trace_id, scripts in ((found["id"], trace_scripts), (uuid.uuid4(), light), (removed["id"], light)):
+        html = open_trace(pages, trace_id).content.decode()
+        assert_the_light_is_decorative(html)
+        assert page_scripts(html) == scripts, trace_id
+        assert_no_inline_style(html)
 
 
 def test_pages_send_the_cache_and_security_headers(
@@ -506,6 +544,19 @@ def test_pages_send_the_cache_and_security_headers(
             404: open_trace(pages, uuid.uuid4()),
             410: open_trace(pages, removed["id"]),
         }
+        # A cookie or a `Vary: Cookie` on a public page would reach the edge cache, so the admin's middleware
+        # runs only in the admin process (F02-T10). Sent with the cookies a browser that used the admin has.
+        others = [
+            pages.get(path, HTTP_COOKIE=cookies)
+            for path in ("/dash/", "/dash/sources", f"/dash/t/{found['id']}")
+            for cookies in ADMIN_COOKIES
+        ]
+
+    for response in [*responses.values(), *others]:
+        assert response.status_code in responses, response.status_code
+        assert not response.cookies, response.status_code
+        assert "Set-Cookie" not in response
+        assert "cookie" not in response.get("Vary", "").lower(), response.status_code
 
     for status, response in responses.items():
         assert response.status_code == status
@@ -518,6 +569,47 @@ def test_pages_send_the_cache_and_security_headers(
         )
         for directive in ("default-src", "script-src", "style-src", "font-src", "img-src"):
             assert policy[directive] == ["'self'"], (status, directive)
+
+
+def raise_error(request: Any) -> Any:
+    raise RuntimeError("a bug")
+
+
+def assert_no_cookie(response: Any) -> None:
+    assert not response.cookies, response.status_code
+    assert "Set-Cookie" not in response
+    assert "cookie" not in response.get("Vary", "").lower(), response.status_code
+
+
+def test_error_pages_set_no_cookie(pages: Any) -> None:
+    """Django's default error views carry `requires_csrf_token`, which replaces a malformed `csrftoken` with a
+    `Set-Cookie` and `Vary: Cookie`; the public process's own handlers don't (F02-T10)."""
+    from types import ModuleType
+
+    from django.test import Client, override_settings
+    from django.urls import path
+    from rag_dashboard import urls as public_urls
+
+    for unmatched in ("/dash/nope", "/dash/admin/", "/nope", "/dash/static/nope.css", "/dash/t/x/"):
+        for cookies in ADMIN_COOKIES:
+            response = pages.get(unmatched, HTTP_COOKIE=cookies)
+            assert response.status_code == 404, unmatched
+            assert_no_cookie(response)
+    assert pages.get("/dash/nope").content == b"Not found"
+    # A flood of query parameters (past DATA_UPLOAD_MAX_NUMBER_FIELDS) stays a 404: it reads no query.
+    flood = "&".join(f"p{n}=1" for n in range(TOO_MANY_FIELDS))
+    assert pages.get(f"/dash/nope?{flood}").status_code == 404
+
+    # A bug in a view: the public URLconf's handlers, with one route that raises.
+    failing = ModuleType("failing_urls")
+    failing.urlpatterns = [path("dash/fail", raise_error), *public_urls.urlpatterns]  # type: ignore[attr-defined]
+    failing.handler500 = public_urls.handler500  # type: ignore[attr-defined]
+    with override_settings(ROOT_URLCONF=failing):
+        client = Client(raise_request_exception=False)
+        for cookies in ADMIN_COOKIES:
+            response = client.get("/dash/fail", HTTP_COOKIE=cookies)
+            assert response.status_code == 500
+            assert_no_cookie(response)
 
 
 def test_stored_text_is_escaped(
@@ -571,7 +663,7 @@ def test_every_static_file_the_pages_name_exists(
         call_command("collectstatic", interactive=False, verbosity=0)
         for trace_id in (trace["id"], uuid.uuid4()):  # the trace page and the notice page
             html = open_trace(pages, trace_id).content.decode()
-            linked = re.findall(r'(?:href|src)="/dash/static/([^"]+)"', html)
+            linked = re.findall(r'(?:href|src|data-three)="/dash/static/([^"]+)"', html)
             assert linked, trace_id
             for path in linked:
                 assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected
@@ -663,3 +755,70 @@ def test_an_older_trace_shows_its_single_score(
     assert rows in text
     for hit in last_hits(trace):
         assert hit["excerpt"] not in text
+
+
+# -- F02-T08 AC3: the trace's cost equals what its request settled in budget_daily --------------------------
+
+REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
+FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
+NOT_THE_CONTRACT_COST = 0.000123
+NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
+# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
+USAGE_X_PRICE = Decimal("0.000180")
+
+
+def paid_reply(cost: float | None) -> Reply:
+    return dataclasses.replace(answer(CLAIMS), cost=cost)
+
+
+@dataclass(frozen=True)
+class SettlePath:
+    replies: list[Behavior]  # the paid entry's, in order
+    spent: Decimal | None  # None when it depends on the prompt's estimate
+    paid_calls: int
+
+
+SETTLE_PATHS = {
+    "reported": SettlePath([paid_reply(REPORTED_COST)], Decimal(str(REPORTED_COST)), 1),
+    # Streamed, then re-asked without a stream.
+    "usage_x_price": SettlePath(
+        [NOT_THE_CONTRACT, paid_reply(None)], Decimal(str(NOT_THE_CONTRACT_COST)) + USAGE_X_PRICE, 2
+    ),
+    "estimate": SettlePath([paid_reply(None)], None, 1),  # a stream's counts are never billed from
+    "capped": SettlePath([paid_reply(FAR_ABOVE_ESTIMATE)], None, 1),
+    "refused": SettlePath(["bad_request", "bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
+}
+
+
+def today_spent(url: str) -> tuple[Decimal, int]:
+    with psycopg.connect(url) as conn:
+        row = conn.execute(
+            "SELECT cost_usd, requests FROM budget_daily WHERE day = (now() AT TIME ZONE 'UTC')::date"
+        ).fetchone()
+    assert row is not None, "no budget_daily row for today"
+    return row[0], row[1]
+
+
+@pytest.mark.parametrize("path", list(SETTLE_PATHS))
+def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, path: str
+) -> None:
+    script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
+    fake.script(ANSWER_A, "error")
+    fake.script(ANSWER_B, "error", "error")
+    settle = SETTLE_PATHS[path]
+    fake.script(PAID, *settle.replies)
+
+    trace = stored(corpus_database, ask(api))
+    spent, requests = today_spent(corpus_database)
+
+    assert trace["cost_usd"] == spent
+    assert requests == settle.paid_calls == fake.models_called().count(PAID)  # one reservation per paid call
+    if settle.spent is None:
+        assert 0 < spent < Decimal(str(FAR_ABOVE_ESTIMATE))
+    else:
+        assert spent == settle.spent
+    page = visible_text(open_trace(pages, trace["id"]).content.decode())
+    assert f"Total cost {en_cost(spent)} " in page
+    dash = visible_text(pages.get("/dash/").content.decode())
+    assert f"today {en_cost(spent)} of " in dash
