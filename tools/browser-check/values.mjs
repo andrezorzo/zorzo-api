@@ -15,7 +15,8 @@ const SKIP_CAP = 5; // a step's measured bars may be this many fewer than its ce
 const SMALL_STEP_SHARE = 0.05;
 // The scale of a step one deeper against the nearer one (measured per step: 0.90 to 1.01).
 const K_RATIO = [0.85, 1.05];
-const SMALL_BAR_PX = 1.5; // a small bar's allowance against a neighbour's scale
+// A small bar's height above its interpolated floor against its neighbour's scale (measured: at most 1.7 px over).
+const SMALL_BAR_PX = 2.5;
 // The front step's bases below its fitted floor line: the top face seen from above, growing to the right
 // (measured 4.1..7.9 px); an offset of 100 ms in every bar adds about 7.7 px.
 const BASE_DROP_PX = [2, 10];
@@ -405,25 +406,36 @@ async function heightProblems(page, bars, table, cells) {
     const gap = q.index - p.index;
     if (ratio < K_RATIO[0] ** gap || ratio > K_RATIO[1] ** gap) problems.push(`scale ${q.step}/${p.step} ${ratio.toFixed(3)} outside ${(K_RATIO[0] ** gap).toFixed(3)}..${(K_RATIO[1] ** gap).toFixed(3)}`);
   }
+  if (!scaled.length) problems.push("no step could be fitted");
+  // A small step: its floor line between those of the fitted steps on either side (by depth), not fitted on its
+  // own bars, so a constant extra height (a minimum height) shows; its scale, the nearest fitted step's.
   for (const f of fits.filter((f) => f.small)) {
     const near = scaled.reduce((best, s) => (!best || Math.abs(s.index - f.index) < Math.abs(best.index - f.index) ? s : best), null);
-    if (!near) continue;
+    const before = scaled.filter((s) => s.index < f.index).at(-1);
+    const after = scaled.find((s) => s.index > f.index);
+    if (!near || !before || !after) {
+      problems.push(near ? `no fitted floor on both sides of small step ${f.step}` : `no fitted scale for small step ${f.step}`);
+      f.unscaled = true;
+      continue;
+    }
     const gap = f.index - near.index;
     const [lo, hi] = [K_RATIO[0] ** gap, K_RATIO[1] ** gap].sort((x, y) => x - y).map((r) => near.k * r);
-    const { c, k: a } = line(f.own.map((b) => [b.x, b.top + ((lo + hi) / 2) * b.v]));
+    const t = (f.index - before.index) / (after.index - before.index);
+    const [c, a] = [(1 - t) * before.c + t * after.c, (1 - t) * before.a + t * after.a];
     Object.assign(f, { c, a, k: (lo + hi) / 2, floor: c + a * xRef, tilt: a * f.span });
     for (const b of f.own) {
       const height = c + a * b.x - b.top;
       if (height < lo * b.v - SMALL_BAR_PX || height > hi * b.v + SMALL_BAR_PX) {
-        problems.push(`${f.step} ${b.day}: ${height.toFixed(1)} px for ${b.value}, the scale of ${near.step} gives ${(lo * b.v).toFixed(1)}..${(hi * b.v).toFixed(1)} px`);
+        problems.push(`${f.step} ${b.day}: ${height.toFixed(1)} px above its floor for ${b.value}, the scale of ${near.step} gives ${(lo * b.v).toFixed(1)}..${(hi * b.v).toFixed(1)} px`);
       }
     }
   }
-  for (let i = 1; i < fits.length; i++) {
-    if (!(fits[i].floor < fits[i - 1].floor)) problems.push(`floor of ${fits[i].step} not above ${fits[i - 1].step}'s`);
+  const placed = fits.filter((f) => !f.unscaled && (f.small || f.k > 0));
+  for (let i = 1; i < placed.length; i++) {
+    if (!(placed[i].floor < placed[i - 1].floor)) problems.push(`floor of ${placed[i].step} not above ${placed[i - 1].step}'s`);
   }
   const front = fits.find((f) => f.index === 0);
-  if (!front) problems.push(`the front step ${table.steps[0]} wasn't measured`);
+  if (!front || front.small || !(front.k > 0)) problems.push(`the front step ${table.steps[0]} wasn't fitted, so no base could be checked`);
   else {
     // Each base below the fitted floor line by the bar's top face seen from above (a few px); an offset in every
     // bar's value moves the fitted floor by k·offset and shows here.
@@ -437,8 +449,9 @@ async function heightProblems(page, bars, table, cells) {
   return {
     problems,
     summary: `bars per step: ${fits.map((f) => `${f.step} ${f.own.length}`).join(", ")}; possibly hidden tops left out: ${hidden}; ` +
-      `floor tilt across each step (px): ${fits.map((f) => `${f.step} ${f.tilt.toFixed(1)}`).join(", ")}; scale k per step: ${fits.map((f) => `${f.step} ${f.k?.toFixed(4)}${f.small ? " (small, from its neighbour)" : ""}`).join(", ")}; ` +
-      `${notes.join("; ")}; worst error of a bar >= ${MIN_REPORTED_PX} px: ${(worst * 100).toFixed(1)}%`,
+      `floor tilt across each step (px): ${fits.map((f) => `${f.step} ${f.unscaled ? "n/a" : f.tilt.toFixed(1)}`).join(", ")}; ` +
+      `scale k per step: ${fits.map((f) => `${f.step} ${f.unscaled ? "n/a" : f.k.toFixed(4)}${f.small ? " (small: neighbours' floor and scale)" : ""}`).join(", ")}; ` +
+      `${notes.map((n) => `${n}; `).join("")}worst error of a bar >= ${MIN_REPORTED_PX} px: ${(worst * 100).toFixed(1)}%`,
   };
 }
 
