@@ -14,33 +14,30 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
 import structlog
-import yaml
-from pydantic import ValidationError
-from rag_core.adapters.factory import ConfigError, provider_keys
 from rag_core.agent.graph import run_steps
-from rag_core.domain import DomainError
+from rag_core.agent.nodes import AssessResult, ReformulateResult
 from rag_core.evals.datasets import Case, Dataset, EvalSet
 from rag_core.evals.runner import CollectingSink, EvalWiring, Layer, MissingSourcesError, run_eval
 from rag_core.evals.stage import (
     CANDIDATE_STAGES,
+    SECONDS_DECIMALS,
     CandidateStage,
     ProbeCall,
     ProbeResult,
     parse_candidate,
-    probe_seconds,
 )
 from rag_core.models_config import entry_id
 from rag_core.services.gateway import OK, STREAM_CALL, CallRecord, CallStats, ModelGateway
-from rag_core.telemetry import configure_logging
+from rag_core.services.route import RouteResult
+from rag_core.services.verification import AnswerContract, Verdicts
 
-from rag_evals.settings import EvalSettings
-from rag_evals.wiring import RunConfig, VersionRefusedError, check_provider, open_run, read_config
+from rag_evals.wiring import RunConfig, Started, VersionRefusedError, finish, open_run, start
 
 log = structlog.get_logger()
 
@@ -59,14 +56,15 @@ PROBE_LAYERS: tuple[Layer, ...] = (
 # A router that picks another free model per call is probed several times (LLD "Configuration").
 ROUTER_PROVIDER, ROUTER_MODEL = "openrouter", "openrouter/free"
 ROUTER_REPEAT = 3
+PROG = "rag-evals probe"  # how its refusals start
 # The calls' names in the probe's lines and the results file, by the gateway's call record name.
 CALL_NAMES = {
-    "RouteResult": "route",
-    "AssessResult": "assess",
-    "ReformulateResult": "reformulate",
+    RouteResult.__name__: "route",
+    AssessResult.__name__: "assess",
+    ReformulateResult.__name__: "reformulate",
     STREAM_CALL: "answer",
-    "AnswerContract": "answer_contract",
-    "Verdicts": "verify",
+    AnswerContract.__name__: "answer_contract",
+    Verdicts.__name__: "verify",
 }
 ANSWERED = frozenset({OK, "schema_miss"})  # the model wrote text, valid or not
 # Every call of each stage's schema, which the probe asks in every language (LLD "Configuration").
@@ -76,7 +74,8 @@ STAGE_CALLS: dict[CandidateStage, tuple[str, ...]] = {
     "judge": ("verify",),
 }
 # The graph's steps that ask a call on its own (`run_steps`), when no case reached it: the steps before it
-# give it its inputs (the routed query, the passages, the answer).
+# give it its inputs (the routed query, the passages, the answer). A language's missing calls run as one
+# chain of these steps, in `STEP_ORDER`, its state carried along (reformulate runs whatever assess said).
 FORCED_STEPS: dict[str, tuple[str, ...]] = {
     "route": ("route",),
     "assess": ("route", "retrieve", "assess"),
@@ -85,6 +84,7 @@ FORCED_STEPS: dict[str, tuple[str, ...]] = {
     "answer_contract": ("route", "retrieve", "answer_contract"),
     "verify": ("route", "retrieve", "answer", "verify"),
 }
+STEP_ORDER = ("route", "retrieve", "assess", "reformulate", "answer", "answer_contract", "verify")
 
 
 @dataclass(frozen=True)
@@ -101,6 +101,11 @@ def default_repeat(candidate: str) -> int:
 def candidate_key(config: RunConfig, stage: CandidateStage) -> str:
     """The candidate's entry id: the pinned stage holds it alone."""
     return entry_id(stage, config.models.stage(stage).chain[0])
+
+
+def check_probe_cases(config: RunConfig) -> None:
+    """The probe's cases are in the config's eval set (`probe_cases`): a start-up check."""
+    probe_cases(config.eval_set)
 
 
 def probe_cases(eval_set: EvalSet) -> list[tuple[str, Case]]:
@@ -126,71 +131,80 @@ async def run_probe(
     repeat: int = 1,
     pause_s: float = 0,
 ) -> Probe:
-    """Asks the probe's cases `repeat` times, one at a time (`pause_s` between them), plus, on each pass and
-    in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and judges the calls to
-    `entry` (an entry id, `stage`'s candidate). The gateway must record its calls (`build_run_gateway`)."""
+    """Asks the probe's cases `repeat` times, one at a time (`pause_s` before each run but the first), plus,
+    on each pass and in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and
+    judges the calls to `entry` (an entry id, `stage`'s candidate). The gateway must record its calls
+    (`build_run_gateway`)."""
     selected = probe_cases(eval_set)
     languages = dict.fromkeys(case.lang for _, case in selected)
-    start = len(gateway.stats().calls)
-    asked: list[tuple[str, CallRecord]] = []
+    start = gateway.call_count()
+    asked: list[tuple[ProbeCall, CallRecord]] = []
+    first = True
 
-    def entry_calls(lang: str, before: int) -> list[tuple[str, CallRecord]]:
-        return [(lang, c) for c in gateway.stats().since(before).calls if c.entry == entry]
+    async def ask(lang: str, run: Awaitable[object]) -> None:
+        nonlocal first
+        if not first and pause_s:
+            await asyncio.sleep(pause_s)
+        first = False
+        before = gateway.call_count()
+        await run
+        asked.extend(
+            (_probe_call(lang, record), record)
+            for record in gateway.stats(since=before).calls
+            if record.entry == entry
+        )
 
     for _ in range(repeat):
         this_pass = len(asked)
         for name, case in selected:
-            if asked and pause_s:
-                await asyncio.sleep(pause_s)
-            before = len(gateway.stats().calls)
             single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
-            await run_eval(single, version, wiring, layers=PROBE_LAYERS)
-            asked += entry_calls(case.lang, before)
-        # A call of the stage the cases didn't reach is asked on its own, through the graph's own steps, with
-        # the language's first probe case (golden: one question).
+            await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS))
         for lang in languages:
-            ran = {CALL_NAMES.get(c.call, c.call) for code, c in asked[this_pass:] if code == lang}
             question = next(case.questions[0] for _, case in selected if case.lang == lang)
-            for kind in (k for k in STAGE_CALLS[stage] if k not in ran):
-                before = len(gateway.stats().calls)
-                await _force(kind, question, wiring)
-                asked += entry_calls(lang, before)
-    calls = [
-        ProbeCall(
-            call=CALL_NAMES.get(c.call, c.call),
-            lang=lang,
-            answered=c.outcome in ANSWERED,
-            valid=c.outcome == OK,
-            tokens_out=c.tokens_out,
-            seconds=probe_seconds(c.seconds),
-        )
-        for lang, c in asked
-    ]
-    pairs = list(zip(calls, (record for _, record in asked), strict=True))
-    problems = [f"{call.call} ({call.lang}): {record.outcome}" for call, record in pairs if not call.valid]
-    ran_in = {(call.lang, call.call) for call in calls}
+            missing = [k for k in STAGE_CALLS[stage] if k not in _ran(asked[this_pass:], lang)]
+            if missing:
+                await ask(lang, _force_missing(missing, question, wiring))
+    problems = [f"{call.call} ({call.lang}): {record.outcome}" for call, record in asked if not call.valid]
     problems += [
         f"{kind} never ran in {lang}"
         for lang in languages
         for kind in STAGE_CALLS[stage]
-        if (lang, kind) not in ran_in
+        if kind not in _ran(asked, lang)
     ]
-    lines = [_line(call, record) for call, record in pairs]
+    lines = [_line(call, record) for call, record in asked]
     lines.append("probe: passed" if not problems else f"probe: FAILED: {'; '.join(problems)}")
-    result = ProbeResult(passed=not problems, calls=calls)
-    return Probe(result, gateway.stats().since(start), tuple(lines))
+    result = ProbeResult(passed=not problems, calls=[call for call, _ in asked])
+    return Probe(result, gateway.stats(since=start), tuple(lines))
 
 
-async def _force(kind: str, question: str, wiring: EvalWiring) -> None:
-    """Asks the call `kind` on `question` through `FORCED_STEPS[kind]` (the graph's steps, in a new
-    conversation, under `REQUEST_DEADLINE`). A run cut by the deadline leaves the call unasked, and the
-    verdict names it."""
+def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
+    return ProbeCall(
+        call=CALL_NAMES.get(record.call, record.call),
+        lang=lang,
+        answered=record.outcome in ANSWERED,
+        valid=record.outcome == OK,
+        tokens_out=record.tokens_out,
+        seconds=round(record.seconds, SECONDS_DECIMALS),
+    )
+
+
+def _ran(asked: Sequence[tuple[ProbeCall, CallRecord]], lang: str) -> set[str]:
+    """The calls asked in `lang`, by their names."""
+    return {call.call for call, _ in asked if call.lang == lang}
+
+
+async def _force_missing(kinds: Sequence[str], question: str, wiring: EvalWiring) -> None:
+    """Asks the calls `kinds` on `question` as one chain of the graph's steps (`FORCED_STEPS`, in
+    `STEP_ORDER`), in a new conversation, under `REQUEST_DEADLINE`. A chain a step ends early, or the deadline
+    cuts, leaves its later calls unasked, and the verdict names them."""
+    needed = {step for kind in kinds for step in FORCED_STEPS[kind]}
+    steps = [step for step in STEP_ORDER if step in needed]
     deadline_at = asyncio.get_running_loop().time() + wiring.limits.request_deadline
     context = wiring.context(CollectingSink(), uuid4(), deadline_at)
     try:
-        await run_steps(question, FORCED_STEPS[kind], context)
+        await run_steps(question, steps, context)
     except TimeoutError:
-        log.warning("probe_call_cut", call=kind)
+        log.warning("probe_calls_cut", calls=list(kinds))
 
 
 def _line(call: ProbeCall, record: CallRecord) -> str:
@@ -208,11 +222,10 @@ def positive(text: str) -> int:
     return value
 
 
-async def _main(
-    args: argparse.Namespace, settings: EvalSettings, config: RunConfig, keys: Mapping[str, str | None]
-) -> int:
+async def _main(args: argparse.Namespace, started: Started) -> int:
+    config = started.config
     try:
-        async with open_run(settings, config, keys, args.version, PROBE_LAYERS) as run:
+        async with open_run(started.settings, config, started.keys, args.version, PROBE_LAYERS) as run:
             probe = await run_probe(
                 config.eval_set,
                 args.version,
@@ -251,21 +264,15 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = parser().parse_args(argv)
-    try:
-        settings = EvalSettings()  # type: ignore[call-arg]
-        configure_logging(settings.app_env, settings.log_level)
-        config = read_config(settings, args.models, (args.stage, args.entry))
-        probe_cases(config.eval_set)  # before any setup
-    except (ValidationError, DomainError, ValueError, yaml.YAMLError, OSError) as exc:
-        print(f"rag-evals probe: refusing to start: {exc}", file=sys.stderr)
-        sys.exit(1)
-    try:
-        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
-        check_provider(config.models, parse_candidate(args.entry)[0], keys, settings.app_env, "the entry")
-        sys.exit(asyncio.run(_main(args, settings, config, keys)))
-    except ConfigError as exc:
-        print(f"rag-evals probe: refusing to run: {exc}", file=sys.stderr)
-        sys.exit(1)
+    started = start(
+        PROG,
+        args.models,
+        (args.stage, args.entry),
+        check=check_probe_cases,
+        judge=False,  # the probe never calls the eval judge
+        candidate_role="the entry",
+    )
+    finish(PROG, _main(args, started))
 
 
 if __name__ == "__main__":

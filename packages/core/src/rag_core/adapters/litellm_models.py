@@ -20,7 +20,7 @@ from contextlib import contextmanager
 # Set before LiteLLM is imported: otherwise the import fetches the model cost map from GitHub.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Mapping
 from http import HTTPStatus
 from typing import Any, cast
 
@@ -76,13 +76,11 @@ class LiteLLMModels:
         config: ModelsConfig,
         keys: Mapping[str, str | None],
         cooldown_s: float,
-        json_object: Collection[str] = (),
     ) -> None:
-        """`keys` maps each provider's name to its key (None for a keyless one). `json_object` names the
-        entries without structured outputs, as do the entries whose params set `json_mode`: a call with a
-        schema asks them for JSON mode instead, and the gateway validates the reply against the schema as it
-        always does."""
-        self._json_object = frozenset(json_object) | {
+        """`keys` maps each provider's name to its key (None for a keyless one). An entry whose params set
+        `json_mode` has no structured outputs: a call with a schema asks it for JSON mode instead, and the
+        gateway validates the reply against the schema as it always does."""
+        self._json_object = {
             entry_id(stage, entry)
             for stage in STAGES
             for entry in config.stage(stage).chain

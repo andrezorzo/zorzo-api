@@ -17,20 +17,18 @@ import json
 import math
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
-import yaml
-from pydantic import ValidationError
-from rag_core.adapters.factory import ConfigError, provider_keys
-from rag_core.domain import DomainError
+from rag_core.adapters.factory import ConfigError
 from rag_core.evals.datasets import DATASETS
 from rag_core.evals.runner import (
     LAYERS,
     Layer,
     MissingSourcesError,
+    RunReport,
     report_lines,
     run_eval,
     save,
@@ -40,36 +38,35 @@ from rag_core.evals.stage import (
     STAGE_DATASETS,
     StageResults,
     calls_result,
-    parse_candidate,
     stage_metrics,
     write_results,
 )
-from rag_core.telemetry import configure_logging
+from rag_core.services.gateway import EntryStats
 
-from rag_evals.probe import candidate_key, default_repeat, probe_cases, run_probe
-from rag_evals.settings import EvalSettings
+from rag_evals.probe import Probe, candidate_key, check_probe_cases, default_repeat, run_probe
 from rag_evals.wiring import (
     Run,
     RunConfig,
+    Started,
     VersionRefusedError,
-    check_provider,
+    finish,
     open_run,
-    read_config,
+    start,
 )
 
 log = structlog.get_logger()
 
+PROG = "rag-evals"  # how its refusals start
 COMMIT_UNKNOWN = "unknown"  # the results file's commit when git can't tell
 GIT_TIMEOUT_S = 10
 STAGE_OPTIONS = ("stage", "candidate", "results")  # all three together, or none
 
 
-async def _main(
-    args: argparse.Namespace, settings: EvalSettings, config: RunConfig, keys: Mapping[str, str | None]
-) -> int:
+async def _main(args: argparse.Namespace, started: Started) -> int:
+    settings, config = started.settings, started.config
     layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
     try:
-        async with open_run(settings, config, keys, args.version, layers) as run:
+        async with open_run(settings, config, started.keys, args.version, layers) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
             report = await run_eval(
@@ -91,18 +88,23 @@ async def _main(
         log.error("eval_refused", reason=str(exc))
         return 1
     except ConfigError:
-        raise  # reported by main()
+        raise  # reported by `finish`
     except Exception as exc:
         # The type only: a LiteLLM or OpenAI error's text relays the provider's message, which can quote the
         # request (the prompt, a key fragment); a traceback would print it.
         log.error("eval_failed", error=type(exc).__name__)
         return 1
+    _emit(report, run_id, linked)
+    finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
+    return 0 if finished else 1
+
+
+def _emit(report: RunReport, run_id: int | None = None, linked: bool = False) -> None:
+    """The report on stderr, then the summary line on stdout."""
     for line in report_lines(report):
         print(line, file=sys.stderr)
     summary = {**report.summary(), "stored": run_id is not None, "run_id": run_id, "linked": linked}
     print(json.dumps({"summary": summary}), flush=True)
-    finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
-    return 0 if finished else 1
 
 
 async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> int:
@@ -121,41 +123,45 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     )
     for line in probe.lines:
         print(line, file=sys.stderr)
-    fixed = {
-        "round": datetime.now(UTC).date().isoformat(),
-        "stage": args.stage,
-        "candidate": args.candidate,
-        "commit": _commit(),
-        "eval_set": config.eval_set.version,
-        "corpus_version": args.version,
-        "model_config_version": config.model_config_version,
-        "probe": probe.result,
-    }
     if not probe.result.passed:
-        calls = calls_result(probe.stats.entry(entry))
-        write_results(args.results, StageResults(**fixed, metrics=[], calls=calls, failed_to_measure=0))
+        write_results(args.results, _results(args, config, probe, probe.stats.entry(entry)))
         log.error("probe_failed", stage=args.stage, candidate=args.candidate)
         return 1
     if args.pause:
         await asyncio.sleep(args.pause)
-    start = len(run.gateway.stats().calls)
+    start = run.gateway.call_count()
     report = await run_eval(
         config.eval_set, args.version, run.wiring, datasets=STAGE_DATASETS[args.stage], pause_s=args.pause
     )
-    for line in report_lines(report):
-        print(line, file=sys.stderr)
-    summary = {**report.summary(), "stored": False, "run_id": None, "linked": False}
-    print(json.dumps({"summary": summary}), flush=True)
+    _emit(report)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's
         return 1
-    results = StageResults(
-        **fixed,
-        metrics=stage_metrics(report.metrics, args.stage),
-        calls=calls_result(run.gateway.stats().since(start).entry(entry)),
-        failed_to_measure=len(report.metrics["failed_to_measure"]),
-    )
-    write_results(args.results, results)
+    stats = run.gateway.stats(since=start).entry(entry)
+    write_results(args.results, _results(args, config, probe, stats, report))
     return 0
+
+
+def _results(
+    args: argparse.Namespace,
+    config: RunConfig,
+    probe: Probe,
+    stats: EntryStats,
+    report: RunReport | None = None,
+) -> StageResults:
+    """The results file of the run: with no `report` (a failed probe), no metrics, and the probe's calls."""
+    return StageResults(
+        round=datetime.now(UTC).date().isoformat(),
+        stage=args.stage,
+        candidate=args.candidate,
+        commit=_commit(),
+        eval_set=config.eval_set.version,
+        corpus_version=args.version,
+        model_config_version=config.model_config_version,
+        probe=probe.result,
+        metrics=[] if report is None else stage_metrics(report.metrics, args.stage),
+        calls=calls_result(stats),
+        failed_to_measure=0 if report is None else len(report.metrics["failed_to_measure"]),
+    )
 
 
 def _commit() -> str:
@@ -205,7 +211,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _parse(argv: list[str] | None = None) -> argparse.Namespace:
+def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = _parser()
     args = parser.parse_args(argv)
     given = [name for name in STAGE_OPTIONS if getattr(args, name) is not None]
@@ -218,28 +224,9 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main() -> None:
     args = _parse()
-    try:
-        settings = EvalSettings()  # type: ignore[call-arg]
-        configure_logging(settings.app_env, settings.log_level)
-        candidate = (args.stage, args.candidate) if args.stage else None
-        config = read_config(settings, args.models, candidate)  # before any write or model call
-        if candidate is not None:
-            probe_cases(config.eval_set)
-    except (ValidationError, DomainError, ValueError, yaml.YAMLError, OSError) as exc:
-        print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
-        sys.exit(1)
-    try:
-        # The keys and the eval judge's provider are checked before the database, the embedder or a model.
-        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
-        check_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
-        if args.stage:
-            check_provider(
-                config.models, parse_candidate(args.candidate)[0], keys, settings.app_env, "the candidate"
-            )
-        sys.exit(asyncio.run(_main(args, settings, config, keys)))
-    except ConfigError as exc:  # e.g. EMBEDDER=fake outside APP_ENV=local, a missing provider key
-        print(f"rag-evals: refusing to run: {exc}", file=sys.stderr)
-        sys.exit(1)
+    candidate = (args.stage, args.candidate) if args.stage else None
+    started = start(PROG, args.models, candidate, check=check_probe_cases if candidate else None)
+    finish(PROG, _main(args, started))
 
 
 if __name__ == "__main__":

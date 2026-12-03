@@ -2,15 +2,19 @@
 before any model call, and a run's graph, gateways and services, wired as the API wires them."""
 
 import asyncio
+import sys
 import time
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, NoReturn
 from uuid import UUID
 
 import anyio
 import structlog
+import yaml
+from pydantic import ValidationError
 from rag_core.adapters.defense_log import LogDefenseLog
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.factory import (
@@ -19,6 +23,7 @@ from rag_core.adapters.factory import (
     build_embedder,
     build_rerankers,
     build_run_gateway,
+    provider_keys,
     refuse_nvidia_in_production,
     rerank_chain,
 )
@@ -31,6 +36,7 @@ from rag_core.agent.context import AgentContext, AgentServices
 from rag_core.agent.graph import build_graph
 from rag_core.domain import (
     DomainConfig,
+    DomainError,
     Intent,
     Prompts,
     check_domain,
@@ -53,6 +59,7 @@ from rag_core.services.gateway import ModelGateway, RequestSpend
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
+from rag_core.telemetry import configure_logging
 
 from rag_evals.settings import EvalSettings
 
@@ -123,6 +130,61 @@ def check_provider(
         raise ConfigError(f"{provider.key_env} is required for {role} (provider {name})")
 
 
+@dataclass(frozen=True)
+class Started:
+    """What a command checked before the database, the embedder or any model."""
+
+    settings: EvalSettings
+    config: RunConfig
+    keys: dict[str, str | None]
+
+
+def start(
+    prog: str,
+    models_file: Path | None,
+    candidate: tuple[CandidateStage, str] | None,
+    *,
+    check: Callable[[RunConfig], object] | None = None,
+    judge: bool = True,
+    candidate_role: str = "the candidate",
+) -> Started:
+    """A command's start-up: the settings and the config, the command's own `check` of it, then the keys, the
+    eval judge's provider (with `judge`) and the candidate's (`candidate_role` names it). Exits 1 naming the
+    refusal (`prog`: refusing to start, or to run)."""
+    try:
+        settings = EvalSettings()  # type: ignore[call-arg]
+        configure_logging(settings.app_env, settings.log_level)
+        config = read_config(settings, models_file, candidate)  # before any write or model call
+        if check is not None:
+            check(config)
+    except (ValidationError, DomainError, ValueError, ConfigError, yaml.YAMLError, OSError) as exc:
+        _refuse(prog, "start", exc)
+    try:
+        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
+        if judge:
+            check_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
+        if candidate is not None:
+            provider = parse_candidate(candidate[1])[0]
+            check_provider(config.models, provider, keys, settings.app_env, candidate_role)
+    except ConfigError as exc:
+        _refuse(prog, "run", exc)
+    return Started(settings, config, keys)
+
+
+def finish(prog: str, main: Coroutine[Any, Any, int]) -> NoReturn:
+    """Runs a command's main and exits with its code; a `ConfigError` it raises (e.g. `EMBEDDER=fake` outside
+    `APP_ENV=local`) is a refusal to run."""
+    try:
+        sys.exit(asyncio.run(main))
+    except ConfigError as exc:
+        _refuse(prog, "run", exc)
+
+
+def _refuse(prog: str, what: str, exc: Exception) -> NoReturn:
+    print(f"{prog}: refusing to {what}: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+
 async def version_problem(db: Database, config: RunConfig, version: int, embed_tag: str) -> str | None:
     """Why the version can't be evaluated: missing, or embedded by another model than the one loaded."""
     tag = await PgCorpusStore(db, config.domain.languages).embed_model_tag(version)
@@ -164,9 +226,7 @@ async def open_run(
             raise VersionRefusedError(problem)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
-        judge_gateway = build_run_gateway(
-            config.judge_models, keys, config.limits, budget, config.evals.judge.json_object_entries()
-        )
+        judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
         gateways += [gateway, judge_gateway]
         wiring = await build_wiring(
             settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers

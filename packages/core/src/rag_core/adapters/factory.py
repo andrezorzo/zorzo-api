@@ -1,6 +1,6 @@
 """Builds the adapters chosen by settings; the apps call these at startup."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from rag_core.adapters.postgres import Database
@@ -111,12 +111,10 @@ def build_run_gateway(
     keys: Mapping[str, str | None],
     limits: Limits,
     budget: Budget,
-    json_object: Collection[str] = (),
 ) -> ModelGateway:
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
-    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. `json_object`
-    names the entries asked for JSON mode instead of a schema (`LiteLLMModels`). It records every call for its
-    per-call stats (`ModelGateway.stats`): a run is bounded, so its records are."""
+    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. It records
+    every call for its per-call stats (`ModelGateway.stats`): a run is bounded, so its records are."""
     from rag_core.adapters.alerts import LogAlerter, LogAlertStore
     from rag_core.adapters.event_log import LogEventLog
 
@@ -128,7 +126,6 @@ def build_run_gateway(
         LogAlertStore(),
         LogAlerter(),
         LogEventLog(),
-        json_object,
         record_calls=True,
     )
 
@@ -141,7 +138,6 @@ def _gateway(
     alert_store: AlertStore,
     alerter: Alerter,
     event_log: EventLog,
-    json_object: Collection[str] = (),
     *,
     record_calls: bool = False,
 ) -> ModelGateway:
@@ -150,7 +146,7 @@ def _gateway(
 
     return ModelGateway(
         models,
-        LiteLLMModels(models, keys, limits.breaker_cooldown, json_object),
+        LiteLLMModels(models, keys, limits.breaker_cooldown),
         budget,
         Alerts(alert_store, alerter, limits),
         event_log,

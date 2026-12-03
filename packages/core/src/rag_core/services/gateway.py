@@ -88,6 +88,7 @@ def _reason(exc: BaseException) -> Why:
 # Why a call to an entry didn't answer validly, as the per-call stats count it (LLD "6.12 Eval run").
 FailureKind = Literal["rate_limited", "timeout", "empty", "schema_miss", "other"]
 FAILURE_KINDS: tuple[FailureKind, ...] = get_args(FailureKind)
+Outcome = FailureKind | Literal["ok"]  # how a call record's request ended
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,7 @@ class CallRecord:
 
     entry: str
     call: str
-    outcome: FailureKind | Literal["ok"]
+    outcome: Outcome
     tokens_out: int
     seconds: float
 
@@ -115,10 +116,6 @@ class CallStats:
     """A snapshot of the gateway's call records, in call order (`ModelGateway.stats`)."""
 
     calls: tuple[CallRecord, ...]
-
-    def since(self, start: int) -> "CallStats":
-        """The calls after the first `start` ones."""
-        return CallStats(self.calls[start:])
 
     def entry(self, entry: str) -> EntryStats:
         """The entry's requests, successes, failures by kind and latencies."""
@@ -271,16 +268,14 @@ class ModelGateway:
                     break
                 finally:
                     await self._note_cooldowns()
-                completion = self._completion(stage, entry, result, schema, cost=0.0)
-                self._record(stage, entry, call, _verdict(completion, result), result.tokens_out, started)
+                completion = self._answered(stage, entry, call, result, schema, 0.0, started)
                 if completion is not None:
                     return replace(completion, fallback_reason=why)
             else:  # the entry's attempts all ended in the model's miss: that is why the next entry is called
                 why = Why.FAILED
         reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
         if reservation is not None:
-            started = time.perf_counter()
-            paid_result = await self._paid_call(
+            paid = await self._paid_call(
                 reservation,
                 call,
                 self.models.complete(
@@ -292,11 +287,10 @@ class ModelGateway:
                 ),
                 deadline_at,
             )
-            if paid_result is not None:
-                cost = await self._settle_success(reservation, paid_result)
-                completion = self._completion(stage, reservation.entry, paid_result, schema, cost)
-                outcome = _verdict(completion, paid_result)
-                self._record(stage, reservation.entry, call, outcome, paid_result.tokens_out, started)
+            if paid is not None:
+                result, started = paid
+                cost = await self._settle_success(reservation, result)
+                completion = self._answered(stage, reservation.entry, call, result, schema, cost, started)
                 if completion is not None:
                     return replace(completion, fallback_reason=why)
         raise ModelsUnavailableError(stage)
@@ -559,9 +553,9 @@ class ModelGateway:
 
     async def _paid_call(
         self, reservation: _Reservation, name: str, call: Awaitable[ChatResult], deadline_at: float
-    ) -> ChatResult | None:
-        """Await the paid call (`name`: its call record's); settle it on failure (None) and leave the success
-        to the caller."""
+    ) -> tuple[ChatResult, float] | None:
+        """Await the paid call (`name`: its call record's); settle and record it on failure (None) and leave
+        the success to the caller, with when the call started (`time.perf_counter`), for its record."""
         started = time.perf_counter()
         try:
             async with asyncio.timeout_at(deadline_at):
@@ -575,7 +569,26 @@ class ModelGateway:
             raise
         finally:
             await self._note_cooldowns()
-        return result
+        return result, started
+
+    def _answered(
+        self,
+        stage: StageName,
+        entry: Entry,
+        call: str,
+        result: ChatResult,
+        schema: type[BaseModel] | None,
+        cost: float,
+        started: float,
+    ) -> Completion | None:
+        """`_completion`, with the request's record: answered, or the model's miss it found."""
+        completion = self._completion(stage, entry, result, schema, cost)
+        if completion is not None:
+            outcome: Outcome = OK
+        else:
+            outcome = "empty" if not result.text.strip() else "schema_miss"
+        self._record(stage, entry, call, outcome, result.tokens_out, started)
+        return completion
 
     def _completion(
         self, stage: StageName, entry: Entry, result: ChatResult, schema: type[BaseModel] | None, cost: float
@@ -593,16 +606,20 @@ class ModelGateway:
         usage = Usage(result.tokens_in, result.tokens_out)
         return Completion(result.text, parsed, usage, cost, entry.provider, entry.model)
 
-    def stats(self) -> CallStats:
-        """The call records so far (none unless the gateway records calls): a snapshot."""
-        return CallStats(tuple(self._calls or ()))
+    def stats(self, since: int = 0) -> CallStats:
+        """The call records after the first `since` (none unless the gateway records calls): a snapshot."""
+        return CallStats(tuple((self._calls or [])[since:]))
+
+    def call_count(self) -> int:
+        """How many call records the gateway holds: a `since` for a later `stats`."""
+        return len(self._calls or ())
 
     def _record(
         self,
         stage: StageName,
         entry: Entry,
         call: str,
-        outcome: FailureKind | Literal["ok"],
+        outcome: Outcome,
         tokens_out: int,
         started: float,
     ) -> None:
@@ -751,13 +768,6 @@ class ModelGateway:
             )
         except StoreUnavailableError as exc:
             log.error("budget_settle_failed", error=str(exc))
-
-
-def _verdict(completion: Completion | None, result: ChatResult) -> FailureKind | Literal["ok"]:
-    """How a call that came back ended: answered, or the model's miss that `_completion` found."""
-    if completion is not None:
-        return OK
-    return "empty" if not result.text.strip() else "schema_miss"
 
 
 def estimate_tokens(chars: int) -> int:

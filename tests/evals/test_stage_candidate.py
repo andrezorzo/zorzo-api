@@ -11,11 +11,14 @@ import pytest
 from rag_core.evals.stage import (
     STAGE_DATASETS,
     STAGE_METRICS,
+    Failures,
     StageResults,
     candidate_entry,
     candidate_models,
 )
 from rag_core.models_config import STAGES, Entry, load_models
+from rag_core.services.gateway import FAILURE_KINDS
+from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
 from tests.evals.conftest import LANGUAGES, StageDomain, ingest, run_command
@@ -75,20 +78,31 @@ def test_only_the_stages_datasets_run(
         assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
 
 
+RERANK_CANDIDATE = "openrouter/test/rerank:free"
+PINNED = ("--version", "1", "--stage", "route", "--candidate", f"openrouter/{ROUTE_MODEL}", "--results", "r")
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--version", "1", "--stage", "route"],
+        [*PINNED, "--dataset", "golden"],
+        [*PINNED, "--layer", "retrieval"],
+        ["--version", "1", "--stage", "rerank", "--candidate", RERANK_CANDIDATE, "--results", "r"],
+    ],
+    ids=["alone", "dataset", "layer", "rerank"],
+)
 def test_the_stage_candidate_options_go_together_and_refuse_a_dataset_a_layer_and_rerank(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    args: list[str],
 ) -> None:
-    results = str(tmp_path / "r")
-    pinned = ("--stage", "route", "--candidate", f"openrouter/{ROUTE_MODEL}", "--results", results)
-    for args in (
-        ("--stage", "route"),
-        (*pinned, "--dataset", "golden"),
-        (*pinned, "--layer", "retrieval"),
-        ("--stage", "rerank", "--candidate", "openrouter/test/rerank:free", "--results", results),
-    ):
-        ran = run_command(db, fake, tmp_path, stage_domain, "--version", "1", *args)
-        assert ran.code != 0, args
-    assert fake.requests == []
+    with pytest.raises(SystemExit) as exited:
+        _parse(args)
+    assert exited.value.code != 0
+    assert _parse(PINNED).stage == "route"  # all three together are accepted
+
+
+def test_the_failures_hold_every_kind_the_gateway_counts() -> None:
+    assert tuple(Failures.model_fields) == FAILURE_KINDS
 
 
 def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_latency_the_failures_by_kind_and_the_request_count(  # noqa: E501

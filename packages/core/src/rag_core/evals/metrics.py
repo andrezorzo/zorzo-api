@@ -60,12 +60,17 @@ def mean(values: Sequence[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def p95(values: Sequence[float]) -> float | None:
-    """The 95th percentile by nearest rank; None with no value."""
+def quantile(values: Sequence[float], q: float) -> float | None:
+    """The `q` quantile (0 to 1) by nearest rank; None with no value."""
     if not values:
         return None
     ordered = sorted(values)
-    return ordered[math.ceil(P95 * len(ordered)) - 1]
+    return ordered[max(math.ceil(q * len(ordered)), 1) - 1]
+
+
+def p95(values: Sequence[float]) -> float | None:
+    """The 95th percentile by nearest rank; None with no value."""
+    return quantile(values, P95)
 
 
 @dataclass(frozen=True)

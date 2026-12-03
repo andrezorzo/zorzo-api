@@ -5,16 +5,17 @@ site's blog read.
 The results file holds numbers and labels only, never a question or an answer, so it can be published as is.
 """
 
-import math
 import os
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rag_core.models_config import Entry, ModelsConfig, Stage, with_stage
+from rag_core.adapters.factory import ConfigError
+from rag_core.evals.metrics import P95, quantile
+from rag_core.models_config import STAGES, Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
 
@@ -48,7 +49,7 @@ STAGE_METRICS: Mapping[CandidateStage, tuple[str, ...]] = {
     ),
     "judge": ("faithfulness", "golden_answer_rate"),
 }
-P50, P95 = 0.5, 0.95
+P50 = 0.5
 SECONDS_DECIMALS = 3  # a probe call's seconds, as the results file keeps them
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -63,17 +64,20 @@ def parse_candidate(text: str) -> tuple[str, str]:
 
 
 def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
-    """The candidate as a free entry, with the params of the models file's entry of the same provider and
-    model, if it has one (the stage's own first). Raises ValueError when the provider isn't the config's."""
+    """The candidate as a free entry, with the params of the models file's entries of the same provider and
+    model, if it has any. Raises ValueError when the provider isn't the config's, and `ConfigError` when those
+    entries disagree on their params (the candidate's would depend on which one it took)."""
     if provider not in models.providers:
         raise ValueError(f"the candidate's provider {provider!r} is not in the models config")
-    same = [
-        entry
-        for name in ("route", "answer", "judge", "rerank")
+    params = {
+        entry.params
+        for name in STAGES
         for entry in models.stage(name).chain
-        if entry.provider == provider and entry.model == model and entry.params is not None
-    ]
-    return Entry(provider=provider, model=model, params=same[0].params if same else None)
+        if entry.provider == provider and entry.model == model
+    }
+    if len(params) > 1:
+        raise ConfigError(f"{provider}/{model} has different params in the models config's stages")
+    return Entry(provider=provider, model=model, params=next(iter(params), None))
 
 
 def candidate_models(models: ModelsConfig, stage: CandidateStage, entry: Entry) -> ModelsConfig:
@@ -176,26 +180,14 @@ def calls_result(stats: EntryStats) -> CallsResult:
     return CallsResult(
         requests=stats.requests,
         successes=stats.successes,
-        p50_ms=_ms(percentile(stats.latencies_s, P50)),
-        p95_ms=_ms(percentile(stats.latencies_s, P95)),
+        p50_ms=_ms(quantile(stats.latencies_s, P50)),
+        p95_ms=_ms(quantile(stats.latencies_s, P95)),
         failures=Failures.model_validate(dict(stats.failures)),
     )
 
 
-def percentile(values: Sequence[float], q: float) -> float | None:
-    """The `q` quantile by nearest rank, as `rag_core.evals.metrics.p95`; None with no value."""
-    if not values:
-        return None
-    ordered = sorted(values)
-    return ordered[max(math.ceil(q * len(ordered)), 1) - 1]
-
-
 def _ms(seconds: float | None) -> int | None:
     return None if seconds is None else round(seconds * MS_PER_S)
-
-
-def probe_seconds(seconds: float) -> float:
-    return round(seconds, SECONDS_DECIMALS)
 
 
 def write_results(path: Path, results: StageResults) -> None:

@@ -16,6 +16,7 @@ from rag_core.evals.config import load_eval_config
 from rag_core.evals.runner import LAYERS, Layer, RunReport
 from rag_core.models_config import NVIDIA_KEY_ENV, ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
+from rag_evals import wiring
 from rag_evals.__main__ import _seconds
 from rag_evals.wiring import check_provider, warm_models
 
@@ -83,17 +84,15 @@ def _stub_command(
     async def save(*args: Any, **kwargs: Any) -> tuple[None, bool]:
         return None, False
 
-    seams = {
+    start_up = {  # the start-up's seams, in the module the commands share
         "EvalSettings": lambda: settings,
         "configure_logging": lambda *args: None,
         "read_config": lambda *args: config,
         "provider_keys": lambda *args: {},
-        "open_run": _open_run,
-        "run_eval": run_eval,
-        "save": save,
     }
-    for name, value in {**seams, **stubs}.items():
-        monkeypatch.setattr(command, name, value)
+    seams = {"open_run": _open_run, "run_eval": run_eval, "save": save}
+    for name, value in {**start_up, **seams, **stubs}.items():
+        monkeypatch.setattr(wiring if name in start_up else command, name, value)
     return passed
 
 
@@ -110,7 +109,7 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
         domain=SimpleNamespace(languages={"en": "english"}), judge_models=None, limits=None,
         models=SimpleNamespace(providers={"p": KEYLESS}),
         evals=SimpleNamespace(run_budget_usd=0, judge=SimpleNamespace(
-            name="p/m", provider="p", json_object_entries=lambda: ())),
+            name="p/m", provider="p")),
         eval_set=None, model_config_version="c",
     )  # fmt: skip
     settings: Any = SimpleNamespace(app_env="local", log_level="INFO", database_url="", provider_keys=dict)

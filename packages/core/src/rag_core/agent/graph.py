@@ -32,16 +32,21 @@ from rag_core.units import MS_PER_S
 log = structlog.get_logger()
 
 Agent = CompiledStateGraph[AgentState, AgentContext, AgentState, AgentState]
-# The steps `run_steps` can run on their own, by name.
-STEPS = {
+# The graph's nodes, by name.
+NODES = {
+    "guard": nodes.guard_step,
     "route": nodes.route_step,
+    "cache": nodes.cache_step,
     "retrieve": nodes.retrieve_step,
     "assess": nodes.assess_step,
     "reformulate": nodes.reformulate_step,
     "answer": nodes.answer_step,
-    "answer_contract": nodes.answer_contract_step,
     "verify": nodes.verify_step,
+    "repair": nodes.repair_step,
+    "search_only": nodes.search_only_step,
 }
+# What `run_steps` can run, by name: the nodes, plus the answer's contract fallback on its own (the probe's).
+STEPS = {**NODES, "answer_contract": nodes.answer_contract_step}
 
 
 @dataclass(frozen=True)
@@ -81,16 +86,8 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
     """The graph; each run reads and stores its session's conversation through `checkpointer` (LLD "6.3 Agent
     run", conversation)."""
     graph = StateGraph(AgentState, context_schema=AgentContext)
-    graph.add_node("guard", nodes.guard_step)
-    graph.add_node("route", nodes.route_step)
-    graph.add_node("cache", nodes.cache_step)
-    graph.add_node("retrieve", nodes.retrieve_step)
-    graph.add_node("assess", nodes.assess_step)
-    graph.add_node("reformulate", nodes.reformulate_step)
-    graph.add_node("answer", nodes.answer_step)
-    graph.add_node("verify", nodes.verify_step)
-    graph.add_node("repair", nodes.repair_step)
-    graph.add_node("search_only", nodes.search_only_step)
+    for name, step in NODES.items():
+        graph.add_node(name, step)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", _to("route"), ["route", "search_only", END])
     graph.add_conditional_edges("route", _to("cache"), ["cache", "search_only", END])
