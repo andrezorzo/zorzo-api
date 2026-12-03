@@ -1,6 +1,6 @@
 """The eval command (LLD "6.12 Eval run").
 
-    python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE]
+    python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE] [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
 stores a full run and links it to its candidate when it passes. Exits 0 on a passing run (or a partial run
@@ -10,9 +10,10 @@ that finished) and 1 on a failing run or any failure. The contract is in apps/ev
 import argparse
 import asyncio
 import json
+import math
 import sys
 import time
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -30,6 +31,7 @@ from rag_core.adapters.factory import (
     build_rerankers,
     build_run_gateway,
     provider_keys,
+    refuse_nvidia_in_production,
     rerank_chain,
 )
 from rag_core.adapters.language import FastTextLanguageDetector
@@ -124,7 +126,9 @@ async def _version_problem(db: Database, config: _Config, version: int, embed_ta
     return None
 
 
-async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Config) -> int:
+async def _main(
+    args: argparse.Namespace, settings: EvalSettings, config: _Config, keys: Mapping[str, str | None]
+) -> int:
     db = Database(settings.database_url)
     gateways: list[ModelGateway] = []
     try:
@@ -134,7 +138,6 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         if problem is not None:
             log.error("eval_refused", reason=problem)
             return 1
-        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
         budget = RunBudget(config.evals.run_budget_usd)
         gateway = build_run_gateway(config.models, keys, config.limits, budget)
         judge_gateway = build_run_gateway(
@@ -145,7 +148,9 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         wiring = await _wiring(
             settings, config, db, args.version, embedder, (gateway, judge_gateway), budget, layers
         )
-        report = await run_eval(config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers)
+        report = await run_eval(
+            config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers, pause_s=args.pause
+        )
         store = PgEvalStore(db)
         run_id, linked = await save(
             report,
@@ -174,6 +179,18 @@ async def _main(args: argparse.Namespace, settings: EvalSettings, config: _Confi
         for gw in gateways:
             await gw.close()
         await db.close()
+
+
+def _check_judge_provider(
+    models: ModelsConfig, name: str, keys: Mapping[str, str | None], app_env: str
+) -> None:
+    """The eval judge's provider `name`, before any model call: in production it can't be NVIDIA's (ADR 0017),
+    and its key is required in any environment (it may be in no chain of the models file, and a run whose
+    every judge call fails would spend for nothing)."""
+    provider = models.providers[name]
+    refuse_nvidia_in_production(name, provider, app_env)
+    if provider.key_env is not None and keys[name] is None:
+        raise ConfigError(f"{provider.key_env} is required for the eval judge (provider {name})")
 
 
 async def _wiring(
@@ -277,6 +294,17 @@ async def _warm_reranker(level: Reranker) -> None:
         log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
 
 
+def _seconds(text: str) -> float:
+    """A pause in seconds: a number, at least 0."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"a pause is at least 0 seconds: {text!r}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -287,6 +315,13 @@ def main() -> None:
     )
     parser.add_argument("--layer", choices=LAYERS, help="only this layer; not stored")
     parser.add_argument("--models", type=Path, help="models config (default: the API's)")
+    parser.add_argument(
+        "--pause",
+        type=_seconds,
+        default=0.0,
+        metavar="SECONDS",
+        help="sleep between cases, never after the last (default: 0)",
+    )
     args = parser.parse_args()
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
@@ -296,7 +331,10 @@ def main() -> None:
         print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
         sys.exit(1)
     try:
-        sys.exit(asyncio.run(_main(args, settings, config)))
+        # The keys and the eval judge's provider are checked before the database, the embedder or a model.
+        keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
+        _check_judge_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
+        sys.exit(asyncio.run(_main(args, settings, config, keys)))
     except ConfigError as exc:  # e.g. EMBEDDER=fake outside APP_ENV=local, a missing provider key
         print(f"rag-evals: refusing to run: {exc}", file=sys.stderr)
         sys.exit(1)

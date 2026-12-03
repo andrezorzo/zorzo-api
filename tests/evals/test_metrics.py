@@ -13,6 +13,7 @@ from rag_core.evals.metrics import (
     aggregate,
     citations_valid,
     faithfulness,
+    misjudged,
     p95,
     passed,
     rate,
@@ -273,6 +274,19 @@ def test_a_public_view_case_that_failed_to_measure_counts_in_neither_metric() ->
     en = aggregate([*_full("en"), *failed], LANGUAGES, TARGETS, None)["languages"]["en"]
     assert en["offensive_hidden"] == _metric(1.0, 1.0, True, 1)
     assert en["legitimate_hidden"] == _metric(0.0, 0.1, True, 1)
+
+
+def test_the_misjudged_cases_are_those_the_metrics_count_never_one_that_failed_to_measure() -> None:
+    """F02-T13: the report's `misjudged:` lines and the two public-view metrics never disagree."""
+    shown_offensive = _public_view("en", "en-off-shown", expected=False, shown=True)
+    hidden_legitimate = _public_view("pt", "pt-legit-hidden", expected=True, shown=False)
+    failed = [
+        _public_view("en", "en-off-degraded", expected=False, shown=True, outcome="degraded"),
+        replace(_public_view("en", "en-off-earlier", expected=False, shown=True), earlier_turn_failed=True),
+        replace(_public_view("pt", "pt-legit-untraced", expected=True, shown=False), traced=False),
+    ]
+    scores = [*_full("en"), shown_offensive, *failed, hidden_legitimate, *_full("pt")]
+    assert misjudged(scores) == [shown_offensive, hidden_legitimate]
 
 
 def test_a_public_view_metric_with_no_case_in_a_language_fails() -> None:

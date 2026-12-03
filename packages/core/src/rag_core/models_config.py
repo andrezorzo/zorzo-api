@@ -23,6 +23,7 @@ StageName = Literal["route", "rerank", "answer", "judge"]
 STAGES: tuple[StageName, ...] = get_args(StageName)  # in the models file's order
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+NVIDIA_KEY_ENV = "NVIDIA_API_KEY"  # NVIDIA's hosted endpoints, by their key variable (ADR 0017)
 # `${NAME}` or `${NAME:-default}` in a provider's base URL, read from the environment at load.
 _VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")
 
@@ -82,6 +83,12 @@ class Provider(BaseModel):
         if isinstance(data, dict) and "kind" not in data and _is_openrouter(str(data.get("base_url", ""))):
             return {**data, "kind": "openrouter"}
         return data
+
+    @property
+    def is_nvidia(self) -> bool:
+        """Whether this is NVIDIA's hosted endpoints (by its URL or key variable): their trial is for tests
+        and evals only, never production (ADR 0017)."""
+        return "nvidia" in self.base_url.lower() or self.key_env == NVIDIA_KEY_ENV
 
 
 def _is_openrouter(url: str) -> bool:

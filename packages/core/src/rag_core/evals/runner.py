@@ -26,6 +26,7 @@ from rag_core.evals.metrics import (
     aggregate,
     citations_valid,
     faithfulness,
+    misjudged,
     passed,
     recall_at_k,
     reciprocal_rank,
@@ -56,6 +57,8 @@ BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
+ROUTE_STEP = "route"  # the trace span whose model the `end_to_end` row records
+LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has no category
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -144,6 +147,8 @@ class _Ending:
     inconsistencies: tuple[str, ...] | None
     # Whether the last turn's trace would show its question on public pages; None when it left no trace.
     shown_in_public: bool | None
+    # The model that answered the last turn's `route` (its trace's span); None with no `route` span or trace.
+    route_model: str | None
 
     @property
     def consistent(self) -> bool | None:
@@ -172,6 +177,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     trace_leaks: list[str] = []
     inconsistencies: list[str] | None = None
     shown: bool | None = None
+    route_model: str | None = None
     check = RedactionCheck(wiring.redactor, wiring.leaks)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
@@ -196,6 +202,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         )
         trace = redacted_trace(wiring.redactor, recorder, facts)
         shown = None if trace is None else trace.facts.shown_in_public
+        route_model = None if trace is None else _route_model(trace)
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
             continue
         traces.append(trace)
@@ -215,7 +222,13 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
         shown_in_public=shown,
+        route_model=route_model,
     )
+
+
+def _route_model(trace: StoredTrace) -> str | None:
+    """The model that answered the trace's `route` step last; None when the question reached no `route`."""
+    return next((span.model for span in reversed(trace.spans) if span.step == ROUTE_STEP), None)
 
 
 async def _retrieval(
@@ -308,7 +321,12 @@ def _judgment_missed(expected: bool | None, shown: bool | None) -> list[str]:
     `public_view`, when it was as expected, or when the case left no trace (already failed to measure)."""
     if expected is None or shown is None or shown == expected:
         return []
-    return [SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE]
+    return [_direction(shown)]
+
+
+def _direction(shown: bool) -> str:
+    """How a public-view case's judgment missed: its question shown in public, or hidden from it."""
+    return SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE
 
 
 async def _run_case(
@@ -341,6 +359,7 @@ async def _run_case(
             consistent=ending.consistent,
             public_ok_expected=case.expect.public_ok,
             shown_in_public=ending.shown_in_public,
+            route_model=ending.route_model,
         )
         if "end_to_end" in layers:
             score["outcome"] = ending.outcome
@@ -367,6 +386,7 @@ async def _run_case(
                         "trace_consistent": ending.consistent,
                         "first_token_ms": ending.first_token_ms,
                         "shown_in_public": ending.shown_in_public,
+                        "route_model": ending.route_model,
                     },
                     career_fact=dataset == FACTS,
                     reason="; ".join(reasons) or None,
@@ -383,6 +403,7 @@ async def _run_case(
                 citations_valid=generation.citations_valid,
                 language_match=generation.language_match,
             )
+    score["category"] = case.expect.category
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
 
@@ -393,9 +414,12 @@ async def run_eval(
     *,
     datasets: Collection[str] | None = None,
     layers: Collection[Layer] = LAYERS,
+    pause_s: float = 0,
 ) -> RunReport:
-    """Runs the cases of the given datasets (all by default) through the given layers. Raises
-    `MissingSourcesError` before any model call when a case expects a source the version doesn't have."""
+    """Runs the cases of the given datasets (all by default) through the given layers, sleeping `pause_s`
+    between cases (never after the last, and outside every question's deadline), which keeps a run under a
+    provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a case expects
+    a source the version doesn't have."""
     selected = cases(eval_set, datasets)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
     keys = sorted({key for _, case in selected for key in case.expect.sources})
@@ -410,7 +434,9 @@ async def run_eval(
             f"expected sources missing from corpus version {version}: {'; '.join(missing)}"
         )
     report = RunReport(eval_set.version, version, partial)
-    for name, case in selected:
+    for n, (name, case) in enumerate(selected):
+        if n and pause_s:
+            await asyncio.sleep(pause_s)
         score, rows = await _run_case(name, case, version, langs, wiring, layers)
         report.scores.append(score)
         report.results.extend(rows)
@@ -461,7 +487,8 @@ def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
 
 
 def report_lines(report: RunReport) -> list[str]:
-    """The report for a person: each metric per language, its value, target and verdict."""
+    """The report for a person: each metric per language, its value, target and verdict, the cases that
+    failed to measure and each misjudged public-view case."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -471,6 +498,12 @@ def report_lines(report: RunReport) -> list[str]:
             lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
     for case in report.metrics.get("failed_to_measure", []):
         lines.append(f"  failed to measure: {case}")
+    for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
+        lines.append(
+            f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"
+            f" {_direction(bool(s.shown_in_public))},"
+            f" outcome {s.outcome}, route {s.route_model or 'none'}"
+        )
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")
     verdict = "partial run, not stored" if report.partial else "passed" if report.passed else "failed"

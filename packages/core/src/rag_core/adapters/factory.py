@@ -14,9 +14,6 @@ if TYPE_CHECKING:
     from rag_core.adapters.langsmith_tracer import LangSmithTracer
 
 
-NVIDIA_KEY_ENV = "NVIDIA_API_KEY"
-
-
 class ConfigError(RuntimeError):
     pass
 
@@ -72,8 +69,8 @@ def provider_keys(
     used = {e.provider for name in STAGES for e in models.stage(name).chain}
     found: dict[str, str | None] = {}
     for name, provider in models.providers.items():
-        if app_env == "production" and name in used and _is_nvidia(provider):
-            raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
+        if name in used:
+            refuse_nvidia_in_production(name, provider, app_env)
         key = None
         if provider.key_env is not None:
             if provider.key_env not in keys:
@@ -85,8 +82,10 @@ def provider_keys(
     return found
 
 
-def _is_nvidia(provider: Provider) -> bool:
-    return "nvidia" in provider.base_url.lower() or provider.key_env == NVIDIA_KEY_ENV
+def refuse_nvidia_in_production(name: str, provider: Provider, app_env: str) -> None:
+    """NVIDIA's hosted endpoints can't serve production: the trial is for tests and evals only (ADR 0017)."""
+    if app_env == "production" and provider.is_nvidia:
+        raise ConfigError(f"provider {name}: NVIDIA's hosted endpoints can't serve production (ADR 0017)")
 
 
 def build_gateway(

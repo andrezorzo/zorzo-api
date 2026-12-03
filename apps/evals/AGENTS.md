@@ -14,6 +14,7 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Run the eval set on a version (local profile: Ollama for every stage) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python -m rag_evals --version <N>` |
 | Only some datasets (repeatable), or one layer; prints the report, stores nothing | add `--dataset golden`, `--layer retrieval` |
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
+| A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
@@ -24,8 +25,10 @@ expected source missing from the version (before any model call) or any other fa
 
 ## Costs
 
-- `config/evals.yaml` spends nothing: the eval judge is a free OpenRouter model and `run_budget_usd` is 0, so a
-  case that needs the paid entry is refused it and the run stops without passing. A run with the production
+- `config/evals.yaml` can spend real money: `run_budget_usd` is 0.50, so the chains' paid entry covers the free
+  entries' 429s up to that cap (owner's decision, 2026-12-02), and the eval judge is Groq's free Qwen
+  (`GROQ_API_KEY`, required in any environment: without it the command refuses to start). The run's paid
+  spend comes from the production OpenRouter key's credit. A run with the production
   models file (`APP_ENV=production`, or `--models config/models.yaml`) still uses the free quotas shared with
   visitors (OpenRouter's: about 50 requests a day without account credit, about 1,000 only after it; Google AI
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
