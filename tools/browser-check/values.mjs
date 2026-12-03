@@ -10,13 +10,18 @@
 export const HEIGHT_TOLERANCE = 0.08; // of the bar's fitted height
 export const HEIGHT_TOLERANCE_PX = 1; // for the smallest bars, where a pixel is most of the bar
 const SKIP_CAP = 5; // a step's measured bars may be this many fewer than its cells (measured: at most 4)
-// A step whose largest value is under this share of the table's largest draws bars of a pixel or two: its scale
-// isn't fitted but taken from the nearest other step, within K_RATIO per step between them.
+// A step whose largest value is under this share of the table's largest draws bars of a pixel or two, so it
+// isn't fitted: its floor lies between its two neighbours' and its scale is one step deeper than the nearer's.
 const SMALL_STEP_SHARE = 0.05;
 // The scale of a step one deeper against the nearer one (measured per step: 0.90 to 1.01).
 const K_RATIO = [0.85, 1.05];
-// A small bar's height above its interpolated floor against its neighbour's scale (measured: at most 1.7 px over).
+// A small bar's height above its interpolated floor against its neighbour's scale: measured 0.2 to 1.7 px over
+// (its top face adds to it), never under.
 const SMALL_BAR_PX = 2.5;
+const SMALL_BAR_UNDER_PX = 0.5;
+// A pixel resolves less than a small bar, so on average its bars must stand this far over their scale's height
+// (measured: 1.13 px, the top face; the same bars drawn at half their value 0.56 px, at zero 0.36 px).
+const SMALL_MEAN_OVER_PX = 0.7;
 // The front step's bases below its fitted floor line: the top face seen from above, growing to the right
 // (measured 4.1..7.9 px); an offset of 100 ms in every bar adds about 7.7 px.
 const BASE_DROP_PX = [2, 10];
@@ -408,25 +413,30 @@ async function heightProblems(page, bars, table, cells) {
   }
   if (!scaled.length) problems.push("no step could be fitted");
   // A small step: its floor line between those of the fitted steps on either side (by depth), not fitted on its
-  // own bars, so a constant extra height (a minimum height) shows; its scale, the nearest fitted step's.
+  // own bars, so a constant extra height (a minimum height) shows; both neighbours must be fitted.
   for (const f of fits.filter((f) => f.small)) {
-    const near = scaled.reduce((best, s) => (!best || Math.abs(s.index - f.index) < Math.abs(best.index - f.index) ? s : best), null);
-    const before = scaled.filter((s) => s.index < f.index).at(-1);
-    const after = scaled.find((s) => s.index > f.index);
-    if (!near || !before || !after) {
-      problems.push(near ? `no fitted floor on both sides of small step ${f.step}` : `no fitted scale for small step ${f.step}`);
+    const before = scaled.find((s) => s.index === f.index - 1);
+    const after = scaled.find((s) => s.index === f.index + 1);
+    if (!scaled.length) problems.push(`no fitted scale for small step ${f.step}`);
+    else if (f.index === 0 || f.index === table.steps.length - 1) {
+      problems.push(`small step ${f.step} is at the ${f.index ? "back" : "front"} of the chart: the seed breaks the check's assumption (a small step between two fitted steps), not a page fault`);
+    } else if (!before || !after) problems.push(`small step ${f.step}: its neighbours weren't both fitted, its floor can't be placed`);
+    if (!before || !after) {
       f.unscaled = true;
       continue;
     }
-    const gap = f.index - near.index;
-    const [lo, hi] = [K_RATIO[0] ** gap, K_RATIO[1] ** gap].sort((x, y) => x - y).map((r) => near.k * r);
-    const t = (f.index - before.index) / (after.index - before.index);
-    const [c, a] = [(1 - t) * before.c + t * after.c, (1 - t) * before.a + t * after.a];
+    // One step deeper than `before`: its scale between before's and after's.
+    const [lo, hi] = [before.k * K_RATIO[0], before.k * K_RATIO[1]];
+    const [c, a] = [(before.c + after.c) / 2, (before.a + after.a) / 2];
     Object.assign(f, { c, a, k: (lo + hi) / 2, floor: c + a * xRef, tilt: a * f.span });
+    const overs = f.own.map((b) => c + a * b.x - b.top - lo * b.v);
+    const meanOver = overs.reduce((sum, o) => sum + o, 0) / overs.length;
+    notes.push(`small step ${f.step}'s bars over their scale's height: ${meanOver.toFixed(2)} px on average (at least ${SMALL_MEAN_OVER_PX})`);
+    if (meanOver < SMALL_MEAN_OVER_PX) problems.push(`small step ${f.step}: its bars stand ${meanOver.toFixed(2)} px over their scale's height on average, under ${SMALL_MEAN_OVER_PX} px (drawn shorter than their values?)`);
     for (const b of f.own) {
       const height = c + a * b.x - b.top;
-      if (height < lo * b.v - SMALL_BAR_PX || height > hi * b.v + SMALL_BAR_PX) {
-        problems.push(`${f.step} ${b.day}: ${height.toFixed(1)} px above its floor for ${b.value}, the scale of ${near.step} gives ${(lo * b.v).toFixed(1)}..${(hi * b.v).toFixed(1)} px`);
+      if (height < lo * b.v - SMALL_BAR_UNDER_PX || height > hi * b.v + SMALL_BAR_PX) {
+        problems.push(`${f.step} ${b.day}: ${height.toFixed(1)} px above its floor for ${b.value}, the scale one step deeper than ${before.step} gives ${(lo * b.v).toFixed(1)}..${(hi * b.v).toFixed(1)} px`);
       }
     }
   }

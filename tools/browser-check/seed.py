@@ -39,6 +39,9 @@ PIPELINE = (
 )  # fmt: skip
 SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
 SERIES_OF = {"cached": "answered"}
+# check.mjs fits no step whose largest mean is under this share of the largest (bars of a pixel or two); it
+# places such a step's floor between the two steps around it, so one can't be first or last (values.mjs).
+SMALL_STEP_SHARE = 0.05
 WHOLE = Decimal(1)
 COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
@@ -224,6 +227,15 @@ def expected(ledger: Ledger, now: datetime) -> dict:
             for day in last_days(today, DAYS_OF_SPANS)
         ],
     }
+
+
+def small_step_at_an_end(values: dict) -> str | None:
+    """A small step (see SMALL_STEP_SHARE) first or last among the time per step's columns, if any."""
+    largest = {step: max((d["ms"][step] or 0) for d in values["step_days"]) for step in values["steps"]}
+    top = max(largest.values())
+    ends = {values["steps"][0], values["steps"][-1]}
+    small = [step for step in ends if largest[step] < SMALL_STEP_SHARE * top]
+    return small[0] if small else None
 
 
 def seed_days(
@@ -412,8 +424,17 @@ def main(argv: list[str]) -> int:
         seed_budget_and_gateway(conn, rng, now, today, args.models_file, ledger)
         seed_edge_cases(conn, now, today, ledger)
         trace_id = seed_trace(conn, now, ledger)
+        values = expected(ledger, now)
+        edge = small_step_at_an_end(values)
+        if edge:
+            conn.rollback()
+            print(
+                f"refusing: small step {edge} would be first or last, which check.mjs can't measure",
+                file=sys.stderr,
+            )
+            return 1
     out = args.expected_out or Path(tempfile.gettempdir()) / f"browser-check-expected-{trace_id}.json"
-    out.write_text(json.dumps(expected(ledger, now), indent=1), encoding="utf-8")
+    out.write_text(json.dumps(values, indent=1), encoding="utf-8")
     print(trace_id)
     print(f"expected values: {out}")
     return 0
