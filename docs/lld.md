@@ -1373,6 +1373,14 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
   `residual-risk.md`).
+- **Evals trend** (planned, F03-T03): one chart per gated metric (a metric with a stored target in any
+  `pre_release` run; reported metrics have none), with an English and a Portuguese line over every stored
+  `pre_release` run in creation order (ties by `id`), evenly spaced, and the latest stored target as a line.
+  Values are shown as stored; a run with no value in a language leaves a gap, not a zero. A run is live when
+  it is the `eval_run_id` of an `active` or `retired` version, blocked when its `passed` is false, plain
+  otherwise; a numbered runs list under the charts says which, with each run's date, corpus version and models
+  version. The charts are inline SVG hidden from assistive technology, each with its figures in a table in the
+  HTML; no script.
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
