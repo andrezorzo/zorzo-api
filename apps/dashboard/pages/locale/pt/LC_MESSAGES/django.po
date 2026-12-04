@@ -813,3 +813,9 @@ msgstr "Cada rodada feita antes de uma versão, na ordem em que foi feita; o nú
 
 msgid "run"
 msgstr "rodada"
+
+msgid "live, blocked"
+msgstr "no ar, bloqueada"
+
+msgid "The trend below shows the runs stored so far; none of them is the live version's."
+msgstr "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."

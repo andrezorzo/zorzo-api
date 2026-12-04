@@ -520,6 +520,9 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
     for name in DATASETS:
         assert dataset_link("zorzo", name) in links, name
     assert REVIEWED in visible_text(html)
+    stored_runs = scene == "no run of the active version"  # the candidate's `pre_release` run is stored
+    assert (TREND in visible_text(html)) is stored_runs  # F03-T03: the trend covers every stored run
+    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is stored_runs
 
 
 # -- AC5: the interface follows `lang` -----------------------------------------------------------------------
@@ -1026,6 +1029,11 @@ def test_the_previous_run_is_the_newest_earlier_run_that_let_a_version_go_live(c
 # -- F03-T03 AC1: the trend across the stored pre-release runs ---------------------------------------------
 
 TREND = "Trend across versions"
+TREND_WITHOUT_RESULTS = "The trend below shows the runs stored so far; none of them is the live version's."
+TREND_WITHOUT_RESULTS_PT = (
+    "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."
+)
+TREND_LEGEND = re.compile(r'<ul class="legend e-trend-legend">(.*?)</ul>', re.S)
 RUNS_LIST = re.compile(r'<ol class="e-runs">(.*?)</ol>', re.S)
 RUNS_ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S)
 TREND_SVG = re.compile(r'<svg class="e-plot"[^>]*>(.*?)</svg>', re.S)
@@ -1185,8 +1193,10 @@ def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, 
     html = open_evals(client, db).content.decode()
     page = parse(html)
 
-    assert "There are no results yet." in visible_text(html)
+    text = visible_text(html)
+    assert f"There are no results yet. {TREND_WITHOUT_RESULTS}" in text  # why a trend shows with no results
     assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["70%", "60%"], "2": ["80%", "75%"]}
+    assert TREND_WITHOUT_RESULTS_PT in visible_text(open_evals(client, db, "pt").content.decode())
     assert runs_list(html) == [
         f"1 2026-11-30 13:05 UTC · corpus version {first} · models {MODELS[:12]} · blocked",
         f"2 2026-11-30 14:05 UTC · corpus version {second} · models {MODELS[:12]} · blocked",
@@ -1205,3 +1215,22 @@ def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
     assert runs_list(html) == [
         f"1 2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]} · live · blocked"
     ]
+
+
+def test_the_legend_names_the_three_marks(client: Any, db: str) -> None:
+    seed_trend(db)
+
+    html = open_evals(client, db).content.decode()
+
+    legend = TREND_LEGEND.search(html)
+    assert legend is not None
+    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == [
+        "en",
+        "pt",
+        "target",
+        "live",
+        "blocked",
+        "live, blocked",  # an activated version's failed run: filled, ringed in the fail colour, crossed
+    ]
+    with_both = legend.group(1).split("</li>")[-2]
+    assert "is-live" in with_both and "is-blocked" in with_both

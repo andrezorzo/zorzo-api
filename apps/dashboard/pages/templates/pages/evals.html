@@ -9,7 +9,7 @@
   <p class="e-verdict"><span class="verdict {{ run_verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if failed_to_measure is not None %} · {% blocktranslate count total=failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
   {% if not linked %}<p class="e-note">{% translate "This is not the activation's run: no run is linked to the active version, so its newest run is shown." %}</p>{% endif %}
   {% else %}
-  <p class="empty">{% translate "There are no results yet." %}</p>
+  <p class="empty">{% translate "There are no results yet." %}{% if trend.charts %} {% translate "The trend below shows the runs stored so far; none of them is the live version's." %}{% endif %}</p>
   {% endif %}
 </section>
 {% for layer in layers %}
