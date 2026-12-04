@@ -23,3 +23,13 @@ Recorded for a later cleanup task; none blocks this task.
   cell.
 - `tests/dashboard/test_evals_page.py`: `FAILURES`, `FLIPPED`, `HIDDEN` and `CAREER_NOTE` sit mid-module, not in
   the constants block after the imports (PEP 8 project rule). Suggested fix: move them up.
+
+## code-review high, later rounds
+
+- `apps/dashboard/pages/evals.py`: with a current row stored by an image before the question column and a
+  previous row holding the question, the failures list shows the case id (plan, AC2) while the flipped list
+  shows the previous row's question (plan, "Decisions"). Both rules are plan-fixed; the text differs, the hidden
+  decision doesn't. Suggested fix: the failures list falls back to the previous row's question too.
+- `apps/dashboard/pages/evals.py`, `_Shown.hidden`: the field's comment says the flag comes from
+  `_hides_question`; it now comes from the per-case set `_hidden_cases` builds. Suggested fix: point the comment
+  there.

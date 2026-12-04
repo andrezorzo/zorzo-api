@@ -1367,8 +1367,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   column), expected, answer and reason; and each (dataset, case id, layer) whose verdict differs between the
   current run and the previous version's run, both sides' verdict, reason and answer shown, a case in only
   one run not listed. A row with `career_fact` true never passes its expected or answer to the page. Whether a
-  case's question is hidden is decided once per (dataset, case id, layer), from its rows in the current and the
-  previous version's run, and both lists use it: hidden when any row with a stored `public_ok_expected` holds
+  case's question is hidden is decided once per case (dataset, case id), from all its rows, every layer, in the current
+  and the previous version's run, and both lists use it: hidden when any row with a stored `public_ok_expected` holds
   false; with none stored, hidden when the case is a `public_view` one (a row stored before the column, whose
   case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
