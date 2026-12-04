@@ -36,4 +36,4 @@ and headless Chrome with `--force-prefers-reduced-motion`.
 Seen by the implementer: at 390 and 360 px a long cell wraps "n = 28" across two lines (recorded in
 `review-nits.md`).
 
-Owner's verdict: pending.
+Reviewed by André on 2026-12-04: the layout looks good at every width (a general look, not every figure read).

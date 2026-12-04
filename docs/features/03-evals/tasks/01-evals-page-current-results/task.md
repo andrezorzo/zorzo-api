@@ -16,5 +16,5 @@
 - [x] **AC3** · The datasets list shows each dataset with its description, its number of cases (distinct case ids of the current run) and its link, plus the anonymized-and-reviewed sentence.
 - [x] **AC4** · With no active version, or no stored run for it, the page says there are no results yet and still lists the datasets.
 - [x] **AC5** · The page follows `lang` with the fallback to English, links to the other language and sends the pages' cache header.
-- [ ] **AC6** · The layout is checked at 390, 820 and 1536 px with a manual script and screenshots in the task folder, with no sideways scroll at 360 px.
+- [x] **AC6** · The layout is checked at 390, 820 and 1536 px with a manual script and screenshots in the task folder, with no sideways scroll at 360 px.
 - [x] **AC7** · LLD "Dashboard pages" marks `/dash/evals` as existing for what this task delivers.
