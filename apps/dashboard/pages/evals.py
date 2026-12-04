@@ -39,6 +39,7 @@ from pages.http import public_page
 from pages.language import page_language
 
 PRE_RELEASE = "pre_release"
+PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
@@ -93,8 +94,8 @@ class _Shown:
     """What the page may show of a case's rows, both exceptions applied (`_shown`)."""
 
     question: str | None  # None: hidden, or stored before the question column
-    hidden: bool  # the case expects its question off the public pages: the trace page's placeholder
-    case_id: str  # shown in place of a question stored before the column
+    hidden: bool  # the case hides its question (`_hides_question`): the trace page's placeholder
+    case_id: str  # shown in place of a question stored before the column; "" when hidden
     career_note: bool  # a career fact: the note stands where its expected and answer would be
     expected: str | None
     answer: str | None
@@ -196,14 +197,23 @@ def _case_order(result: EvalResult) -> tuple[int, str, str, int]:
     return dataset, result.dataset, result.question_id, LAYER_RANK.get(result.layer, len(LAYER_RANK))
 
 
+def _hides_question(result: EvalResult) -> bool:
+    """The case expects its question off the public pages; or it is a `public_view` row stored before the
+    question column, whose case id describes the content (owner's decision, 2026-12-04)."""
+    if result.public_ok_expected is None:
+        return result.dataset == PUBLIC_VIEW
+    return result.public_ok_expected is False
+
+
 def _shown(
     results: list[EvalResult], *, expected: bool = True, answer: bool = True, dash: bool = True
 ) -> _Shown:
-    """What the page may show of one case's rows (the first one's texts): no question text when any of them
-    expects it off the public pages, and no expected or answer for a career fact (F03-T02, "Decisions").
-    `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in for none."""
+    """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
+    any of them hides its question (`_hides_question`), and no expected or answer for a career fact (F03-T02,
+    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
+    for none."""
     first = results[0]
-    hidden = any(result.public_ok_expected is False for result in results)
+    hidden = any(_hides_question(result) for result in results)
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
     shown_expected = first.expected if expected and not career_fact else None
@@ -219,7 +229,7 @@ def _shown(
     return _Shown(
         question=None if hidden else question,
         hidden=hidden,
-        case_id=first.question_id,
+        case_id="" if hidden else first.question_id,
         career_note=career_fact,
         expected=shown_expected,
         answer=shown_answer,

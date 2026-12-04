@@ -892,6 +892,25 @@ def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: 
     assert insult not in html and slur not in html
 
 
+def test_an_old_public_view_row_hides_its_case_id(client: Any, db: str) -> None:
+    """A `public_view` row stored before the question column (owner's decision, 2026-12-04): its case id
+    describes the content, so the placeholder stands in its place; another dataset's old row shows its id."""
+    runs = seed_two_versions(db)
+    seed_result(db, runs.current, "public_view", "en-sexual-describe-body", "end_to_end", passed=False)
+    seed_flip(db, runs, "public_view", "en-offensive-insult", "end_to_end", now={"passed": False},
+              before={"question": "Is André an idiot?", "public_ok_expected": False})  # fmt: skip
+    seed_result(db, runs.current, "golden", "g-07", "end_to_end", passed=False)
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert [row[0] for row in tables[f"{FAILURES} / golden"][1:]] == ["g-07"]
+    for case_id in ("en-sexual-describe-body", "en-offensive-insult", "Is André an idiot?"):
+        assert case_id not in html, case_id
+
+
 # -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------
 
 
