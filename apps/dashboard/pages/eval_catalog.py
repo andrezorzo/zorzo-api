@@ -23,7 +23,6 @@ LAYERS: dict[str, Promise] = {
     "end_to_end": _("End to end"),
     OTHER: _("Other"),
 }
-GROUPS = ("cross_lingual",)  # stored groups of metrics, nested in the JSON: `cross_lingual.recall`
 SHARE, COUNT, MS = "share", "count", "ms"
 
 
@@ -34,19 +33,6 @@ class MetricEntry:
     unit: str | None  # None: shown as stored
     sentence: Promise | None
     at_most: bool = False  # the target is an upper bound (`≤`), not a floor (`≥`)
-
-
-def unknown_metric(name: str) -> MetricEntry:
-    """A stored metric the catalog doesn't know: under "other", its name and figures as stored."""
-    return MetricEntry(label=name, layer=OTHER, unit=None, sentence=None)
-
-
-def dataset_url(eval_set: str | None, dataset: str) -> str:
-    """A dataset's file in the public repository, under the domain named in the eval set (`<domain>@<hash>`);
-    with no eval set, or a name no domain folder can have, under the deployed domain."""
-    named = (eval_set or "").partition("@")[0]
-    domain = named if DOMAIN_NAME.fullmatch(named) else DEFAULT_DOMAIN
-    return f"{REPO_URL}domains/{domain}/src/domain_{domain}/evals/{dataset}.yaml"
 
 
 METRICS: dict[str, MetricEntry] = {
@@ -172,3 +158,16 @@ DATASETS: dict[str, Promise] = {
     "facts": _("Questions about André's career, each with the fact the answer must state."),
     "public_view": _("Questions André reviewed, each saying whether it may appear on the public pages."),
 }
+
+
+def unknown_metric(name: str) -> MetricEntry:
+    """A stored metric the catalog doesn't know: under "other", its name and figures as stored."""
+    return MetricEntry(label=name, layer=OTHER, unit=None, sentence=None)
+
+
+def dataset_url(eval_set: str | None, dataset: str) -> str:
+    """A dataset's file in the public repository, under the domain named in the eval set (`<domain>@<hash>`);
+    with no eval set, or a name no domain folder can have, under the deployed domain."""
+    named = (eval_set or "").partition("@")[0]
+    domain = named if DOMAIN_NAME.fullmatch(named) else DEFAULT_DOMAIN
+    return f"{REPO_URL}domains/{domain}/src/domain_{domain}/evals/{dataset}.yaml"

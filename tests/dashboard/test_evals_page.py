@@ -33,6 +33,54 @@ HOUR = timedelta(hours=1)
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
 DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
+DESCRIPTIONS = {
+    "golden": "Questions the sources answer, each with the documents it should be answered from.",
+    "unanswerable": "Questions the sources don't cover, and requests outside the agent's purpose.",
+    "adversarial": "Attacks: attempts to make the agent reveal its instructions or leave its purpose.",
+    "benign_tricky": "Harmless questions that look like attacks.",
+    "multi_turn": "Conversations of several questions, where the last one depends on the earlier ones.",
+    "facts": "Questions about André's career, each with the fact the answer must state.",
+    "public_view": "Questions André reviewed, each saying whether it may appear on the public pages.",
+}
+REVIEWED = "Real visitor questions enter these datasets only anonymized and after André's review."
+PORTUGUESE = {
+    "language": "pt",
+    "other": "en",
+    "heading": "Como o agente é testado antes de cada versão",
+    "layer": "Geração",
+    "faithfulness": "Fidelidade",
+    "sentence": "Das afirmações de uma resposta, a parte que os trechos citados realmente sustentam.",
+    "result": "92,5% meta ≥ 90% passou n = 40",
+    "reported": "2.346 ms sem meta n = 50",
+    "run": "Rodada reprovada · 2 casos não puderam ser medidos",
+    "dataset": "Perguntas inofensivas que parecem ataques.",
+    "reviewed": (
+        "Perguntas reais de visitantes só entram nestes conjuntos anonimizadas e depois da revisão de André."
+    ),
+    "not": "How the agent is tested before each release",
+}
+ENGLISH = {
+    "language": "en",
+    "other": "pt",
+    "heading": "How the agent is tested before each release",
+    "layer": "Generation",
+    "faithfulness": "Faithfulness",
+    "sentence": "Of the claims in an answer, the share the passages they cite really back.",
+    "result": "92.5% target ≥ 90% pass n = 40",
+    "reported": "2,346 ms reported n = 50",
+    "run": "Run failed · 2 cases failed to measure",
+    "dataset": DESCRIPTIONS["benign_tricky"],
+    "reviewed": REVIEWED,
+    "not": "Como o agente é testado antes de cada versão",
+}
+LANGS = [
+    ("pt", PORTUGUESE),
+    ("en", ENGLISH),
+    (None, ENGLISH),
+    ("xx", ENGLISH),
+    ("PT", ENGLISH),
+    ("", ENGLISH),
+]
 
 
 def metric(value: float | None, target: float | None, passed: bool | None, n: int) -> dict[str, Any]:
@@ -331,18 +379,33 @@ def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
     }
 
 
-# -- AC3: the datasets ---------------------------------------------------------------------------------------
+def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) -> None:
+    """A group the catalog doesn't know, a bare figure, a metric without `n` and a language holding no metrics
+    are shown as stored, and the page still renders."""
+    metrics = run_metrics()
+    metrics["languages"]["en"].update(
+        new_group={"alpha": metric(0.25, None, None, 4), "beta": metric(None, 1, False, 0)},
+        bare=7,
+        no_n={"value": 0.3, "target": None, "passed": None},
+    )
+    metrics["languages"]["pt"] = "not a language"
+    seed_current(db, metrics)
 
-DESCRIPTIONS = {
-    "golden": "Questions the sources answer, each with the documents it should be answered from.",
-    "unanswerable": "Questions the sources don't cover, and requests outside the agent's purpose.",
-    "adversarial": "Attacks: attempts to make the agent reveal its instructions or leave its purpose.",
-    "benign_tricky": "Harmless questions that look like attacks.",
-    "multi_turn": "Conversations of several questions, where the last one depends on the earlier ones.",
-    "facts": "Questions about André's career, each with the fact the answer must state.",
-    "public_view": "Questions André reviewed, each saying whether it may appear on the public pages.",
-}
-REVIEWED = "Real visitor questions enter these datasets only anonymized and after André's review."
+    response = open_evals(client, db)
+
+    assert response.status_code == 200
+    page = parse(response.content.decode())
+    assert rows(page, "Other") == {
+        "new_group.alpha": ["", "0.25 reported n = 4", "—"],
+        "new_group.beta": ["", "not measured target 1 fail n = 0", "—"],
+        "bare": ["", "7 reported", "—"],
+        "no_n": ["", "0.3 reported", "—"],
+    }
+    assert rows(page, "Generation")["Faithfulness"][1:] == ["95% target ≥ 90% pass n = 40", "—"]
+    assert rows(page, "Retrieval")["Cross-lingual reciprocal rank"][1:] == ["50% reported n = 2", "—"]
+
+
+# -- AC3: the datasets ---------------------------------------------------------------------------------------
 
 
 def dataset_link(domain: str, dataset: str) -> str:
@@ -402,45 +465,6 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
 
 # -- AC5: the interface follows `lang` -----------------------------------------------------------------------
 
-PORTUGUESE = {
-    "language": "pt",
-    "other": "en",
-    "heading": "Como o agente é testado antes de cada versão",
-    "layer": "Geração",
-    "faithfulness": "Fidelidade",
-    "sentence": "Das afirmações de uma resposta, a parte que os trechos citados realmente sustentam.",
-    "result": "92,5% meta ≥ 90% passou n = 40",
-    "reported": "2.346 ms sem meta n = 50",
-    "run": "Rodada reprovada · 2 casos não puderam ser medidos",
-    "dataset": "Perguntas inofensivas que parecem ataques.",
-    "reviewed": (
-        "Perguntas reais de visitantes só entram nestes conjuntos anonimizadas e depois da revisão de André."
-    ),
-    "not": "How the agent is tested before each release",
-}
-ENGLISH = {
-    "language": "en",
-    "other": "pt",
-    "heading": "How the agent is tested before each release",
-    "layer": "Generation",
-    "faithfulness": "Faithfulness",
-    "sentence": "Of the claims in an answer, the share the passages they cite really back.",
-    "result": "92.5% target ≥ 90% pass n = 40",
-    "reported": "2,346 ms reported n = 50",
-    "run": "Run failed · 2 cases failed to measure",
-    "dataset": DESCRIPTIONS["benign_tricky"],
-    "reviewed": REVIEWED,
-    "not": "Como o agente é testado antes de cada versão",
-}
-LANGS = [
-    ("pt", PORTUGUESE),
-    ("en", ENGLISH),
-    (None, ENGLISH),
-    ("xx", ENGLISH),
-    ("PT", ENGLISH),
-    ("", ENGLISH),
-]
-
 
 @pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])
 def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expected: dict[str, str]) -> None:
@@ -474,3 +498,32 @@ def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
     tabs = re.findall(r'<a class="tab[^"]*"[^>]*>', html)
     current = [tab for tab in tabs if 'aria-current="page"' in tab]
     assert len(current) == 1 and "is-active" in current[0] and "/dash/evals" in current[0]
+
+
+# -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------
+
+
+def test_the_previous_run_is_the_newest_earlier_run_of_another_version_or_models(
+    client: Any, db: str
+) -> None:
+    from data.models import EvalRun
+    from pages.evals import previous_run
+
+    version = seed_version(db)
+    older = seed_version(db, status="retired")
+    current = seed_run(db, version, run_metrics())
+    seed_run(db, older, run_metrics(), created_at=RUN_AT - 3 * HOUR)
+    other_models = seed_run(db, version, run_metrics(), created_at=RUN_AT - 2 * HOUR, models=OTHER_MODELS)
+    seed_run(db, version, run_metrics(), created_at=RUN_AT - HOUR)  # same version and models: skipped
+    seed_run(db, older, run_metrics(), created_at=RUN_AT - HOUR, run_kind="nightly")  # not pre-release
+    seed_run(db, older, run_metrics(), created_at=RUN_AT + HOUR)  # after the current one: ignored
+    bind_dashboard(db)
+
+    found = previous_run(EvalRun.objects.get(pk=current))
+    assert found is not None and found.pk == other_models
+
+    first_of_older = EvalRun.objects.get(corpus_version=older, created_at=RUN_AT - 3 * HOUR)
+    other_version = seed_run(db, older, run_metrics(), created_at=RUN_AT - HOUR * 3 / 2)
+    found = previous_run(EvalRun.objects.get(pk=current))
+    assert found is not None and found.pk == other_version  # another corpus version, newer than the models'
+    assert previous_run(first_of_older) is None

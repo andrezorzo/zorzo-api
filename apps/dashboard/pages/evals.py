@@ -21,7 +21,6 @@ from pages import format
 from pages.eval_catalog import (
     COUNT,
     DATASETS,
-    GROUPS,
     LAYERS,
     METRICS,
     METRICS_DEFINITION,
@@ -38,17 +37,7 @@ from pages.language import page_language
 PRE_RELEASE = "pre_release"
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
-
-
-def _share(value: float) -> str:
-    return str(format.percent(value))
-
-
-def _ms(value: float) -> str:
-    return format.milliseconds(format.whole_ms(Decimal(repr(value))))
-
-
-FORMATS: dict[str, Callable[[float], str]] = {SHARE: _share, COUNT: format.count, MS: _ms}
+METRIC_FIELDS = ("value", "target", "passed", "n")  # what a stored metric holds (LLD "6.12 Eval run")
 
 
 @dataclass(frozen=True)
@@ -60,7 +49,7 @@ class _Result:
     target: str | None  # None: reported, with no target
     verdict: str  # the mark's class, "" with no verdict
     verdict_text: str
-    n: int
+    n: int | None  # None: not stored
 
 
 @dataclass(frozen=True)
@@ -102,10 +91,11 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "datasets": _datasets(run),
         }
         if run is not None:
-            languages = list(run.metrics.get("languages") or {})
+            stored = run.metrics.get("languages")
+            languages = stored if isinstance(stored, dict) else {}
             context.update(
-                run_languages=languages,
-                layers=_layers(run.metrics, languages),
+                run_languages=list(languages),
+                layers=_layers(languages),
                 run_verdict=PASS_CLASS if run.passed else FAIL_CLASS,
                 models=run.model_config_version[:SHORT_HASH],
                 failed_to_measure=len(run.metrics.get("failed_to_measure") or []),
@@ -160,19 +150,28 @@ def _datasets(run: EvalRun | None) -> list[_Dataset]:
     ]
 
 
-def _flatten(stored: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """One language's metrics by name, a group's (`cross_lingual`) as `<group>.<metric>`."""
+def _is_metric(found: Any) -> bool:
+    return isinstance(found, dict) and any(field in found for field in METRIC_FIELDS)
+
+
+def _flatten(stored: Any) -> dict[str, dict[str, Any]]:
+    """One language's metrics by name, each as a metric: a group of metrics (`cross_lingual`) as
+    `<group>.<metric>`, anything else stored there as its value; a language that isn't a mapping has none."""
     flat: dict[str, dict[str, Any]] = {}
+    if not isinstance(stored, dict):
+        return flat
     for name, found in stored.items():
-        if name in GROUPS and isinstance(found, dict):
-            flat.update({f"{name}.{inner}": figures for inner, figures in found.items()})
-        elif isinstance(found, dict):
+        if _is_metric(found):
             flat[name] = found
+        elif isinstance(found, dict) and found and all(_is_metric(inner) for inner in found.values()):
+            flat.update({f"{name}.{inner}": figures for inner, figures in found.items()})
+        else:
+            flat[name] = {"value": found}
     return flat
 
 
-def _layers(metrics: dict[str, Any], languages: list[str]) -> list[_Layer]:
-    per_language = {lang: _flatten(metrics["languages"][lang] or {}) for lang in languages}
+def _layers(languages: dict[str, Any]) -> list[_Layer]:
+    per_language = {lang: _flatten(stored) for lang, stored in languages.items()}
     stored = list(dict.fromkeys(name for flat in per_language.values() for name in flat))
     ordered = [name for name in METRICS if name in stored] + [name for name in stored if name not in METRICS]
     buckets: dict[str, list[_MetricRow]] = {layer: [] for layer in LAYERS}
@@ -206,7 +205,7 @@ def _result(stored: dict[str, Any], entry: MetricEntry) -> _Result:
         target=None if target is None else _figure(target, entry),
         verdict=verdict,
         verdict_text=verdict_text,
-        n=int(stored.get("n") or 0),
+        n=n if isinstance(n := stored.get("n"), int) else None,
     )
 
 
@@ -215,4 +214,16 @@ def _figure(value: Any, entry: MetricEntry) -> str:
     outside the catalog, or a figure that isn't a number, as stored."""
     if entry.unit is None or not isinstance(value, int | float):
         return str(value)
-    return FORMATS[entry.unit](value)
+    return _formatter(entry.unit)(value)
+
+
+def _formatter(unit: str) -> Callable[[float], str]:
+    return {SHARE: _share, COUNT: format.count, MS: _ms}[unit]
+
+
+def _share(value: float) -> str:
+    return str(format.percent(value))
+
+
+def _ms(value: float) -> str:
+    return format.milliseconds(format.whole_ms(Decimal(repr(value))))
