@@ -5,6 +5,7 @@ It is interface data of the dashboard, which can't import the core's (ADR 0015):
 before it has an entry here is shown as stored under "other", never dropped.
 """
 
+import re
 from dataclasses import dataclass
 
 from django.utils.functional import Promise
@@ -13,18 +14,39 @@ from django.utils.translation import gettext_lazy as _
 REPO_URL = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 METRICS_DEFINITION = "docs/lld.md#612-eval-run"
 DEFAULT_DOMAIN = "zorzo"  # the only domain deployed: the datasets' links when there is no run to name one
-LAYERS = ("retrieval", "generation", "end_to_end")
-OTHER_LAYER = "other"
+DOMAIN_NAME = re.compile(r"[a-z0-9_]+")  # what a domain folder can be called, so a link stays in the repo
+OTHER = "other"
+# Each layer's title, in the page's order; "other" holds the stored metrics the catalog doesn't know.
+LAYERS: dict[str, Promise] = {
+    "retrieval": _("Retrieval"),
+    "generation": _("Generation"),
+    "end_to_end": _("End to end"),
+    OTHER: _("Other"),
+}
+GROUPS = ("cross_lingual",)  # stored groups of metrics, nested in the JSON: `cross_lingual.recall`
 SHARE, COUNT, MS = "share", "count", "ms"
 
 
 @dataclass(frozen=True)
 class MetricEntry:
-    label: Promise
+    label: Promise | str
     layer: str
-    unit: str
-    sentence: Promise
+    unit: str | None  # None: shown as stored
+    sentence: Promise | None
     at_most: bool = False  # the target is an upper bound (`≤`), not a floor (`≥`)
+
+
+def unknown_metric(name: str) -> MetricEntry:
+    """A stored metric the catalog doesn't know: under "other", its name and figures as stored."""
+    return MetricEntry(label=name, layer=OTHER, unit=None, sentence=None)
+
+
+def dataset_url(eval_set: str | None, dataset: str) -> str:
+    """A dataset's file in the public repository, under the domain named in the eval set (`<domain>@<hash>`);
+    with no eval set, or a name no domain folder can have, under the deployed domain."""
+    named = (eval_set or "").partition("@")[0]
+    domain = named if DOMAIN_NAME.fullmatch(named) else DEFAULT_DOMAIN
+    return f"{REPO_URL}domains/{domain}/src/domain_{domain}/evals/{dataset}.yaml"
 
 
 METRICS: dict[str, MetricEntry] = {

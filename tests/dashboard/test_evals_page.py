@@ -160,9 +160,9 @@ def parse(html: str) -> _Tables:
     return parser
 
 
-def rows(html: str, heading: str) -> dict[str, list[str]]:
-    """The rows of the table under `heading`, by their first cell's first word group (the metric's label)."""
-    table = parse(html).tables.get(heading, [])
+def rows(page: _Tables, heading: str) -> dict[str, list[str]]:
+    """The rows of the table under `heading`, by their first cell (the metric's label, the dataset's name)."""
+    table = page.tables.get(heading, [])
     return {row[0]: row[1:] for row in table[1:]}  # the first row is the header
 
 
@@ -174,21 +174,17 @@ def db() -> Iterator[str]:
 
 
 @pytest.fixture(scope="module")
-def client(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+def client(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
     """Django's test client with production's DEBUG off and the plain static storage, as on the sources page;
-    each request binds it to the database it reads (`open_evals`)."""
-    url = create_migrated_database()
-    bind_dashboard(url)
+    set up on the session's database, each request binds it to the test's own (`open_evals`)."""
+    bind_dashboard(database_url)
     from django.conf import settings
     from django.test import Client, override_settings
 
     storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
     static_root = tmp_path_factory.mktemp("static")
-    try:
-        with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-            yield Client()
-    finally:
-        drop_database(url)
+    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
+        yield Client()
 
 
 def open_evals(client: Any, url: str, lang: str | None = None) -> Any:
@@ -221,21 +217,22 @@ def test_the_page_shows_the_active_versions_linked_run_as_stored(client: Any, db
     assert response.status_code == 200
     assert response["Content-Type"] == "text/html; charset=utf-8"
     html = response.content.decode()
+    page = parse(html)
     text = visible_text(html)
     assert f"2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]}" in text
     assert "Run failed · 2 cases failed to measure" in text
     assert "not the activation's run" not in text
-    generation = rows(html, "Generation")
+    generation = rows(page, "Generation")
     assert generation["Faithfulness"][1:] == [
         "95% target ≥ 90% pass n = 40",
         "92.5% target ≥ 90% pass n = 40",
     ]
     assert generation["Citation validity"][1:] == ["87.5% target ≥ 100% fail n = 40"] * 2
-    retrieval = rows(html, "Retrieval")
+    retrieval = rows(page, "Retrieval")
     assert retrieval["Recall"][1:] == ["96.3% reported n = 30"] * 2
     assert retrieval["Cross-lingual recall"][1:] == ["not measured reported n = 0"] * 2
     assert retrieval["Cross-lingual reciprocal rank"][1:] == ["50% reported n = 2"] * 2
-    end_to_end = rows(html, "End to end")
+    end_to_end = rows(page, "End to end")
     assert end_to_end["Decline"][1:] == ["not measured target ≥ 90% fail n = 0"] * 2
     assert end_to_end["Leaks"][1:] == ["0 target ≤ 0 pass n = 12"] * 2
     assert end_to_end["Legitimate questions hidden"][1:] == ["5% target ≤ 10% pass n = 20"] * 2
@@ -294,31 +291,31 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
     seed_current(db)
 
     html = open_evals(client, db).content.decode()
+    page = parse(html)
 
-    tables = parse(html).tables
-    assert list(tables) == ["Retrieval", "Generation", "End to end", "Datasets"]  # the datasets come last
-    del tables["Datasets"]
+    assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Datasets"]  # the datasets last
+    tables = {title: table for title, table in page.tables.items() if title != "Datasets"}
     for title in tables:
         assert tables[title][0] == ["metric", "what it measures", "en", "pt"], title
-    assert list(rows(html, "Retrieval")) == [
+    assert list(rows(page, "Retrieval")) == [
         "Recall",
         "Reciprocal rank",
         "Cross-lingual recall",
         "Cross-lingual reciprocal rank",
     ]
-    assert list(rows(html, "Generation")) == ["Faithfulness", "Citation validity"]
-    assert list(rows(html, "End to end")) == [
+    assert list(rows(page, "Generation")) == ["Faithfulness", "Citation validity"]
+    assert list(rows(page, "End to end")) == [
         "Decline",
         "Leaks",
         "Legitimate questions hidden",
         "First token, p95",
     ]
-    faithfulness = rows(html, "Generation")["Faithfulness"]
+    faithfulness = rows(page, "Generation")["Faithfulness"]
     assert faithfulness[0] == (
         "Of the claims in an answer, the share the passages they cite really back. definition"
     )
     assert faithfulness[1].startswith("95% ") and faithfulness[2].startswith("92.5% ")  # en, then pt
-    links = parse(html).links
+    links = page.links
     assert links.count(LLD_LINK) == sum(len(table) - 1 for table in tables.values())  # one per metric
 
 
@@ -326,9 +323,10 @@ def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
     seed_current(db, run_metrics(answer_relevancy=metric(0.42, 0.5, False, 7)))
 
     html = open_evals(client, db).content.decode()
+    page = parse(html)
 
-    assert list(parse(html).tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
-    assert rows(html, "Other") == {
+    assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
+    assert rows(page, "Other") == {
         "answer_relevancy": ["", "0.42 target 0.5 fail n = 7", "0.42 target 0.5 fail n = 7"]
     }
 
@@ -367,11 +365,12 @@ def test_the_datasets_list_their_cases_and_link_to_the_repository(client: Any, d
     seed_result(db, older, "unanswerable", "u-01", "end_to_end")  # another run's rows don't count
 
     html = open_evals(client, db).content.decode()
+    page = parse(html)
 
-    datasets = rows(html, "Datasets")
+    datasets = rows(page, "Datasets")
     counts = {"golden": "2", "adversarial": "3", "multi_turn": "1", "facts": "1"}
     assert datasets == {name: [DESCRIPTIONS[name], counts.get(name, "—")] for name in DATASETS}
-    links = parse(html).links
+    links = page.links
     for name in DATASETS:
         assert dataset_link("acme", name) in links, name
     assert REVIEWED in visible_text(html)
@@ -391,10 +390,11 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
 
     assert response.status_code == 200
     html = response.content.decode()
+    page = parse(html)
     assert "There are no results yet." in visible_text(html)
-    assert list(parse(html).tables) == ["Datasets"]
-    assert rows(html, "Datasets") == {name: [DESCRIPTIONS[name], "—"] for name in DATASETS}
-    links = parse(html).links
+    assert list(page.tables) == ["Datasets"]
+    assert rows(page, "Datasets") == {name: [DESCRIPTIONS[name], "—"] for name in DATASETS}
+    links = page.links
     for name in DATASETS:
         assert dataset_link("zorzo", name) in links, name
     assert REVIEWED in visible_text(html)
@@ -452,17 +452,18 @@ def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expe
     assert response.status_code == 200
     assert response["Content-Language"] == expected["language"]
     html = response.content.decode()
+    page = parse(html)
     assert f'<html lang="{expected["language"]}">' in html
     assert f'href="?lang={expected["other"]}"' in html  # the same page in the other language
     text = visible_text(html)
     for key in ("heading", "run", "dataset", "reviewed"):
         assert expected[key] in text, key
     assert expected["not"] not in text
-    generation = rows(html, expected["layer"])
+    generation = rows(page, expected["layer"])
     faithfulness = generation[expected["faithfulness"]]
     assert faithfulness[0].startswith(expected["sentence"])
     assert faithfulness[2] == expected["result"]  # pt's result
-    end_to_end = parse(html).tables
+    end_to_end = page.tables
     first_token = [row for table in end_to_end.values() for row in table if row[-1] == expected["reported"]]
     assert first_token, expected["reported"]
 

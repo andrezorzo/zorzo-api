@@ -264,12 +264,13 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .verdict.is-pass::before { content: "\2713"; }
 .verdict.is-fail { color: var(--rose); }
 .verdict.is-fail::before { content: "\2717"; }
-.metrics, .sets { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
-.metrics th, .sets th { text-align: left; font-weight: 400; vertical-align: top; }
-.metrics thead th, .sets thead th { font-size: calc(11.5 * var(--px)); color: var(--text-faint); padding: 0 calc(8 * var(--px)) calc(6 * var(--px)); border-bottom: 1px solid var(--rule); }
-.metrics thead th:nth-child(1) { width: 18%; }
-.metrics thead th.e-lang { width: 22%; }
-.metrics tbody th, .metrics td, .sets tbody th, .sets td { padding: calc(9 * var(--px)) calc(8 * var(--px)); border-bottom: 1px solid var(--rule-soft); vertical-align: top; overflow-wrap: anywhere; }
+.e-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
+.e-table th { text-align: left; font-weight: 400; vertical-align: top; }
+.e-table thead th { font-size: calc(11.5 * var(--px)); color: var(--text-faint); padding: 0 calc(8 * var(--px)) calc(6 * var(--px)); border-bottom: 1px solid var(--rule); }
+.e-table tbody th, .e-table td { padding: calc(9 * var(--px)) calc(8 * var(--px)); border-bottom: 1px solid var(--rule-soft); vertical-align: top; overflow-wrap: anywhere; }
+.e-table .r { text-align: right; }
+.e-table--metrics thead th:nth-child(1) { width: 18%; }
+.e-table--metrics thead th.e-lang { width: 22%; }
 .e-name { color: var(--text); }
 .e-sentence, .e-covers { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
 .e-sentence a, .e-set a { color: var(--mint); text-decoration: none; }
@@ -278,8 +279,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-value { color: var(--text); font-size: calc(14 * var(--px)); margin-right: .4em; }
 .e-target, .e-n { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
 .e-result .verdict { font-size: calc(12 * var(--px)); margin: 0 .4em; }
-.sets thead th:nth-child(1) { width: 20%; }
-.sets thead th:nth-child(3) { width: calc(80 * var(--px)); text-align: right; }
+.e-table--sets thead th:nth-child(1) { width: 20%; }
+.e-table--sets thead th:nth-child(3) { width: calc(80 * var(--px)); }
 .e-set { font-size: calc(12.5 * var(--px)); }
 
 /* ================= Activity page ================= */
@@ -534,15 +535,15 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .catalog .doc { grid-area: doc; } .catalog .kind { grid-area: kind; }
   .catalog .lang-code { grid-area: lang; } .catalog .date { grid-area: date; }
   /* Evals: one card per metric with both languages inside, one per dataset */
-  .metrics thead, .sets thead { display: none; }
-  .metrics, .metrics tbody, .sets, .sets tbody { display: block; }
-  .metrics tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "about about"; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
-  .metrics tbody th, .metrics td { padding: 0; border: 0; }
-  .metrics .e-name { grid-area: name; } .metrics .e-sentence { grid-area: about; }
-  .metrics .e-result::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
-  .sets tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "set cases" "covers covers"; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
-  .sets tbody th, .sets td { padding: 0; border: 0; }
-  .sets .e-set { grid-area: set; } .sets .e-cases { grid-area: cases; } .sets .e-covers { grid-area: covers; }
+  .e-table thead { display: none; }
+  .e-table, .e-table tbody { display: block; }
+  .e-table tr { display: grid; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
+  .e-table tbody th, .e-table td { padding: 0; border: 0; }
+  .e-table--metrics tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "about about"; }
+  .e-name { grid-area: name; } .e-sentence { grid-area: about; }
+  .e-result::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+  .e-table--sets tr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "set cases" "covers covers"; }
+  .e-set { grid-area: set; } .e-cases { grid-area: cases; } .e-covers { grid-area: covers; }
   .found--detailed tr { grid-template-columns: 34px 1fr 1fr; grid-template-areas: "rank doc doc" "rank ex ex" "rank sim rr"; }
   .found--detailed td { padding: 0; }
   .found--detailed td:nth-child(1) { grid-area: rank; } .found--detailed td:nth-child(2) { grid-area: doc; }

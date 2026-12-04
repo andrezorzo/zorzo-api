@@ -590,8 +590,8 @@ msgid "definition"
 msgstr "definição"
 
 #, python-format
-msgid "target %(target)s"
-msgstr "meta %(target)s"
+msgid "target %(bound)s %(target)s"
+msgstr "meta %(bound)s %(target)s"
 
 msgid "reported"
 msgstr "sem meta"
