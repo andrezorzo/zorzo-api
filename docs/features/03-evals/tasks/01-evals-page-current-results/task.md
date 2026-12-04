@@ -1,6 +1,6 @@
 # 01: Evals page with the current results
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** An evaluator opens `/dash/evals` and sees the latest pre-release run of the version visitors use now: its date, and each metric per layer and per language with its value, target, pass or fail and `n`, exactly as the run stored them, each with one plain sentence and a link to its definition. The page lists the domain's datasets with what each covers, its number of cases and a link to its file in the public repository, and says real visitor questions enter them only anonymized and after André's review. With no active version it says there are no results yet. In English and Portuguese, like the other public pages (spec "The page").
 

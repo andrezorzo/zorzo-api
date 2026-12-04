@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-03 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-04 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1345,6 +1345,20 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   is the mean `cost_usd` of the window's traces (the rows of "Activity figures") with outcome `answered` or
   `cached`, rounded half up to six decimals, "—" with none; it is the traces' cost, so a paid call that settled
   without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes").
+- **Evals figures** (planned, F03-T01): the current run is the active version's linked run
+  (`corpus_versions.eval_run_id`), the run that let it go live; a newer unlinked run of the same version is
+  not current. A local activation without a linked run shows the newest `pre_release` run of the active corpus
+  version, marked as not the activation's run; with no active version, or no such run, the page says there are
+  no results yet and still lists the datasets. The previous version's run is the newest `pre_release` run
+  created before the current one with another corpus version or `model_config_version`. The run header gives
+  its date, corpus version, the first 12 hex of `model_config_version`, its verdict and the number of cases
+  that failed to measure (`metrics.failed_to_measure`). Each metric's value, target, verdict and `n` are shown
+  as stored in `eval_runs.metrics`, never recomputed; the dashboard's own catalog gives each metric its layer,
+  unit and plain sentence (it can't import the core's, ADR 0015), and a stored name outside it is shown as
+  stored under "other". A dataset's case count is the number of distinct case ids of the current run's
+  `eval_results` rows, so the page never reads the dataset files. Metric definitions link to section 6.12 and
+  each dataset to its file, in the public repository on `main`, under the domain named in the run's eval set
+  (`eval_runs.dataset`).
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
