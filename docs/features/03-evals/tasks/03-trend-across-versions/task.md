@@ -1,6 +1,6 @@
 # 03: Trend across versions
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator sees on `/dash/evals` each gated metric, per language, across the stored pre-release runs, one point per run in creation order, with the runs that went live and the ones the gate blocked marked, so that changes are visibly measured and a blocked version is shown, not hidden (spec "Trend").
 
