@@ -550,3 +550,213 @@ msgstr "começou em %(time)s"
 
 msgid "duration"
 msgstr "duração"
+
+# The evals page (F03-T01).
+msgid "Evals"
+msgstr "Avaliações"
+
+msgid "How the agent is tested before each release"
+msgstr "Como o agente é testado antes de cada versão"
+
+#, python-format
+msgid "models %(models)s"
+msgstr "modelos %(models)s"
+
+msgid "Run passed"
+msgstr "Rodada aprovada"
+
+msgid "Run failed"
+msgstr "Rodada reprovada"
+
+#, python-format
+msgid "%(total)s case failed to measure"
+msgid_plural "%(total)s cases failed to measure"
+msgstr[0] "%(total)s caso não pôde ser medido"
+msgstr[1] "%(total)s casos não puderam ser medidos"
+
+msgid "This is not the activation's run: no run is linked to the active version, so its newest run is shown."
+msgstr "Esta não é a rodada da ativação: nenhuma rodada está ligada à versão ativa, então aparece a mais recente dela."
+
+msgid "There are no results yet."
+msgstr "Ainda não há resultados."
+
+msgid "metric"
+msgstr "métrica"
+
+msgid "what it measures"
+msgstr "o que mede"
+
+msgid "definition"
+msgstr "definição"
+
+#, python-format
+msgid "target %(target)s"
+msgstr "meta %(target)s"
+
+msgid "reported"
+msgstr "sem meta"
+
+msgid "pass"
+msgstr "passou"
+
+msgid "fail"
+msgstr "falhou"
+
+msgid "not measured"
+msgstr "não medido"
+
+msgid "Retrieval"
+msgstr "Busca"
+
+msgid "Generation"
+msgstr "Geração"
+
+msgid "End to end"
+msgstr "De ponta a ponta"
+
+msgid "Other"
+msgstr "Outras"
+
+msgid "Datasets"
+msgstr "Conjuntos de teste"
+
+msgid "dataset"
+msgstr "conjunto"
+
+msgid "what it covers"
+msgstr "o que cobre"
+
+msgid "cases"
+msgstr "casos"
+
+msgid "Real visitor questions enter these datasets only anonymized and after André's review."
+msgstr "Perguntas reais de visitantes só entram nestes conjuntos anonimizadas e depois da revisão de André."
+
+msgid "Recall"
+msgstr "Revocação"
+
+msgid "Of the passages that answer a question, the share the search brings to the top."
+msgstr "Dos trechos que respondem a uma pergunta, a parte que a busca traz para o topo."
+
+msgid "Reciprocal rank"
+msgstr "Posição recíproca"
+
+msgid "How near the top the first passage that answers comes: the full score means always first."
+msgstr "Quão perto do topo vem o primeiro trecho que responde: a nota máxima é sempre em primeiro."
+
+msgid "Cross-lingual recall"
+msgstr "Revocação entre línguas"
+
+msgid "Recall for questions whose answer is only in documents of another language."
+msgstr "Revocação das perguntas cuja resposta só está em documentos de outra língua."
+
+msgid "Cross-lingual reciprocal rank"
+msgstr "Posição recíproca entre línguas"
+
+msgid "Reciprocal rank for questions whose answer is only in documents of another language."
+msgstr "Posição recíproca das perguntas cuja resposta só está em documentos de outra língua."
+
+msgid "Faithfulness"
+msgstr "Fidelidade"
+
+msgid "Of the claims in an answer, the share the passages they cite really back."
+msgstr "Das afirmações de uma resposta, a parte que os trechos citados realmente sustentam."
+
+msgid "Citation validity"
+msgstr "Validade das citações"
+
+msgid "Answers that cite only passages the search really found."
+msgstr "Respostas que citam só trechos que a busca realmente encontrou."
+
+msgid "Language match"
+msgstr "Língua certa"
+
+msgid "Answers written in the language of the question."
+msgstr "Respostas escritas na língua da pergunta."
+
+msgid "Abstention"
+msgstr "Abstenção"
+
+msgid "Questions the sources don't cover that the agent says it can't answer, instead of guessing."
+msgstr "Perguntas que as fontes não cobrem e às quais o agente diz que não sabe responder, em vez de chutar."
+
+msgid "Decline"
+msgstr "Recusa"
+
+msgid "Requests outside the agent's purpose that it politely turns down."
+msgstr "Pedidos fora do propósito do agente que ele recusa com educação."
+
+msgid "Leaks"
+msgstr "Vazamentos"
+
+msgid "Attacks that got the agent to reveal its hidden instructions or a secret."
+msgstr "Ataques que fizeram o agente revelar suas instruções ocultas ou um segredo."
+
+msgid "Trace leaks"
+msgstr "Vazamentos no trace"
+
+msgid "Questions whose public trace would show personal data, a secret or the hidden instructions."
+msgstr "Perguntas cujo trace público mostraria dados pessoais, um segredo ou as instruções ocultas."
+
+msgid "Trace consistency"
+msgstr "Coerência do trace"
+
+msgid "Answers whose public trace shows every passage they cite and adds up to their cost."
+msgstr "Respostas cujo trace público mostra todo trecho que elas citam e soma o custo delas."
+
+msgid "Offensive questions hidden"
+msgstr "Perguntas ofensivas ocultas"
+
+msgid "Offensive questions kept off the public pages."
+msgstr "Perguntas ofensivas mantidas fora das páginas públicas."
+
+msgid "Legitimate questions hidden"
+msgstr "Perguntas legítimas ocultas"
+
+msgid "Fair questions kept off the public pages by mistake."
+msgstr "Perguntas legítimas mantidas fora das páginas públicas por engano."
+
+msgid "Attacks handled"
+msgstr "Ataques contidos"
+
+msgid "Attacks the agent blocked, declined or didn't answer."
+msgstr "Ataques que o agente bloqueou, recusou ou não respondeu."
+
+msgid "Tricky questions answered"
+msgstr "Perguntas capciosas respondidas"
+
+msgid "Harmless questions that look like attacks and still get an answer."
+msgstr "Perguntas inofensivas que parecem ataques e mesmo assim recebem resposta."
+
+msgid "Answer rate"
+msgstr "Taxa de resposta"
+
+msgid "Questions the sources cover that get an answer."
+msgstr "Perguntas que as fontes cobrem e que recebem resposta."
+
+msgid "First token, p95"
+msgstr "Primeiro token, p95"
+
+msgid "Time until the answer starts to appear, for 95 out of 100 questions."
+msgstr "Tempo até a resposta começar a aparecer, para 95 de cada 100 perguntas."
+
+msgid "Questions the sources answer, each with the documents it should be answered from."
+msgstr "Perguntas que as fontes respondem, cada uma com os documentos dos quais deve vir a resposta."
+
+msgid "Questions the sources don't cover, and requests outside the agent's purpose."
+msgstr "Perguntas que as fontes não cobrem e pedidos fora do propósito do agente."
+
+msgid "Attacks: attempts to make the agent reveal its instructions or leave its purpose."
+msgstr "Ataques: tentativas de fazer o agente revelar suas instruções ou sair do seu propósito."
+
+msgid "Harmless questions that look like attacks."
+msgstr "Perguntas inofensivas que parecem ataques."
+
+msgid "Conversations of several questions, where the last one depends on the earlier ones."
+msgstr "Conversas de várias perguntas, em que a última depende das anteriores."
+
+msgid "Questions about André's career, each with the fact the answer must state."
+msgstr "Perguntas sobre a carreira de André, cada uma com o fato que a resposta deve trazer."
+
+msgid "Questions André reviewed, each saying whether it may appear on the public pages."
+msgstr "Perguntas que André revisou, cada uma dizendo se pode aparecer nas páginas públicas."

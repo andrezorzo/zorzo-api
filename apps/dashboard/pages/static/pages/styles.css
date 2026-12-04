@@ -253,6 +253,35 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .catalog .doc a:hover { text-decoration: underline; }
 .catalog .mono { font-size: calc(12 * var(--px)); color: var(--text-dim); }
 
+/* Evals: full-width panels in the page's order; one table per layer, a column per language */
+.stage--evals > .panel { grid-column: 1 / -1; }
+.e-id { margin: 0 0 calc(6 * var(--px)); font-size: calc(12.5 * var(--px)); color: var(--text-dim); }
+.e-verdict { margin: 0; font-size: calc(13 * var(--px)); color: var(--text-dim); }
+.e-note, .e-reviewed { margin: calc(10 * var(--px)) 0 0; font-size: calc(12 * var(--px)); line-height: 1.45; color: var(--text-faint); }
+.verdict { font-weight: 500; }
+.verdict::before { margin-right: .3em; }
+.verdict.is-pass { color: var(--mint); }
+.verdict.is-pass::before { content: "\2713"; }
+.verdict.is-fail { color: var(--rose); }
+.verdict.is-fail::before { content: "\2717"; }
+.metrics, .sets { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
+.metrics th, .sets th { text-align: left; font-weight: 400; vertical-align: top; }
+.metrics thead th, .sets thead th { font-size: calc(11.5 * var(--px)); color: var(--text-faint); padding: 0 calc(8 * var(--px)) calc(6 * var(--px)); border-bottom: 1px solid var(--rule); }
+.metrics thead th:nth-child(1) { width: 18%; }
+.metrics thead th.e-lang { width: 22%; }
+.metrics tbody th, .metrics td, .sets tbody th, .sets td { padding: calc(9 * var(--px)) calc(8 * var(--px)); border-bottom: 1px solid var(--rule-soft); vertical-align: top; overflow-wrap: anywhere; }
+.e-name { color: var(--text); }
+.e-sentence, .e-covers { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
+.e-sentence a, .e-set a { color: var(--mint); text-decoration: none; }
+.e-sentence a:hover, .e-set a:hover { text-decoration: underline; }
+.e-result { line-height: 1.6; }
+.e-value { color: var(--text); font-size: calc(14 * var(--px)); margin-right: .4em; }
+.e-target, .e-n { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
+.e-result .verdict { font-size: calc(12 * var(--px)); margin: 0 .4em; }
+.sets thead th:nth-child(1) { width: 20%; }
+.sets thead th:nth-child(3) { width: calc(80 * var(--px)); text-align: right; }
+.e-set { font-size: calc(12.5 * var(--px)); }
+
 /* ================= Activity page ================= */
 
 /* Headline figures */
@@ -504,6 +533,16 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .catalog td { height: auto; padding: 0; border: 0; }
   .catalog .doc { grid-area: doc; } .catalog .kind { grid-area: kind; }
   .catalog .lang-code { grid-area: lang; } .catalog .date { grid-area: date; }
+  /* Evals: one card per metric with both languages inside, one per dataset */
+  .metrics thead, .sets thead { display: none; }
+  .metrics, .metrics tbody, .sets, .sets tbody { display: block; }
+  .metrics tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "name name" "about about"; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
+  .metrics tbody th, .metrics td { padding: 0; border: 0; }
+  .metrics .e-name { grid-area: name; } .metrics .e-sentence { grid-area: about; }
+  .metrics .e-result::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+  .sets tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "set cases" "covers covers"; gap: 4px 12px; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
+  .sets tbody th, .sets td { padding: 0; border: 0; }
+  .sets .e-set { grid-area: set; } .sets .e-cases { grid-area: cases; } .sets .e-covers { grid-area: covers; }
   .found--detailed tr { grid-template-columns: 34px 1fr 1fr; grid-template-areas: "rank doc doc" "rank ex ex" "rank sim rr"; }
   .found--detailed td { padding: 0; }
   .found--detailed td:nth-child(1) { grid-area: rank; } .found--detailed td:nth-child(2) { grid-area: doc; }
