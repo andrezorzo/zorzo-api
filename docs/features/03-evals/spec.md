@@ -122,8 +122,8 @@ shows a notice. The page is in English and Portuguese, and readable on a phone, 
 - **Failures of the latest run:** each failed `eval_results` row of the current run, grouped by dataset, with
   the question, the expected result, the answer given and the reason (story 12).
 - **Flipped results:** the cases whose verdict differs between the current run and the latest stored
-  `pre_release` run of the previous version (the newest run before it with another corpus version or
-  `model_config_version`), matched by dataset, case id and layer, each with both results side by side. A case
+  `pre_release` run of the previous version (the newest run created before it that let another corpus
+  version go live: the linked run of an `active` or `retired` version; owner's decision, 2026-12-04), matched by dataset, case id and layer, each with both results side by side. A case
   present in only one of the two runs isn't listed.
 - **Career-fact exception:** a row with `career_fact` true shows the question and the reason only, in the
   failures and in the flipped results, never the expected or the given answer. The answer is still stored in
