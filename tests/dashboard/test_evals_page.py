@@ -196,7 +196,7 @@ class _Tables(HTMLParser):
         if tag in ("h2", "h3"):
             self._heading = []
         elif tag == "table":
-            self._sr = dict(attrs).get("class") == "sr"
+            self._sr = "sr" in (dict(attrs).get("class") or "").split()
         elif tag == "tr" and self._title:
             self._row = []
         elif tag in ("td", "th") and self._row is not None:
@@ -215,6 +215,8 @@ class _Tables(HTMLParser):
         elif tag in ("td", "th") and self._cell is not None and self._row is not None:
             self._row.append(" ".join(" ".join(self._cell).split()))
             self._cell = None
+        elif tag == "table":
+            self._sr = False
         elif tag == "tr" and self._row is not None:
             (self.figures if self._sr else self.tables).setdefault(self._title, []).append(self._row)
             self._row = None
@@ -1118,7 +1120,7 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
 # -- F03-T03 AC2: the trend reads without JavaScript ---------------------------------------------------------
 
 TREND_SVG = re.compile(r'<svg class="e-plot"[^>]*>(.*?)</svg>', re.S)
-SR_TABLE = re.compile(r'<table class="sr">', re.S)
+SR_TABLE = '<table class="sr">'
 
 
 def trend_section(html: str) -> str:
@@ -1141,7 +1143,7 @@ def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
     assert len(openings) == 2  # one inline chart per gated metric
     for opening in openings:
         assert 'aria-hidden="true"' in opening and 'focusable="false"' in opening
-    assert len(SR_TABLE.findall(section)) == 2  # each with its figures in the HTML
+    assert section.count(SR_TABLE) == 2  # each with its figures in the HTML
     assert all("<polyline" in chart for chart in TREND_SVG.findall(section))
     assert page_scripts(html.lower()) == ["pages/js/light.js"]  # no script of its own
     assert_no_inline_style(html)

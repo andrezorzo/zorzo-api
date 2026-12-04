@@ -70,6 +70,26 @@ class LinePoint:
 
 
 @dataclass(frozen=True)
+class LineLabel:
+    """A text on a line chart, its place ready for the SVG attributes."""
+
+    x: str
+    y: str
+    text: str
+
+
+@dataclass(frozen=True)
+class LineFrame:
+    """What every line chart shares, ready for the SVG attributes: the viewBox, the plot's left and right
+    edges and a point's radius."""
+
+    box: str = f"0 0 {LINE_WIDTH} {LINE_HEIGHT}"
+    left: str = f"{LINE_LEFT:g}"
+    right: str = f"{LINE_WIDTH - LINE_RIGHT:g}"
+    mark_r: str = f"{LINE_MARK_R:g}"
+
+
+@dataclass(frozen=True)
 class Gauge:
     """The gauge's paths and the cutoff mark's points; `fill` is None when nothing was spent."""
 
@@ -170,12 +190,22 @@ def _gauge_arc(start: float, end: float) -> str:
     return f"M {x0:g} {y0:g} A {GAUGE_R} {GAUGE_R} 0 0 1 {x1:g} {y1:g}"
 
 
+def svg_number(value: float) -> str:
+    """A viewBox number as an SVG attribute: no locale's decimal mark, no trailing zeros."""
+    return f"{value:g}"
+
+
 def line_x(index: int, count: int) -> float:
     """Where the point `index` of `count` evenly spaced points goes; a single point sits in the middle."""
     plot = LINE_WIDTH - LINE_LEFT - LINE_RIGHT
     if count <= 1:
         return round(LINE_LEFT + plot / 2, DECIMALS)
     return round(LINE_LEFT + index * plot / (count - 1), DECIMALS)
+
+
+def line_xs(count: int) -> list[float]:
+    """The x of each of `count` evenly spaced points, shared by every line of the same runs."""
+    return [line_x(index, count) for index in range(count)]
 
 
 def line_y(value: float, top: float) -> float:
@@ -185,12 +215,12 @@ def line_y(value: float, top: float) -> float:
     return round(LINE_TOP + plot * (1 - share), DECIMALS) + 0.0
 
 
-def line_points(values: Sequence[float | None], top: float) -> list[LinePoint | None]:
-    """One point per value, evenly spaced from left to right on a 0 to `top` scale; None, a gap, for a value
-    that is None."""
+def line_points(values: Sequence[float | None], top: float, xs: Sequence[float]) -> list[LinePoint | None]:
+    """One point per value at its x of `xs` (`line_xs`), on a 0 to `top` scale; None, a gap, for a value that
+    is None."""
     return [
-        None if value is None else LinePoint(line_x(index, len(values)), line_y(value, top))
-        for index, value in enumerate(values)
+        None if value is None else LinePoint(x, line_y(value, top))
+        for x, value in zip(xs, values, strict=True)
     ]
 
 
@@ -203,14 +233,28 @@ def polyline_segments(points: Sequence[LinePoint | None]) -> list[str]:
             segments.append([])
         else:
             segments[-1].append(point)
-    return [" ".join(f"{p.x:g},{p.y:g}" for p in segment) for segment in segments if len(segment) > 1]
+    return [
+        " ".join(f"{svg_number(p.x)},{svg_number(p.y)}" for p in segment)
+        for segment in segments
+        if len(segment) > 1
+    ]
 
 
-def line_numbered(count: int) -> list[bool]:
-    """Which of `count` points get their run number below the plot: all of them up to `LINE_MAX_NUMBERS`,
+def line_numbers(xs: Sequence[float]) -> list[LineLabel]:
+    """The run numbers below the plot, from 1, at the points' `xs`: all of them up to `LINE_MAX_NUMBERS`,
     otherwise every few, from the first."""
-    step = math.ceil(count / LINE_MAX_NUMBERS)
-    return [index % step == 0 for index in range(count)]
+    step = math.ceil(len(xs) / LINE_MAX_NUMBERS)
+    y = svg_number(LINE_NUMBER_Y)
+    return [LineLabel(svg_number(x), y, str(index + 1)) for index, x in enumerate(xs) if index % step == 0]
+
+
+def line_axis(top: float, labels: tuple[str, str]) -> list[LineLabel]:
+    """The y axis's labels, left of the plot: `labels` (top, floor) at `top` and 0."""
+    x = svg_number(LINE_LEFT - LINE_LABEL_GAP)
+    return [
+        LineLabel(x, svg_number(line_y(value, top)), text)
+        for value, text in zip((top, 0), labels, strict=True)
+    ]
 
 
 def cross_path(point: LinePoint) -> str:

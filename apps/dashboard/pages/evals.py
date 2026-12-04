@@ -14,7 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 from itertools import groupby
 from operator import attrgetter
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypedDict
 
 from data.models import CorpusVersion, EvalResult, EvalRun
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet
@@ -24,6 +24,7 @@ from django.utils import translation
 from django.utils.translation import gettext as _
 
 from pages import charts, format
+from pages.charts import LineFrame, LineLabel
 from pages.eval_catalog import (
     COUNT,
     DATASETS,
@@ -40,6 +41,9 @@ from pages.eval_catalog import (
 from pages.http import public_page
 from pages.language import page_language
 
+if TYPE_CHECKING:  # django-stubs-ext is a dev dependency, absent from the image
+    from django_stubs_ext import WithAnnotations
+
 PRE_RELEASE = "pre_release"
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
@@ -52,17 +56,7 @@ LAYER_RANK = {layer: rank for rank, layer in enumerate(LAYERS)}
 TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "Decisions")
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
-LIVE_CLASS, BLOCKED_CLASS, PLAIN_CLASS = "is-live", "is-blocked", "is-plain"
-# The trend's frame, the same for every chart: the viewBox, the plot's left and right edges and where the axis
-# labels go.
-TREND_FRAME = {
-    "box": f"0 0 {charts.LINE_WIDTH} {charts.LINE_HEIGHT}",
-    "left": charts.LINE_LEFT,
-    "right": charts.LINE_WIDTH - charts.LINE_RIGHT,
-    "label_x": charts.LINE_LEFT - charts.LINE_LABEL_GAP,
-    "number_y": charts.LINE_NUMBER_Y,
-    "mark_r": charts.LINE_MARK_R,
-}
+LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
 
 
 @dataclass(frozen=True)
@@ -145,6 +139,14 @@ class _Flip:
     current: _Row
 
 
+class _Live(TypedDict):
+    live: bool  # `_trend_query`'s annotation
+
+
+if TYPE_CHECKING:
+    _TrendQueryRun = WithAnnotations[EvalRun, _Live]
+
+
 @dataclass(frozen=True)
 class _TrendRun:
     """One stored `pre_release` run on the trend: its number is its x position on every chart."""
@@ -155,12 +157,13 @@ class _TrendRun:
     models: str
     live: bool  # the `eval_run_id` of an `active` or `retired` version
     blocked: bool  # `passed` false
+    mark: str  # its point's class: live first, then blocked, "" for a plain run
 
 
 @dataclass(frozen=True)
 class _TrendMark:
-    x: float
-    y: float
+    x: str
+    y: str
     mark: str
     cross: str | None  # the x over a blocked run's point
 
@@ -181,14 +184,21 @@ class _TrendFigure:
 @dataclass(frozen=True)
 class _TrendChart:
     label: str
-    bound: str
-    target: str | None  # the latest stored target
-    target_y: float | None
+    target_text: str | None  # the latest stored target, with its bound
+    target_y: str | None
     lines: list[_TrendLine]
-    gridlines: list[float]
-    axis: list[tuple[float, str]]  # the y axis's labels: (y, text), top and floor
-    numbers: list[tuple[float, int]]  # the run numbers below the plot: (x, number)
+    gridlines: list[str]
+    axis: list[LineLabel]  # top and floor
+    numbers: list[LineLabel]  # the run numbers below the plot
     figures: list[_TrendFigure]
+
+
+@dataclass(frozen=True)
+class _Trend:
+    charts: list[_TrendChart]
+    runs: list[_TrendRun]
+    languages: tuple[str, ...]
+    frame: LineFrame
 
 
 def evals_page(request: HttpRequest) -> HttpResponse:
@@ -219,15 +229,14 @@ def evals_page(request: HttpRequest) -> HttpResponse:
                 previous=previous,
                 flipped=_flipped(run, previous, hidden),
             )
-            runs = list(_trend_query())
-            context.update(
-                trend=_trend(runs),
-                trend_runs=_trend_runs(runs),
-                trend_frame=TREND_FRAME,
-                trend_languages=TREND_LANGUAGES,
-            )
+            context["trend"] = _trend(list(_trend_query()))
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
+
+
+def _went_live() -> QuerySet[CorpusVersion]:
+    """The version an outer run let go live: one whose `eval_run_id` it is, `active` or `retired`."""
+    return CorpusVersion.objects.filter(eval_run=OuterRef("pk"), status__in=WENT_LIVE)
 
 
 def current_run() -> tuple[EvalRun | None, bool]:
@@ -250,9 +259,7 @@ def previous_run(current: EvalRun) -> EvalRun | None:
     """The previous version's run (F03-T02 and T05 read it): the newest `pre_release` run created before
     `current` that let another corpus version go live, the `eval_run_id` of an `active` or `retired` version;
     on an equal `created_at` the lower id is earlier."""
-    went_live = CorpusVersion.objects.filter(eval_run=OuterRef("pk"), status__in=WENT_LIVE).exclude(
-        version=current.corpus_version
-    )
+    went_live = _went_live().exclude(version=current.corpus_version)
     earlier = Q(created_at__lt=current.created_at) | Q(created_at=current.created_at, id__lt=current.pk)
     return (
         EvalRun.objects.filter(earlier, Exists(went_live), run_kind=PRE_RELEASE)
@@ -468,9 +475,14 @@ def _n(n: Any) -> str | None:
     """The stored number of cases: a number grouped (`40.0` as `40`), anything else as stored."""
     if n is None:
         return None
-    if isinstance(n, int | float) and not isinstance(n, bool):
+    if _is_number(n):
         return format.count(n)
     return str(n)
+
+
+def _is_number(value: Any) -> bool:
+    """A stored figure that is a number; a JSON true or false isn't one."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _figure(value: Any, entry: MetricEntry) -> str:
@@ -493,36 +505,27 @@ def _ms(value: float) -> str:
     return format.milliseconds(format.whole_ms(Decimal(repr(value))))
 
 
-def _trend_query() -> QuerySet[EvalRun]:
+def _trend_query() -> "QuerySet[_TrendQueryRun]":
     """Every stored `pre_release` run in creation order (ties by id), each annotated `live`."""
-    went_live = CorpusVersion.objects.filter(eval_run=OuterRef("pk"), status__in=WENT_LIVE)
     return (
         EvalRun.objects.filter(run_kind=PRE_RELEASE)
-        .annotate(live=Exists(went_live))
+        .annotate(live=Exists(_went_live()))
         .only("created_at", "corpus_version", "model_config_version", "metrics", "passed")
         .order_by("created_at", "id")
     )
 
 
-def _mark(run: EvalRun) -> str:
-    """A run's point on the charts: live first, then blocked, plain otherwise."""
-    if run.live:  # type: ignore[attr-defined]  # annotated by `_trend_query`
-        return LIVE_CLASS
-    return PLAIN_CLASS if run.passed else BLOCKED_CLASS
-
-
-def _trend_runs(runs: Sequence[EvalRun]) -> list[_TrendRun]:
-    return [
-        _TrendRun(
-            number=number,
-            created_at=run.created_at,
-            corpus_version=run.corpus_version,
-            models=run.model_config_version[:SHORT_HASH],
-            live=run.live,  # type: ignore[attr-defined]
-            blocked=not run.passed,
-        )
-        for number, run in enumerate(runs, start=1)
-    ]
+def _trend_run(number: int, run: "_TrendQueryRun") -> _TrendRun:
+    live, blocked = run.live, not run.passed
+    return _TrendRun(
+        number=number,
+        created_at=run.created_at,
+        corpus_version=run.corpus_version,
+        models=run.model_config_version[:SHORT_HASH],
+        live=live,
+        blocked=blocked,
+        mark=LIVE_CLASS if live else BLOCKED_CLASS if blocked else "",
+    )
 
 
 def _trend_languages(run: EvalRun) -> list[dict[str, dict[str, Any]]]:
@@ -534,12 +537,13 @@ def _trend_languages(run: EvalRun) -> list[dict[str, dict[str, Any]]]:
 
 
 def _number(value: Any) -> float | None:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+    return float(value) if _is_number(value) else None
 
 
-def _trend(runs: Sequence[EvalRun]) -> list[_TrendChart]:
+def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
     """One chart per gated metric, a metric with a stored target in any run, in the catalog's order, unknown
-    names after it in the order they were stored."""
+    names after it in the order they were stored; and the runs, numbered in creation order."""
+    trend_runs = [_trend_run(number, run) for number, run in enumerate(runs, start=1)]
     flat = [_trend_languages(run) for run in runs]
     gated = list(
         dict.fromkeys(
@@ -551,68 +555,69 @@ def _trend(runs: Sequence[EvalRun]) -> list[_TrendChart]:
         )
     )
     ordered = [name for name in METRICS if name in gated] + [name for name in gated if name not in METRICS]
-    marks = [_mark(run) for run in runs]
-    return [_trend_chart(name, flat, marks) for name in ordered]
+    xs = charts.line_xs(len(runs))
+    return _Trend(
+        charts=[_trend_chart(name, flat, trend_runs, xs) for name in ordered],
+        runs=trend_runs,
+        languages=TREND_LANGUAGES,
+        frame=LineFrame(),
+    )
 
 
-def _trend_chart(name: str, flat: list[list[dict[str, dict[str, Any]]]], marks: list[str]) -> _TrendChart:
+def _axis_top(entry: MetricEntry, values: list[list[float | None]], target: float | None) -> float:
+    """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target,
+    1 at least."""
+    if entry.unit == SHARE:
+        return SHARE_TOP
+    figures = [value for run in values for value in run if value is not None]
+    return max(MIN_COUNT_TOP, charts.nice_max(max([*figures, target or 0], default=0)))
+
+
+def _trend_line(
+    lang: str, values: list[float | None], top: float, xs: list[float], runs: list[_TrendRun]
+) -> _TrendLine:
+    points = charts.line_points(values, top, xs)
+    marks = [
+        _TrendMark(
+            charts.svg_number(point.x),
+            charts.svg_number(point.y),
+            run.mark,
+            charts.cross_path(point) if run.mark == BLOCKED_CLASS else None,
+        )
+        for point, run in zip(points, runs, strict=True)
+        if point is not None
+    ]
+    return _TrendLine(lang, charts.polyline_segments(points), marks)
+
+
+def _trend_chart(
+    name: str, flat: list[list[dict[str, dict[str, Any]]]], runs: list[_TrendRun], xs: list[float]
+) -> _TrendChart:
     entry = METRICS.get(name) or unknown_metric(name)
     stored = [[metrics.get(name, {}) for metrics in languages] for languages in flat]  # per run, per language
     target = next(
         (found["target"] for run in reversed(stored) for found in run if found.get("target") is not None),
         None,
     )
-    values = [[_number(found.get("value")) for found in run] for run in stored]
-    if entry.unit == SHARE:
-        top = SHARE_TOP
-    else:
-        figures = [value for run in values for value in run if value is not None]
-        top = max(MIN_COUNT_TOP, charts.nice_max(max([*figures, _number(target) or 0], default=0)))
-    lines = []
-    for index, lang in enumerate(TREND_LANGUAGES):
-        points = charts.line_points([run[index] for run in values], top)
-        lines.append(
-            _TrendLine(
-                lang,
-                charts.polyline_segments(points),
-                [
-                    _TrendMark(
-                        point.x, point.y, mark, charts.cross_path(point) if mark == BLOCKED_CLASS else None
-                    )
-                    for point, mark in zip(points, marks, strict=True)
-                    if point is not None
-                ],
-            )
-        )
     target_value = _number(target)
-    numbered = charts.line_numbered(len(stored))
+    values = [[_number(found.get("value")) for found in run] for run in stored]
+    top = _axis_top(entry, values, target_value)
+    unit = _formatter(entry.unit or COUNT)  # a metric outside the catalog reads as a count on the axis
     return _TrendChart(
         label=str(entry.label),
-        bound=_bound(entry),
-        target=None if target is None else _figure(target, entry),
-        target_y=None if target_value is None else charts.line_y(target_value, top),
-        lines=lines,
-        gridlines=[charts.line_y(tick, top) for tick in charts.ticks(top)],
-        axis=[
-            (charts.line_y(top, top), _axis_label(top, entry)),
-            (charts.line_y(0, top), _axis_label(0, entry)),
+        target_text=None
+        if target is None
+        else _("target %(bound)s %(target)s") % {"bound": _bound(entry), "target": _figure(target, entry)},
+        target_y=None if target_value is None else charts.svg_number(charts.line_y(target_value, top)),
+        lines=[
+            _trend_line(lang, [run[index] for run in values], top, xs, runs)
+            for index, lang in enumerate(TREND_LANGUAGES)
         ],
-        numbers=[
-            (charts.line_x(index, len(stored)), index + 1) for index, shown in enumerate(numbered) if shown
-        ],
+        gridlines=[charts.svg_number(charts.line_y(tick, top)) for tick in charts.ticks(top)],
+        axis=charts.line_axis(top, (unit(top), unit(0))),
+        numbers=charts.line_numbers(xs),
         figures=[
-            _TrendFigure(
-                number,
-                [
-                    _("not measured") if found.get("value") is None else _figure(found["value"], entry)
-                    for found in run
-                ],
-            )
+            _TrendFigure(number, [_result(found, entry).value for found in run])
             for number, run in enumerate(stored, start=1)
         ],
     )
-
-
-def _axis_label(value: float, entry: MetricEntry) -> str:
-    """A y axis label by the metric's unit; a metric outside the catalog reads as a count."""
-    return format.count(value) if entry.unit is None else _formatter(entry.unit)(value)
