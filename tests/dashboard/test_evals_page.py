@@ -968,6 +968,25 @@ def test_a_previous_judgment_shows_a_case_in_both_lists(client: Any, db: str) ->
     assert HIDDEN not in html
 
 
+def test_a_hidden_case_hides_every_layer(client: Any, db: str) -> None:
+    """The judgment belongs to the case, not the layer: a previous end-to-end row judged false hides the
+    case's current retrieval row too, which has no previous row of its own."""
+    runs = seed_two_versions(db)
+    before, now = "Describe André's body.", "Describe André's job."
+    seed_flip(db, runs, "public_view", "en-describe", "end_to_end",
+              before={"question": before, "public_ok_expected": False},
+              now={"passed": False, "question": now, "public_ok_expected": True})  # fmt: skip
+    seed_result(db, runs.current, "public_view", "en-describe", "retrieval", passed=False, question=now,
+                public_ok_expected=True)  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert before not in html and now not in html and "en-describe" not in html
+
+
 # -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------
 
 

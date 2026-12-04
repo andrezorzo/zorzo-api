@@ -40,8 +40,6 @@ from pages.language import page_language
 
 PRE_RELEASE = "pre_release"
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
-# What a previous run's row adds to a failure: only its judgment, matched by case and layer.
-JUDGMENT_FIELDS = ("dataset", "question_id", "layer", "public_ok_expected")
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
@@ -143,6 +141,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
         }
         if run is not None:
             previous = previous_run(run)
+            hidden = _hidden_cases([run] if previous is None else [run, previous])
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
@@ -154,9 +153,9 @@ def evals_page(request: HttpRequest) -> HttpResponse:
                 models=run.model_config_version[:SHORT_HASH],
                 failed_to_measure=len(failed) if isinstance(failed, list) else None,
                 definition=REPO_URL + METRICS_DEFINITION,
-                failures=_failures(run, previous),
+                failures=_failures(run, hidden),
                 previous=previous,
-                flipped=_flipped(run, previous),
+                flipped=_flipped(run, previous, hidden),
             )
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
@@ -199,30 +198,43 @@ def _case_order(result: EvalResult) -> tuple[int, str, str, int]:
     return dataset, result.dataset, result.question_id, LAYER_RANK.get(result.layer, len(LAYER_RANK))
 
 
-def _hides_question(results: list[EvalResult]) -> bool:
-    """Whether one case's rows hide its question: decided by the rows with a judgment (`public_ok_expected`),
-    hidden when any of them expects it off the public pages; with none, a `public_view` row stored before the
-    question column hides it, as its case id describes the content (owner's decision, 2026-12-04)."""
-    judged = [result.public_ok_expected for result in results if result.public_ok_expected is not None]
+def _hides_question(dataset: str, judgments: Sequence[bool | None]) -> bool:
+    """Whether a case's question is hidden, from the `public_ok_expected` of all its rows: the judged rows
+    decide, hidden when any of them expects it off the public pages; with none judged, a `public_view` case
+    (rows stored before the question column) is hidden, as its case id describes the content (owner's
+    decision, 2026-12-04)."""
+    judged = [judgment for judgment in judgments if judgment is not None]
     if judged:
         return False in judged
-    return any(result.dataset == PUBLIC_VIEW for result in results)
+    return dataset == PUBLIC_VIEW
+
+
+def _hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
+    """The (dataset, case id) whose question is hidden, decided once per case over every layer's row in
+    `runs` (the current run and the previous version's), so both lists agree."""
+    judgments: dict[tuple[str, str], list[bool | None]] = {}
+    found = EvalResult.objects.filter(
+        Q(public_ok_expected__isnull=False) | Q(dataset=PUBLIC_VIEW), eval_run__in=runs
+    ).values_list("dataset", "question_id", "public_ok_expected")
+    for dataset, case_id, judgment in found:
+        judgments.setdefault((dataset, case_id), []).append(judgment)
+    return frozenset(case for case, stored in judgments.items() if _hides_question(case[0], stored))
 
 
 def _shown(
     results: list[EvalResult],
+    hidden_cases: frozenset[tuple[str, str]],
     *,
-    judged: Sequence[EvalResult] = (),
     expected: bool = True,
     answer: bool = True,
     dash: bool = True,
 ) -> _Shown:
     """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
-    they or `judged` (the case's other rows, counted only for that) hide its question (`_hides_question`), and
-    no expected or answer for a career fact (F03-T02, "Decisions"). `expected` and `answer` say which texts
-    the place shows; `dash` whether a dash stands in for none."""
+    the case is in `hidden_cases` (`_hidden_cases`), and no expected or answer for a career fact (F03-T02,
+    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
+    for none."""
     first = results[0]
-    hidden = _hides_question([*results, *judged])
+    hidden = (first.dataset, first.question_id) in hidden_cases
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
     shown_expected = first.expected if expected and not career_fact else None
@@ -260,29 +272,13 @@ def _case_row(result: EvalResult, shown: _Shown) -> _Row:
     return _Row(_layer_title(result.layer), verdict, verdict_text, result.reason, shown)
 
 
-def _failures(run: EvalRun, previous: EvalRun | None) -> list[_FailureGroup]:
-    """Each failed row of `run`, failed measurements included, grouped by dataset; whether its question shows
-    is decided with the same case's row in `previous` too, as in the flipped results."""
-    failed = EvalResult.objects.filter(eval_run=run, passed=False)
-    judged: dict[tuple[str, str, str], EvalResult] = {}
-    if previous is not None:
-        same_case = failed.filter(
-            dataset=OuterRef("dataset"), question_id=OuterRef("question_id"), layer=OuterRef("layer")
-        )
-        before = EvalResult.objects.filter(Exists(same_case), eval_run=previous)
-        judged = {_case_key(then): then for then in before.only(*JUDGMENT_FIELDS)}
-    ordered = sorted(failed.defer("scores"), key=_case_order)
+def _failures(run: EvalRun, hidden: frozenset[tuple[str, str]]) -> list[_FailureGroup]:
+    """Each failed row of `run`, failed measurements included, grouped by dataset."""
+    failed = sorted(EvalResult.objects.filter(eval_run=run, passed=False).defer("scores"), key=_case_order)
     return [
-        _FailureGroup(
-            dataset,
-            [_case_row(now, _shown([now], judged=_present(judged.get(_case_key(now))))) for now in results],
-        )
-        for dataset, results in groupby(ordered, key=attrgetter("dataset"))
+        _FailureGroup(dataset, [_case_row(result, _shown([result], hidden)) for result in results])
+        for dataset, results in groupby(failed, key=attrgetter("dataset"))
     ]
-
-
-def _present(result: EvalResult | None) -> list[EvalResult]:
-    return [] if result is None else [result]
 
 
 def _case_key(result: EvalResult) -> tuple[str, str, str]:
@@ -301,7 +297,7 @@ def _flipped_rows(run: EvalRun, other: EvalRun) -> QuerySet[EvalResult]:
     return EvalResult.objects.filter(Exists(flipped), eval_run=run).defer("scores")
 
 
-def _flipped(current: EvalRun, previous: EvalRun | None) -> list[_Flip]:
+def _flipped(current: EvalRun, previous: EvalRun | None, hidden: frozenset[tuple[str, str]]) -> list[_Flip]:
     """Each (dataset, case id, layer) whose verdict differs between the two runs; a case in only one isn't."""
     if previous is None:
         return []
@@ -313,9 +309,9 @@ def _flipped(current: EvalRun, previous: EvalRun | None) -> list[_Flip]:
             _Flip(
                 dataset=now.dataset,
                 layer=_layer_title(now.layer),
-                shown=_shown([now, then], answer=False, dash=False),
-                previous=_case_row(then, _shown([then, now], expected=False, dash=False)),
-                current=_case_row(now, _shown([now, then], expected=False, dash=False)),
+                shown=_shown([now, then], hidden, answer=False, dash=False),
+                previous=_case_row(then, _shown([then, now], hidden, expected=False, dash=False)),
+                current=_case_row(now, _shown([now, then], hidden, expected=False, dash=False)),
             )
         )
     return flips
