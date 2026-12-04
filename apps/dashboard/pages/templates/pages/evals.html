@@ -42,14 +42,14 @@
   {% for group in failures %}
   <h3 class="e-group mono">{{ group.dataset }}</h3>
   <table class="e-table e-table--failures">
-    <thead><tr><th>{% translate "question" %}</th><th>{% translate "layer" %}</th><th>{% translate "reason" %}</th><th>{% translate "expected and answer" %}</th></tr></thead>
+    <thead><tr><th class="e-col-question">{% translate "question" %}</th><th class="e-col-layer">{% translate "layer" %}</th><th class="e-col-reason">{% translate "reason" %}</th><th>{% translate "expected and answer" %}</th></tr></thead>
     <tbody>
       {% for row in group.rows %}
       <tr>
-        <th scope="row" class="e-q">{% include "pages/eval_question.html" with question=row.question %}</th>
+        <th scope="row" class="e-q">{% include "pages/eval_question.html" with shown=row.shown %}</th>
         <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
         <td class="e-reason" data-label="{% translate "reason" %}">{% if row.reason %}{{ row.reason }}{% else %}—{% endif %}</td>
-        <td class="e-answers">{% with texts=row.texts %}{% if texts.career_fact %}<span class="e-note">{% translate "not shown: a fact of André's career" %}</span>{% elif texts.expected is not None or texts.answer is not None %}<details class="e-texts"><summary>{% translate "expected and answer" %}</summary><dl>{% if texts.expected is not None %}<dt>{% translate "expected" %}</dt><dd>{{ texts.expected }}</dd>{% endif %}{% if texts.answer is not None %}<dt>{% translate "answer" %}</dt><dd>{{ texts.answer }}</dd>{% endif %}</dl></details>{% else %}—{% endif %}{% endwith %}</td>
+        <td class="e-answers">{% include "pages/eval_texts.html" with shown=row.shown %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -68,15 +68,15 @@
   {% blocktranslate asvar before with version=previous.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
   {% blocktranslate asvar after with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
   <table class="e-table e-table--flipped">
-    <thead><tr><th>{% translate "dataset" %}</th><th>{% translate "question" %}</th><th>{% translate "layer" %}</th><th>{{ before }}</th><th>{{ after }}</th></tr></thead>
+    <thead><tr><th class="e-col-dataset">{% translate "dataset" %}</th><th class="e-col-question">{% translate "question" %}</th><th class="e-col-layer">{% translate "layer" %}</th><th>{{ before }}</th><th>{{ after }}</th></tr></thead>
     <tbody>
       {% for row in flipped %}
       <tr>
         <th scope="row" class="e-set mono">{{ row.dataset }}</th>
-        <td class="e-q">{% include "pages/eval_question.html" with question=row.question %}{% if row.career_fact %} <span class="e-note">{% translate "not shown: a fact of André's career" %}</span>{% elif row.expected is not None %}<details class="e-texts"><summary>{% translate "expected" %}</summary><p>{{ row.expected }}</p></details>{% endif %}</td>
+        <td class="e-q">{% include "pages/eval_question.html" with shown=row.shown %} {% include "pages/eval_texts.html" with shown=row.shown %}</td>
         <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
-        {% include "pages/eval_side.html" with side=row.previous label=before %}
-        {% include "pages/eval_side.html" with side=row.current label=after %}
+        {% include "pages/eval_side.html" with side=row.previous label=before side_class="e-before" %}
+        {% include "pages/eval_side.html" with side=row.current label=after side_class="e-after" %}
       </tr>
       {% endfor %}
     </tbody>

@@ -231,6 +231,19 @@ def _route_model(trace: StoredTrace) -> str | None:
     return next((span.model for span in reversed(trace.spans) if span.step == ROUTE_STEP), None)
 
 
+def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
+    """What every row of a case holds, whatever its layer: the case, whether it is a career fact, its question
+    as asked (the last turn's in `multi_turn`) and its expected `public_ok` (F03-T02)."""
+    return {
+        "dataset": dataset,
+        "question_id": case.id,
+        "lang": case.lang,
+        "career_fact": dataset == FACTS,
+        "question": case.questions[-1],
+        "public_ok_expected": case.expect.public_ok,
+    }
+
+
 async def _retrieval(
     case: Case, dataset: str, version: int, langs: Mapping[str, str], wiring: EvalWiring
 ) -> tuple[EvalResultRow, float, float, bool]:
@@ -256,15 +269,10 @@ async def _retrieval(
     cross = dataset in WITH_SOURCES and all(langs[key] != case.lang for key in expected)
     missed = sorted(expected - set(keys[: limits.rerank_top_n]))
     row = EvalResultRow(
-        dataset=dataset,
-        question_id=case.id,
-        lang=case.lang,
+        **_case_fields(dataset, case),
         layer="retrieval",
         passed=not missed,
         scores={"recall": recall, "mrr": mrr, "cross_lingual": cross},
-        career_fact=dataset == FACTS,
-        question=case.questions[-1],
-        public_ok_expected=case.expect.public_ok,
         reason=f"not in the top {limits.rerank_top_n}: {', '.join(missed)}" if missed else None,
         expected=", ".join(case.expect.sources),
         answer=", ".join(dict.fromkeys(keys)),
@@ -304,15 +312,10 @@ async def _generation(
     if not match:
         reasons.append(f"answered in {language}")
     row = EvalResultRow(
-        dataset=dataset,
-        question_id=case.id,
-        lang=case.lang,
+        **_case_fields(dataset, case),
         layer="generation",
         passed=not reasons,
         scores={"faithfulness": faith, "citations_valid": valid, "language_match": match},
-        career_fact=dataset == FACTS,
-        question=case.questions[-1],
-        public_ok_expected=case.expect.public_ok,
         reason="; ".join(reasons) or None,
         expected=case.expect.answer,
         answer=answer,
@@ -377,9 +380,7 @@ async def _run_case(
             reasons += _judgment_missed(case.expect.public_ok, ending.shown_in_public)
             rows.append(
                 EvalResultRow(
-                    dataset=dataset,
-                    question_id=case.id,
-                    lang=case.lang,
+                    **_case_fields(dataset, case),
                     layer="end_to_end",
                     passed=not reasons,
                     scores={
@@ -392,9 +393,6 @@ async def _run_case(
                         "shown_in_public": ending.shown_in_public,
                         "route_model": ending.route_model,
                     },
-                    career_fact=dataset == FACTS,
-                    question=case.questions[-1],
-                    public_ok_expected=case.expect.public_ok,
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
                     answer=" ".join(c.text for c in published) or None,

@@ -285,12 +285,12 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 /* Failures (a table per dataset) and flipped results: the question and the reason visible, long texts folded */
 .e-group { margin: calc(14 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(12.5 * var(--px)); font-weight: 400; color: var(--text-dim); }
 .e-group:first-of-type { margin-top: 0; }
-.e-table--failures thead th:nth-child(1) { width: 34%; }
-.e-table--failures thead th:nth-child(2) { width: 14%; }
-.e-table--failures thead th:nth-child(3) { width: 24%; }
-.e-table--flipped thead th:nth-child(1) { width: 14%; }
-.e-table--flipped thead th:nth-child(2) { width: 30%; }
-.e-table--flipped thead th:nth-child(3) { width: 12%; }
+.e-table--failures .e-col-question { width: 34%; }
+.e-table--failures .e-col-layer { width: 14%; }
+.e-table--failures .e-col-reason { width: 24%; }
+.e-table--flipped .e-col-dataset { width: 14%; }
+.e-table--flipped .e-col-question { width: 30%; }
+.e-table--flipped .e-col-layer { width: 12%; }
 .e-q { color: var(--text); line-height: 1.45; }
 .e-layer-name, .e-reason { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
 .e-side { line-height: 1.45; }
@@ -567,7 +567,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .e-table--failures tr { grid-template-columns: minmax(0, 1fr); }
   .e-table--flipped tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "set layer" "q q" "before after"; }
   .e-table--flipped .e-q { grid-area: q; } .e-table--flipped .e-layer-name { grid-area: layer; }
-  .e-table--flipped .e-side:nth-last-child(2) { grid-area: before; } .e-table--flipped .e-side:last-child { grid-area: after; }
+  .e-table--flipped .e-before { grid-area: before; } .e-table--flipped .e-after { grid-area: after; }
   .e-layer-name::before, .e-reason[data-label]::before, .e-side::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
   .found--detailed tr { grid-template-columns: 34px 1fr 1fr; grid-template-areas: "rank doc doc" "rank ex ex" "rank sim rr"; }
   .found--detailed td { padding: 0; }

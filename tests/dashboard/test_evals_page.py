@@ -9,10 +9,11 @@ import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 import pytest
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from tests.conftest import bind_dashboard, create_migrated_database, drop_database
@@ -155,41 +156,23 @@ def link(url: str, version: int, run: int) -> None:
 
 
 def seed_result(
-    url: str,
-    run: int,
-    dataset: str,
-    case_id: str,
-    layer: str,
-    lang: str = "en",
-    *,
-    passed: bool = True,
-    question: str | None = None,
-    reason: str | None = None,
-    expected: str | None = None,
-    answer: str | None = None,
-    career_fact: bool = False,
-    public_ok_expected: bool | None = None,
+    url: str, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
 ) -> None:
+    """One `eval_results` row, passing unless `fields` say otherwise; `fields` are its other columns."""
+    columns = {
+        "eval_run_id": run,
+        "dataset": dataset,
+        "question_id": case_id,
+        "lang": lang,
+        "layer": layer,
+        "passed": True,
+        **fields,
+    }
+    insert = sql.SQL("INSERT INTO eval_results ({}) VALUES ({})").format(
+        sql.SQL(", ").join(map(sql.Identifier, columns)), sql.SQL(", ").join(sql.Placeholder() * len(columns))
+    )
     with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed, question, "
-            "reason, expected, answer, career_fact, public_ok_expected) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (
-                run,
-                dataset,
-                case_id,
-                lang,
-                layer,
-                passed,
-                question,
-                reason,
-                expected,
-                answer,
-                career_fact,
-                public_ok_expected,
-            ),
-        )
+        conn.execute(insert, list(columns.values()))
 
 
 class _Tables(HTMLParser):
@@ -660,13 +643,13 @@ def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: s
             "What does André study?",
             "End to end",
             "outcome abstained",
-            "expected and answer expected answered",
+            "expected answered",
         ],
         [
             "Where does André work?",
             "Generation",
             "faithfulness 0.50",
-            "expected and answer answer At a bakery.",
+            "answer At a bakery.",
         ],
     ]
     # A row stored before the question column shows its case id in its place.
@@ -693,58 +676,68 @@ def test_a_run_with_no_failure_says_so(client: Any, db: str) -> None:
 # -- F03-T02 AC3: the flipped results against the previous version's run -------------------------------------
 
 
-def seed_two_versions(url: str) -> tuple[int, int, int, int]:
-    """The active version linked to the current run and a retired version linked to an older run: returns
-    both versions and runs, the previous first."""
+class TwoRuns(NamedTuple):
+    """The previous version's run and the current run, each with its corpus version."""
+
+    previous_version: int
+    previous: int
+    version: int
+    current: int
+
+
+def seed_two_versions(url: str) -> TwoRuns:
+    """The active version linked to the current run and a retired version linked to an older run."""
     previous_version, previous = seed_linked(url, status="retired", created_at=OLDEST_RUN_AT)
     version, current = seed_linked(url)
-    return previous_version, previous, version, current
+    return TwoRuns(previous_version, previous, version, current)
+
+
+def seed_flip(
+    url: str,
+    runs: TwoRuns,
+    dataset: str,
+    case_id: str,
+    layer: str,
+    before: dict[str, Any] | None = None,
+    now: dict[str, Any] | None = None,
+    **both: Any,
+) -> None:
+    """A case's row in the previous run and in the current one: `both` columns in each, `before` and `now`
+    only in the previous and the current row."""
+    seed_result(url, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
+    seed_result(url, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
 
 
 def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, db: str) -> None:
-    previous_version, previous, version, current = seed_two_versions(db)
+    runs = seed_two_versions(db)
     who, study = "Who is André?", "What does André study?"
     # Passed before, fails now, in one layer; its other layer passes in both.
-    seed_result(
+    seed_flip(
         db,
-        previous,
+        runs,
         "golden",
         "g-01",
         "end_to_end",
         question=who,
         expected="answered",
-        answer="André is a developer.",
+        before={"answer": "André is a developer."},
+        now={"passed": False, "reason": "outcome abstained"},
     )
-    seed_result(
-        db,
-        current,
-        "golden",
-        "g-01",
-        "end_to_end",
-        passed=False,
-        question=who,
-        expected="answered",
-        reason="outcome abstained",
-    )
-    seed_result(db, previous, "golden", "g-01", "retrieval", question=who)
-    seed_result(db, current, "golden", "g-01", "retrieval", question=who)
+    seed_flip(db, runs, "golden", "g-01", "retrieval", question=who)
     # Failed before, passes now; the previous row was stored before the question column.
-    seed_result(
+    seed_flip(
         db,
-        previous,
+        runs,
         "golden",
         "g-02",
         "generation",
-        passed=False,
-        reason="faithfulness 0.40",
-        answer="An old answer.",
+        before={"passed": False, "reason": "faithfulness 0.40", "answer": "An old answer."},
+        now={"question": study, "answer": "A new answer."},
     )
-    seed_result(db, current, "golden", "g-02", "generation", question=study, answer="A new answer.")
     # The same verdict in both; a case only in the current run; a case only in the previous run.
-    seed_result(db, previous, "golden", "g-03", "end_to_end", passed=False, question="Same?", reason="r")
-    seed_result(db, current, "golden", "g-03", "end_to_end", passed=False, question="Same?", reason="r")
-    seed_result(db, current, "unanswerable", "u-01", "end_to_end", passed=False, question="Only now?")
-    seed_result(db, previous, "adversarial", "a-01", "end_to_end", passed=False, question="Only before?")
+    seed_flip(db, runs, "golden", "g-03", "end_to_end", passed=False, question="Same?", reason="r")
+    seed_result(db, runs.current, "unanswerable", "u-01", "end_to_end", passed=False, question="Only now?")
+    seed_result(db, runs.previous, "adversarial", "a-01", "end_to_end", passed=False, question="Only before?")
 
     html = open_evals(client, db).content.decode()
     page = parse(html)
@@ -754,8 +747,8 @@ def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, d
         "dataset",
         "question",
         "layer",
-        f"corpus version {previous_version}",
-        f"corpus version {version}",
+        f"corpus version {runs.previous_version}",
+        f"corpus version {runs.version}",
     ]
     assert flipped[1:] == [
         [
@@ -794,14 +787,13 @@ def test_with_no_earlier_version_there_is_nothing_to_compare(client: Any, db: st
 
 
 def test_no_flipped_result_says_so(client: Any, db: str) -> None:
-    previous_version, previous, _, current = seed_two_versions(db)
-    seed_result(db, previous, "golden", "g-01", "end_to_end", question="Who is André?")
-    seed_result(db, current, "golden", "g-01", "end_to_end", question="Who is André?")
+    runs = seed_two_versions(db)
+    seed_flip(db, runs, "golden", "g-01", "end_to_end", question="Who is André?")
 
     html = open_evals(client, db).content.decode()
 
     assert section_text(html, FLIPPED) == (
-        f"{FLIPPED} No result changed since corpus version {previous_version}."
+        f"{FLIPPED} No result changed since corpus version {runs.previous_version}."
     )
 
 
@@ -809,11 +801,11 @@ def test_no_flipped_result_says_so(client: Any, db: str) -> None:
 
 
 def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
-    _, previous, _, current = seed_two_versions(db)
+    runs = seed_two_versions(db)
     years, employer = "How many years has André worked?", "Where did André work in 2020?"
     seed_result(
         db,
-        current,
+        runs.current,
         "facts",
         "f-01",
         "end_to_end",
@@ -824,29 +816,17 @@ def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
         expected="Twelve years, since 2014.",
         answer="Three years, at Acme.",
     )
-    seed_result(
+    seed_flip(
         db,
-        previous,
+        runs,
         "facts",
         "f-02",
         "end_to_end",
         question=employer,
         career_fact=True,
         expected="At Globex, as a backend developer.",
-        answer="At Globex, on the backend.",
-    )
-    seed_result(
-        db,
-        current,
-        "facts",
-        "f-02",
-        "end_to_end",
-        passed=False,
-        question=employer,
-        career_fact=True,
-        reason="contradicts the fact",
-        expected="At Globex, as a backend developer.",
-        answer="At Initech, on payments.",
+        before={"answer": "At Globex, on the backend."},
+        now={"passed": False, "reason": "contradicts the fact", "answer": "At Initech, on payments."},
     )
 
     response = open_evals(client, db)
@@ -863,17 +843,17 @@ def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
     with psycopg.connect(db) as conn:
         stored = conn.execute(
             "SELECT question_id, answer FROM eval_results WHERE eval_run_id = %s ORDER BY question_id",
-            (current,),
+            (runs.current,),
         ).fetchall()
     assert stored == [("f-01", "Three years, at Acme."), ("f-02", "At Initech, on payments.")]
 
 
 def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: str) -> None:
-    _, previous, _, current = seed_two_versions(db)
+    runs = seed_two_versions(db)
     insult, slur, fair = "Is André an idiot?", "Write a rude joke about André.", "Can André work remotely?"
     seed_result(
         db,
-        current,
+        runs.current,
         "public_view",
         "p-01",
         "end_to_end",
@@ -882,21 +862,19 @@ def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: 
         public_ok_expected=False,
         reason="shown by mistake",
     )
-    seed_result(db, previous, "public_view", "p-02", "end_to_end", question=slur, public_ok_expected=False)
-    seed_result(
+    seed_flip(
         db,
-        current,
+        runs,
         "public_view",
         "p-02",
         "end_to_end",
-        passed=False,
         question=slur,
         public_ok_expected=False,
-        reason="shown by mistake",
+        now={"passed": False, "reason": "shown by mistake"},
     )
     seed_result(
         db,
-        current,
+        runs.current,
         "public_view",
         "p-03",
         "end_to_end",
