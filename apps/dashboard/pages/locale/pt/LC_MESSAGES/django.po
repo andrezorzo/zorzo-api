@@ -760,3 +760,38 @@ msgstr "Perguntas sobre a carreira de André, cada uma com o fato que a resposta
 
 msgid "Questions André reviewed, each saying whether it may appear on the public pages."
 msgstr "Perguntas que André revisou, cada uma dizendo se pode aparecer nas páginas públicas."
+
+# F03-T02: the failures and the flipped results on the evals page.
+msgid "Failures"
+msgstr "Falhas"
+
+msgid "layer"
+msgstr "camada"
+
+msgid "reason"
+msgstr "motivo"
+
+msgid "expected and answer"
+msgstr "esperado e resposta"
+
+msgid "expected"
+msgstr "esperado"
+
+msgid "answer"
+msgstr "resposta"
+
+msgid "not shown: a fact of André's career"
+msgstr "não mostrado: um fato da carreira de André"
+
+msgid "No case failed in this run."
+msgstr "Nenhum caso falhou nesta rodada."
+
+msgid "Flipped results"
+msgstr "Resultados que mudaram"
+
+msgid "There is no earlier version to compare with."
+msgstr "Não há versão anterior para comparar."
+
+#, python-format
+msgid "No result changed since corpus version %(version)s."
+msgstr "Nenhum resultado mudou desde a versão do corpus %(version)s."

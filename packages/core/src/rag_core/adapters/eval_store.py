@@ -26,9 +26,9 @@ RETURNING id
 
 INSERT_RESULT = text("""
 INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact, passed, reason,
-                          expected, answer, scores)
+                          expected, answer, scores, question, public_ok_expected)
 VALUES (:run_id, :dataset, :question_id, :lang, :layer, :career_fact, :passed, :reason, :expected, :answer,
-        CAST(:scores AS jsonb))
+        CAST(:scores AS jsonb), :question, :public_ok_expected)
 """)
 
 # Only a passing run of that same version, and only onto a candidate (LLD "6.1 Corpus version").

@@ -103,6 +103,8 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "answer",
         "dataset",  # F01-T11
         "scores",
+        "question",  # F03-T02
+        "public_ok_expected",
     },
     "external_snapshots": {"id", "taken_at", "source", "kind", "payload"},
     "alert_states": {"kind", "open_since", "last_sent_at", "closed_at"},
@@ -253,6 +255,33 @@ def test_a_removal_written_without_who_still_inserts(database_url: str) -> None:
         conn.rollback()
     assert removed_by is None
     assert default is None
+
+
+def test_an_eval_result_written_without_the_question_still_inserts(database_url: str) -> None:
+    """F03-T02 AC1: `question` and `public_ok_expected` are nullable with no default, so the column list of
+    the image before them still inserts."""
+    with psycopg.connect(database_url) as conn:
+        run = _one(
+            conn.execute(
+                "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
+                " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+                " 'production') RETURNING id"
+            )
+        )
+        stored = conn.execute(
+            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact, passed,"
+            " reason, expected, answer, scores) VALUES (%s, 'public_view', 'p1', 'en', 'end_to_end', false,"
+            " true, NULL, NULL, NULL, '{}') RETURNING question, public_ok_expected",
+            (run,),
+        ).fetchone()
+        defaults = conn.execute(
+            "SELECT column_name, column_default, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'eval_results' AND column_name IN ('question', 'public_ok_expected') "
+            "ORDER BY column_name"
+        ).fetchall()
+        conn.rollback()
+    assert stored == (None, None)
+    assert defaults == [("public_ok_expected", None, "YES"), ("question", None, "YES")]
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

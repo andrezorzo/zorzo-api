@@ -36,6 +36,54 @@
   </table>
 </section>
 {% endfor %}
+{% if run %}
+<section class="panel e-failures" aria-labelledby="h-failures">
+  <div class="panel-head"><h2 id="h-failures">{% translate "Failures" %}</h2></div>
+  {% for group in failures %}
+  <h3 class="e-group mono">{{ group.dataset }}</h3>
+  <table class="e-table e-table--failures">
+    <thead><tr><th>{% translate "question" %}</th><th>{% translate "layer" %}</th><th>{% translate "reason" %}</th><th>{% translate "expected and answer" %}</th></tr></thead>
+    <tbody>
+      {% for row in group.rows %}
+      <tr>
+        <th scope="row" class="e-q">{% include "pages/eval_question.html" with question=row.question %}</th>
+        <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
+        <td class="e-reason" data-label="{% translate "reason" %}">{% if row.reason %}{{ row.reason }}{% else %}—{% endif %}</td>
+        <td class="e-answers">{% with texts=row.texts %}{% if texts.career_fact %}<span class="e-note">{% translate "not shown: a fact of André's career" %}</span>{% elif texts.expected is not None or texts.answer is not None %}<details class="e-texts"><summary>{% translate "expected and answer" %}</summary><dl>{% if texts.expected is not None %}<dt>{% translate "expected" %}</dt><dd>{{ texts.expected }}</dd>{% endif %}{% if texts.answer is not None %}<dt>{% translate "answer" %}</dt><dd>{{ texts.answer }}</dd>{% endif %}</dl></details>{% else %}—{% endif %}{% endwith %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% empty %}
+  <p class="empty">{% translate "No case failed in this run." %}</p>
+  {% endfor %}
+</section>
+<section class="panel e-flipped" aria-labelledby="h-flipped">
+  <div class="panel-head"><h2 id="h-flipped">{% translate "Flipped results" %}</h2></div>
+  {% if not previous %}
+  <p class="empty">{% translate "There is no earlier version to compare with." %}</p>
+  {% elif not flipped %}
+  <p class="empty">{% blocktranslate with version=previous.corpus_version %}No result changed since corpus version {{ version }}.{% endblocktranslate %}</p>
+  {% else %}
+  {% blocktranslate asvar before with version=previous.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
+  {% blocktranslate asvar after with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
+  <table class="e-table e-table--flipped">
+    <thead><tr><th>{% translate "dataset" %}</th><th>{% translate "question" %}</th><th>{% translate "layer" %}</th><th>{{ before }}</th><th>{{ after }}</th></tr></thead>
+    <tbody>
+      {% for row in flipped %}
+      <tr>
+        <th scope="row" class="e-set mono">{{ row.dataset }}</th>
+        <td class="e-q">{% include "pages/eval_question.html" with question=row.question %}{% if row.career_fact %} <span class="e-note">{% translate "not shown: a fact of André's career" %}</span>{% elif row.expected is not None %}<details class="e-texts"><summary>{% translate "expected" %}</summary><p>{{ row.expected }}</p></details>{% endif %}</td>
+        <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
+        {% include "pages/eval_side.html" with side=row.previous label=before %}
+        {% include "pages/eval_side.html" with side=row.current label=after %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
 <section class="panel e-datasets" aria-labelledby="h-datasets">
   <div class="panel-head"><h2 id="h-datasets">{% translate "Datasets" %}</h2></div>
   <table class="e-table e-table--sets">

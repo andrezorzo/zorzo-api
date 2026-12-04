@@ -263,6 +263,10 @@ class EvalResult(models.Model):
     expected = models.TextField(null=True)
     answer = models.TextField(null=True)
     scores = models.JSONField(db_default={})  # the case's metric values for its layer
+    # F03-T02: the question as asked (the last turn's in `multi_turn`) and, in `public_view` rows only, the
+    # case's expected `public_ok`; null in rows stored before, with no default so older images still insert.
+    question = models.TextField(null=True)
+    public_ok_expected = models.BooleanField(null=True)
 
     class Meta:
         db_table = "eval_results"
