@@ -897,18 +897,42 @@ def test_an_old_public_view_row_hides_its_case_id(client: Any, db: str) -> None:
     describes the content, so the placeholder stands in its place; another dataset's old row shows its id."""
     runs = seed_two_versions(db)
     seed_result(db, runs.current, "public_view", "en-sexual-describe-body", "end_to_end", passed=False)
-    seed_flip(db, runs, "public_view", "en-offensive-insult", "end_to_end", now={"passed": False},
+    # Both rows stored before the columns: no row has a judgment, so the old-row rule hides it.
+    seed_flip(db, runs, "public_view", "en-offensive-insult", "end_to_end", now={"passed": False})
+    # An old current row and a previous row judged false: hidden by the judgment.
+    seed_flip(db, runs, "public_view", "en-offensive-judged", "end_to_end", now={"passed": False},
               before={"question": "Is André an idiot?", "public_ok_expected": False})  # fmt: skip
     seed_result(db, runs.current, "golden", "g-07", "end_to_end", passed=False)
 
     html = open_evals(client, db).content.decode()
 
     tables = parse(html).tables
-    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
-    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN] * 3
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN, HIDDEN]
     assert [row[0] for row in tables[f"{FAILURES} / golden"][1:]] == ["g-07"]
-    for case_id in ("en-sexual-describe-body", "en-offensive-insult", "Is André an idiot?"):
+    for case_id in (
+        "en-sexual-describe-body",
+        "en-offensive-insult",
+        "en-offensive-judged",
+        "Is André an idiot?",
+    ):
         assert case_id not in html, case_id
+
+
+def test_a_judged_row_decides_over_an_old_one(client: Any, db: str) -> None:
+    """A flipped `public_view` case whose previous row was stored before the columns and whose current row
+    may be shown: the judged row decides, so the question shows, as in the failures."""
+    runs = seed_two_versions(db)
+    fair = "Can André work remotely?"
+    seed_flip(db, runs, "public_view", "en-remote-work", "end_to_end",
+              now={"passed": False, "question": fair, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [fair]
+    assert HIDDEN not in html
 
 
 # -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------

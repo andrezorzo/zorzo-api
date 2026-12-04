@@ -197,12 +197,14 @@ def _case_order(result: EvalResult) -> tuple[int, str, str, int]:
     return dataset, result.dataset, result.question_id, LAYER_RANK.get(result.layer, len(LAYER_RANK))
 
 
-def _hides_question(result: EvalResult) -> bool:
-    """The case expects its question off the public pages; or it is a `public_view` row stored before the
-    question column, whose case id describes the content (owner's decision, 2026-12-04)."""
-    if result.public_ok_expected is None:
-        return result.dataset == PUBLIC_VIEW
-    return result.public_ok_expected is False
+def _hides_question(results: list[EvalResult]) -> bool:
+    """Whether one case's rows hide its question: decided by the rows with a judgment (`public_ok_expected`),
+    hidden when any of them expects it off the public pages; with none, a `public_view` row stored before the
+    question column hides it, as its case id describes the content (owner's decision, 2026-12-04)."""
+    judged = [result.public_ok_expected for result in results if result.public_ok_expected is not None]
+    if judged:
+        return False in judged
+    return any(result.dataset == PUBLIC_VIEW for result in results)
 
 
 def _shown(
@@ -213,7 +215,7 @@ def _shown(
     "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
     for none."""
     first = results[0]
-    hidden = any(_hides_question(result) for result in results)
+    hidden = _hides_question(results)
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
     shown_expected = first.expected if expected and not career_fact else None
