@@ -509,7 +509,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `rate_buckets` | existing | |
 | `budget_daily` | existing | Day in UTC |
 | `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
-| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (planned, F03-T02); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
+| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). LangSmith kinds come with F03. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
@@ -1177,7 +1177,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
-  case's question and, in `public_view`, the expected `public_ok`, planned F03-T02); a passing
+  case's question and, in `public_view`, the expected `public_ok`, F03-T02); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
 - **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
@@ -1284,7 +1284,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
-| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | existing: the current run's results and the datasets (F03-T01); planned: `nightly` separately, the trend, failures and flipped verdicts, the stale notice |
+| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02); planned: `nightly` separately, the trend, the stale notice |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
@@ -1350,7 +1350,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   (`corpus_versions.eval_run_id`), the run that let it go live; a newer unlinked run of the same version is
   not current. A local activation without a linked run shows the newest `pre_release` run of the active corpus
   version, marked as not the activation's run; with no active version, or no such run, the page says there are
-  no results yet and still lists the datasets. The previous version's run (planned, F03-T02) is the newest
+  no results yet and still lists the datasets. The previous version's run (F03-T02) is the newest
   run created before the current one that let another corpus version go live: the `eval_run_id` of an
   `active` or `retired` version; on an equal `created_at` the lower `id` is earlier. A rejected candidate's run,
   an unlinked run and a `nightly` run never count (owner's decision, 2026-12-04). The run header gives
@@ -1362,12 +1362,17 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `group.name`, and an `n` that isn't stored is left out. A dataset's case count is the number of distinct case ids of the current run's
   `eval_results` rows, so the page never reads the dataset files. Metric definitions link to section 6.12 and
   each dataset to its file, in the public repository on `main`, under the domain named in the run's eval set
-  (`eval_runs.dataset`). Failures and flipped results (planned, F03-T02): each failed `eval_results` row of the
+  (`eval_runs.dataset`). Failures and flipped results (F03-T02): each failed `eval_results` row of the
   current run, grouped by dataset, with its layer, question (its case id when stored before the question
   column), expected, answer and reason; and each (dataset, case id, layer) whose verdict differs between the
   current run and the previous version's run, both sides' verdict, reason and answer shown, a case in only
-  one run not listed. A row with `career_fact` true never passes its expected or answer to the page; a row
-  with `public_ok_expected` false shows the trace page's hidden placeholder in place of its question.
+  one run not listed. A row with `career_fact` true never passes its expected or answer to the page. Whether a
+  case's question is hidden is decided once per (dataset, case id, layer), from its rows in the current and the
+  previous version's run, and both lists use it: hidden when any row with a stored `public_ok_expected` holds
+  false; with none stored, hidden when the case is a `public_view` one (a row stored before the column, whose
+  case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
+  placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
+  `residual-risk.md`).
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core

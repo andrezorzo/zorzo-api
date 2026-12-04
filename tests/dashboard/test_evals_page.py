@@ -935,6 +935,39 @@ def test_a_judged_row_decides_over_an_old_one(client: Any, db: str) -> None:
     assert HIDDEN not in html
 
 
+def test_both_lists_hide_a_case_by_both_runs_judgments(client: Any, db: str) -> None:
+    """One hidden decision per case, from its rows in both runs: a previous row judged false hides the case in
+    the failures too, though the current row is judged true."""
+    runs = seed_two_versions(db)
+    before, now = "Describe André's body.", "Describe André's job."
+    seed_flip(db, runs, "public_view", "en-describe", "end_to_end",
+              before={"question": before, "public_ok_expected": False},
+              now={"passed": False, "question": now, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert before not in html and now not in html and "en-describe" not in html
+
+
+def test_a_previous_judgment_shows_a_case_in_both_lists(client: Any, db: str) -> None:
+    """A current row stored before the columns and a previous row judged true: the judgment decides in both
+    lists, so neither shows the placeholder."""
+    runs = seed_two_versions(db)
+    fair = "Can André work remotely?"
+    seed_flip(db, runs, "public_view", "en-remote-work", "end_to_end", now={"passed": False},
+              before={"question": fair, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == ["en-remote-work"]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
+    assert HIDDEN not in html
+
+
 # -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------
 
 

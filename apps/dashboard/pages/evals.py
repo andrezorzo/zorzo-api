@@ -7,7 +7,7 @@ the page's. A career fact's expected and answer, and a question meant to stay of
 reach the template (F03-T02, "Decisions").
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from itertools import groupby
@@ -40,6 +40,8 @@ from pages.language import page_language
 
 PRE_RELEASE = "pre_release"
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
+# What a previous run's row adds to a failure: only its judgment, matched by case and layer.
+JUDGMENT_FIELDS = ("dataset", "question_id", "layer", "public_ok_expected")
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
@@ -152,7 +154,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
                 models=run.model_config_version[:SHORT_HASH],
                 failed_to_measure=len(failed) if isinstance(failed, list) else None,
                 definition=REPO_URL + METRICS_DEFINITION,
-                failures=_failures(run),
+                failures=_failures(run, previous),
                 previous=previous,
                 flipped=_flipped(run, previous),
             )
@@ -208,14 +210,19 @@ def _hides_question(results: list[EvalResult]) -> bool:
 
 
 def _shown(
-    results: list[EvalResult], *, expected: bool = True, answer: bool = True, dash: bool = True
+    results: list[EvalResult],
+    *,
+    judged: Sequence[EvalResult] = (),
+    expected: bool = True,
+    answer: bool = True,
+    dash: bool = True,
 ) -> _Shown:
     """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
-    any of them hides its question (`_hides_question`), and no expected or answer for a career fact (F03-T02,
-    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
-    for none."""
+    they or `judged` (the case's other rows, counted only for that) hide its question (`_hides_question`), and
+    no expected or answer for a career fact (F03-T02, "Decisions"). `expected` and `answer` say which texts
+    the place shows; `dash` whether a dash stands in for none."""
     first = results[0]
-    hidden = _hides_question(results)
+    hidden = _hides_question([*results, *judged])
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
     shown_expected = first.expected if expected and not career_fact else None
@@ -253,13 +260,29 @@ def _case_row(result: EvalResult, shown: _Shown) -> _Row:
     return _Row(_layer_title(result.layer), verdict, verdict_text, result.reason, shown)
 
 
-def _failures(run: EvalRun) -> list[_FailureGroup]:
-    """Each failed row of `run`, failed measurements included, grouped by dataset."""
-    failed = sorted(EvalResult.objects.filter(eval_run=run, passed=False).defer("scores"), key=_case_order)
+def _failures(run: EvalRun, previous: EvalRun | None) -> list[_FailureGroup]:
+    """Each failed row of `run`, failed measurements included, grouped by dataset; whether its question shows
+    is decided with the same case's row in `previous` too, as in the flipped results."""
+    failed = EvalResult.objects.filter(eval_run=run, passed=False)
+    judged: dict[tuple[str, str, str], EvalResult] = {}
+    if previous is not None:
+        same_case = failed.filter(
+            dataset=OuterRef("dataset"), question_id=OuterRef("question_id"), layer=OuterRef("layer")
+        )
+        before = EvalResult.objects.filter(Exists(same_case), eval_run=previous)
+        judged = {_case_key(then): then for then in before.only(*JUDGMENT_FIELDS)}
+    ordered = sorted(failed.defer("scores"), key=_case_order)
     return [
-        _FailureGroup(dataset, [_case_row(result, _shown([result])) for result in results])
-        for dataset, results in groupby(failed, key=attrgetter("dataset"))
+        _FailureGroup(
+            dataset,
+            [_case_row(now, _shown([now], judged=_present(judged.get(_case_key(now))))) for now in results],
+        )
+        for dataset, results in groupby(ordered, key=attrgetter("dataset"))
     ]
+
+
+def _present(result: EvalResult | None) -> list[EvalResult]:
+    return [] if result is None else [result]
 
 
 def _case_key(result: EvalResult) -> tuple[str, str, str]:
