@@ -1028,6 +1028,8 @@ def test_the_previous_run_is_the_newest_earlier_run_that_let_a_version_go_live(c
 TREND = "Trend across versions"
 RUNS_LIST = re.compile(r'<ol class="e-runs">(.*?)</ol>', re.S)
 RUNS_ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S)
+TREND_SVG = re.compile(r'<svg class="e-plot"[^>]*>(.*?)</svg>', re.S)
+TREND_LINE = re.compile(r"^.*?</g>", re.S)  # a line's group, from just after its class
 
 
 def trend_metrics(
@@ -1115,11 +1117,16 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
         f"4 2026-11-30 13:05 UTC · corpus version {versions.unlinked} · models {other}",
         f"5 2026-11-30 14:05 UTC · corpus version {versions.rejected} · models {short} · blocked",
     ]
+    faithfulness = TREND_SVG.findall(trend_section(html))[0]
+    portuguese = TREND_LINE.search(faithfulness.split('class="e-line e-line--pt"')[1])
+    assert portuguese is not None
+    # Run 2 has no Portuguese value: run 1 stands alone and the line resumes at run 3, with no point at run 2.
+    assert re.findall(r'points="([^"]+)"', portuguese.group(0)) == ["175,20.95 242.5,18.76 310,23.14"]
+    assert re.findall(r'cx="([^"]+)"', portuguese.group(0)) == ["40", "175", "242.5", "310"]
 
 
 # -- F03-T03 AC2: the trend reads without JavaScript ---------------------------------------------------------
 
-TREND_SVG = re.compile(r'<svg class="e-plot"[^>]*>(.*?)</svg>', re.S)
 SR_TABLE = '<table class="sr">'
 
 
@@ -1163,4 +1170,38 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
     assert "<polyline" not in chart  # no segment to draw
     assert runs_list(html) == [
         f"1 2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]} · live"
+    ]
+
+
+# -- F03-T03 review: every stored run, both cues -------------------------------------------------------------
+
+
+def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, db: str) -> None:
+    first = seed_version(db, status="candidate")
+    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), RUN_AT - HOUR)
+    second = seed_version(db, status="candidate")
+    seed_run(db, second, trend_metrics((0.8, 0.75), (0, 1)))
+
+    html = open_evals(client, db).content.decode()
+    page = parse(html)
+
+    assert "There are no results yet." in visible_text(html)
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["70%", "60%"], "2": ["80%", "75%"]}
+    assert runs_list(html) == [
+        f"1 2026-11-30 13:05 UTC · corpus version {first} · models {MODELS[:12]} · blocked",
+        f"2 2026-11-30 14:05 UTC · corpus version {second} · models {MODELS[:12]} · blocked",
+    ]
+
+
+def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
+    version = seed_version(db)
+    link(db, version, seed_run(db, version, trend_metrics((0.85, 0.8), (0, 0))))  # `passed` false
+
+    html = open_evals(client, db).content.decode()
+
+    chart = TREND_SVG.findall(trend_section(html))[0]
+    assert chart.count('class="e-mark is-live is-blocked"') == 2  # filled, in the fail colour, on both lines
+    assert chart.count('class="e-cross"') == 2
+    assert runs_list(html) == [
+        f"1 2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]} · live · blocked"
     ]

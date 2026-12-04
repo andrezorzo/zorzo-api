@@ -304,8 +304,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
 /* Evals trend (F03-T03): one card per gated metric, its geometry from pages/charts.py in a viewBox that keeps
    its aspect ratio; English in mint, Portuguese in lilac, the target dashed; a live run's point filled, a
-   blocked one hollow in the fail colour with a cross, any other hollow. Three cards across from 1100 px, two
-   from 720 px, one below. */
+   blocked one ringed in the fail colour with a cross (a live run that failed gets both), any other hollow.
+   Three cards across from 1100 px, two from 720 px, one below. */
 .e-trend-about { margin: 0 0 calc(12 * var(--px)); font-size: calc(12 * var(--px)); line-height: 1.45; color: var(--text-faint); }
 .e-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(12 * var(--px)); }
 @media (min-width: 720px) { .e-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

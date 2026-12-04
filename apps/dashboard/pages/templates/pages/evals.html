@@ -36,8 +36,8 @@
   </table>
 </section>
 {% endfor %}
-{% if run %}
 {% if trend.charts %}{% include "pages/eval_trend.html" %}{% endif %}
+{% if run %}
 <section class="panel e-failures" aria-labelledby="h-failures">
   <div class="panel-head"><h2 id="h-failures">{% translate "Failures" %}</h2></div>
   {% for group in failures %}

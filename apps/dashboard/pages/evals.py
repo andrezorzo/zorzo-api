@@ -157,7 +157,7 @@ class _TrendRun:
     models: str
     live: bool  # the `eval_run_id` of an `active` or `retired` version
     blocked: bool  # `passed` false
-    mark: str  # its point's class: live first, then blocked, "" for a plain run
+    mark: str  # its point's classes: live, blocked, both (an activated version's failed run) or none
 
 
 @dataclass(frozen=True)
@@ -210,6 +210,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "run": run,
             "linked": linked,
             "datasets": _datasets(run),
+            "trend": _trend(list(_trend_query())),  # every stored run, with or without a current one
         }
         if run is not None:
             previous = previous_run(run)
@@ -229,7 +230,6 @@ def evals_page(request: HttpRequest) -> HttpResponse:
                 previous=previous,
                 flipped=_flipped(run, previous, hidden),
             )
-            context["trend"] = _trend(list(_trend_query()))
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
 
@@ -524,7 +524,7 @@ def _trend_run(number: int, run: "_TrendQueryRun") -> _TrendRun:
         models=run.model_config_version[:SHORT_HASH],
         live=live,
         blocked=blocked,
-        mark=LIVE_CLASS if live else BLOCKED_CLASS if blocked else "",
+        mark=" ".join(name for name, on in ((LIVE_CLASS, live), (BLOCKED_CLASS, blocked)) if on),
     )
 
 
@@ -582,7 +582,7 @@ def _trend_line(
             charts.svg_number(point.x),
             charts.svg_number(point.y),
             run.mark,
-            charts.cross_path(point) if run.mark == BLOCKED_CLASS else None,
+            charts.cross_path(point) if run.blocked else None,
         )
         for point, run in zip(points, runs, strict=True)
         if point is not None
