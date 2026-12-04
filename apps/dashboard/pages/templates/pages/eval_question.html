@@ -1,0 +1,1 @@
+{% load i18n %}{% if shown.hidden %}<span class="e-question question--hidden">{% translate "[hidden: not shown in public]" %}</span>{% elif shown.question is not None %}<span class="e-question">{{ shown.question }}</span>{% else %}<span class="e-question mono">{{ shown.case_id }}</span>{% endif %}

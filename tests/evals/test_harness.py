@@ -277,6 +277,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert generation and all(r[4]["faithfulness"] == 1.0 and r[4]["citations_valid"] for r in generation)
     assert {r[3] for r in results if r[0] == "facts"} == {True}
     assert {r[3] for r in results if r[0] != "facts"} == {False}
+    _assert_questions_stored(db, harness)
 
     # A passing run of a candidate is linked to it; the version stays a candidate until activated.
     assert rows(db, "SELECT status, eval_run_id FROM corpus_versions WHERE version = %s", version) == [
@@ -286,6 +287,25 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
                   "budget_daily", "alert_states", "gateway_states"):  # fmt: skip
         assert count(db, table) == 0, table
+
+
+def _assert_questions_stored(db: str, harness: Harness) -> None:
+    """F03-T02 AC1: every layer's row holds its case's question (the last turn's in `multi_turn`), and only
+    the `public_view` rows hold the case's expected `public_ok`."""
+    cases = {(name, case.id): case for name, case in harness.cases}
+    stored = rows(db, "SELECT dataset, question_id, layer, question, public_ok_expected FROM eval_results")
+    assert stored
+    for dataset, case_id, layer, question, public_ok_expected in stored:
+        case = cases[(dataset, case_id)]
+        assert question == case.questions[-1], (dataset, case_id, layer)
+        assert public_ok_expected is case.expect.public_ok, (dataset, case_id, layer)
+    multi_turn = [row for row in stored if row[0] == "multi_turn"]
+    assert multi_turn and all(
+        cases[(d, q)].turns[-1].question == question for d, q, _, question, _ in multi_turn
+    )
+    public_view = {row[4] for row in stored if row[0] == "public_view"}
+    assert public_view == {True, False}
+    assert {row[4] for row in stored if row[0] != "public_view"} == {None}
 
 
 def _assert_trace_metrics(db: str, run: Run, metrics: dict[str, Any], harness: Harness) -> None:

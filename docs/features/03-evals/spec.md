@@ -151,7 +151,9 @@ shows a notice. The page is in English and Portuguese, and readable on a phone, 
 
 - **Schema change:** `eval_results` gains the case's question text (the last turn's, for `multi_turn`) and,
   for `public_view` cases, the expected `public_ok`. Both nullable and additive, so rows stored before them
-  show no question; the page then shows the case id instead. The eval questions are written and reviewed by
+  show no question; the page then shows the case id instead, except for a `public_view` case with no stored
+  judgment in either run, whose case id names the content: it shows the hidden placeholder (LLD "Dashboard
+  pages", "Evals figures"). The eval questions are written and reviewed by
   André and are already public in the repository.
 - **New metrics:** answer relevancy (the answer addresses the question), context relevancy (the retrieved
   passages are relevant to the question) and correctness (on `facts`, the answer states the expected fact),

@@ -1,17 +1,21 @@
 """The evals page, `/dash/evals` (LLD "Dashboard pages", "Evals figures"): the current pre-release run of the
-active version, each metric per layer and language as `eval_runs.metrics` stores it, and the datasets.
+active version, each metric per layer and language as `eval_runs.metrics` stores it, its failures, the results
+that flipped against the previous version's run, and the datasets.
 
 Values, targets, verdicts and `n` are shown, never recomputed (F03-T01, "Decisions"): only their formatting is
-the page's.
+the page's. A career fact's expected and answer, and a question meant to stay off the public pages, never
+reach the template (F03-T02, "Decisions").
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from itertools import groupby
+from operator import attrgetter
 from typing import Any
 
 from data.models import CorpusVersion, EvalResult, EvalRun
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
@@ -35,9 +39,14 @@ from pages.http import public_page
 from pages.language import page_language
 
 PRE_RELEASE = "pre_release"
+PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
+WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
 METRIC_FIELDS = ("value", "target", "passed", "n")  # what a stored metric holds (LLD "6.12 Eval run")
+# A failure's or flipped result's place: datasets in the catalog's order, then case id, then layer.
+DATASET_RANK = {name: rank for rank, name in enumerate(DATASETS)}
+LAYER_RANK = {layer: rank for rank, layer in enumerate(LAYERS)}
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,46 @@ class _Layer:
     rows: list[_MetricRow]
 
 
+@dataclass(frozen=True)
+class _Shown:
+    """What the page may show of a case's rows, both exceptions applied (`_shown`)."""
+
+    question: str | None  # None: hidden, or stored before the question column
+    hidden: bool  # the case hides its question (`_hides_question`): the trace page's placeholder
+    case_id: str  # shown in place of a question stored before the column; "" when hidden
+    career_note: bool  # a career fact: the note stands where its expected and answer would be
+    expected: str | None
+    answer: str | None
+    summary: str  # what the folded texts hold ("" with none)
+    dash: bool  # with no text to fold, a dash stands in their place
+
+
+@dataclass(frozen=True)
+class _Row:
+    """One run's row of a case: a failure, or one side of a flipped result."""
+
+    layer: str
+    verdict: str
+    verdict_text: str
+    reason: str | None
+    shown: _Shown
+
+
+@dataclass(frozen=True)
+class _FailureGroup:
+    dataset: str
+    rows: list[_Row]
+
+
+@dataclass(frozen=True)
+class _Flip:
+    dataset: str
+    layer: str
+    shown: _Shown  # the question and the current row's expected
+    previous: _Row
+    current: _Row
+
+
 def evals_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     with translation.override(lang):
@@ -91,6 +140,8 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "datasets": _datasets(run),
         }
         if run is not None:
+            previous = previous_run(run)
+            hidden = _hidden_cases([run] if previous is None else [run, previous])
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
@@ -102,6 +153,9 @@ def evals_page(request: HttpRequest) -> HttpResponse:
                 models=run.model_config_version[:SHORT_HASH],
                 failed_to_measure=len(failed) if isinstance(failed, list) else None,
                 definition=REPO_URL + METRICS_DEFINITION,
+                failures=_failures(run, hidden),
+                previous=previous,
+                flipped=_flipped(run, previous, hidden),
             )
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
@@ -124,14 +178,143 @@ def current_run() -> tuple[EvalRun | None, bool]:
 
 
 def previous_run(current: EvalRun) -> EvalRun | None:
-    """The previous version's run (F03-T02 and T05 read it): the newest stored `pre_release` run created
-    before `current` with another corpus version or `model_config_version`."""
+    """The previous version's run (F03-T02 and T05 read it): the newest `pre_release` run created before
+    `current` that let another corpus version go live, the `eval_run_id` of an `active` or `retired` version;
+    on an equal `created_at` the lower id is earlier."""
+    went_live = CorpusVersion.objects.filter(eval_run=OuterRef("pk"), status__in=WENT_LIVE).exclude(
+        version=current.corpus_version
+    )
+    earlier = Q(created_at__lt=current.created_at) | Q(created_at=current.created_at, id__lt=current.pk)
     return (
-        EvalRun.objects.filter(run_kind=PRE_RELEASE, created_at__lt=current.created_at)
-        .exclude(corpus_version=current.corpus_version, model_config_version=current.model_config_version)
+        EvalRun.objects.filter(earlier, Exists(went_live), run_kind=PRE_RELEASE)
         .order_by("-created_at", "-id")
         .first()
     )
+
+
+def _case_order(result: EvalResult) -> tuple[int, str, str, int]:
+    """Datasets in the catalog's order (any other after them, by name), then case id, then layer."""
+    dataset = DATASET_RANK.get(result.dataset, len(DATASET_RANK))
+    return dataset, result.dataset, result.question_id, LAYER_RANK.get(result.layer, len(LAYER_RANK))
+
+
+def _hides_question(dataset: str, judgments: Sequence[bool | None]) -> bool:
+    """Whether a case's question is hidden, from the `public_ok_expected` of all its rows: the judged rows
+    decide, hidden when any of them expects it off the public pages; with none judged, a `public_view` case
+    (rows stored before the question column) is hidden, as its case id describes the content (owner's
+    decision, 2026-12-04)."""
+    judged = [judgment for judgment in judgments if judgment is not None]
+    if judged:
+        return False in judged
+    return dataset == PUBLIC_VIEW
+
+
+def _hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
+    """The (dataset, case id) whose question is hidden, decided once per case over every layer's row in
+    `runs` (the current run and the previous version's), so both lists agree."""
+    judgments: dict[tuple[str, str], list[bool | None]] = {}
+    found = EvalResult.objects.filter(
+        Q(public_ok_expected__isnull=False) | Q(dataset=PUBLIC_VIEW), eval_run__in=runs
+    ).values_list("dataset", "question_id", "public_ok_expected")
+    for dataset, case_id, judgment in found:
+        judgments.setdefault((dataset, case_id), []).append(judgment)
+    return frozenset(case for case, stored in judgments.items() if _hides_question(case[0], stored))
+
+
+def _shown(
+    results: list[EvalResult],
+    hidden_cases: frozenset[tuple[str, str]],
+    *,
+    expected: bool = True,
+    answer: bool = True,
+    dash: bool = True,
+) -> _Shown:
+    """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
+    the case is in `hidden_cases` (`_hidden_cases`), and no expected or answer for a career fact (F03-T02,
+    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
+    for none."""
+    first = results[0]
+    hidden = (first.dataset, first.question_id) in hidden_cases
+    question = next((result.question for result in results if result.question is not None), None)
+    career_fact = any(result.career_fact for result in results)
+    shown_expected = first.expected if expected and not career_fact else None
+    shown_answer = first.answer if answer and not career_fact else None
+    if shown_expected is not None and shown_answer is not None:
+        summary = _("expected and answer")
+    elif shown_expected is not None:
+        summary = _("expected")
+    elif shown_answer is not None:
+        summary = _("answer")
+    else:
+        summary = ""
+    return _Shown(
+        question=None if hidden else question,
+        hidden=hidden,
+        case_id="" if hidden else first.question_id,
+        career_note=career_fact,
+        expected=shown_expected,
+        answer=shown_answer,
+        summary=summary,
+        dash=dash,
+    )
+
+
+def _layer_title(layer: str) -> str:
+    return str(LAYERS[layer]) if layer in LAYERS else layer
+
+
+def _verdict(passed: bool) -> tuple[str, str]:
+    return (PASS_CLASS, _("pass")) if passed else (FAIL_CLASS, _("fail"))
+
+
+def _case_row(result: EvalResult, shown: _Shown) -> _Row:
+    verdict, verdict_text = _verdict(result.passed)
+    return _Row(_layer_title(result.layer), verdict, verdict_text, result.reason, shown)
+
+
+def _failures(run: EvalRun, hidden: frozenset[tuple[str, str]]) -> list[_FailureGroup]:
+    """Each failed row of `run`, failed measurements included, grouped by dataset."""
+    failed = sorted(EvalResult.objects.filter(eval_run=run, passed=False).defer("scores"), key=_case_order)
+    return [
+        _FailureGroup(dataset, [_case_row(result, _shown([result], hidden)) for result in results])
+        for dataset, results in groupby(failed, key=attrgetter("dataset"))
+    ]
+
+
+def _case_key(result: EvalResult) -> tuple[str, str, str]:
+    """What matches a row across runs: its dataset, case id and layer."""
+    return result.dataset, result.question_id, result.layer
+
+
+def _flipped_rows(run: EvalRun, other: EvalRun) -> QuerySet[EvalResult]:
+    """The rows of `run` whose case and layer has a row in `other` with the other verdict."""
+    flipped = EvalResult.objects.filter(
+        eval_run=other,
+        dataset=OuterRef("dataset"),
+        question_id=OuterRef("question_id"),
+        layer=OuterRef("layer"),
+    ).exclude(passed=OuterRef("passed"))
+    return EvalResult.objects.filter(Exists(flipped), eval_run=run).defer("scores")
+
+
+def _flipped(current: EvalRun, previous: EvalRun | None, hidden: frozenset[tuple[str, str]]) -> list[_Flip]:
+    """Each (dataset, case id, layer) whose verdict differs between the two runs; a case in only one isn't."""
+    if previous is None:
+        return []
+    before = {_case_key(then): then for then in _flipped_rows(previous, current).defer("expected")}
+    flips: list[_Flip] = []
+    for now in sorted(_flipped_rows(current, previous), key=_case_order):
+        then = before[_case_key(now)]
+        flips.append(
+            _Flip(
+                dataset=now.dataset,
+                layer=_layer_title(now.layer),
+                shown=_shown([now, then], hidden, answer=False, dash=False),
+                previous=_case_row(then, _shown([then, now], hidden, expected=False, dash=False)),
+                current=_case_row(now, _shown([now, then], hidden, expected=False, dash=False)),
+            )
+        )
+    return flips
 
 
 def _datasets(run: EvalRun | None) -> list[_Dataset]:
@@ -196,12 +379,7 @@ def _row(name: str, entry: MetricEntry, per_language: dict[str, dict[str, dict[s
 def _result(stored: dict[str, Any], entry: MetricEntry) -> _Result:
     value, target, passed = stored.get("value"), stored.get("target"), stored.get("passed")
     bound = "" if entry.unit is None else "≤" if entry.at_most else "≥"
-    if passed is True:
-        verdict, verdict_text = PASS_CLASS, _("pass")
-    elif passed is False:
-        verdict, verdict_text = FAIL_CLASS, _("fail")
-    else:
-        verdict, verdict_text = "", ""
+    verdict, verdict_text = _verdict(passed) if isinstance(passed, bool) else ("", "")
     return _Result(
         value=_("not measured") if value is None else _figure(value, entry),
         bound=bound,

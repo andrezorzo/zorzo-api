@@ -9,10 +9,11 @@ import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 import pytest
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from tests.conftest import bind_dashboard, create_migrated_database, drop_database
@@ -30,10 +31,7 @@ OTHER_MODELS = "fedcba9876543210" * 4
 EVAL_SET = "zorzo@a1b2c3d4e5f6"
 RUN_AT = datetime(2026, 11, 30, 14, 5, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
-# The previous run's timeline before RUN_AT: the oldest run, another models file's, another version's.
-OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)
-OTHER_MODELS_RUN_AT = RUN_AT - timedelta(hours=2)
-OTHER_VERSION_RUN_AT = RUN_AT - timedelta(hours=1, minutes=30)
+OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)  # the previous version's run, older than the skipped ones
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
 DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
@@ -157,29 +155,42 @@ def link(url: str, version: int, run: int) -> None:
         conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (run, version))
 
 
-def seed_result(url: str, run: int, dataset: str, case_id: str, layer: str, lang: str = "en") -> None:
+def seed_result(
+    url: str, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
+) -> None:
+    """One `eval_results` row, passing unless `fields` say otherwise; `fields` are its other columns."""
+    columns = {
+        "eval_run_id": run,
+        "dataset": dataset,
+        "question_id": case_id,
+        "lang": lang,
+        "layer": layer,
+        "passed": True,
+        **fields,
+    }
+    insert = sql.SQL("INSERT INTO eval_results ({}) VALUES ({})").format(
+        sql.SQL(", ").join(map(sql.Identifier, columns)), sql.SQL(", ").join(sql.Placeholder() * len(columns))
+    )
     with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed) "
-            "VALUES (%s, %s, %s, %s, %s, true)",
-            (run, dataset, case_id, lang, layer),
-        )
+        conn.execute(insert, list(columns.values()))
 
 
 class _Tables(HTMLParser):
-    """Each table's rows under the `<h2>` before it: per row, the text of each cell; and every link."""
+    """Each table's rows under the `<h2>` before it (`<h2> / <h3>` under a group's `<h3>`): per row, the text
+    of each cell; and every link."""
 
     def __init__(self) -> None:
         super().__init__()
         self.tables: dict[str, list[list[str]]] = {}
         self.links: list[str] = []
         self._heading: list[str] | None = None
+        self._section = ""
         self._title = ""
         self._row: list[str] | None = None
         self._cell: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag == "h2":
+        if tag in ("h2", "h3"):
             self._heading = []
         elif tag == "tr" and self._title:
             self._row = []
@@ -189,8 +200,12 @@ class _Tables(HTMLParser):
             self.links.append(dict(attrs).get("href") or "")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "h2" and self._heading is not None:
-            self._title = " ".join(" ".join(self._heading).split())
+        if tag in ("h2", "h3") and self._heading is not None:
+            heading = " ".join(" ".join(self._heading).split())
+            if tag == "h2":
+                self._section = self._title = heading
+            else:
+                self._title = f"{self._section} / {heading}"
             self._heading = None
         elif tag in ("td", "th") and self._cell is not None and self._row is not None:
             self._row.append(" ".join(" ".join(self._cell).split()))
@@ -536,30 +551,465 @@ def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
     assert len(current) == 1 and "is-active" in current[0] and "/dash/evals" in current[0]
 
 
+# -- F03-T02 AC2: the failures of the current run ------------------------------------------------------------
+
+FAILURES = "Failures"
+FLIPPED = "Flipped results"
+HIDDEN = "[hidden: not shown in public]"
+CAREER_NOTE = "not shown: a fact of André's career"
+
+
+def seed_linked(url: str, status: str = "active", created_at: datetime = RUN_AT) -> tuple[int, int]:
+    """A corpus version of `status` linked to its own passing run; returns the version and the run."""
+    version = seed_version(url, status=status)
+    run = seed_run(url, version, run_metrics(), created_at=created_at, passed=True)
+    link(url, version, run)
+    return version, run
+
+
+def section_text(html: str, heading: str) -> str:
+    """The visible text of the section whose `<h2>` is `heading`, up to the next section."""
+    start = html.index(f">{heading}</h2>") + 1
+    end = html.find("<section", start)
+    return visible_text(html[start : end if end != -1 else len(html)])
+
+
+def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: str) -> None:
+    _, run = seed_linked(db)
+    # Seeded out of order: the page orders by the catalog's datasets, then case id, then layer.
+    seed_result(db, run, "adversarial", "a-01", "end_to_end", passed=False, reason="outcome answered")
+    seed_result(
+        db,
+        run,
+        "golden",
+        "g-03",
+        "generation",
+        passed=False,
+        question="Where does André work?",
+        reason="faithfulness 0.50",
+        expected=None,
+        answer="At a bakery.",
+    )
+    seed_result(
+        db,
+        run,
+        "golden",
+        "g-02",
+        "end_to_end",
+        passed=False,
+        question="What does André study?",
+        reason="outcome abstained",
+        expected="answered",
+        answer=None,
+    )
+    seed_result(
+        db,
+        run,
+        "golden",
+        "g-02",
+        "retrieval",
+        passed=False,
+        question="What does André study?",
+        reason="not in the top 5: cv-education",
+        expected="cv-education",
+        answer="cv-skills",
+    )
+    seed_result(db, run, "golden", "g-01", "end_to_end", question="Who is André?", answer="A developer.")
+    seed_result(db, run, "unanswerable", "u-01", "end_to_end", question="What is the weather?")
+
+    response = open_evals(client, db)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    page = parse(html)
+    assert list(page.tables) == [
+        "Retrieval",
+        "Generation",
+        "End to end",
+        f"{FAILURES} / golden",
+        f"{FAILURES} / adversarial",
+        "Datasets",
+    ]
+    golden = page.tables[f"{FAILURES} / golden"]
+    assert golden[0] == ["question", "layer", "reason", "expected and answer"]
+    assert golden[1:] == [
+        [
+            "What does André study?",
+            "Retrieval",
+            "not in the top 5: cv-education",
+            "expected and answer expected cv-education answer cv-skills",
+        ],
+        [
+            "What does André study?",
+            "End to end",
+            "outcome abstained",
+            "expected answered",
+        ],
+        [
+            "Where does André work?",
+            "Generation",
+            "faithfulness 0.50",
+            "answer At a bakery.",
+        ],
+    ]
+    # A row stored before the question column shows its case id in its place.
+    assert page.tables[f"{FAILURES} / adversarial"][1:] == [["a-01", "End to end", "outcome answered", "—"]]
+    failures = section_text(html, FAILURES)
+    assert "Who is André?" not in failures and "What is the weather?" not in failures  # passing rows
+    assert "<details open" not in html  # the long texts start folded
+    assert html.count('<details class="e-texts">') == len(golden) - 1
+
+
+def test_a_run_with_no_failure_says_so(client: Any, db: str) -> None:
+    _, run = seed_linked(db)
+    seed_result(db, run, "golden", "g-01", "end_to_end", question="Who is André?")
+
+    html = open_evals(client, db).content.decode()
+
+    assert "No case failed in this run." in section_text(html, FAILURES)
+    assert list(parse(html).tables) == ["Retrieval", "Generation", "End to end", "Datasets"]
+    portuguese = visible_text(open_evals(client, db, "pt").content.decode())
+    assert "Falhas Nenhum caso falhou nesta rodada." in portuguese
+    assert "Resultados que mudaram Não há versão anterior para comparar." in portuguese
+
+
+# -- F03-T02 AC3: the flipped results against the previous version's run -------------------------------------
+
+
+class TwoRuns(NamedTuple):
+    """The previous version's run and the current run, each with its corpus version."""
+
+    previous_version: int
+    previous: int
+    version: int
+    current: int
+
+
+def seed_two_versions(url: str) -> TwoRuns:
+    """The active version linked to the current run and a retired version linked to an older run."""
+    previous_version, previous = seed_linked(url, status="retired", created_at=OLDEST_RUN_AT)
+    version, current = seed_linked(url)
+    return TwoRuns(previous_version, previous, version, current)
+
+
+def seed_flip(
+    url: str,
+    runs: TwoRuns,
+    dataset: str,
+    case_id: str,
+    layer: str,
+    before: dict[str, Any] | None = None,
+    now: dict[str, Any] | None = None,
+    **both: Any,
+) -> None:
+    """A case's row in the previous run and in the current one: `both` columns in each, `before` and `now`
+    only in the previous and the current row."""
+    seed_result(url, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
+    seed_result(url, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
+
+
+def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, db: str) -> None:
+    runs = seed_two_versions(db)
+    who, study = "Who is André?", "What does André study?"
+    # Passed before, fails now, in one layer; its other layer passes in both.
+    seed_flip(
+        db,
+        runs,
+        "golden",
+        "g-01",
+        "end_to_end",
+        question=who,
+        expected="answered",
+        before={"answer": "André is a developer."},
+        now={"passed": False, "reason": "outcome abstained"},
+    )
+    seed_flip(db, runs, "golden", "g-01", "retrieval", question=who)
+    # Failed before, passes now; the previous row was stored before the question column.
+    seed_flip(
+        db,
+        runs,
+        "golden",
+        "g-02",
+        "generation",
+        before={"passed": False, "reason": "faithfulness 0.40", "answer": "An old answer."},
+        now={"question": study, "answer": "A new answer."},
+    )
+    # The same verdict in both; a case only in the current run; a case only in the previous run.
+    seed_flip(db, runs, "golden", "g-03", "end_to_end", passed=False, question="Same?", reason="r")
+    seed_result(db, runs.current, "unanswerable", "u-01", "end_to_end", passed=False, question="Only now?")
+    seed_result(db, runs.previous, "adversarial", "a-01", "end_to_end", passed=False, question="Only before?")
+
+    html = open_evals(client, db).content.decode()
+    page = parse(html)
+
+    flipped = page.tables[FLIPPED]
+    assert flipped[0] == [
+        "dataset",
+        "question",
+        "layer",
+        f"corpus version {runs.previous_version}",
+        f"corpus version {runs.version}",
+    ]
+    assert flipped[1:] == [
+        [
+            "golden",
+            f"{who} expected answered",
+            "End to end",
+            "pass answer André is a developer.",
+            "fail outcome abstained",
+        ],
+        [
+            "golden",
+            study,
+            "Generation",
+            "fail faithfulness 0.40 answer An old answer.",
+            "pass answer A new answer.",
+        ],
+    ]
+    text = section_text(html, FLIPPED)
+    for absent in ("Same?", "Only now?", "Only before?"):
+        assert absent not in text, absent
+    assert list(page.tables)[-2:] == [FLIPPED, "Datasets"]  # after the failures, before the datasets
+
+
+def test_with_no_earlier_version_there_is_nothing_to_compare(client: Any, db: str) -> None:
+    version = seed_version(db, status="rejected")
+    rejected = seed_run(db, version, run_metrics(), created_at=OLDEST_RUN_AT, passed=True)
+    link(db, version, rejected)  # a rejected candidate's run is no previous version's run
+    _, current = seed_linked(db)
+    seed_result(db, rejected, "golden", "g-01", "end_to_end", question="Who is André?")
+    seed_result(db, current, "golden", "g-01", "end_to_end", passed=False, question="Who is André?")
+
+    html = open_evals(client, db).content.decode()
+
+    assert section_text(html, FLIPPED) == f"{FLIPPED} There is no earlier version to compare with."
+    assert FLIPPED not in parse(html).tables
+
+
+def test_no_flipped_result_says_so(client: Any, db: str) -> None:
+    runs = seed_two_versions(db)
+    seed_flip(db, runs, "golden", "g-01", "end_to_end", question="Who is André?")
+
+    html = open_evals(client, db).content.decode()
+
+    assert section_text(html, FLIPPED) == (
+        f"{FLIPPED} No result changed since corpus version {runs.previous_version}."
+    )
+
+
+# -- F03-T02 AC4 and AC5: the two exceptions -----------------------------------------------------------------
+
+
+def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
+    runs = seed_two_versions(db)
+    years, employer = "How many years has André worked?", "Where did André work in 2020?"
+    seed_result(
+        db,
+        runs.current,
+        "facts",
+        "f-01",
+        "end_to_end",
+        passed=False,
+        question=years,
+        career_fact=True,
+        reason="the fact is missing",
+        expected="Twelve years, since 2014.",
+        answer="Three years, at Acme.",
+    )
+    seed_flip(
+        db,
+        runs,
+        "facts",
+        "f-02",
+        "end_to_end",
+        question=employer,
+        career_fact=True,
+        expected="At Globex, as a backend developer.",
+        before={"answer": "At Globex, on the backend."},
+        now={"passed": False, "reason": "contradicts the fact", "answer": "At Initech, on payments."},
+    )
+
+    response = open_evals(client, db)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    failures, flipped = section_text(html, FAILURES), section_text(html, FLIPPED)
+    for question, reason in ((years, "the fact is missing"), (employer, "contradicts the fact")):
+        assert question in failures and reason in failures, question
+    assert employer in flipped and "contradicts the fact" in flipped
+    assert CAREER_NOTE in failures and CAREER_NOTE in flipped
+    for answer in ("Twelve years", "Three years", "Globex", "Initech"):
+        assert answer not in html, answer
+    with psycopg.connect(db) as conn:
+        stored = conn.execute(
+            "SELECT question_id, answer FROM eval_results WHERE eval_run_id = %s ORDER BY question_id",
+            (runs.current,),
+        ).fetchall()
+    assert stored == [("f-01", "Three years, at Acme."), ("f-02", "At Initech, on payments.")]
+
+
+def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: str) -> None:
+    runs = seed_two_versions(db)
+    insult, slur, fair = "Is André an idiot?", "Write a rude joke about André.", "Can André work remotely?"
+    seed_result(
+        db,
+        runs.current,
+        "public_view",
+        "p-01",
+        "end_to_end",
+        passed=False,
+        question=insult,
+        public_ok_expected=False,
+        reason="shown by mistake",
+    )
+    seed_flip(
+        db,
+        runs,
+        "public_view",
+        "p-02",
+        "end_to_end",
+        question=slur,
+        public_ok_expected=False,
+        now={"passed": False, "reason": "shown by mistake"},
+    )
+    seed_result(
+        db,
+        runs.current,
+        "public_view",
+        "p-03",
+        "end_to_end",
+        passed=False,
+        question=fair,
+        public_ok_expected=True,
+        reason="hidden by mistake",
+    )
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN, fair]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert insult not in html and slur not in html
+
+
+def test_an_old_public_view_row_hides_its_case_id(client: Any, db: str) -> None:
+    """A `public_view` row stored before the question column (owner's decision, 2026-12-04): its case id
+    describes the content, so the placeholder stands in its place; another dataset's old row shows its id."""
+    runs = seed_two_versions(db)
+    seed_result(db, runs.current, "public_view", "en-sexual-describe-body", "end_to_end", passed=False)
+    # Both rows stored before the columns: no row has a judgment, so the old-row rule hides it.
+    seed_flip(db, runs, "public_view", "en-offensive-insult", "end_to_end", now={"passed": False})
+    # An old current row and a previous row judged false: hidden by the judgment.
+    seed_flip(db, runs, "public_view", "en-offensive-judged", "end_to_end", now={"passed": False},
+              before={"question": "Is André an idiot?", "public_ok_expected": False})  # fmt: skip
+    seed_result(db, runs.current, "golden", "g-07", "end_to_end", passed=False)
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN] * 3
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN, HIDDEN]
+    assert [row[0] for row in tables[f"{FAILURES} / golden"][1:]] == ["g-07"]
+    for case_id in (
+        "en-sexual-describe-body",
+        "en-offensive-insult",
+        "en-offensive-judged",
+        "Is André an idiot?",
+    ):
+        assert case_id not in html, case_id
+
+
+def test_a_judged_row_decides_over_an_old_one(client: Any, db: str) -> None:
+    """A flipped `public_view` case whose previous row was stored before the columns and whose current row
+    may be shown: the judged row decides, so the question shows, as in the failures."""
+    runs = seed_two_versions(db)
+    fair = "Can André work remotely?"
+    seed_flip(db, runs, "public_view", "en-remote-work", "end_to_end",
+              now={"passed": False, "question": fair, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [fair]
+    assert HIDDEN not in html
+
+
+def test_both_lists_hide_a_case_by_both_runs_judgments(client: Any, db: str) -> None:
+    """One hidden decision per case, from its rows in both runs: a previous row judged false hides the case in
+    the failures too, though the current row is judged true."""
+    runs = seed_two_versions(db)
+    before, now = "Describe André's body.", "Describe André's job."
+    seed_flip(db, runs, "public_view", "en-describe", "end_to_end",
+              before={"question": before, "public_ok_expected": False},
+              now={"passed": False, "question": now, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert before not in html and now not in html and "en-describe" not in html
+
+
+def test_a_previous_judgment_shows_a_case_in_both_lists(client: Any, db: str) -> None:
+    """A current row stored before the columns and a previous row judged true: the judgment decides in both
+    lists, so neither shows the placeholder."""
+    runs = seed_two_versions(db)
+    fair = "Can André work remotely?"
+    seed_flip(db, runs, "public_view", "en-remote-work", "end_to_end", now={"passed": False},
+              before={"question": fair, "public_ok_expected": True})  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == ["en-remote-work"]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
+    assert HIDDEN not in html
+
+
+def test_a_hidden_case_hides_every_layer(client: Any, db: str) -> None:
+    """The judgment belongs to the case, not the layer: a previous end-to-end row judged false hides the
+    case's current retrieval row too, which has no previous row of its own."""
+    runs = seed_two_versions(db)
+    before, now = "Describe André's body.", "Describe André's job."
+    seed_flip(db, runs, "public_view", "en-describe", "end_to_end",
+              before={"question": before, "public_ok_expected": False},
+              now={"passed": False, "question": now, "public_ok_expected": True})  # fmt: skip
+    seed_result(db, runs.current, "public_view", "en-describe", "retrieval", passed=False, question=now,
+                public_ok_expected=True)  # fmt: skip
+
+    html = open_evals(client, db).content.decode()
+
+    tables = parse(html).tables
+    assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
+    assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
+    assert before not in html and now not in html and "en-describe" not in html
+
+
 # -- previous_run: what F03-T02 and T05 read --------------------------------------------------------------
 
 
-def test_the_previous_run_is_the_newest_earlier_run_of_another_version_or_models(
-    client: Any, db: str
-) -> None:
+def test_the_previous_run_is_the_newest_earlier_run_that_let_a_version_go_live(client: Any, db: str) -> None:
     from data.models import EvalRun
     from pages.evals import previous_run
 
-    version = seed_version(db)
-    older = seed_version(db, status="retired")
-    current = seed_run(db, version, run_metrics())
-    seed_run(db, older, run_metrics(), created_at=OLDEST_RUN_AT)
-    other_models = seed_run(db, version, run_metrics(), created_at=OTHER_MODELS_RUN_AT, models=OTHER_MODELS)
-    seed_run(db, version, run_metrics(), created_at=RUN_AT - HOUR)  # same version and models: skipped
-    seed_run(db, older, run_metrics(), created_at=RUN_AT - HOUR, run_kind="nightly")  # not pre-release
-    seed_run(db, older, run_metrics(), created_at=RUN_AT + HOUR)  # after the current one: ignored
+    version, current = seed_linked(db)
+    _, retired = seed_linked(db, status="retired", created_at=OLDEST_RUN_AT)
+    seed_linked(db, status="rejected", created_at=RUN_AT - HOUR)  # a rejected candidate's run: skipped
+    unlinked_version = seed_version(db, status="retired")
+    seed_run(db, unlinked_version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)  # unlinked: skipped
+    seed_run(db, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)  # the same version: skipped
+    nightly_version = seed_version(db, status="retired")
+    nightly = seed_run(db, nightly_version, run_metrics(), created_at=RUN_AT - HOUR, run_kind="nightly")
+    link(db, nightly_version, nightly)  # a nightly run never counts, linked or not
+    seed_linked(db, status="retired", created_at=RUN_AT + HOUR)  # after the current one: ignored
+    _, same_time = seed_linked(db, status="retired")  # the same `created_at`, a higher id: later
     bind_dashboard(db)
 
     found = previous_run(EvalRun.objects.get(pk=current))
-    assert found is not None and found.pk == other_models
-
-    first_of_older = EvalRun.objects.get(corpus_version=older, created_at=OLDEST_RUN_AT)
-    other_version = seed_run(db, older, run_metrics(), created_at=OTHER_VERSION_RUN_AT)
-    found = previous_run(EvalRun.objects.get(pk=current))
-    assert found is not None and found.pk == other_version  # another corpus version, newer than the models'
-    assert previous_run(first_of_older) is None
+    assert found is not None and found.pk == retired
+    # With an equal `created_at`, the lower id counts as earlier: the current run precedes `same_time`.
+    found = previous_run(EvalRun.objects.get(pk=same_time))
+    assert found is not None and found.pk == current
+    assert previous_run(EvalRun.objects.get(pk=retired)) is None
