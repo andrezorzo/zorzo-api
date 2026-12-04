@@ -49,7 +49,7 @@ class _Result:
     target: str | None  # None: reported, with no target
     verdict: str  # the mark's class, "" with no verdict
     verdict_text: str
-    n: int | None  # None: not stored
+    n: str | None  # None: not stored
 
 
 @dataclass(frozen=True)
@@ -91,14 +91,16 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "datasets": _datasets(run),
         }
         if run is not None:
-            stored = run.metrics.get("languages")
+            metrics = run.metrics if isinstance(run.metrics, dict) else {}
+            stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
+            failed = metrics.get("failed_to_measure")
             context.update(
                 run_languages=list(languages),
                 layers=_layers(languages),
                 run_verdict=PASS_CLASS if run.passed else FAIL_CLASS,
                 models=run.model_config_version[:SHORT_HASH],
-                failed_to_measure=len(run.metrics.get("failed_to_measure") or []),
+                failed_to_measure=len(failed) if isinstance(failed, list) else None,
                 definition=REPO_URL + METRICS_DEFINITION,
             )
         response = render(request, "pages/evals.html", context)
@@ -155,16 +157,17 @@ def _is_metric(found: Any) -> bool:
 
 
 def _flatten(stored: Any) -> dict[str, dict[str, Any]]:
-    """One language's metrics by name, each as a metric: a group of metrics (`cross_lingual`) as
-    `<group>.<metric>`, anything else stored there as its value; a language that isn't a mapping has none."""
+    """One language's metrics by name, each as a metric: a group's members (`cross_lingual`) as
+    `<group>.<member>`, anything that isn't a metric as its value; a language not a mapping has none."""
     flat: dict[str, dict[str, Any]] = {}
     if not isinstance(stored, dict):
         return flat
     for name, found in stored.items():
         if _is_metric(found):
             flat[name] = found
-        elif isinstance(found, dict) and found and all(_is_metric(inner) for inner in found.values()):
-            flat.update({f"{name}.{inner}": figures for inner, figures in found.items()})
+        elif isinstance(found, dict) and found:  # a group, member by member
+            for inner, figures in found.items():
+                flat[f"{name}.{inner}"] = figures if _is_metric(figures) else {"value": figures}
         else:
             flat[name] = {"value": found}
     return flat
@@ -205,8 +208,17 @@ def _result(stored: dict[str, Any], entry: MetricEntry) -> _Result:
         target=None if target is None else _figure(target, entry),
         verdict=verdict,
         verdict_text=verdict_text,
-        n=n if isinstance(n := stored.get("n"), int) else None,
+        n=_n(stored.get("n")),
     )
+
+
+def _n(n: Any) -> str | None:
+    """The stored number of cases: a number grouped (`40.0` as `40`), anything else as stored."""
+    if n is None:
+        return None
+    if isinstance(n, int | float) and not isinstance(n, bool):
+        return format.count(n)
+    return str(n)
 
 
 def _figure(value: Any, entry: MetricEntry) -> str:

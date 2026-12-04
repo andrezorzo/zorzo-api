@@ -6,7 +6,7 @@
   <div class="panel-head"><h1 id="h-evals">{% translate "How the agent is tested before each release" %}</h1></div>
   {% if run %}
   <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate %}models {{ models }}{% endblocktranslate %}</p>
-  <p class="e-verdict"><span class="verdict {{ run_verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span> · {% blocktranslate count total=failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}</p>
+  <p class="e-verdict"><span class="verdict {{ run_verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if failed_to_measure is not None %} · {% blocktranslate count total=failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
   {% if not linked %}<p class="e-note">{% translate "This is not the activation's run: no run is linked to the active version, so its newest run is shown." %}</p>{% endif %}
   {% else %}
   <p class="empty">{% translate "There are no results yet." %}</p>

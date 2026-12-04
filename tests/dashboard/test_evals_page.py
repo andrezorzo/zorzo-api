@@ -30,6 +30,10 @@ OTHER_MODELS = "fedcba9876543210" * 4
 EVAL_SET = "zorzo@a1b2c3d4e5f6"
 RUN_AT = datetime(2026, 11, 30, 14, 5, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
+# The previous run's timeline before RUN_AT: the oldest run, another models file's, another version's.
+OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)
+OTHER_MODELS_RUN_AT = RUN_AT - timedelta(hours=2)
+OTHER_VERSION_RUN_AT = RUN_AT - timedelta(hours=1, minutes=30)
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
 DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
@@ -83,7 +87,7 @@ LANGS = [
 ]
 
 
-def metric(value: float | None, target: float | None, passed: bool | None, n: int) -> dict[str, Any]:
+def metric(value: float | None, target: float | None, passed: bool | None, n: float) -> dict[str, Any]:
     return {"value": value, "target": target, "passed": passed, "n": n}
 
 
@@ -130,7 +134,7 @@ def seed_version(url: str, status: str = "active") -> int:
 def seed_run(
     url: str,
     version: int,
-    metrics: dict[str, Any],
+    metrics: Any,
     created_at: datetime = RUN_AT,
     passed: bool = False,
     models: str = MODELS,
@@ -241,12 +245,12 @@ def open_evals(client: Any, url: str, lang: str | None = None) -> Any:
     return client.get("/dash/evals", query)
 
 
-def seed_current(url: str, metrics: dict[str, Any] | None = None) -> tuple[int, int]:
+def seed_current(url: str, metrics: Any = None) -> tuple[int, int]:
     """AC1's scene: the active version linked to its run, an older and a newer unlinked run of the same
     version, and a newer run of another version; returns the version and the linked run."""
     version = seed_version(url)
     other = seed_version(url, status="candidate")
-    linked = seed_run(url, version, metrics or run_metrics())
+    linked = seed_run(url, version, run_metrics() if metrics is None else metrics)
     seed_run(url, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)
     seed_run(url, version, run_metrics(), created_at=RUN_AT + HOUR, passed=True, models=OTHER_MODELS)
     seed_run(url, other, run_metrics(), created_at=RUN_AT + 2 * HOUR, passed=True)
@@ -387,7 +391,10 @@ def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) ->
         new_group={"alpha": metric(0.25, None, None, 4), "beta": metric(None, 1, False, 0)},
         bare=7,
         no_n={"value": 0.3, "target": None, "passed": None},
+        float_n=metric(0.5, None, None, 40.0),
+        bool_n={"value": 1, "n": True},
     )
+    metrics["languages"]["en"]["cross_lingual"]["pairs"] = 12  # a group holding more than metrics
     metrics["languages"]["pt"] = "not a language"
     seed_current(db, metrics)
 
@@ -400,9 +407,38 @@ def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) ->
         "new_group.beta": ["", "not measured target 1 fail n = 0", "—"],
         "bare": ["", "7 reported", "—"],
         "no_n": ["", "0.3 reported", "—"],
+        "float_n": ["", "0.5 reported n = 40", "—"],
+        "bool_n": ["", "1 reported n = True", "—"],
+        "cross_lingual.pairs": ["", "12 reported", "—"],
     }
     assert rows(page, "Generation")["Faithfulness"][1:] == ["95% target ≥ 90% pass n = 40", "—"]
-    assert rows(page, "Retrieval")["Cross-lingual reciprocal rank"][1:] == ["50% reported n = 2", "—"]
+    retrieval = rows(page, "Retrieval")
+    assert retrieval["Cross-lingual recall"][1:] == ["not measured reported n = 0", "—"]
+    assert retrieval["Cross-lingual reciprocal rank"][1:] == ["50% reported n = 2", "—"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "count"),
+    [
+        pytest.param([], None, id="metrics not a mapping"),
+        pytest.param({**run_metrics(), "failed_to_measure": 2}, None, id="failed to measure not a list"),
+        pytest.param(run_metrics(), "2 cases failed to measure", id="as the harness stores them"),
+    ],
+)
+def test_the_run_header_survives_any_stored_metrics(
+    client: Any, db: str, stored: Any, count: str | None
+) -> None:
+    seed_current(db, stored)
+
+    response = open_evals(client, db)
+
+    assert response.status_code == 200
+    text = visible_text(response.content.decode())
+    assert "Run failed" in text
+    if count is None:
+        assert "failed to measure" not in text
+    else:
+        assert f"Run failed · {count}" in text
 
 
 # -- AC3: the datasets ---------------------------------------------------------------------------------------
@@ -512,8 +548,8 @@ def test_the_previous_run_is_the_newest_earlier_run_of_another_version_or_models
     version = seed_version(db)
     older = seed_version(db, status="retired")
     current = seed_run(db, version, run_metrics())
-    seed_run(db, older, run_metrics(), created_at=RUN_AT - 3 * HOUR)
-    other_models = seed_run(db, version, run_metrics(), created_at=RUN_AT - 2 * HOUR, models=OTHER_MODELS)
+    seed_run(db, older, run_metrics(), created_at=OLDEST_RUN_AT)
+    other_models = seed_run(db, version, run_metrics(), created_at=OTHER_MODELS_RUN_AT, models=OTHER_MODELS)
     seed_run(db, version, run_metrics(), created_at=RUN_AT - HOUR)  # same version and models: skipped
     seed_run(db, older, run_metrics(), created_at=RUN_AT - HOUR, run_kind="nightly")  # not pre-release
     seed_run(db, older, run_metrics(), created_at=RUN_AT + HOUR)  # after the current one: ignored
@@ -522,8 +558,8 @@ def test_the_previous_run_is_the_newest_earlier_run_of_another_version_or_models
     found = previous_run(EvalRun.objects.get(pk=current))
     assert found is not None and found.pk == other_models
 
-    first_of_older = EvalRun.objects.get(corpus_version=older, created_at=RUN_AT - 3 * HOUR)
-    other_version = seed_run(db, older, run_metrics(), created_at=RUN_AT - HOUR * 3 / 2)
+    first_of_older = EvalRun.objects.get(corpus_version=older, created_at=OLDEST_RUN_AT)
+    other_version = seed_run(db, older, run_metrics(), created_at=OTHER_VERSION_RUN_AT)
     found = previous_run(EvalRun.objects.get(pk=current))
     assert found is not None and found.pk == other_version  # another corpus version, newer than the models'
     assert previous_run(first_of_older) is None
