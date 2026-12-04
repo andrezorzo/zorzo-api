@@ -33,3 +33,8 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`, `_Shown.hidden`: the field's comment says the flag comes from
   `_hides_question`; it now comes from the per-case set `_hidden_cases` builds. Suggested fix: point the comment
   there.
+- `packages/core/src/rag_core/evals/runner.py`, `_case_fields`: built with `dict(...)` keywords so
+  `test_the_core_names_no_domain_intent` (which matches only quoted names) passes; `career_fact` is really the
+  core's `eval_results` column, whose name matches the zorzo intent, and the docstring says otherwise. The
+  keyword form was already used before this task. Suggested fix: exempt the column name in the test with a
+  comment, or rename the column to a domain-neutral name, and fix the docstring.
