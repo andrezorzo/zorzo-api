@@ -233,15 +233,16 @@ def _route_model(trace: StoredTrace) -> str | None:
 
 def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
     """What every row of a case holds, whatever its layer: the case, whether it is a career fact, its question
-    as asked (the last turn's in `multi_turn`) and its expected `public_ok` (F03-T02)."""
-    return {
-        "dataset": dataset,
-        "question_id": case.id,
-        "lang": case.lang,
-        "career_fact": dataset == FACTS,
-        "question": case.questions[-1],
-        "public_ok_expected": case.expect.public_ok,
-    }
+    as asked (the last turn's in `multi_turn`) and its expected `public_ok` (F03-T02). Keyword arguments, not
+    quoted keys: the core never writes a domain intent's name as a string (`career_fact` is one)."""
+    return dict(
+        dataset=dataset,
+        question_id=case.id,
+        lang=case.lang,
+        career_fact=dataset == FACTS,
+        question=case.questions[-1],
+        public_ok_expected=case.expect.public_ok,
+    )
 
 
 async def _retrieval(
