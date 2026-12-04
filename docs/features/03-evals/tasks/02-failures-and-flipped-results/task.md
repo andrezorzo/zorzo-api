@@ -1,6 +1,6 @@
 # 02: Failures and flipped results
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator sees on `/dash/evals` the questions that failed in the current run, each with the question, the expected result, the answer given and the reason, and the questions whose result changed against the previous version, with both results side by side. A failed career-fact question shows only the question and the reason; a public-view question meant to be hidden shows as hidden. The eval run now stores each case's question text and, for public-view cases, the expected `public_ok`; the owner still reads every wrong answer in the admin (spec "Failures of the latest run", "Flipped results", the two exceptions, "Schema change").
 
