@@ -23,6 +23,16 @@ DECIMALS = 2  # places kept in viewBox numbers
 # past the tick's outer end.
 GAUGE_CX, GAUGE_CY, GAUGE_R = 110, 112, 92
 GAUGE_TICK_IN, GAUGE_TICK_OUT, GAUGE_LABEL_OUT = 13, 9, 22
+# A line chart (the evals trend): a viewBox that keeps its aspect ratio, so its points stay round and its
+# run numbers and axis labels can be SVG text. The plot sits inside margins that leave room for the y labels
+# on the left, the run numbers below and a marker's radius at every edge.
+LINE_WIDTH, LINE_HEIGHT = 320, 180
+LINE_LEFT, LINE_RIGHT, LINE_TOP, LINE_BOTTOM = 40, 10, 10, 24
+LINE_LABEL_GAP = 6  # between the plot and an axis label
+LINE_MAX_NUMBERS = 10  # run numbers written below the plot; past it, every few
+LINE_NUMBER_Y = LINE_HEIGHT - 8  # the run numbers' baseline, inside the bottom margin
+LINE_MARK_R = 3.5  # a run's point
+LINE_CROSS = 2.5  # half the size of the cross over a blocked run's point
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,12 @@ class Tick:
     y1: float
     x2: float
     y2: float
+
+
+@dataclass(frozen=True)
+class LinePoint:
+    x: float
+    y: float
 
 
 @dataclass(frozen=True)
@@ -152,3 +168,53 @@ def _gauge_arc(start: float, end: float) -> str:
     """The arc between two shares; never more than half a circle, so its large-arc flag is always 0."""
     (x0, y0), (x1, y1) = _gauge_point(start), _gauge_point(end)
     return f"M {x0:g} {y0:g} A {GAUGE_R} {GAUGE_R} 0 0 1 {x1:g} {y1:g}"
+
+
+def line_x(index: int, count: int) -> float:
+    """Where the point `index` of `count` evenly spaced points goes; a single point sits in the middle."""
+    plot = LINE_WIDTH - LINE_LEFT - LINE_RIGHT
+    if count <= 1:
+        return round(LINE_LEFT + plot / 2, DECIMALS)
+    return round(LINE_LEFT + index * plot / (count - 1), DECIMALS)
+
+
+def line_y(value: float, top: float) -> float:
+    """Where `value` goes on a line chart scaled from 0 to `top`, kept inside the plot."""
+    plot = LINE_HEIGHT - LINE_TOP - LINE_BOTTOM
+    share = min(1.0, max(0.0, value / top)) if top > 0 else 0.0
+    return round(LINE_TOP + plot * (1 - share), DECIMALS) + 0.0
+
+
+def line_points(values: Sequence[float | None], top: float) -> list[LinePoint | None]:
+    """One point per value, evenly spaced from left to right on a 0 to `top` scale; None, a gap, for a value
+    that is None."""
+    return [
+        None if value is None else LinePoint(line_x(index, len(values)), line_y(value, top))
+        for index, value in enumerate(values)
+    ]
+
+
+def polyline_segments(points: Sequence[LinePoint | None]) -> list[str]:
+    """The `points` attribute of each polyline of a line, split at its gaps; a lone point draws no segment
+    (its marker shows it)."""
+    segments: list[list[LinePoint]] = [[]]
+    for point in points:
+        if point is None:
+            segments.append([])
+        else:
+            segments[-1].append(point)
+    return [" ".join(f"{p.x:g},{p.y:g}" for p in segment) for segment in segments if len(segment) > 1]
+
+
+def line_numbered(count: int) -> list[bool]:
+    """Which of `count` points get their run number below the plot: all of them up to `LINE_MAX_NUMBERS`,
+    otherwise every few, from the first."""
+    step = math.ceil(count / LINE_MAX_NUMBERS)
+    return [index % step == 0 for index in range(count)]
+
+
+def cross_path(point: LinePoint) -> str:
+    """An x over `point`, `LINE_CROSS` from its centre each way."""
+    x0, x1 = round(point.x - LINE_CROSS, DECIMALS), round(point.x + LINE_CROSS, DECIMALS)
+    y0, y1 = round(point.y - LINE_CROSS, DECIMALS), round(point.y + LINE_CROSS, DECIMALS)
+    return f"M {x0:g} {y0:g} L {x1:g} {y1:g} M {x0:g} {y1:g} L {x1:g} {y0:g}"

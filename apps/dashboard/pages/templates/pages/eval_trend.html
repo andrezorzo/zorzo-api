@@ -1,0 +1,39 @@
+{% load i18n l10n %}<section class="panel e-trend" aria-labelledby="h-trend">
+  <div class="panel-head">
+    <h2 id="h-trend">{% translate "Trend across versions" %}</h2>
+    <ul class="legend e-trend-legend">
+      {% for code in trend_languages %}<li><i class="e-key e-line--{{ code }}" aria-hidden="true"></i>{{ code }}</li>{% endfor %}
+      <li><i class="e-key e-key--target" aria-hidden="true"></i>{% translate "target" %}</li>
+      <li><i class="e-dot is-live" aria-hidden="true"></i>{% translate "live" %}</li>
+      <li><i class="e-dot is-blocked" aria-hidden="true"></i>{% translate "blocked" %}</li>
+    </ul>
+  </div>
+  <p class="e-trend-about">{% translate "Every run made before a release, in the order it was made; its number is the one under each chart. A live run is the one a version went live with; a blocked run failed its checks." %}</p>
+  <div class="e-charts">
+    {% for chart in trend %}
+    <figure class="e-chart">
+      <div class="e-chart-head"><h3>{{ chart.label }}</h3>{% if chart.target %} <span class="e-target">{% blocktranslate with bound=chart.bound target=chart.target %}target {{ bound }} {{ target }}{% endblocktranslate %}</span>{% endif %}</div>
+      <svg class="e-plot" viewBox="{{ trend_frame.box }}" aria-hidden="true" focusable="false">
+        <g class="grid">{% for y in chart.gridlines %}<line x1="{{ trend_frame.left|unlocalize }}" x2="{{ trend_frame.right|unlocalize }}" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}"/>{% endfor %}</g>
+        {% for y, label in chart.axis %}<text class="e-axis" x="{{ trend_frame.label_x|unlocalize }}" y="{{ y|unlocalize }}" text-anchor="end" dominant-baseline="middle">{{ label }}</text>{% endfor %}
+        {% if chart.target_y is not None %}<line class="e-target-line" x1="{{ trend_frame.left|unlocalize }}" x2="{{ trend_frame.right|unlocalize }}" y1="{{ chart.target_y|unlocalize }}" y2="{{ chart.target_y|unlocalize }}"/>{% endif %}
+        {% for line in chart.lines %}<g class="e-line e-line--{{ line.lang }}">{% for points in line.segments %}<polyline points="{{ points }}"/>{% endfor %}{% for mark in line.marks %}<circle class="e-mark {{ mark.mark }}" cx="{{ mark.x|unlocalize }}" cy="{{ mark.y|unlocalize }}" r="{{ trend_frame.mark_r|unlocalize }}"/>{% if mark.cross %}<path class="e-cross" d="{{ mark.cross }}"/>{% endif %}{% endfor %}</g>
+        {% endfor %}
+        {% for x, number in chart.numbers %}<text class="e-axis" x="{{ x|unlocalize }}" y="{{ trend_frame.number_y|unlocalize }}" text-anchor="middle">{{ number }}</text>{% endfor %}
+      </svg>
+      <table class="sr">
+        <caption>{{ chart.label }}{% if chart.target %}, {% blocktranslate with bound=chart.bound target=chart.target %}target {{ bound }} {{ target }}{% endblocktranslate %}{% endif %}</caption>
+        <thead><tr><th scope="col">{% translate "run" %}</th>{% for code in trend_languages %}<th scope="col">{{ code }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for figure in chart.figures %}<tr><th scope="row">{{ figure.number }}</th>{% for value in figure.values %}<td>{{ value }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </figure>
+    {% endfor %}
+  </div>
+  <ol class="e-runs">
+    {% for row in trend_runs %}<li class="mono"><span class="e-run-n">{{ row.number }}</span> {{ row.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=row.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate with models=row.models %}models {{ models }}{% endblocktranslate %}{% if row.live %} · <span class="e-run-mark is-live">{% translate "live" %}</span>{% endif %}{% if row.blocked %} · <span class="e-run-mark is-blocked">{% translate "blocked" %}</span>{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
