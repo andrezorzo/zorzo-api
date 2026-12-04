@@ -1283,7 +1283,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
-| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
+| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | existing: the current run's results and the datasets (F03-T01); planned: `nightly` separately, the trend, failures and flipped verdicts, the stale notice |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
@@ -1345,7 +1345,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   is the mean `cost_usd` of the window's traces (the rows of "Activity figures") with outcome `answered` or
   `cached`, rounded half up to six decimals, "—" with none; it is the traces' cost, so a paid call that settled
   without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes").
-- **Evals figures** (planned, F03-T01): the current run is the active version's linked run
+- **Evals figures** (F03-T01): the current run is the active version's linked run
   (`corpus_versions.eval_run_id`), the run that let it go live; a newer unlinked run of the same version is
   not current. A local activation without a linked run shows the newest `pre_release` run of the active corpus
   version, marked as not the activation's run; with no active version, or no such run, the page says there are
@@ -1355,7 +1355,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   that failed to measure (`metrics.failed_to_measure`). Each metric's value, target, verdict and `n` are shown
   as stored in `eval_runs.metrics`, never recomputed; the dashboard's own catalog gives each metric its layer,
   unit and plain sentence (it can't import the core's, ADR 0015), and a stored name outside it is shown as
-  stored under "other". A dataset's case count is the number of distinct case ids of the current run's
+  stored under "other"; a stored group of metrics (like `cross_lingual`) is shown member by member, as
+  `group.name`, and an `n` that isn't stored is left out. A dataset's case count is the number of distinct case ids of the current run's
   `eval_results` rows, so the page never reads the dataset files. Metric definitions link to section 6.12 and
   each dataset to its file, in the public repository on `main`, under the domain named in the run's eval set
   (`eval_runs.dataset`).
