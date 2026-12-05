@@ -38,3 +38,17 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `tests/api/test_tools.py`: `PROJECT_EN` / `PROJECT_PT` are near-duplicates; `corpus_database_with` takes a
   `strip_status` flag only one test uses.
 - `list_projects`'s description lists the four statuses by hand; it could be built from `ProjectStatus`.
+
+## Code review, round 1
+
+- `services/tool_loop.py` `tools_text`: an optional argument reads "optional (or null)"; the plan's wording
+  says what null means ("null: every kind the question may read"). The meaning went into `search_corpus`'s
+  description to keep the core generic; a per-tool label for null would restore the plan's text.
+- `evals/runner.py`: the failure reason stays "a cited chunk was not retrieved" when a cited tool source has
+  no `ok` call; say "a cited chunk or tool source was not returned".
+- `tools/list_projects.py`: ignores `scope.kinds`, unlike `search_corpus` ("a tool never widens what an intent
+  reads"); latent while only `projects_live` (every kind) declares it. Filter by kinds or record the exemption.
+- Tests: `CountingSearches` reads `kinds` as `args[4]`; module constants sit mid-file in `test_tools.py`,
+  `test_sse_schema.py`, `test_runner.py`, `test_trace_checks.py`.
+- `ToolSession.tool_passages()` and the module function `tool_passages(...)` share a name and do different
+  things; `prompts.fitting` returns a count.
