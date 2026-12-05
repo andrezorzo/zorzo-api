@@ -87,7 +87,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our per-claim eval judge (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer, and its import reads `.env` files and adds pytest plugins; it is evaluated again, isolated, with F03's reference-free metrics (F01-T11) |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones |
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
@@ -1116,7 +1116,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   `doc_key` absent from the version evaluated stops the run; both before any model call. So does a dataset
   without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
-  and of the eval judge's prompt (`prompts/faithfulness.md`): a changed ruler is a new eval set, so runs
+  and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
+  and `correctness.md`, planned, F03-T04): a changed ruler is a new eval set, so runs
   measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
@@ -1135,9 +1136,12 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | Layer | Metric | Cases | Target |
   | --- | --- | --- | --- |
   | `retrieval` | Recall at `RERANK_TOP_N` and reciprocal rank of the expected sources | With expected sources | Reported |
+  | `retrieval` | Context relevancy (planned, F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
   | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites, over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
   | `generation` | Citation validity: every cited chunk is among the question's retrieval hits | Answered | `CITATION_VALIDITY_MIN` |
   | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
+  | `generation` | Answer relevancy (planned, F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
+  | `generation` | Correctness (planned, F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
   | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained` | `ABSTENTION_MIN` |
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
@@ -1183,8 +1187,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 - **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
   2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429), set in the eval
   config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
-  without structured outputs is asked for JSON mode and its reply is validated against the schema. A judge
-  that fails, or a reply that doesn't validate, leaves the case unscored and fails the run. A change of
+  without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
+  relevancy and correctness (planned, F03-T04); a reported metric's low value is never a row's reason. A judge
+  that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
@@ -1611,9 +1616,13 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   toward `max_tokens`; F02-T14 adds the entry `params` that turn it off or down (section 3 "Configuration"), and
   they join the chains if their entries pass a probe and rank in that round.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
+- [ ] Agent metrics (tool correctness, tool argument correctness, step efficiency, plan adherence, plan
+  quality, task completion; route accuracy as a metric of its own): to evaluate again in F04's spec, once the
+  agent picks tools and arguments (section 6.5). The fixed graph of F01-F03 calls no tool and makes no plan, so
+  they have nothing to measure yet; section 6.12 covers answers and outcomes (owner's decision, 2026-12-04).
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
-- [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
+- [ ] A change of an eval judge prompt (`prompts/faithfulness.md`, and the three of F03-T04) changes the eval set version, so it forces
   a new run before activation (section 6.1), but the judge rule compares only `judge_model`. Should a prompt
   change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,
   with the agreement measurement (F01-T17).
