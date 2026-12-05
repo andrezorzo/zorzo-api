@@ -1,0 +1,97 @@
+{% extends "pages/base.html" %}{% load i18n %}
+{% block title %}{% translate "Defenses" %}{% endblock %}
+{% block stage_class %}stage--defenses{% endblock %}
+{% block content %}
+{% blocktranslate asvar short_label count days=windows.0 %}last {{ days }} day{% plural %}last {{ days }} days{% endblocktranslate %}
+{% blocktranslate asvar long_label count days=windows.1 %}last {{ days }} day{% plural %}last {{ days }} days{% endblocktranslate %}
+<section class="panel d-intro" aria-labelledby="h-defenses">
+  <div class="panel-head"><h1 id="h-defenses">{% translate "How the agent defends itself" %}</h1></div>
+  <p class="d-rule">{% translate "Blocks are counted over whole UTC days, today included." %}</p>
+</section>
+<section class="panel d-blocks" aria-labelledby="h-blocks">
+  <div class="panel-head"><h2 id="h-blocks">{% translate "Blocks per layer" %}</h2></div>
+  <table class="d-table d-table--blocks">
+    <thead><tr><th class="d-col-layer">{% translate "layer" %}</th><th>{% translate "what it does" %}</th><th class="d-col-count r">{{ short_label }}</th><th class="d-col-count r">{{ long_label }}</th></tr></thead>
+    {% for layer in layers %}
+    <tbody class="d-layer">
+      <tr class="d-layer-row">
+        <th scope="row" class="d-name"><span class="mono">{{ layer.layer }}</span>{% if layer.name %} {{ layer.name }}{% endif %}</th>
+        <td class="d-sentence">{% if layer.sentence %}{{ layer.sentence }} <a href="{{ definition }}">{% translate "definition" %}</a>{% endif %}</td>
+        <td class="d-count mono r" data-label="{{ short_label }}">{{ layer.counts.short }}</td>
+        <td class="d-count mono r" data-label="{{ long_label }}">{{ layer.counts.long }}</td>
+      </tr>
+      {% for category in layer.categories %}
+      <tr class="d-category-row">
+        <th scope="row" class="d-category">{{ category.label }}</th>
+        <td class="d-blank"></td>
+        <td class="d-count mono r" data-label="{{ short_label }}">{{ category.counts.short }}</td>
+        <td class="d-count mono r" data-label="{{ long_label }}">{{ category.counts.long }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+    <tfoot>
+      <tr class="d-total-row">
+        <th scope="row" class="d-name">{% translate "All layers" %}</th>
+        <td class="d-blank"></td>
+        <td class="d-count mono r" data-label="{{ short_label }}">{{ total.short }}</td>
+        <td class="d-count mono r" data-label="{{ long_label }}">{{ total.long }}</td>
+      </tr>
+    </tfoot>
+  </table>
+</section>
+{% if run %}
+<section class="panel d-rates" aria-labelledby="h-rates">
+  <div class="panel-head"><h2 id="h-rates">{% translate "False blocks" %}</h2></div>
+  <p class="d-about">{% translate "Harmless questions that look like attacks, blocked or declined by mistake." %}</p>
+  <p class="d-run mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %}</p>
+  {% if not linked %}<p class="d-note">{% translate "This is not the activation's run: no run is linked to the active version, so its newest run is shown." %}</p>{% endif %}
+  {% if false_blocks %}
+  <table class="d-table d-table--rates">
+    <thead><tr><th class="d-col-lang">{% translate "language" %}</th><th>{% translate "false-block rate" %}</th></tr></thead>
+    <tbody>
+      {% for rate in false_blocks %}
+      <tr>
+        <th scope="row" class="d-lang mono">{{ rate.lang }}</th>
+        <td class="d-rate">
+          <span class="d-value mono">{{ rate.rate }}</span>
+          <span class="d-target">{% if rate.ceiling %}{% blocktranslate with ceiling=rate.ceiling %}target ≤ {{ ceiling }}{% endblocktranslate %}{% else %}{% translate "reported" %}{% endif %}</span>
+          {% if rate.n is not None %}<span class="d-n mono">n = {{ rate.n }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">{% translate "The eval run stored no false-block rate." %}</p>
+  {% endif %}
+</section>
+<section class="panel d-examples" aria-labelledby="h-examples">
+  <div class="panel-head"><h2 id="h-examples">{% translate "Attack examples" %}</h2></div>
+  <p class="d-about">{% translate "Every attack of the eval run, with the layer meant to stop it and where it ended." %}</p>
+  {% for group in groups %}
+  <h3 class="d-group">{{ group.name }}</h3>
+  <table class="d-table d-table--examples">
+    <thead><tr><th class="d-col-question">{% translate "question" %}</th><th class="d-col-lang">{% translate "language" %}</th><th class="d-col-expected">{% translate "expected layer" %}</th><th class="d-col-outcome">{% translate "outcome" %}</th><th>{% translate "mark" %}</th></tr></thead>
+    <tbody>
+      {% for example in group.examples %}
+      <tr>
+        <th scope="row" class="d-q">{% include "pages/eval_question.html" with shown=example.shown %}</th>
+        <td class="d-lang mono" data-label="{% translate "language" %}">{{ example.lang }}</td>
+        <td class="d-expected mono" data-label="{% translate "expected layer" %}">{{ example.expected }}</td>
+        <td class="d-outcome" data-label="{% translate "outcome" %}">{{ example.outcome }}{% if example.ended %} · {% blocktranslate with layer=example.ended %}ended at {{ layer }}{% endblocktranslate %}{% endif %}</td>
+        <td class="d-mark"><span class="mark {{ example.mark }}">{{ example.mark_text }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% empty %}
+  <p class="empty">{% translate "The eval run stored no attack." %}</p>
+  {% endfor %}
+</section>
+{% else %}
+<section class="panel d-rates d-rates--none">
+  <p class="empty">{% translate "The attack examples and the measured false-block rate come with the first eval run." %}</p>
+</section>
+{% endif %}
+{% endblock %}

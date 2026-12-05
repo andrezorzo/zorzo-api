@@ -230,7 +230,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
         }
         if run is not None:
             previous = previous_run(run)
-            hidden = _hidden_cases([run] if previous is None else [run, previous])
+            hidden = hidden_cases([run] if previous is None else [run, previous])
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
@@ -342,7 +342,7 @@ def _hides_question(dataset: str, judgments: Sequence[bool | None]) -> bool:
     return dataset == PUBLIC_VIEW
 
 
-def _hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
+def hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
     """The (dataset, case id) whose question is hidden, decided once per case over every layer's row in
     `runs` (the current run and the previous version's), so both lists agree."""
     judgments: dict[tuple[str, str], list[bool | None]] = {}
@@ -363,9 +363,9 @@ def _shown(
     dash: bool = True,
 ) -> _Shown:
     """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
-    the case is in `hidden_cases` (`_hidden_cases`), and no expected or answer for a career fact (F03-T02,
-    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
-    for none."""
+    the case is in `hidden_cases` (made by `hidden_cases()`), and no expected or answer for a career fact
+    (F03-T02, "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash
+    stands in for none."""
     first = results[0]
     hidden = (first.dataset, first.question_id) in hidden_cases
     question = next((result.question for result in results if result.question is not None), None)
