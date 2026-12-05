@@ -2,7 +2,7 @@
 
 from rag_core.ports import StoreUnavailableError
 from rag_core.services.prompts import fit_passages
-from rag_core.tools import Choice, ToolPorts, ToolResult, ToolUnavailableError
+from rag_core.tools import Choice, ToolPorts, ToolResult, ToolScope, ToolUnavailableError
 
 
 class GetDocument:
@@ -15,6 +15,7 @@ class GetDocument:
         "its passages in order. Use it when the question is about a document as a whole."
     )
     argument = "doc_key"
+    argument_optional = False
 
     def __init__(self, ports: ToolPorts) -> None:
         self._ports = ports
@@ -27,11 +28,11 @@ class GetDocument:
         documents = await self._ports.store.documents(corpus_version)
         return [Choice(d.doc_key, f"{d.title} ({d.kind}, {d.lang})") for d in documents]
 
-    async def run(self, argument: str | None, corpus_version: int) -> ToolResult:
+    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
         if argument is None:  # the registry validates the argument first: a bug
             raise ValueError("get_document needs a doc_key")
         try:
-            chunks = await self._ports.store.document_chunks(corpus_version, argument)
+            chunks = await self._ports.store.document_chunks(scope.corpus_version, argument)
         except StoreUnavailableError as exc:
             raise ToolUnavailableError(type(exc).__name__) from exc
         return ToolResult(fit_passages(chunks, self._ports.limits.context_max_tokens))

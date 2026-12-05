@@ -84,7 +84,8 @@ ORDER BY f.score DESC, c.id
 
 
 DOCUMENTS = text(
-    "SELECT doc_key, title, kind, lang FROM documents WHERE corpus_version = :v ORDER BY doc_key"
+    "SELECT doc_key, title, kind, lang, status, source_url FROM documents WHERE corpus_version = :v "
+    "ORDER BY doc_key"
 )
 DOCUMENT_CHUNKS = text("""
 SELECT c.id, d.title, c.content, d.authority
@@ -195,7 +196,7 @@ class PgVectorStore:
     async def documents(self, version: int) -> list[DocumentInfo]:
         async with store_errors(), self.db.engine.connect() as conn:
             rows = await conn.execute(DOCUMENTS, {"v": version})
-            return [DocumentInfo(r.doc_key, r.title, r.kind, r.lang) for r in rows]
+            return [DocumentInfo(r.doc_key, r.title, r.kind, r.lang, r.status, r.source_url) for r in rows]
 
     async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
         async with store_errors(), self.db.engine.connect() as conn:
@@ -289,9 +290,9 @@ class PgCorpusStore:
                 doc_id = await conn.scalar(
                     text("""
                         INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority,
-                                               source_url, updated, hash)
+                                               source_url, updated, hash, status)
                         VALUES (:v, :doc_key, :title, :kind, :lang, :authority, :source_url,
-                                CAST(:updated AS date), :hash)
+                                CAST(:updated AS date), :hash, :status)
                         RETURNING id
                     """),
                     {"v": version, **d.__dict__},

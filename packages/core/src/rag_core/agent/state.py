@@ -9,8 +9,8 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.channels.untracked_value import UntrackedValue
 
-from rag_core.events import Claim, DegradedReason, Notice, Outcome
-from rag_core.ports import SearchHit
+from rag_core.events import Claim, ContactOption, DegradedReason, Notice, Outcome
+from rag_core.ports import Passage
 from rag_core.services.route import RouteResult
 from rag_core.services.verification import AnswerContract, CheckedClaim
 
@@ -21,12 +21,16 @@ class AgentState(TypedDict, total=False):
     # What retrieval searches: the standalone question, or the reformulated query.
     query: Annotated[str, UntrackedValue]
     # In rerank order, trimmed to the prompt's budget; cited by number.
-    passages: Annotated[list[SearchHit], UntrackedValue]
+    passages: Annotated[list[Passage], UntrackedValue]
     # A tool intent's tool step: False once the first retrieval found its passages and the step is due, True
     # once it ran (LLD "6.3 Agent run", "Tool step"); absent for an intent with no tools.
     tools_ran: Annotated[bool, UntrackedValue]
     # The tool step's passages, kept apart so a retrieval after `reformulate` keeps them ahead of its own.
-    tool_passages: Annotated[list[SearchHit], UntrackedValue]
+    tool_passages: Annotated[list[Passage], UntrackedValue]
+    # A `contact` intent: set by `route`, so its edge goes to the `contact` step.
+    contact_due: Annotated[bool, UntrackedValue]
+    # The `contact` step's options, from its tool's records; absent when the call didn't end `ok`.
+    contact_reply: Annotated[list[ContactOption], UntrackedValue]
     skip_assess: Annotated[bool, UntrackedValue]  # the best passage scored past `ASSESS_SKIP_SCORE`
     # `assess` found the evidence weak and a rewrite is still allowed.
     reformulate: Annotated[bool, UntrackedValue]

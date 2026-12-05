@@ -4,7 +4,9 @@ title: How this site works
 kind: site_doc
 lang: en
 authority: 2
+source_url: https://github.com/andrezorzo/zorzo-api
 reviewed_by_owner: true
+status: active
 ---
 # How this site works
 

@@ -9,7 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from rag_core.limits import Limits
-from rag_core.ports import SearchHit
+from rag_core.ports import Passage, SearchHit
 from rag_core.services.prompts import fit_passages, passages_text, tool_messages
 from rag_core.tools import CallOutcome, Menu, ToolSession
 
@@ -38,7 +38,7 @@ class ToolCalls(BaseModel):
 
 @dataclass(frozen=True)
 class ToolStep:
-    passages: list[SearchHit]  # the tools' passages, in call order, one copy per chunk
+    passages: list[Passage]  # the tools' passages, in call order, one copy per id
     calls: list[CallOutcome]
     ended: Ending
 
@@ -73,23 +73,24 @@ def tools_text(menu: Menu) -> str:
         if item.tool.argument is None:
             lines.append("  No argument (null).")
             continue
-        lines.append(f"  Argument `{item.tool.argument}`, one of:")
+        optional = ", optional (or null)" if item.tool.argument_optional else ""
+        lines.append(f"  Argument `{item.tool.argument}`{optional}, one of:")
         lines += [f"  - `{c.value}`: {c.label}" for c in item.choices]
     return "\n".join(lines)
 
 
 def merge_passages(
-    tool_passages: Sequence[SearchHit], retrieved: Sequence[SearchHit], max_tokens: int
-) -> list[SearchHit]:
-    """The tools' passages ahead of the retrieved ones, one copy per chunk id, fitted to `max_tokens` (the
-    last whole passages give way)."""
+    tool_passages: Sequence[Passage], retrieved: Sequence[SearchHit], max_tokens: int
+) -> list[Passage]:
+    """The tools' passages ahead of the retrieved ones, one copy per id, fitted to `max_tokens` (the last
+    whole passages give way)."""
     return fit_passages(_unique([*tool_passages, *retrieved]), max_tokens)
 
 
-def _unique(hits: Sequence[SearchHit]) -> list[SearchHit]:
-    """The hits in order, the first of each chunk id only."""
-    seen: set[int] = set()
-    kept: list[SearchHit] = []
+def _unique(hits: Sequence[Passage]) -> list[Passage]:
+    """The passages in order, the first of each id only (a chunk id or a tool passage id)."""
+    seen: set[int | str] = set()
+    kept: list[Passage] = []
     for hit in hits:
         if hit.id not in seen:
             seen.add(hit.id)
@@ -110,7 +111,7 @@ async def run_tool_step(
 ) -> ToolStep:
     """The loop, under `deadline_at`; it never raises but for a cancellation, and what it ends with is the
     tools' passages so far."""
-    found: list[SearchHit] = []
+    found: list[Passage] = []
     calls: list[CallOutcome] = []
 
     async def turns() -> Ending:

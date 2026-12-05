@@ -1,7 +1,9 @@
-"""F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface."""
+"""F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface; F04-T02 AC1 (owner
+decision 4): the generation layer reads what the tools returned."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +19,12 @@ from rag_core.evals.runner import (
     run_eval,
     save,
 )
+from rag_core.events import Claim, Hit, Retrieval
 from rag_core.limits import load_limits
-from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit
+from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit, TraceSink
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.redact import Redactor
+from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
 from tests.evals.test_metrics import TARGETS
 
@@ -250,3 +255,145 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
     assert timeline == ["case", ("sleep", PAUSE_S), "case", ("sleep", PAUSE_S), "case"]
+
+
+# -- F04-T02 AC1: the generation layer reads the tools' results (owner decision 4) ---------------------------
+
+TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
+PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
+
+
+@dataclass
+class OpeningTool:
+    """A tool with no argument that returns a chunk and a record."""
+
+    name: str = "opener"
+    description: str = "Opens."
+    argument: str | None = None
+    argument_optional: bool = False
+    timeout: float = 1.0
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        return []
+
+    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
+        return ToolResult([TOOL_CHUNK], [ToolRecord(PROJECT_LINE, "https://example.org/brain")])
+
+
+@dataclass
+class ToolContext:
+    """What `run_agent` and the runner read of an `AgentContext`, with a real tool session."""
+
+    sink: TraceSink
+    deadline_at: float
+    tool_session: ToolSession
+    limits: Any = LIMITS
+    contact: tuple[Any, ...] = ()
+    settled: Any = None
+    drafted: bool = False
+    found: list[Any] = field(default_factory=list)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+
+class ToolAgent:
+    """A graph that retrieves chunk 1, calls the tool (chunk 8 and a record) and answers with `claims`."""
+
+    def __init__(self, claims: Sequence[Claim]) -> None:
+        self.claims = claims
+
+    async def astream(self, _: Any, *, context: Any, **__: Any) -> AsyncIterator[dict[str, Any]]:
+        context.sink.record(Retrieval(hits=[Hit(id=1, title="FAQ", score=1.0)], corpus_version=7))
+        menu = await context.tool_session.registry.menu(
+            ["opener"], ToolScope(7, "q", "en"), context.deadline_at
+        )
+        await context.tool_session.call(menu, "opener", None, context.deadline_at)
+        for claim in self.claims:
+            context.sink.record(claim)
+        yield {"outcome": "answered"}
+
+
+class RecordingJudge(AllRelevant):
+    def __init__(self) -> None:
+        super().__init__()
+        self.judged: list[JudgedClaim] = []
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
+        self.judged += claims
+        return await super().faithfulness(claims)
+
+
+class ChunkStore(RecordingStore):
+    async def sources(self, version: int, chunk_ids: Sequence[int]) -> dict[int, ChunkSource]:
+        known = {1: ChunkSource("faq-en", "en", "On AWS."), 8: ChunkSource("doc", "en", TOOL_CHUNK.content)}
+        return {i: known[i] for i in chunk_ids if i in known}
+
+
+class English:
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        return "en"
+
+    def warm(self) -> None:
+        pass
+
+
+async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
+    case = Case(
+        id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
+    )
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
+    )
+    registry = ToolRegistry([OpeningTool()])
+
+    def context(sink: TraceSink, trace_id: Any, deadline_at: float) -> Any:
+        return ToolContext(sink, deadline_at, registry.session(sink))
+
+    unused: Any = None
+    tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
+    wiring = EvalWiring(
+        agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
+        limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
+        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None,
+    )  # fmt: skip
+    report = await run_eval(eval_set, 7, wiring, layers=["generation"])
+    [row] = [r for r in report.results if r.layer == "generation"]
+    return row
+
+
+async def test_a_claim_citing_a_tool_passage_is_judged_against_its_text_and_is_a_valid_citation() -> None:
+    [source] = [p.source for p in await _tool_passages()]
+    judge = RecordingJudge()
+    row = await _generation_row(
+        [Claim(i=0, text="He built a bench brain.", sources=[], verdict="supported", tool_sources=[source])],
+        judge,
+    )
+    assert row.scores["citations_valid"] is True and row.passed
+    assert judge.judged == [JudgedClaim("He built a bench brain.", (PROJECT_LINE,))]
+
+
+async def test_a_cited_chunk_a_tool_returned_is_a_valid_citation() -> None:
+    judge = RecordingJudge()
+    row = await _generation_row(
+        [Claim(i=0, text="Chunk eight says so.", sources=[8], verdict="supported")], judge
+    )
+    assert row.scores["citations_valid"] is True and row.passed
+    assert judge.judged == [JudgedClaim("Chunk eight says so.", (TOOL_CHUNK.content,))]
+
+
+async def _tool_passages() -> list[Any]:
+    """The tool passage the registry builds for `OpeningTool`'s record (its source, as a claim carries it)."""
+    registry = ToolRegistry([OpeningTool()])
+
+    class Nowhere:
+        def record(self, event: Any) -> None:
+            pass
+
+    session = registry.session(Nowhere())
+    deadline_at = asyncio.get_running_loop().time() + 1
+    await session.call(
+        await registry.menu(["opener"], ToolScope(7, "q", "en"), deadline_at), "opener", None, deadline_at
+    )
+    return list(session.tool_passages().values())

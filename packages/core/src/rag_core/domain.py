@@ -14,6 +14,9 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.events import ContactOption
+from rag_core.limits import Limits
+from rag_core.ports import Embedder, Reranker, VectorStore
+from rag_core.services.retrieval import pipeline
 from rag_core.tools import Tool, ToolPorts, ToolRegistry
 
 # The slots `answer.md` must have: the core fills all four (LLD "6.3 Agent run", length).
@@ -137,6 +140,20 @@ def check_tools(name: str, intents: Mapping[str, Intent], registered: Collection
         )
 
 
+def check_contact(name: str, intents: Mapping[str, Intent], registry: ToolRegistry) -> None:
+    """An intent with action `contact` declares exactly one tool, a registered one with no argument: the core
+    calls it, without naming it, for the options the reply carries (LLD "6.3 Agent run", "Routing")."""
+    for key, intent in intents.items():
+        if intent.action != "contact":
+            continue
+        tools = [registry.tool(tool) for tool in intent.tools]
+        if len(tools) != 1 or tools[0] is None or tools[0].argument is not None:
+            raise DomainError(
+                f"invalid intents in {_package(name)}/intents.yaml: the contact intent {key!r} must declare "
+                f"one registered tool with no argument (declares {list(intent.tools)})"
+            )
+
+
 def load_tools(name: str, ports: ToolPorts) -> Sequence[Tool]:
     """The tools the domain builds (`domain_<name>.tools.build_tools(ports)`); none when it has no `tools`
     module. Imported by name: the core never imports a domain."""
@@ -153,14 +170,33 @@ def load_tools(name: str, ports: ToolPorts) -> Sequence[Tool]:
         raise DomainError(f"{module_name} failed to build its tools: {exc}") from exc
 
 
+def tool_ports(
+    domain: DomainConfig,
+    store: VectorStore,
+    embedder: Embedder,
+    rerankers: Sequence[Reranker],
+    limits: Limits,
+) -> ToolPorts:
+    """What the domain's tools read through: the store, the limits, the retrieval pipeline (with the app's
+    rerank chain), the domain's document kinds and its contact options."""
+    return ToolPorts(
+        store=store,
+        limits=limits,
+        search=pipeline(embedder, store, rerankers, limits),
+        document_kinds=domain.document_kinds,
+        contact=domain.contact,
+    )
+
+
 def build_registry(name: str, intents: Mapping[str, Intent], ports: ToolPorts) -> ToolRegistry:
-    """The registry of the domain's tools, checked against the tools its intents declare: what the API and the
-    eval command wire at startup."""
+    """The registry of the domain's tools, checked against the tools its intents declare (and the `contact`
+    intent's one tool): what the API and the eval command wire at startup."""
     try:
         registry = ToolRegistry(load_tools(name, ports))
     except ValueError as exc:
         raise DomainError(f"{_package(name)}.tools: {exc}") from exc
     check_tools(name, intents, registry.names)
+    check_contact(name, intents, registry)
     return registry
 
 

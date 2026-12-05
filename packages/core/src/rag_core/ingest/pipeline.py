@@ -115,6 +115,7 @@ async def _fill_candidate(
                 source_url=str(meta.source_url) if meta.source_url else None,
                 updated=meta.updated.isoformat() if meta.updated else None,
                 hash=doc.hash,
+                status=meta.status,
             )
         )
         drafts.extend(

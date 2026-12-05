@@ -327,15 +327,30 @@ def test_a_failed_embedding_leaves_no_suggestion(client: TestClient, fake: FakeO
 # -- AC4: the contact intent ---------------------------------------------------------------------------------
 
 
-def test_the_contact_intent_sends_the_contact_options(client: TestClient, fake: FakeOpenRouter) -> None:
+def test_the_contact_intent_sends_the_contact_options(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    """F04-T02 AC3: the options come from the intent's tool, `contact_options`, with its `tool` events and
+    span, and still with no model call but `route`'s."""
     script(fake, route=routed("contact", "How can I reach André?"))
     stream = ask(client)
-    assert stages(stream) == ["guard", "route"]
+    assert stages(stream) == ["guard", "route", "tools"]
+    assert [(e.data["i"], e.data["name"], e.data["argument"], e.data["status"], e.data["chunks"])
+            for e in stream.only("tool")] == [
+        (0, "contact_options", None, "start", []),
+        (0, "contact_options", None, "ok", []),
+    ]  # fmt: skip
     assert not stream.only("retrieval") and not stream.only("claim") and not stream.only("token")
-    assert {r.model for r in chat_requests(fake)} == {"test/route:free"}
+    assert [r.model for r in chat_requests(fake)] == ["test/route:free"]
     assert done(stream)["outcome"] == "answered"
     expected = yaml.safe_load(DOMAIN_YAML.read_text())["contact"]
     assert done(stream)["contact"] == expected
+    trace_id = done(stream)["trace_id"]
+    with psycopg.connect(corpus_database) as conn:
+        spans = conn.execute(
+            "SELECT tool, status FROM trace_spans WHERE trace_id = %s AND step = 'tool'", (trace_id,)
+        ).fetchall()
+    assert spans == [("contact_options", "ok")]
 
 
 # -- AC6: the gate's refusals --------------------------------------------------------------------------------

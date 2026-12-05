@@ -73,11 +73,19 @@
           "type": "string"
         },
         "sources": {
-          "description": "Chunk ids; empty for the `gap` sentence",
+          "description": "Chunk ids; empty for the `gap` sentence and for a claim that cites only tool passages",
           "items": {
             "type": "integer"
           },
           "title": "Sources",
+          "type": "array"
+        },
+        "tool_sources": {
+          "description": "The passages the claim cites that aren't chunks, in citation order, each once; empty for most claims and for the `gap` sentence",
+          "items": {
+            "$ref": "#/$defs/ToolSource"
+          },
+          "title": "Tool Sources",
           "type": "array"
         },
         "verdict": {
@@ -750,6 +758,54 @@
         "data"
       ],
       "title": "ToolEvent",
+      "type": "object"
+    },
+    "ToolSource": {
+      "additionalProperties": false,
+      "description": "A passage a claim cites that isn't a chunk: what a tool returned (LLD \"6.5 Tools\").",
+      "properties": {
+        "id": {
+          "description": "The passage's id: `tool:<name>:<argument>` (the argument empty for a call with none), plus `:<n>` from 1 when one call returned several such passages",
+          "title": "Id",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The registry's name of the tool that returned it",
+          "title": "Tool",
+          "type": "string"
+        },
+        "argument": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The call's validated argument; null for a call with none",
+          "title": "Argument"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The link the passage stands for, from the tool's own data, never model text; null when it has none",
+          "title": "Url"
+        }
+      },
+      "required": [
+        "id",
+        "tool",
+        "argument",
+        "url"
+      ],
+      "title": "ToolSource",
       "type": "object"
     },
     "Usage": {

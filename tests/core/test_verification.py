@@ -4,7 +4,8 @@ draft), and claims reaching the judge as JSON strings."""
 import json
 
 import pytest
-from rag_core.ports import SearchHit
+from rag_core.events import ToolSource
+from rag_core.ports import SearchHit, ToolPassage
 from rag_core.services.verification import (
     AnswerClaim,
     AnswerContract,
@@ -138,6 +139,29 @@ def test_a_control_character_beside_a_link_never_publishes_the_link(
     claim: str, verdict: Verdict, kept: str | None, gap: str | None, published: list[CheckedClaim]
 ) -> None:
     assert _publish(claim, verdict, kept, gap) == published
+
+
+def test_a_claim_keeps_the_tool_sources_it_cites_apart_from_its_chunks() -> None:
+    """F04-T02: a cited chunk goes to `sources`, a cited tool passage to `tool_sources`, in citation order."""
+    source = ToolSource(id="tool:list_projects:", tool="list_projects", argument=None, url=None)
+    tool = ToolPassage(source.id, "list_projects", "This site; status: active.", 1, source)
+    answer = AnswerContract(
+        answer_lang="en",
+        claims=[AnswerClaim(text="Both.", sources=[2, 1, 2]), AnswerClaim(text=f"See {LINK}x.", sources=[2])],
+        gap=None,
+        abstained=False,
+    )
+    cited = cite(answer, [PASSAGE, tool], LINK_HOSTS)
+    votes = Verdicts(
+        verdicts=[
+            JudgeVerdict(i=0, verdict="supported", supported_text=None),
+            JudgeVerdict(i=1, verdict="partial", supported_text="See https://example.org."),
+        ]
+    )
+    assert enforce_links(apply_verdicts(cited, votes, None), cited, LINK_HOSTS) == [
+        CheckedClaim("Both.", (1,), "supported", (source,)),
+        CheckedClaim(f"See {LINK}x.", (), "unsupported", (source,)),  # back to its own text, its source kept
+    ]
 
 
 def test_without_the_control_character_the_same_links_publish() -> None:
