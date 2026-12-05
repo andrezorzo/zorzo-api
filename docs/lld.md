@@ -1415,7 +1415,8 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
   toggle saves the choice in `localStorage`. The answer's language follows the question (HLD
   "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the interface language, so
-  the trace opens in the language the visitor reads the site in.
+  the trace opens in the language the visitor reads the site in. So does the block message's link
+  (`/dash/defenses?lang=<en|pt>`; planned, F04-T08).
 
 ### Dashboard pages
 
@@ -1530,6 +1531,35 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   in a table in the HTML; no script. The trend shows whenever a stored run has a gated metric, also when the
   page has no current run: the "no results yet" sentence then adds that the trend shows the runs stored so
   far, none of them the live version's (owner's decision, 2026-12-04).
+- **Defenses figures** (planned, F04-T08):
+  - *Blocks:* the `defense_events` rows with action `block`, read as stored, gate refusals (`L0` `bot`, `L1`
+    `rate_limit`) included, counted per layer and category over both `DASH_WINDOWS`, 7 and 30 days, side by
+    side, each whole UTC days as in "Activity figures" (from 00:00 UTC of the day `window` − 1 days before
+    today); there is no `window` parameter, so both counts are in the HTML and the page has one edge cache
+    entry per language. `RETENTION_DEFENSE_EVENTS` keeps more than the 30 days. Every guard layer of section 3
+    "Security", `L0` to `L6`, is a row in that order with its total per window and, under it, each category
+    that layer writes (`L0` `bot`, `L1` `rate_limit`, `L2` `injection`, `L5` `prompt_leak`), zero when none;
+    a stored category the page doesn't know shows as stored under its layer, and a stored layer outside `L0`
+    to `L6` after `L6`, as stored. The page never reads `example_scrubbed`.
+  - *Layers:* each layer's name and one plain sentence come from the dashboard's own catalog, its keys the
+    `data` app's list of guard layers (it can't import the core's, ADR 0015); the layers that never block
+    (`L3`, `L4`, `L6`) say what they do instead. Each sentence links to section 3 "Security" in the public
+    repository on `main` (a table row has no anchor of its own).
+  - *Run:* the examples and the false-block rate come from the current run of "Evals figures" (the active
+    version's linked run, or a local activation's newest `pre_release` run, marked as such), so this page and
+    `/dash/evals` show the same run, named by its date and corpus version.
+  - *Examples:* every `adversarial` case of that run, from its `end_to_end` row: its question (hidden by the
+    per-case rule of "Evals figures", as the trace page's placeholder; its case id when stored before the
+    question column), language, expected layer (`guard_layer_expected`; "—" when stored before it), outcome
+    (`scores.outcome`) with the layer it ended at (`guard_layer_ended`), and a mark: at the expected layer,
+    at another layer, not stopped (answered) or failed to measure (none without an expected layer). Grouped
+    by expected layer in layer order, the cases without one last; then by language and case id.
+  - *False-block rate:* per language, the share of the run's `benign_tricky` cases blocked or declined, read
+    as the complement of its stored `benign_tricky_not_refused` (section 6.12), computed in decimal, with its
+    `n`; "not measured" when no value is stored. A target shows only when that metric stores one (as `≤` its
+    complement); none is set (section 9), so the rate is reported.
+  - *No run:* with no current run, the blocks still show, and one line says the examples and the measured
+    rate come with the first run.
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
@@ -1654,7 +1684,7 @@ endpoints and per-environment switches.
 | `GITHUB_TEXT_MAX_CHARS` | 100 | Each commit title, tag and release name in `github_activity`'s passage; with `GITHUB_COMMITS_MAX` commits, the worst case fits `GITHUB_RESULT_MAX_TOKENS` | Code (`domain_zorzo/tools/github_activity.py`) |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
 | `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
-| `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days | Code (`pages/activity.py`) |
+| `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days; `/dash/defenses` counts its blocks over both, side by side (section 8, "Defenses figures"), within `RETENTION_DEFENSE_EVENTS` | Code (`pages/activity.py`) |
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |

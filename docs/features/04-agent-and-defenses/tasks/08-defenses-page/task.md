@@ -1,6 +1,6 @@
 # 08: Defenses page
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator opens `/dash/defenses` and sees the blocks per layer and per category over the last 7 and 30 days, one plain sentence per layer, examples taken only from the `adversarial` cases of the latest pre-release run with their expected layer, and the false-block rate measured on `benign_tricky` next to the counts; a blocked visitor's link on the site lands there. In English and Portuguese, readable on a phone and without JavaScript (spec "The defenses page", "Block message").
 
