@@ -58,3 +58,14 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/core/test_tools.py`: the module and `FakeTool` docstrings don't mention the null-argument refusal or
   the configurable `values`; the null-argument test checks the status but not the `tool` events, as its
   sibling refusal test does.
+
+## code-review high, round 3
+
+- `tests/core/test_tools.py`, `test_a_null_argument_to_a_tool_with_no_values_is_refused_without_running`: since
+  the no-values tool leaves the menu, the call is refused as "not in the menu" before `_valid` runs, so the
+  null check in `_valid` is unreachable through `menu()`. Build the `MenuItem` by hand to reach it, or drop the
+  branch with the dead `Literal[None]` one and rename the test.
+- `tools.py`, `menu`: a tool left out for having no values leaves no log line (a values failure logs at
+  `warning`); log it at `info` so a `no_tools` ending can be explained.
+- `tests/core/test_tools.py`, the left-out-of-the-menu test keeps a second tool; also assert a menu whose only
+  tool has no values is empty (no model call).
