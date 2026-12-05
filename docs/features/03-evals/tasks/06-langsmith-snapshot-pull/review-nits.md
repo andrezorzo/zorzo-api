@@ -33,3 +33,12 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** fixed in bugfix/langsmith-review-calls: the VPS note is in the comment lines above.
 - Pre-existing: the example leaves `LANGSMITH_PROJECT` commented with the key, so uncommenting only the key still traces to `default` (see the API enforcement nit above). Suggested fix: leave the project line uncommented, harmless without a key.
   **Status:** obsolete after bugfix/langsmith-review-calls: uncommenting only the key now stops the API at startup instead of tracing to `default`; the example says so.
+
+## Code review high, bugfix/langsmith-review-calls (2026-12-05)
+
+- `apps/dashboard/data/snapshots.py`, `_project_stats`: a reply with `run_count` 0 that omits the latency or error-rate keys is now refused (before, `.get` read them as null). The real zero-run reply sends explicit nulls (`langsmith-reply.md`), so nothing breaks today. Suggested fix: a `run_count` 0 plus missing-key case in `LANGSMITH_FAILURES`, if the owner wants it pinned.
+- `tests/dashboard/test_snapshots.py`, `test_pending_runs_store_their_figures_as_null`: no case nulls all three figures with runs above 0 (the simplify dropped it as overlapping the zero-run test). Suggested fix: add the all-null case back.
+- `docs/lld.md` and the docstrings state that LangSmith answers null figures with runs when they are pending; `langsmith-reply.md` never saw a reply with runs. Suggested fix: word it as expected, to confirm at the first production traces.
+- `apps/dashboard/AGENTS.md`, `pull_snapshots` row, and `infra/.env.example`: restate the LLD's per-source key rule and the project names. Suggested fix: point to LLD "7. Background processes" and "Environment variables".
+- Pre-existing: `tests/conftest.py` `api_settings` reads LangSmith settings from the ambient environment; with `infra/.env` sourced, API tests trace to the real project, or fail on a key without a project. Suggested fix: default `langsmith_api_key` and `langsmith_project` to None in `api_settings`.
+- `docs/lld.md`, "LangSmith figures": one rewritten line runs to 129 characters in a paragraph wrapped near 110. Suggested fix: rewrap.
