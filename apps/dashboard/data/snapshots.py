@@ -114,7 +114,7 @@ def pull_langsmith(client: httpx.Client) -> list[Row] | None:
     start = to - LANGSMITH_STATS_WINDOW
     response = client.post(
         f"{endpoint}/runs/stats",
-        json={"session": [project_id], "is_root": True, "start_time": _iso(start), "end_time": _iso(to)},
+        json={"session": [project_id], "is_root": True, "start_time": _iso(start)},
         headers=headers,
     )
     body = _answer(response)

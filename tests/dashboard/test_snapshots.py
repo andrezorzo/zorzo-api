@@ -270,7 +270,7 @@ def test_a_good_langsmith_pull_adds_its_project_stats(db: str) -> None:
     assert (stats.method, stats.url.path) == ("POST", "/runs/stats")
     assert lookup.headers["x-api-key"] == stats.headers["x-api-key"] == TEST_LANGSMITH_KEY
     body = json.loads(stats.content)
-    assert set(body) == {"session", "is_root", "start_time", "end_time"}
+    assert set(body) == {"session", "is_root", "start_time"}
     assert body["session"] == [PROJECT_ID]
     assert body["is_root"] is True  # root runs only: one per question
 
@@ -288,7 +288,7 @@ def test_a_good_langsmith_pull_adds_its_project_stats(db: str) -> None:
         "latency_p99_s": LATENCY_P99_S,
         "error_rate": ERROR_RATE,
         "from": body["start_time"],
-        "to": body["end_time"],  # the window queried is the one stored
+        "to": payload["to"],
     }
     window_from, window_to = str(payload["from"]), str(payload["to"])
     assert window_from.endswith("Z") and window_to.endswith("Z")
