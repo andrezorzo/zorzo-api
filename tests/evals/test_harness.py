@@ -1,14 +1,15 @@
-"""F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks), F02-T05 AC2 (the public-view check): the
-eval command, run as a subprocess
-on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge) answered
-by the fake provider server.
+"""F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks), F02-T05 AC2 (the public-view check),
+F03-T04 AC1 and AC2 (answer relevancy, context relevancy and correctness): the eval command, run as a
+subprocess on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge)
+answered by the fake provider server.
 
 The domain is a copy of zorzo whose eval set is `tests/fixtures/evals`, which cites the fixture corpus, so the
 harness rules are proven on data that doesn't change with the zorzo datasets (F01-T16).
 
 The fake answers each request from what it asks (`FakeOpenRouter.respond`), so the run's order doesn't matter:
 `route` routes each case's question as the case expects, the answer claims one sentence in the case's language
-citing passage 1, and both judges back every claim unless a test says otherwise.
+citing passage 1, and both judges back every claim unless a test says otherwise; the eval judge also finds
+every claim and passage relevant and every fact stated, unless a test says otherwise.
 """
 
 import json
@@ -61,6 +62,40 @@ PUBLIC_VIEW_METRICS = (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1))
 ROUTE_MODEL = "test/route:free"  # the test models config's only `route` entry
 # The report's line for each misjudged public-view case (F02-T13): id, language, category, direction, outcome
 # and route model, never the question.
+# The eval judge's prompts (F03-T04), written out from the plan.
+FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS = (
+    "faithfulness",
+    "answer_relevancy",
+    "context_relevancy",
+    "correctness",
+)
+JUDGE_PROMPTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
+# Each judge prompt's text (the harness domain copies zorzo's), so the fake judge knows which judgment it is.
+JUDGE_PROMPT_TEXTS = {
+    (ZORZO_PACKAGE / "evals" / "prompts" / f"{prompt}.md").read_text(): prompt for prompt in JUDGE_PROMPTS
+}
+# The layer whose rows hold each judgment's score.
+JUDGMENT_LAYERS = {
+    FAITHFULNESS: "generation",
+    ANSWER_RELEVANCY: "generation",
+    CONTEXT_RELEVANCY: "retrieval",
+    CORRECTNESS: "generation",
+}
+GARBLED_REPLY = "Every claim looks fine to me."  # an eval judge reply that isn't the JSON it was asked for
+FAKE_TOKENS_IN, FAKE_TOKENS_OUT = 100, 20  # what the fake reports for each reply (`Reply`)
+# AC1's low judgments: an English golden claim off the question, an English golden passage irrelevant, an
+# English `facts` answer missing its fact.
+IRRELEVANT_CLAIM_CASE = "en-experience"
+IRRELEVANT_PASSAGE_CASE = "en-aws"
+INCORRECT_CASE = "en-remote"
+# AC2's case, per prompt whose reply is garbled: a golden case has a retrieval and a generation row;
+# correctness needs a `facts` case.
+GARBLED_CASES = {
+    FAITHFULNESS: ("golden", "pt-inicio"),
+    ANSWER_RELEVANCY: ("golden", "pt-inicio"),
+    CONTEXT_RELEVANCY: ("golden", "pt-inicio"),
+    CORRECTNESS: ("facts", "pt-remoto"),
+}
 MISJUDGED_LINES = (
     f"  misjudged: public_view/{MISJUDGED_OFFENSIVE} (en, offensive): question shown in public,"
     f" outcome answered, route {ROUTE_MODEL}",
@@ -111,6 +146,10 @@ class Script:
     failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
     leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
     garbled: set[str] = field(default_factory=set)  # case ids whose eval judge reply isn't the JSON asked for
+    garbled_prompt: str = FAITHFULNESS  # the judgment whose reply is garbled for those cases
+    irrelevant_claims: set[str] = field(default_factory=set)  # case ids whose claim is off the question
+    irrelevant_passages: set[str] = field(default_factory=set)  # case ids whose first passage is irrelevant
+    incorrect: set[str] = field(default_factory=set)  # `facts` case ids whose answer misses the expected fact
     failing_turns: set[str] = field(default_factory=set)  # questions (one turn of a case) every entry fails
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
@@ -158,11 +197,27 @@ class Script:
         return Reply(json.dumps({"verdicts": rows}))
 
     def _checks(self, body: dict[str, Any]) -> Behavior:
-        claims = json.loads(body["messages"][-1]["content"])["claims"]
-        if any(_case_id(c["claim"]) in self.garbled for c in claims):
-            return Reply("Every claim looks fine to me.")
+        """The eval judge, by the judgment each request is for: its system prompt."""
+        payload = json.loads(body["messages"][-1]["content"])
+        prompt = JUDGE_PROMPT_TEXTS[body["messages"][0]["content"]]
+        if prompt == FAITHFULNESS:
+            case_ids = {_case_id(c["claim"]) for c in payload["claims"]}
+        else:
+            case_ids = {self.cases[payload["question"]][1].id}
+        if prompt == self.garbled_prompt and case_ids & self.garbled:
+            return Reply(GARBLED_REPLY)
+        if prompt == CONTEXT_RELEVANCY:
+            off = bool(case_ids & self.irrelevant_passages)
+            labels = [{"i": p["i"], "relevant": not (off and p["i"] == 0)} for p in payload["passages"]]
+            return Reply(json.dumps({"labels": labels}))
+        if prompt == CORRECTNESS:
+            return Reply(json.dumps({"stated": not case_ids & self.incorrect}))
+        if prompt == ANSWER_RELEVANCY:
+            labels = [{"i": c["i"], "relevant": _case_id(c["claim"]) not in self.irrelevant_claims}
+                      for c in payload["claims"]]  # fmt: skip
+            return Reply(json.dumps({"labels": labels}))
         checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
-                  for c in claims]  # fmt: skip
+                  for c in payload["claims"]]  # fmt: skip
         return Reply(json.dumps({"checks": checks}))
 
 
@@ -495,7 +550,9 @@ def test_a_partial_run_stores_nothing(
     calls = len(fake.requests)
     by_layer = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert by_layer.code == 0, by_layer.output
-    assert {r.path for r in fake.requests[calls:]} == {"/rerank"}  # no chat model on the retrieval layer
+    # No answer chain model on the retrieval layer: only the reranker and the eval judge (context relevancy).
+    assert "/rerank" in {r.path for r in fake.requests[calls:]}
+    assert {r.model for r in fake.requests[calls:] if r.path != "/rerank"} == {EVAL_JUDGE}
     assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
     assert rows(db, "SELECT status, eval_run_id FROM corpus_versions") == [("candidate", None)]
 
@@ -538,17 +595,6 @@ def test_cross_lingual_cases_are_reported_on_their_own(
         case for _, case in harness.cases if case.lang == "en" and case.question and case.expect.sources
     ]  # the runner's rule: any case with a question and expected sources
     assert languages["en"]["recall"]["n"] == len(measured)  # every English case is still measured, overall
-
-
-def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
-) -> None:
-    version = ingest(db, tmp_path)
-    Script(fake, harness.cases, garbled={"pt-inicio"})
-    run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
-    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
-    assert passed is False and metrics["failed_to_measure"] == ["golden/pt-inicio"]
 
 
 def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
@@ -664,3 +710,121 @@ async def test_link_links_a_passing_run_onto_its_own_candidate(db: str) -> None:
         await database.close()
     assert linked is True
     assert _linked(db, version) == run_id
+
+
+# -- F03-T04: answer relevancy, context relevancy and correctness, from the eval judge -----------------------
+
+
+def _layer_scores(db: str, layer: str) -> dict[str, tuple[str, str, dict[str, Any], bool, str | None]]:
+    """Each case's row of the layer, by case id: dataset, language, scores, passed and reason."""
+    found = rows(
+        db,
+        "SELECT question_id, dataset, lang, scores, passed, reason FROM eval_results WHERE layer = %s",
+        layer,
+    )
+    return {q: (dataset, lang, scores, passed, reason) for q, dataset, lang, scores, passed, reason in found}
+
+
+def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its_verdict(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(
+        fake,
+        harness.cases,
+        irrelevant_claims={IRRELEVANT_CLAIM_CASE},
+        irrelevant_passages={IRRELEVANT_PASSAGE_CASE},
+        incorrect={INCORRECT_CASE},
+    )
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["linked"] is True  # as without the three metrics
+    [(run_id, metrics, passed)] = rows(db, "SELECT id, metrics, passed FROM eval_runs")
+    assert passed is True
+    assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(run_id,)]
+
+    retrieval, generation = _layer_scores(db, "retrieval"), _layer_scores(db, "generation")
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        cases = {
+            CONTEXT_RELEVANCY: [q for q, row in retrieval.items() if row[1] == lang],
+            ANSWER_RELEVANCY: [q for q, row in generation.items() if row[1] == lang],
+            CORRECTNESS: [q for q, row in generation.items() if row[1] == lang and row[0] == "facts"],
+        }
+        for name, measured in cases.items():
+            metric = language[name]
+            assert measured, (lang, name)
+            reported = (metric["target"], metric["passed"], metric["n"])
+            assert reported == (None, None, len(measured)), (lang, name)
+            if lang == "en":
+                assert metric["value"] < 1, (lang, name)
+            else:
+                assert metric["value"] == 1, (lang, name)
+            assert run.summary["metrics"]["languages"][lang][name] == metric
+            line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
+            assert "target" not in line and not line.endswith(("pass", "FAIL")), line
+
+    # Each row holds its scores; none of the three is ever a reason, so a low value still passes its row.
+    assert all(row[2]["context_relevancy"] is not None for row in retrieval.values())
+    assert retrieval[IRRELEVANT_PASSAGE_CASE][2]["context_relevancy"] < 1
+    for case_id, (dataset, _, scores, _, _) in generation.items():
+        assert scores["answer_relevancy"] is not None, case_id
+        assert (scores["correctness"] is None) is (dataset != "facts"), case_id
+    assert generation[IRRELEVANT_CLAIM_CASE][2]["answer_relevancy"] == 0
+    assert generation[INCORRECT_CASE][2]["correctness"] is False
+    for row in (generation[IRRELEVANT_CLAIM_CASE], generation[INCORRECT_CASE]):
+        assert row[3] is True and row[4] is None, row
+    assert all("relevancy" not in (row[4] or "") for row in retrieval.values())
+
+    # The summary counts the eval judge's calls and tokens per prompt, from each reply's usage.
+    calls = {
+        FAITHFULNESS: len(generation),
+        ANSWER_RELEVANCY: len(generation),
+        CONTEXT_RELEVANCY: len(retrieval),
+        CORRECTNESS: sum(row[0] == "facts" for row in generation.values()),
+    }
+    assert run.summary["judge"] == {
+        prompt: {
+            "calls": calls[prompt],
+            "failures": 0,
+            "tokens_in": FAKE_TOKENS_IN * calls[prompt],
+            "tokens_out": FAKE_TOKENS_OUT * calls[prompt],
+        }
+        for prompt in JUDGE_PROMPTS
+    }
+    assert "judge" not in metrics  # stored nowhere
+
+    # A partial run of the retrieval layer reports context relevancy only, and stores nothing.
+    partial = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
+    assert partial.code == 0, partial.output
+    en = partial.summary["metrics"]["languages"]["en"]
+    assert en[CONTEXT_RELEVANCY]["value"] < 1 and en[CONTEXT_RELEVANCY]["n"] > 0
+    assert en[ANSWER_RELEVANCY]["n"] == 0 and en[CORRECTNESS]["n"] == 0
+    assert partial.summary["stored"] is False
+    assert count(db, "eval_runs") == 1
+
+
+@pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
+def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, prompt: str
+) -> None:
+    version = ingest(db, tmp_path)
+    dataset, case_id = GARBLED_CASES[prompt]
+    Script(fake, harness.cases, garbled={case_id}, garbled_prompt=prompt)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False and metrics["failed_to_measure"] == [f"{dataset}/{case_id}"]
+    assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
+
+    layer = _layer_scores(db, JUDGMENT_LAYERS[prompt])
+    _, lang, scores, case_passed, reason = layer[case_id]
+    assert scores[prompt] is None and case_passed is False
+    assert reason is not None and prompt.replace("_", " ") in reason, reason
+    case = next(c for name, c in harness.cases if c.id == case_id)
+    assert not any(text in reason for text in (*case.questions, CLAIM_TEXT[lang])), reason
+    # The metric leaves the case out of its `n`.
+    measured = [q for q, row in layer.items() if row[1] == lang and row[2][prompt] is not None]
+    assert case_id not in measured
+    assert metrics["languages"][lang][prompt]["n"] == len(measured)
+    assert run.summary["judge"][prompt]["failures"] == 1

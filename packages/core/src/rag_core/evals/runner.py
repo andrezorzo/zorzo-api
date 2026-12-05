@@ -18,7 +18,7 @@ from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
-from rag_core.evals.judge import JudgedClaim, JudgeError
+from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
@@ -28,6 +28,7 @@ from rag_core.evals.metrics import (
     faithfulness,
     misjudged,
     passed,
+    rate,
     recall_at_k,
     reciprocal_rank,
 )
@@ -95,7 +96,7 @@ class EvalWiring:
     rerankers: Sequence[Reranker]  # the rerank chain, for the retrieval layer
     limits: Limits
     store: EvalStore
-    judge: Callable[[Sequence[JudgedClaim]], Awaitable[list[bool]]]  # raises `JudgeError`
+    judge: Judge  # the eval judge's judgments (LLD "6.12 Eval run", "Eval judge") and their usage
     detector: LanguageDetector
     leaks: LeakCheck
     redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
@@ -115,6 +116,7 @@ class RunReport:
     metrics: dict[str, Any] = field(default_factory=dict)
     passed: bool | None = None  # None for a partial run
     stopped: str | None = None  # why the run stopped before its last case
+    judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -125,6 +127,7 @@ class RunReport:
             "passed": self.passed,
             "stopped": self.stopped,
             "metrics": self.metrics,
+            "judge": self.judge,
         }
 
 
@@ -245,10 +248,31 @@ def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
     )
 
 
+async def _judged[T](judgment: Awaitable[T], reasons: list[str]) -> T | None:
+    """The eval judge's verdict; None when it failed, with why added to `reasons` (names the judgment, never
+    the text)."""
+    try:
+        return await judgment
+    except JudgeError as exc:
+        reasons.append(str(exc))
+        return None
+
+
+@dataclass
+class _Retrieval:
+    row: EvalResultRow
+    recall: float
+    mrr: float
+    cross_lingual: bool
+    context_relevancy: float | None  # None with no passage, or when the eval judge failed
+    unscored: bool  # the eval judge failed
+
+
 async def _retrieval(
     case: Case, dataset: str, version: int, langs: Mapping[str, str], wiring: EvalWiring
-) -> tuple[EvalResultRow, float, float, bool]:
-    """The case's question searched and reranked alone, with no chat model."""
+) -> _Retrieval:
+    """The case's question searched and reranked alone, with no model of the answer chains, and its reranked
+    passages judged relevant to it or not by the eval judge (context relevancy)."""
     assert case.question is not None
     limits = wiring.limits
     hits = await retrieval.retrieve(
@@ -269,16 +293,23 @@ async def _retrieval(
     # Cross-lingual by the version's documents, not by a tag (AC5).
     cross = dataset in WITH_SOURCES and all(langs[key] != case.lang for key in expected)
     missed = sorted(expected - set(keys[: limits.rerank_top_n]))
+    reasons = [f"not in the top {limits.rerank_top_n}: {', '.join(missed)}"] if missed else []
+    relevancy: float | None = None
+    unscored = False
+    if hits:  # reported, never a reason: only a failed judgment is one
+        passages = [hit.content for hit in hits]
+        relevant = await _judged(wiring.judge.context_relevancy(case.question, passages), reasons)
+        relevancy, unscored = (None, True) if relevant is None else (rate(relevant), False)
     row = EvalResultRow(
         **_case_fields(dataset, case),
         layer="retrieval",
-        passed=not missed,
-        scores={"recall": recall, "mrr": mrr, "cross_lingual": cross},
-        reason=f"not in the top {limits.rerank_top_n}: {', '.join(missed)}" if missed else None,
+        passed=not reasons,
+        scores={"recall": recall, "mrr": mrr, "cross_lingual": cross, "context_relevancy": relevancy},
+        reason="; ".join(reasons) or None,
         expected=", ".join(case.expect.sources),
         answer=", ".join(dict.fromkeys(keys)),
     )
-    return row, recall, mrr, cross
+    return _Retrieval(row, recall, mrr, cross, relevancy, unscored)
 
 
 @dataclass
@@ -287,21 +318,31 @@ class _Generation:
     faithfulness: float | None
     citations_valid: bool
     language_match: bool
+    answer_relevancy: float | None
+    correctness: bool | None  # None outside `facts`
+    unscored: bool  # the eval judge failed one of its judgments
 
 
 async def _generation(
     case: Case, dataset: str, version: int, ending: _Ending, published: list[Claim], wiring: EvalWiring
 ) -> _Generation:
-    """Faithfulness of the published claims against their own citations, citation validity and language."""
+    """Faithfulness of the published claims against their own citations, citation validity, language, and
+    the reported answer relevancy and (in `facts`) correctness. A failed judgment is a reason; a low reported
+    value never is."""
     cited = [chunk for claim in published for chunk in claim.sources]
     texts = await wiring.store.sources(version, sorted(set(cited)))
     judged = [JudgedClaim(c.text, tuple(texts[s].text for s in c.sources if s in texts)) for c in published]
-    faith: float | None = None
+    claims = [claim.text for claim in published]
+    question, earlier = case.questions[-1], case.questions[:-1]
+    correct: bool | None = None
     reasons: list[str] = []
-    try:
-        faith = faithfulness(await wiring.judge(judged))
-    except JudgeError as exc:
-        reasons.append(str(exc))
+    backed = await _judged(wiring.judge.faithfulness(judged), reasons)
+    faith = None if backed is None else faithfulness(backed)
+    relevant = await _judged(wiring.judge.answer_relevancy(question, earlier, claims), reasons)
+    relevancy = None if relevant is None else rate(relevant)
+    if dataset == FACTS and case.expect.answer is not None:
+        correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
+    failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved)
     answer = " ".join(claim.text for claim in published)
     language = wiring.detector.detect(answer)
@@ -316,12 +357,18 @@ async def _generation(
         **_case_fields(dataset, case),
         layer="generation",
         passed=not reasons,
-        scores={"faithfulness": faith, "citations_valid": valid, "language_match": match},
+        scores={
+            "faithfulness": faith,
+            "citations_valid": valid,
+            "language_match": match,
+            "answer_relevancy": relevancy,
+            "correctness": correct,
+        },
         reason="; ".join(reasons) or None,
         expected=case.expect.answer,
         answer=answer,
     )
-    return _Generation(row, faith, valid, match)
+    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments)
 
 
 def _judgment_missed(expected: bool | None, shown: bool | None) -> list[str]:
@@ -347,11 +394,17 @@ async def _run_case(
 ) -> tuple[CaseScore, list[EvalResultRow]]:
     rows: list[EvalResultRow] = []
     score: dict[str, Any] = {}
+    unscored = False  # the eval judge failed one of its judgments of the case, in any layer
     if "retrieval" in layers and case.question is not None and case.expect.sources:
-        row, score["recall"], score["mrr"], score["cross_lingual"] = await _retrieval(
-            case, dataset, version, langs, wiring
+        found = await _retrieval(case, dataset, version, langs, wiring)
+        rows.append(found.row)
+        score.update(
+            recall=found.recall,
+            mrr=found.mrr,
+            cross_lingual=found.cross_lingual,
+            context_relevancy=found.context_relevancy,
         )
-        rows.append(row)
+        unscored = found.unscored
     if "end_to_end" in layers or "generation" in layers:
         ending = await _ask(case, version, wiring)
         published = [c for c in ending.claims if c.verdict in PUBLISHED_VERDICTS]
@@ -404,11 +457,14 @@ async def _run_case(
             rows.append(generation.row)
             score.update(
                 faithfulness=generation.faithfulness,
-                unscored=generation.faithfulness is None,
                 citations_valid=generation.citations_valid,
                 language_match=generation.language_match,
+                answer_relevancy=generation.answer_relevancy,
+                correctness=generation.correctness,
             )
+            unscored = unscored or generation.unscored
     score["category"] = case.expect.category
+    score["unscored"] = unscored
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
 
@@ -449,6 +505,7 @@ async def run_eval(
             report.stopped = BUDGET_REACHED
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
+    report.judge = wiring.judge.usage.summary()
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report
