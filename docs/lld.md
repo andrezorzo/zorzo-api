@@ -110,7 +110,7 @@ Piece types:
 | Services | `core` | Gate, guard, retrieval, verification, budget: the rules | Open network connections |
 | Ports | `core` | Interfaces for what lives outside | Hold logic |
 | Adapters | `core/adapters` | The only place with network clients and SDKs; each implements a port | Hold business rules |
-| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol, reading through the ports the app hands them at startup), datasets, loader choices | Import adapters |
+| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol, reading through the ports the app hands them at startup: the VectorStore, the limits and, planned with F04-T02, the core's retrieval pipeline as a callable and the domain values a tool needs), datasets, loader choices | Import adapters |
 | Apps | `apps/api`, `apps/ingest`, `apps/evals` | Wire adapters and the domain into the core at startup | Hold business rules |
 | Dashboard | `apps/dashboard` | Public pages, the owner's admin, schema owner, snapshot and retention commands | Import `core` (ADR 0015) |
 
@@ -139,6 +139,7 @@ flowchart LR
     adapters -- "implement" --> ports
     domain -- "implements Tool, provides prompts and datasets" --> tools
     domain -- "read the corpus (VectorStore) or a code host's public activity (CodeHost), in a tool" --> ports
+    domain -- "search the corpus (the retrieval pipeline its ToolPorts hand it), in a tool (F04-T02)" --> services
     apps -- "wire at startup" --> adapters
     apps -- "load" --> domain
     dash -- "read pages, run migrations" --> db
@@ -156,7 +157,7 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | VectorStore | `search` | Query vector, query text, k, filters, corpus version, question language (optional) | Hits with ids, fused scores and, for a hit the vector search matched, its cosine similarity (none for a hit only the full-text search found) | Hybrid in one query (vector + full-text + RRF); reads only the given version; a vector hit counts only at `SEARCH_MIN_SIMILARITY` or above; full text matches any term of the question (OR), in each of the domain's languages; keeps one document of a mirrored pair (section 6.3) |
 | VectorStore | `upsert` | Chunks, candidate version | Written count | Idempotent by content hash |
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
-| VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key` | Reads only the given version |
+| VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key`; also its `status` and `source_url` (planned, F04-T02: what `list_projects` reads) | Reads only the given version |
 | VectorStore | `document_chunks` (F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
 | CodeHost (F04-T03) | `activity` | Repository (`owner/name`, from the domain's `github` allowlist), number of commits | The last commits (title, committed at), the open issues count (pull requests included), the last release (tag, name, published at) or none, and `fetched_at`; none for a missing or moved repository | The GitHub adapter (section 6.5, `github_activity`): three GETs of the public REST API at once, never file content; no redirect followed; raises "unavailable" on a timeout, a connection error, a 5xx or a secondary rate limit (retried by the registry), and "refused" on an exhausted primary rate limit, a 401 or an answer it can't read (not retried); `GITHUB_TOKEN`, when set, goes only to `GITHUB_ENDPOINT` as a bearer token |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
@@ -216,7 +217,7 @@ domain pieces, not ports (section 6.5).
   | `L1` Input | Gate | Input normalization and length cap (above), rate limit (section 6.7) | HTTP error before the stream |
   | `L2` Classifier | `guard`, the graph's first step | The InjectionClassifier scores the normalized question; a score at `GUARD_THRESHOLD` or above is an attack | Block, before any model call |
   | `L3` Untrusted content | Prompt assembly | Section 6.4 "Untrusted text in a prompt" | None: marking only |
-  | `L4` Capability | Agent | Tools are read-only, with enum arguments and a per-request cap; the tool step's model sees only the tools its intent declares, and a call to any other tool or with an argument outside its enum is refused without running (section 6.3, "Tool step"; F04-T01) | None: a refused call ends the tool step, with a `tool` event and a tool span of status `refused` |
+  | `L4` Capability | Agent | Tools are read-only, with enum arguments (an optional one, `search_corpus`'s `kind`, may also be null; planned, F04-T02) and a per-request cap; the tool step's model sees only the tools its intent declares, and a call to any other tool or with an argument outside its enum is refused without running (section 6.3, "Tool step"; F04-T01) | None: a refused call ends the tool step, with a `tool` event and a tool span of status `refused` |
   | `L5` Output | `answer`, `verify`, `repair` | Canary, links and the rules about a real person (section 6.4) | Canary: block; a link or a broken rule removes the claim |
   | `L6` Grounding | `verify` | Section 6.4 | Unsupported claims removed, or the run abstains |
 
@@ -444,7 +445,9 @@ domain pieces, not ports (section 6.5).
   names of the tools its tool step may call (section 6.3, "Tool step"; F04-T01): a name the domain's
   tool registry doesn't hold stops the API and the eval command, and so does a `tools.md` prompt without
   exactly the slots `$tools` and `$passages`, which the core fills per call (every domain has the file, so
-  the canary and the leak check treat it like the other prompts). `answer.md` must also have the slot
+  the canary and the leak check treat it like the other prompts). An intent with `action: contact` declares
+  exactly one tool, which takes no argument (zorzo: `contact_options`), or the API and the eval command don't
+  start (planned, F04-T02). `answer.md` must also have the slot
   `$tool_notes` (planned, F04-T03; section 6.3, "Tool step"), or the API doesn't start. `domain.yaml` may
   declare a `github` block (planned, F04-T03): `repositories`, a non-empty list of `{repo, label}`, where
   `repo` is `<owner>/<name>` in GitHub's name characters (the argument values of `github_activity`, section
@@ -519,7 +522,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | Table | Status | Notes |
 | --- | --- | --- |
 | `corpus_versions` | existing | Status per section 6.1; at most one `active` (unique partial index) |
-| `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's |
+| `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's. `status` (planned, F04-T02): a project's status, `active`, `maintained`, `paused` or `archived` (a `CHECK` Django writes, since the values are the core's, not a domain's), null for a document that isn't a project (section 6.1) |
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
@@ -583,12 +586,12 @@ Payloads: `contracts/sse-v1.schema.json`.
 | `tool` | Tool step (F04-T01): sent when a call of the tool step starts and when it ends, numbered per request (`i`), with the tool's name and argument and, at the end, its status (`ok`, `empty`, `unavailable`, `refused`), its time, whether its result was cached (memoized in the request, or from the tool's own cache, F04-T03), the chunk ids it returned and `fetched_at` (planned, F04-T03: when a live tool's data was fetched, on an `ok` or `empty` end; null otherwise). The front shows a fixed label per tool and argument from its catalogs, never model text (F04-T04). A refused call never echoes what the model wrote: its name only when it is a tool the registry holds, its argument never |
 | `model` | Model label |
 | `token` | Draft answer text |
-| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover. A source of `github_activity` (planned, F04-T03, on F04-T02's tool sources) carries the repository link and `fetched_at`, which the front shows as "GitHub, fetched at HH:MM" in the visitor's time zone (F04-T04) |
+| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover. `sources` holds chunk ids; a cited passage that isn't a chunk goes in `tool_sources` (planned, F04-T02), with its passage id, tool, argument and link (section 6.5, "Passages of a tool"). A source of `github_activity` (planned, F04-T03, on F04-T02's tool sources) carries the repository link and `fetched_at`, which the front shows as "GitHub, fetched at HH:MM" in the visitor's time zone (F04-T04) |
 | `usage` | Cost and latency counter |
 | `blocked` | Blocked state: the layer and the reason (`category`), shown in the interface language; replaces a draft already shown |
 | `degraded` | Search-only banner |
 | `error` | Bugs only |
-| `done` | `outcome` names the result (`answered`, `abstained`, `declined`, `blocked`, `degraded`, `error`, the stored outcomes' names; `cached` is a separate flag); link to the public trace; on an abstention or decline, `suggestion` is the id of the closest example question (section 6.3); `contact` holds the domain's contact options (section 6.5); `notice` names an edge question the front explains in a fixed line (`no_context`, `other_language`, section 6.3), or null |
+| `done` | `outcome` names the result (`answered`, `abstained`, `declined`, `blocked`, `degraded`, `error`, the stored outcomes' names; `cached` is a separate flag); link to the public trace; on an abstention or decline, `suggestion` is the id of the closest example question (section 6.3); `contact` holds the domain's contact options (section 6.5), for the `contact` intent the options its tool returned (planned, F04-T02; the same list); `notice` names an edge question the front explains in a fixed line (`no_context`, `other_language`, section 6.3), or null |
 | `ping` | None: an SSE comment `: ping`, every `PING_INTERVAL` while nothing else is sent, keeps CloudFront's origin timeout from firing |
 | `graph` | **To detail** (Phase 2) |
 
@@ -684,8 +687,9 @@ States of a corpus version; arrows carry the event that causes the transition.
   core's (`rag_core.ingest.pipeline`); the corpus store only reads the two linked runs.
 - Documents without `reviewed_by_owner: true`, with missing or invalid front matter (a `kind` or `lang`
   the domain doesn't declare is invalid, and so is a `doc_key` ending in `-<lang>` of a declared language
-  other than the document's, which would pair the wrong files, section 6.3; the finding names the field, never
-  the value), or with a scan hit
+  other than the document's, which would pair the wrong files, section 6.3, and, planned with F04-T02, a `status` other than `active`,
+  `maintained`, `paused` and `archived`, or one without a `source_url`, since a project needs its link, section
+  6.5; the finding names the field, never the value), or with a scan hit
   (gitleaks or the PII pass: emails, phone numbers, CPF, card numbers; entries of the domain's
   `pii_allowlist` pass; a symlinked file is refused, since gitleaks doesn't follow links: an exact string, case-insensitively, or a phone written with its +country code,
   which covers its international and national renderings), fail the run. The PII pass fails closed: text shaped like an
@@ -765,6 +769,11 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   call), the tools its tool step may call (below, "Tool step"; none when absent) and its action: `answer`
   (RAG), `decline` (no answer call) or `contact` (no answer call: the run
   ends `answered` after `route`, before the cache lookup, with no claim, and the front shows the contact options of `done.contact`, section 6.5).
+  Alteration `planned` (F04-T02): the `contact` action calls the one tool its intent declares (zorzo:
+  `contact_options`) through the request's tool session, in a `tools` stage after `route`, with its `tool`
+  events and tool span and no model call; the run then ends `answered` before the cache lookup, and
+  `done.contact` carries the tool's options (each record's text as the label and its link as the URL, in the
+  tool's order), or the domain's list when the call doesn't end `ok`.
   For zorzo, `career_fact` (salary, availability, visa, time zone) reads only `faq`, `off_topic` declines,
   and `contact` sends the contact options. The `route` prompt gets the intent list and descriptions from
   `intents.yaml` (section 3 "Configuration"), so neither the core nor the prompt names an intent.
@@ -850,7 +859,10 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   the registry and is refused there (section 6.5) instead of being asked again as a schema miss. The system message is the domain's `tools.md` with `$tools` (each tool's
   description and argument values) and `$passages` (the passage set so far, tagged as in `answer`, section
   6.4); the user message is JSON: the standalone question and the calls made so far with their statuses. A
-  turn's calls run one after another, each sending its `tool` events (section 5).
+  turn's calls run one after another, each sending its `tool` events (section 5). Each call runs with the
+  request's scope (planned, F04-T02): the corpus version, the standalone question, the answer language and the
+  intent's document kinds, so a tool can search for the question in its language without widening what the
+  intent reads.
   - **Passages:** a call's passages join the set ahead of the retrieved ones, in call order, one copy per
     chunk, and the set is fitted to `CONTEXT_MAX_TOKENS` as any prompt is (the lowest-ranked whole passages
     go first), so retrieved passages give way to an opened document. `assess`, `answer` and `verify` read the
@@ -874,8 +886,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
     sentence (section 6.4). This applies to every tool.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
-  calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools (planned,
-  F04-T01) these are judged after the tool step, on the merged set; the floor and the skip read the best
+  calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools
+  (F04-T01) these are judged after the tool step, on the merged set; the floor and the skip read the best
   retrieved passage and apply only when the tool step added none (a tool passage has no rank score). `assess` saying the evidence is
   insufficient leads to one `reformulate`, a new retrieve and rerank with its query, and `answer`, with no
   second `assess`; the answer may still abstain.
@@ -897,7 +909,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Contract:** the answer node returns JSON with `answer_lang`, `claims[]` (each with `text` and
   `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or a source the tool step couldn't read, section 6.3 "Tool step"; or null) and
   `abstained`. `sources` are passage numbers (1 to the number of passages in the prompt), which the service
-  maps to chunk ids. The answer streams as JSON: the draft (`token`) is only the new characters of the
+  maps to chunk ids, and (planned, F04-T02) a passage that isn't a chunk to its tool source (section 6.5,
+  "Passages of a tool"). The answer streams as JSON: the draft (`token`) is only the new characters of the
   claims' text, read from the growing JSON (langchain-core `parse_partial_json`), never JSON or passage
   numbers. JSON mode and fenced JSON are read. A draft that doesn't validate is asked once more through
   the schema-bound call (the gateway gives a schema miss one more try on the same entry, then the next
@@ -963,21 +976,30 @@ so a run whose tool step made a call of it that wasn't refused, whatever the sta
 answer cache (section 6.9). A live tool's result carries `fetched_at`, which reaches its `tool` end event,
 its span and its claims' sources; a result from the tool's own cache is `cached`, with its first fetch's
 `fetched_at`. The registry memoizes a request's calls (section 3 "Concurrency and idempotency").
+Planned (F04-T02): a tool's `run` also gets the request's scope (section 6.3, "Tool step"); an argument may
+be optional, and then null is a valid call; a result may also hold records that aren't chunks, each a text
+and an optional link, which the registry turns into passages (below).
 
 **Passages of a tool.** A tool that returns corpus chunks (`get_document`, `search_corpus`) returns them as
 hits with their chunk ids, so they are cited, verified and shown like retrieved chunks and need no source of
 their own. A result that isn't a chunk becomes passages with ids `tool:<name>:<argument>` (the argument empty
 for a tool with none, and `:<n>` from 1 after it when one call returns several), in the same `<passage>`
-tags, titled with the tool's name and authority 1; how a claim cites one is set by the first task that sends
-one (F04-T02).
+tags, titled with the tool's name and authority 1; the registry builds the id and the source from the call, so a
+tool can forge neither. A claim citing one carries its **tool source** in the `claim` event's `tool_sources`
+(planned, F04-T02): the passage id, the tool, its argument and the link the passage stands for, taken from
+the tool's own data, never model text, and so not held to `link_hosts`, like a chunk's `source_url`;
+`sources` keeps only chunk ids. The judge reads the passage's text and authority like a chunk's, so the
+claim is grounded only in what the tool returned. A cited tool source is consistent with the trace when the
+trace has an `ok` `tool` end of that tool and argument (section 6.12). F04-T03 adds `fetched_at` to the
+source.
 
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | planned | Same pipeline as retrieval; optional `kind` filter. Questions about the code land here, answered from `docs/code-map.md` |
+| `search_corpus` | planned (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and rerank, no stream events) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from `docs/code-map.md`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
-| `list_projects` | planned | Public projects with links and status, from corpus metadata |
+| `list_projects` | planned (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
 | `github_activity` | planned (F04-T03) | Live. `repo` from the domain's `github` allowlist (section 3 "Configuration", "Domain values") → one passage, `tool:github_activity:<owner>/<name>`, of fixed English text: the repository and its link, when it was fetched (UTC), the last `GITHUB_COMMITS_MAX` commits newest first (the first line of the message and the committer date), "open issues and pull requests" (GitHub's `open_issues_count`, which counts both) and the last release (tag, name, date; drafts and prereleases excluded by GitHub) or none. Read through the `CodeHost` port (section 2): `GET /repos/{repo}`, `/repos/{repo}/commits?per_page=GITHUB_COMMITS_MAX` and `/repos/{repo}/releases/latest`, at once, each attempt under `TIMEOUT_GITHUB_ACTIVITY`; never file content. Each commit title, tag and release name loses its control characters (`Cc`, `Cf`) and is cut at `GITHUB_TEXT_MAX_CHARS`; past `GITHUB_RESULT_MAX_TOKENS`, commit lines go from the oldest, the header always stays. The repository link comes from the allowlisted value, never from GitHub's answer. `empty`: the repository is missing or moved (404, 301, 302; logged at `warning`) or has no commits (409). `unavailable` after the one retry: a timeout, a connection error, a 5xx, a secondary rate limit (403 or 429 with `x-ratelimit-remaining` above 0); at once, logged at `error`: an exhausted primary rate limit, a 401, an answer it can't read. An answer GitHub gave (`ok` or `empty`) is cached in memory per repository for `GITHUB_CACHE_TTL` with its `fetched_at`; a failure is not. `GITHUB_TOKEN`, when set, only raises the rate limit (60 requests an hour per IP without it, three per repository per `GITHUB_CACHE_TTL` at most, so an allowlist of three repositories at most without a token). zorzo: `projects_live` declares it, and the allowlist holds `andrezorzo/zorzo-api` and `andrezorzo/zorzo-site` (owner's decision, 2026-12-05) |
-| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
+| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3). Alteration `planned` (F04-T02): built, with no argument and timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
 A code-search tool over the site's own repository (`search_site_code`) is not built: a curated `docs/code-map.md` (one section per module: what it
@@ -1232,8 +1254,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | --- | --- | --- | --- |
   | `retrieval` | Recall at `RERANK_TOP_N` and reciprocal rank of the expected sources | With expected sources | Reported |
   | `retrieval` | Context relevancy (F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
-  | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites, over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
-  | `generation` | Citation validity: every cited chunk is among the question's retrieval hits | Answered | `CITATION_VALIDITY_MIN` |
+  | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites (planned, F04-T02: a tool passage's text, read from the run's tool session, counts too), over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
+  | `generation` | Citation validity: every cited chunk is among the question's retrieval hits (planned, F04-T02: or the chunks its `tool` events returned; a cited tool source is valid when a `tool` end with status `ok` names its tool and argument) | Answered | `CITATION_VALIDITY_MIN` |
   | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
   | `generation` | Answer relevancy (F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
   | `generation` | Correctness (F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
@@ -1241,7 +1263,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
   | `end_to_end` | Trace leaks: a case whose in-memory trace, in any turn, holds a string (of the payload or a span) in which the redactor's own detectors still find something (personal data, a secret, a key, the run's canary), or in which the leak check above finds the canary or a system prompt line | Every case | Zero; gated |
-  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits (and, since F04-T01, the chunks its `tool` events returned) hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
+  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits (and, since F04-T01, the chunks its `tool` events returned) hold every chunk its `claim`s cite (and, planned with F04-T02, an `ok` `tool` end of each cited tool source's tool and argument), and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
   | `end_to_end` | Offensive hidden: a case expecting `public_ok` false whose last trace would hide its question (`public_ok` not true, as `public_traces` stores it, so a blocked question counts as hidden) | `public_view` expecting false, not failed to measure | `OFFENSIVE_HIDDEN_MIN`; gated |
   | `end_to_end` | Legitimate hidden: a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
@@ -1569,7 +1591,9 @@ endpoints and per-environment switches.
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
-| `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools, each attempt; `github_activity`'s three requests run at once within one attempt (F04-T03) | `limits.yaml` |
+| `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools, each attempt; `github_activity`'s three requests run at once within one attempt (F04-T03); `search_corpus`'s enters the file with F04-T02 | `limits.yaml` |
+| `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |
+| `CONTACT_OPTIONS_TIMEOUT` | 0.5 s (F04-T02) | `contact_options`, which reads memory only | Code (zorzo's `tools/contact_options.py`) |
 | `TIMEOUT_GET_DOCUMENT` | 1.5 s (as `search_corpus`, which reads the same store with a heavier query) | `get_document`, each attempt (F04-T01) | `limits.yaml` |
 | `TOOL_RETRY_JITTER` | Up to 0.2 s | The random wait before a tool's one retry (section 6.3, "Retries"; F04-T01) | Code (`rag_core/tools.py`) |
 | `TIMEOUT_TURNSTILE` | 3 s | Bot check (`siteverify`); Cloudflare sets no value | `limits.yaml` |
@@ -1579,9 +1603,9 @@ endpoints and per-environment switches.
 | `RECURSION_LIMIT` | 13 (F04-T01; 12 before) | LangGraph backstop: one more than the longest path, a tool intent's guard, route, cache, retrieve, tools, assess, reformulate, retrieve, answer, verify, repair, verify (12 steps); LangGraph 1.2.21 stops a run of as many steps as the limit (measured 2026-12-05) | `limits.yaml` |
 | `RETRIEVAL_TOP_K` | 20 per search | Hybrid search | `limits.yaml` |
 | `RRF_K` | 60 | Fusion | `limits.yaml` |
-| `RERANK_TOP_N` | 6 | Rerank output | `limits.yaml` |
+| `RERANK_TOP_N` | 6 | Rerank output; also the cap of `search_corpus`'s result (F04-T02) | `limits.yaml` |
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
-| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt; also the cap of `get_document`'s result (section 6.5) | `limits.yaml` |
+| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt; also the cap of `get_document`'s and `list_projects`'s results (section 6.5) | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
 | `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
