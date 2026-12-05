@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 from rag_core.limits import Limits
 from rag_core.ports import SearchHit
 from rag_core.services.prompts import fit_passages, passages_text, tool_messages
-from rag_core.tools import Menu, ToolSession
+from rag_core.tools import CallOutcome, Menu, ToolSession
 
 # Why the step ended, for its log line.
 Ending = Literal[
@@ -37,16 +37,9 @@ class ToolCalls(BaseModel):
 
 
 @dataclass(frozen=True)
-class MadeCall:
-    tool: str | None
-    argument: str | None
-    status: str
-
-
-@dataclass(frozen=True)
 class ToolStep:
     passages: list[SearchHit]  # the tools' passages, in call order, one copy per chunk
-    calls: list[MadeCall]
+    calls: list[CallOutcome]
     ended: Ending
 
 
@@ -118,53 +111,42 @@ async def run_tool_step(
     """The loop, under `deadline_at`; it never raises but for a cancellation, and what it ends with is the
     tools' passages so far."""
     found: list[SearchHit] = []
-    calls: list[MadeCall] = []
+    calls: list[CallOutcome] = []
+
+    async def turns() -> Ending:
+        nonlocal found
+        schema = tool_calls_schema(menu)
+        tools = tools_text(menu)
+        for _ in range(limits.max_loop_model_calls):
+            merged = merge_passages(found, retrieved, limits.context_max_tokens)
+            made = [{"tool": c.name, "argument": c.argument, "status": c.status} for c in calls]
+            prompt = tool_messages(template, question, made, tools=tools, passages=passages_text(merged))
+            reply = await ask(prompt, schema, deadline_at)
+            if reply is None:
+                return "model"
+            requested = reply.calls if isinstance(reply, ToolCalls) else []
+            if not requested:
+                return "done"
+            # The calls past `max_tool_calls` are dropped, not refused.
+            for request in requested[: limits.max_tool_calls - len(calls)]:
+                before = {hit.id for hit in merged}
+                outcome = await session.call(menu, request.tool, request.argument, deadline_at)
+                calls.append(outcome)
+                if outcome.status == "refused":
+                    return "refused"
+                found = _unique([*found, *outcome.passages])
+                merged = merge_passages(found, retrieved, limits.context_max_tokens)
+                if {hit.id for hit in merged} == before:
+                    return "no_new_passage"
+            if len(calls) >= limits.max_tool_calls:
+                return "max_tool_calls"
+        return "max_model_calls"
+
     if not menu:
         return ToolStep(found, calls, "no_tools")
     try:
         async with asyncio.timeout_at(deadline_at):
-            ended = await _loop(
-                question, retrieved, found, calls, template, menu, session, ask, limits, deadline_at
-            )
+            ended = await turns()
     except TimeoutError:
         ended = "deadline"
     return ToolStep(found, calls, ended)
-
-
-async def _loop(
-    question: str,
-    retrieved: Sequence[SearchHit],
-    found: list[SearchHit],
-    calls: list[MadeCall],
-    template: str,
-    menu: Menu,
-    session: ToolSession,
-    ask: Ask,
-    limits: Limits,
-    deadline_at: float,
-) -> Ending:
-    schema = tool_calls_schema(menu)
-    tools = tools_text(menu)
-    for _ in range(limits.max_loop_model_calls):
-        merged = merge_passages(found, retrieved, limits.context_max_tokens)
-        made = [{"tool": c.tool, "argument": c.argument, "status": c.status} for c in calls]
-        prompt = tool_messages(template, question, made, tools=tools, passages=passages_text(merged))
-        reply = await ask(prompt, schema, deadline_at)
-        if reply is None:
-            return "model"
-        requested = reply.calls if isinstance(reply, ToolCalls) else []
-        if not requested:
-            return "done"
-        for request in requested[: limits.max_tool_calls - len(calls)]:  # the rest is dropped, not refused
-            before = {hit.id for hit in merged}
-            outcome = await session.call(menu, request.tool, request.argument, deadline_at)
-            calls.append(MadeCall(outcome.name, outcome.argument, outcome.status))
-            if outcome.status == "refused":
-                return "refused"
-            found[:] = _unique([*found, *outcome.passages])
-            merged = merge_passages(found, retrieved, limits.context_max_tokens)
-            if {hit.id for hit in merged} == before:
-                return "no_new_passage"
-        if len(calls) >= limits.max_tool_calls:
-            return "max_tool_calls"
-    return "max_model_calls"

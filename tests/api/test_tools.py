@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from rag_core.ports import StoreUnavailableError
 from structlog.testing import capture_logs
 
-from tests.api.test_answer import ANSWER_A, JUDGE, answer, routed, stages, verdicts
+from tests.api.test_answer import ANSWER_A, JUDGE, answer, outcome, routed, stages, verdicts
 from tests.api.test_ask import ask
 from tests.conftest import (
     ROOT,
@@ -100,11 +100,6 @@ def offered(body: dict[str, Any]) -> tuple[list[str], list[str]]:
 
 def tool_events(stream: Stream) -> list[dict[str, Any]]:
     return [e.data for e in stream.only("tool")]
-
-
-def outcome(stream: Stream) -> str:
-    result: str = stream.only("done")[0].data["outcome"]
-    return result
 
 
 def answer_passages(fake: FakeOpenRouter) -> str:

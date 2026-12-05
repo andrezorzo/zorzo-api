@@ -4,21 +4,17 @@ from rag_core.ports import StoreUnavailableError
 from rag_core.services.prompts import fit_passages
 from rag_core.tools import Choice, ToolPorts, ToolResult, ToolUnavailableError
 
-NAME = "get_document"
-DESCRIPTION = (
-    "Opens one whole document of the sources (a résumé, a project, a page about this site) and returns its "
-    "passages in order. Use it when the question is about a document as a whole."
-)
-ARGUMENT = "doc_key"
-
 
 class GetDocument:
     """Values: the version's `doc_key`s, each labeled "title (kind, lang)". Result: the document's chunks in
     order, whole chunks up to `CONTEXT_MAX_TOKENS`, each with the document's title and authority."""
 
-    name = NAME
-    description = DESCRIPTION
-    argument = ARGUMENT
+    name = "get_document"
+    description = (
+        "Opens one whole document of the sources (a résumé, a project, a page about this site) and returns "
+        "its passages in order. Use it when the question is about a document as a whole."
+    )
+    argument = "doc_key"
 
     def __init__(self, ports: ToolPorts) -> None:
         self._ports = ports

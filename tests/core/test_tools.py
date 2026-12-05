@@ -5,24 +5,16 @@ import asyncio
 from dataclasses import dataclass, field
 
 from rag_core.domain import load_domain, load_intents
-from rag_core.events import StreamEvent
 from rag_core.events import Tool as ToolEvent
 from rag_core.ports import SearchHit
 from rag_core.tools import Choice, ToolRegistry, ToolResult
 
 from tests.conftest import named_in_core
+from tests.core.test_graph import Recorder
 
 TIMEOUT_S = 1.0
 DEADLINE_S = 5.0
 VERSION = 1
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.events: list[StreamEvent] = []
-
-    def record(self, event: StreamEvent) -> None:
-        self.events.append(event)
 
 
 @dataclass

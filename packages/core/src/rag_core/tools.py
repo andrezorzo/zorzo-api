@@ -22,7 +22,7 @@ from tenacity import (
 from tenacity.stop import stop_base
 
 from rag_core.events import Tool as ToolEvent
-from rag_core.events import ToolStatus
+from rag_core.events import ToolEndStatus, ToolStatus
 from rag_core.limits import Limits
 from rag_core.ports import SearchHit, TraceSink, VectorStore
 from rag_core.units import MS_PER_S
@@ -33,8 +33,6 @@ TOOL_RETRY_JITTER_S = 0.2
 TOOL_ATTEMPTS = 2  # the call and its one retry (LLD "6.3 Agent run", "Retries")
 
 log = structlog.get_logger()
-
-EndStatus = Literal["ok", "empty", "unavailable", "refused"]
 
 
 class ToolUnavailableError(Exception):
@@ -110,9 +108,8 @@ class Menu:
 
 @dataclass(frozen=True)
 class CallOutcome:
-    status: EndStatus
+    status: ToolEndStatus
     passages: Sequence[SearchHit] = ()
-    cached: bool = False
     name: str | None = None  # the registry's name, None when the model named no registered tool
     argument: str | None = None  # the validated argument
 
@@ -131,16 +128,16 @@ class ToolRegistry:
         self._tools = {tool.name: tool for tool in tools}
         if len(self._tools) != len(tools):
             raise ValueError("two tools share a name")
-        self._values: dict[tuple[str, int], MenuItem] = {}
+        self._values: dict[str, tuple[int, MenuItem]] = {}  # each tool's latest version read, with its item
 
     @property
     def names(self) -> frozenset[str]:
         return frozenset(self._tools)
 
     async def _item(self, tool: Tool, corpus_version: int, deadline_at: float) -> MenuItem:
-        key = (tool.name, corpus_version)
-        if (item := self._values.get(key)) is not None:
-            return item
+        cached = self._values.get(tool.name)
+        if cached is not None and cached[0] == corpus_version:
+            return cached[1]
         if tool.argument is None:
             item = MenuItem(tool, (), None)
         else:
@@ -148,7 +145,7 @@ class ToolRegistry:
             async with asyncio.timeout(min(tool.timeout, left)):
                 choices = tuple(await tool.choices(corpus_version))
             item = MenuItem(tool, choices, argument_model(choices))
-        self._values[key] = item
+        self._values[tool.name] = (corpus_version, item)
         return item
 
     async def menu(self, names: Collection[str], corpus_version: int, deadline_at: float) -> Menu:
@@ -172,17 +169,19 @@ class ToolRegistry:
 
     def session(self, sink: TraceSink) -> "ToolSession":
         """The calls of one request, sending their `tool` events to `sink`."""
-        return ToolSession(self.names, sink)
+        return ToolSession(self, sink)
 
 
 @dataclass
 class ToolSession:
     """One request's tool calls: numbered from 0, memoized by tool and validated argument."""
 
-    registered: frozenset[str]
+    registry: ToolRegistry
     sink: TraceSink
     _count: int = 0
-    _memo: dict[tuple[str, str | None], tuple[EndStatus, Sequence[SearchHit]]] = field(default_factory=dict)
+    _memo: dict[tuple[str, str | None], tuple[ToolEndStatus, Sequence[SearchHit]]] = field(
+        default_factory=dict
+    )
 
     async def call(self, menu: Menu, tool: str, argument: str | None, deadline_at: float) -> CallOutcome:
         """Validates the call against the turn's `menu`, then runs it (or returns its memoized result), with
@@ -190,10 +189,9 @@ class ToolSession:
         i = self._count
         self._count += 1
         item = menu.items.get(tool)
-        valid = item is not None and _valid(item, argument)
-        if item is None or not valid:
+        if item is None or not _valid(item, argument):
             # What the model wrote never reaches the stream: the name only when the registry holds it.
-            name = tool if tool in self.registered else None
+            name = tool if tool in self.registry.names else None
             self._send(i, name, None, "start")
             self._send(i, name, None, "refused", ms=0, cached=False)
             return CallOutcome("refused", name=name)
@@ -202,13 +200,13 @@ class ToolSession:
         if key in self._memo:
             status, passages = self._memo[key]
             self._send(i, tool, argument, status, ms=0, cached=True, passages=passages)
-            return CallOutcome(status, passages, True, tool, argument)
+            return CallOutcome(status, passages, tool, argument)
         started = time.perf_counter()
         status, passages = await _run(item.tool, argument, menu.corpus_version, deadline_at)
         self._memo[key] = (status, passages)
         ms = round((time.perf_counter() - started) * MS_PER_S)
         self._send(i, tool, argument, status, ms=ms, cached=False, passages=passages)
-        return CallOutcome(status, passages, False, tool, argument)
+        return CallOutcome(status, passages, tool, argument)
 
     def _send(
         self,
@@ -234,6 +232,18 @@ class ToolSession:
         )
 
 
+class _NoTimeLeft(stop_base):
+    """Stop when the time left, after the wait, can't cover a whole attempt."""
+
+    def __init__(self, deadline_at: float, attempt_s: float) -> None:
+        self._deadline_at = deadline_at
+        self._attempt_s = attempt_s
+
+    def __call__(self, state: RetryCallState) -> bool:
+        left = self._deadline_at - asyncio.get_running_loop().time()
+        return left - (state.upcoming_sleep or 0.0) < self._attempt_s
+
+
 def _valid(item: MenuItem, argument: str | None) -> bool:
     if item.model is None:
         return argument is None
@@ -246,21 +256,14 @@ def _valid(item: MenuItem, argument: str | None) -> bool:
 
 async def _run(
     tool: Tool, argument: str | None, corpus_version: int, deadline_at: float
-) -> tuple[EndStatus, Sequence[SearchHit]]:
+) -> tuple[ToolEndStatus, Sequence[SearchHit]]:
     """The call, each attempt under `min(tool.timeout, time left)`; a timeout or a transient failure is
     retried once after a random wait, only when the time left still covers a whole attempt. `unavailable`
     after that, or at once on any other error (logged with its type only)."""
     loop = asyncio.get_running_loop()
-
-    class NoTimeLeft(stop_base):
-        """Stop when the time left, after the wait, can't cover a whole attempt."""
-
-        def __call__(self, state: RetryCallState) -> bool:
-            return deadline_at - loop.time() - (state.upcoming_sleep or 0.0) < tool.timeout
-
     try:
         async for attempt in AsyncRetrying(
-            stop=stop_after_attempt(TOOL_ATTEMPTS) | NoTimeLeft(),
+            stop=stop_after_attempt(TOOL_ATTEMPTS) | _NoTimeLeft(deadline_at, tool.timeout),
             wait=wait_random(0, TOOL_RETRY_JITTER_S),
             retry=retry_if_exception_type((TimeoutError, ToolUnavailableError)),
             reraise=True,

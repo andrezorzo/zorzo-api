@@ -40,7 +40,8 @@ Outcome = Literal["answered", "abstained", "declined", "blocked", "degraded", "e
 # no history, or a question in a language the domain doesn't declare.
 Notice = Literal["no_context", "other_language"]
 # A tool call's `start`, then one of its endings (LLD "6.5 Tools").
-ToolStatus = Literal["start", "ok", "empty", "unavailable", "refused"]
+ToolEndStatus = Literal["ok", "empty", "unavailable", "refused"]
+ToolStatus = Literal["start", ToolEndStatus]
 # Outcomes whose stream sends no `usage`: a search-only run ends with its passages, a block with `done`.
 NO_USAGE_OUTCOMES: frozenset[Outcome] = frozenset({"degraded", "blocked"})
 
