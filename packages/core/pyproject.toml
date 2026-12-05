@@ -33,6 +33,8 @@ dependencies = [
     "psycopg-pool>=3.2",
     # Exact pin, a release at least two weeks old (F01-T09); upgrades in a reviewed PR. Local language detector.
     "fast-langdetect==1.2.0",
+    # Exact pin, a release at least two weeks old (F04-T01); upgrades in a reviewed PR. A tool call's one retry.
+    "tenacity==9.2.1",
 ]
 
 [build-system]

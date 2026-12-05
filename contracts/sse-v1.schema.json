@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://zorzo.dev.br/contracts/sse-v1.schema.json",
   "title": "zorzo.dev.br stream events, v1",
-  "description": "SSE frames `event: <name>` and `data: <JSON>`; `: ping` comments keep the connection alive. Ordering: `done` is always last, sent exactly once unless the connection drops; `blocked` and `error` are followed only by `done` (an output check's `blocked` may come after `token`s); `degraded` is followed only by its `retrieval` hits, then `done`; every `token` comes before the first `claim`; a cached answer sends `stage`, the cached `claim` events, `usage` and `done {cached: true}`, with no `token` and no `model` event besides `route`'s. v1 freezes at launch.",
+  "description": "SSE frames `event: <name>` and `data: <JSON>`; `: ping` comments keep the connection alive. Ordering: `done` is always last, sent exactly once unless the connection drops; `blocked` and `error` are followed only by `done` (an output check's `blocked` may come after `token`s); `degraded` is followed only by its `retrieval` hits, then `done`; every `token` comes before the first `claim`; a `tool` end (any status but `start`) follows the `start` with its `i`, at most one end per call (a `start` with no end is a call the deadline cut), and every `tool` event comes before the first `token` and `claim`; a cached answer sends `stage`, the cached `claim` events, `usage` and `done {cached: true}`, with no `token` and no `model` event besides `route`'s. v1 freezes at launch.",
   "$defs": {
     "Blocked": {
       "additionalProperties": false,
@@ -552,6 +552,7 @@
             "cache",
             "retrieve",
             "rerank",
+            "tools",
             "assess",
             "reformulate",
             "answer",
@@ -643,6 +644,114 @@
       "title": "TokenEvent",
       "type": "object"
     },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "i": {
+          "description": "The call's number in the request, from 0; a call's `start` and end share it",
+          "title": "I",
+          "type": "integer"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The tool's name; null only on a refused call whose name is not a tool the registry holds",
+          "title": "Name"
+        },
+        "argument": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The validated argument; null for a tool with no argument and on every refused call",
+          "title": "Argument"
+        },
+        "status": {
+          "description": "`start` when the call starts; one of the others when it ends",
+          "enum": [
+            "start",
+            "ok",
+            "empty",
+            "unavailable",
+            "refused"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On the end: the call's time (0 when refused or memoized); null on `start`",
+          "title": "Ms"
+        },
+        "cached": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "On the end: the result was the request's memoized one, or a tool's own cache; null on `start`",
+          "title": "Cached"
+        },
+        "chunks": {
+          "description": "On the end: the chunk ids the call returned, in order; empty on `start` and when it returned none",
+          "items": {
+            "type": "integer"
+          },
+          "title": "Chunks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "i",
+        "name",
+        "argument",
+        "status",
+        "ms",
+        "cached",
+        "chunks"
+      ],
+      "title": "Tool",
+      "type": "object"
+    },
+    "ToolEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event": {
+          "const": "tool",
+          "title": "Event",
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/Tool"
+        }
+      },
+      "required": [
+        "event",
+        "data"
+      ],
+      "title": "ToolEvent",
+      "type": "object"
+    },
     "Usage": {
       "additionalProperties": false,
       "properties": {
@@ -704,6 +813,7 @@
       "retrieval": "#/$defs/RetrievalEvent",
       "stage": "#/$defs/StageEvent",
       "token": "#/$defs/TokenEvent",
+      "tool": "#/$defs/ToolEvent",
       "usage": "#/$defs/UsageEvent"
     },
     "propertyName": "event"
@@ -717,6 +827,9 @@
     },
     {
       "$ref": "#/$defs/RetrievalEvent"
+    },
+    {
+      "$ref": "#/$defs/ToolEvent"
     },
     {
       "$ref": "#/$defs/ModelEvent"

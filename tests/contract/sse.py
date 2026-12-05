@@ -79,11 +79,33 @@ def check_ordering(events: list[Event]) -> None:
         first_claim = names.index("claim")
         assert "token" not in names[first_claim:], "no token after the first claim"
 
+    check_tool_calls(events)
+
     done = events[-1].data
     if done.get("cached"):
         assert "token" not in names, "a cached answer sends no token"
         stages = {e.data["stage"] for e in events if e.name == "model"}
         assert stages <= {"route"}, "a cached answer has no model event besides route's"
+
+
+def check_tool_calls(events: list[Event]) -> None:
+    """A `tool` end follows the `start` with its `i`, at most one end per call; every `tool` event comes
+    before the first `token` and `claim`."""
+    names = [e.name for e in events]
+    started: set[int] = set()
+    ended: set[int] = set()
+    for i, event in enumerate(events):
+        if event.name != "tool":
+            continue
+        assert "token" not in names[:i] and "claim" not in names[:i], "tool after a token or a claim"
+        call = event.data["i"]
+        if event.data["status"] == "start":
+            assert call not in started, f"tool call {call} started twice"
+            started.add(call)
+        else:
+            assert call in started, f"tool call {call} ended with no start"
+            assert call not in ended, f"tool call {call} ended twice"
+            ended.add(call)
 
 
 def read(body: str) -> Stream:

@@ -24,11 +24,13 @@ from rag_api.settings import ApiSettings
 from rag_core.adapters.factory import build_gateway, rerank_chain
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
+from rag_core.domain import build_registry
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
 from rag_core.ports import SearchHit
 from rag_core.services import retrieval
 from rag_core.services.gateway import ModelGateway
+from rag_core.tools import ToolPorts
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
@@ -403,6 +405,10 @@ def build_app(
         config, {"openrouter": "test-key"}, app.state.db, app.state.alerter, gate.limits
     )
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
+    # The tools again, with the test limits (their timeouts).
+    app.state.tools = build_registry(
+        settings.domain, app.state.intents, ToolPorts(app.state.vector_store, gate.limits)
+    )
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and
     # every later failure in the session would run them all (the cooldown tests then lose the race).
     cast(Any, old.models)._router.discard()

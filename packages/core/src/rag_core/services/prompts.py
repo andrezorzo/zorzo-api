@@ -2,6 +2,7 @@
 the passages it cites by number."""
 
 import html
+import json
 import re
 from collections.abc import Mapping, Sequence
 from string import Template
@@ -70,3 +71,13 @@ def fit_passages(hits: Sequence[SearchHit], max_tokens: int) -> list[SearchHit]:
             break
         kept.append(hit)
     return kept
+
+
+def tool_messages(
+    template: str, question: str, calls: Sequence[Mapping[str, object]], /, *, tools: str, passages: str
+) -> list[dict[str, str]]:
+    """The tool step's messages: the tools and the passages so far in the system message, the question and
+    the calls made so far in the user message as JSON, so neither can pose as instructions (guard layer
+    `L3`)."""
+    user = json.dumps({"question": question, "calls": list(calls)}, ensure_ascii=False)
+    return messages(template, user, tools=tools, passages=passages)

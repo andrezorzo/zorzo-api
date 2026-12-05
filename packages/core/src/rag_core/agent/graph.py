@@ -1,5 +1,6 @@
-"""The bounded graph (ADR 0006, LLD "6.3 Agent run"): guard → route → cache → retrieve → rerank → assess →
-optional reformulate → answer → verify → optional repair, with abstain, decline and search-only exits.
+"""The bounded graph (ADR 0006, LLD "6.3 Agent run"): guard → route → cache → retrieve → rerank → the tool
+step (an intent with tools) → assess → optional reformulate → answer → verify → optional repair, with abstain,
+decline and search-only exits.
 
 `run_agent` emits the whole stream after the gate, ending with `done`; it never raises.
 """
@@ -60,8 +61,18 @@ def _to(step: str) -> Callable[[AgentState], str]:
     return _edge(lambda _: step)
 
 
-# One pass: no second `assess` after a rewrite; strong evidence skips it.
-_after_retrieve = _edge(lambda s: "answer" if s.get("reformulated") or s.get("skip_assess") else "assess")
+def _next_after_retrieve(state: AgentState) -> str:
+    """One pass: no second `assess` after a rewrite; a tool intent's first pass runs the tool step; strong
+    evidence skips `assess`."""
+    if state.get("reformulated"):
+        return "answer"
+    if state.get("tools_ran") is False:
+        return "tools"
+    return "answer" if state.get("skip_assess") else "assess"
+
+
+_after_retrieve = _edge(_next_after_retrieve)
+_after_tools = _edge(lambda s: "answer" if s.get("skip_assess") else "assess")
 _after_assess = _edge(lambda s: "reformulate" if s.get("reformulate") else "answer")
 _after_verify = _to("repair")
 
@@ -74,6 +85,7 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
     graph.add_node("route", nodes.route_step)
     graph.add_node("cache", nodes.cache_step)
     graph.add_node("retrieve", nodes.retrieve_step)
+    graph.add_node("tools", nodes.tools_step)
     graph.add_node("assess", nodes.assess_step)
     graph.add_node("reformulate", nodes.reformulate_step)
     graph.add_node("answer", nodes.answer_step)
@@ -84,7 +96,10 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
     graph.add_conditional_edges("guard", _to("route"), ["route", "search_only", END])
     graph.add_conditional_edges("route", _to("cache"), ["cache", "search_only", END])
     graph.add_conditional_edges("cache", _to("retrieve"), ["retrieve", "search_only", END])
-    graph.add_conditional_edges("retrieve", _after_retrieve, ["assess", "answer", "search_only", END])
+    graph.add_conditional_edges(
+        "retrieve", _after_retrieve, ["tools", "assess", "answer", "search_only", END]
+    )
+    graph.add_conditional_edges("tools", _after_tools, ["assess", "answer", "search_only", END])
     graph.add_conditional_edges("assess", _after_assess, ["reformulate", "answer", "search_only", END])
     graph.add_conditional_edges("reformulate", _to("retrieve"), ["retrieve", "search_only", END])
     graph.add_conditional_edges("answer", _to("verify"), ["verify", "search_only", END])

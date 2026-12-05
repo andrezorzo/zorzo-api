@@ -15,7 +15,13 @@ LIMITS = load_limits(ROOT / "config/limits.yaml")
 # (F01-T07).
 TOKENS_PER_WORD = 2
 PROMPTS = Prompts(
-    route="route", assess="assess", reformulate="reformulate", answer="answer", judge="judge", repair="repair"
+    route="route",
+    assess="assess",
+    reformulate="reformulate",
+    answer="answer",
+    judge="judge",
+    repair="repair",
+    tools="tools",
 )
 INTENTS = {
     "about": Intent(description="Questions about the person", kinds=("faq",)),

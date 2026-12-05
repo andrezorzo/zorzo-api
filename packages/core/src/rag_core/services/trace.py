@@ -15,11 +15,14 @@ from uuid import UUID
 import structlog
 
 from rag_core.events import Done, Model, Stage, StreamEvent, Token, Usage
+from rag_core.events import Tool as ToolEvent
 from rag_core.ports import SpanRow, StoredTrace, TraceFacts, TraceSink
 from rag_core.services.redact import Redactor
 from rag_core.units import MS_PER_S
 
 log = structlog.get_logger()
+
+TOOL_STEP = "tool"  # the `step` of a tool call's span (LLD "4. Data", `trace_spans`)
 
 
 def hashed_session(session: UUID, key: bytes) -> str:
@@ -73,6 +76,7 @@ class TraceRecorder:
         self._started_at = started_at
         self._clock = clock
         self._open: dict[str, _OpenStep] = {}
+        self._calls: dict[int, datetime] = {}  # tool calls that started, by `i`
         self._spans: list[SpanRow] = []
         self._cut: list[str] = []  # steps that started and never ended
         self._events: list[StreamEvent] = []
@@ -92,7 +96,35 @@ class TraceRecorder:
         elif isinstance(event, Done):
             self._done, self._done_at = event, self._clock()
         else:
+            if isinstance(event, ToolEvent):
+                self._tool(event)
             self._events.append(event)
+
+    def _tool(self, event: ToolEvent) -> None:
+        """A tool call's `start` opens it; its end becomes its span, with no model and no cost."""
+        if event.status == "start":
+            self._calls[event.i] = self._clock()
+            return
+        started_at = self._calls.pop(event.i, None)
+        if started_at is None:  # an end with no start: not a call the stream knows
+            return
+        self._spans.append(
+            SpanRow(
+                step=TOOL_STEP,
+                started_at=started_at,
+                latency_ms=event.ms or 0,
+                model=None,
+                provider=None,
+                fallback_reason=None,
+                tokens_in=None,
+                tokens_out=None,
+                cost_usd=0.0,
+                tool=event.name,
+                argument=event.argument,
+                status=event.status,
+                cache_hit=event.cached,
+            )
+        )
 
     def _stage(self, event: Stage) -> None:
         if event.status == "start":

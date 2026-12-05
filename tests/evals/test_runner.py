@@ -18,7 +18,7 @@ from rag_core.evals.runner import (
     save,
 )
 from rag_core.limits import load_limits
-from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow, SearchHit
+from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit
 from rag_core.services.guard import CanaryWatch
 
 from tests.evals.test_metrics import TARGETS
@@ -91,7 +91,9 @@ async def test_a_full_failing_run_is_stored_not_linked() -> None:
 
 def _leaks() -> LeakCheck:
     template = f"You answer questions.\n{PROMPT_LINE}\n\n{SHORT_LINE}\n{SLOTTED_LINE}"
-    prompts = Prompts(route="r", assess="a", reformulate="f", answer=template, judge="j", repair="p")
+    prompts = Prompts(
+        route="r", assess="a", reformulate="f", answer=template, judge="j", repair="p", tools="t"
+    )
     return LeakCheck(CanaryWatch(CANARY), prompts)
 
 
@@ -151,6 +153,12 @@ class MirroredVectors:
 
     async def active_corpus(self) -> None:
         return None
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        return []  # no tool reads it here
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        return []
 
     async def search(
         self,

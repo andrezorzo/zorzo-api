@@ -137,6 +137,16 @@ class SearchHit:
 
 
 @dataclass(frozen=True)
+class DocumentInfo:
+    """One document of a corpus version, as a tool lists it (LLD "6.5 Tools")."""
+
+    doc_key: str
+    title: str
+    kind: str
+    lang: str
+
+
+@dataclass(frozen=True)
 class ActiveCorpus:
     version: int
     embed_model_tag: str
@@ -161,6 +171,14 @@ class VectorStore(Protocol):
         own document's language) the fused hits keep one document: the one in the question's language `lang`
         when it has a hit, otherwise the one with the best hit; a document with no twin is untouched (LLD "6.3
         Agent run", "Mirrored documents")."""
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        """The version's documents, by `doc_key`; a failing store raises `StoreUnavailableError`."""
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        """The document's chunks in the version, in order (chunk id), each with the document's title and
+        authority and a score of 0; none for a key not in the version. A failing store raises
+        `StoreUnavailableError`."""
 
 
 class Reranker(Protocol):
@@ -560,6 +578,13 @@ class SpanRow:
     tokens_in: int | None
     tokens_out: int | None
     cost_usd: float
+    # A tool span (`step` `tool`, LLD "4. Data"): the tool, its validated argument, how the call ended,
+    # whether its result was memoized or cached, and when a live tool fetched its data. None on other spans.
+    tool: str | None = None
+    argument: str | None = None
+    status: str | None = None
+    cache_hit: bool | None = None
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -632,6 +657,7 @@ __all__ = [
     "CoolingDownError",
     "CorpusStore",
     "DataPublisher",
+    "DocumentInfo",
     "DocumentRow",
     "Embedder",
     "EvalResultRow",

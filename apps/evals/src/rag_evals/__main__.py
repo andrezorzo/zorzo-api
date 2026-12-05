@@ -46,6 +46,7 @@ from rag_core.domain import (
     DomainError,
     Intent,
     Prompts,
+    build_registry,
     check_domain,
     load_domain,
     load_examples,
@@ -74,6 +75,7 @@ from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
+from rag_core.tools import ToolPorts
 
 from rag_evals.settings import EvalSettings
 
@@ -165,7 +167,7 @@ async def _main(
         print(json.dumps({"summary": summary}), flush=True)
         finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
         return 0 if finished else 1
-    except MissingSourcesError as exc:
+    except (MissingSourcesError, DomainError) as exc:
         log.error("eval_refused", reason=str(exc))
         return 1
     except ConfigError:
@@ -220,6 +222,8 @@ async def _wiring(
     suggestions = Suggestions(load_examples(settings.domain, domain.languages), embedder)
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
+    # The run's version is what the tools offer and read (LLD "6.5 Tools").
+    tools = build_registry(settings.domain, config.intents, ToolPorts(vectors, limits))
 
     services = AgentServices(
         gateway=gateway,
@@ -236,6 +240,7 @@ async def _wiring(
         cache=cache,
         canary=watch,
         redactor=redactor,
+        tools=tools,
         contact=domain.contact,
         link_hosts=domain.link_hosts,
     )

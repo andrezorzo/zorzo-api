@@ -12,8 +12,16 @@ from sqlalchemy import TextClause, text
 from sqlalchemy.exc import ProgrammingError
 
 from rag_core.adapters.factory import ConfigError
-from rag_core.adapters.postgres import Database
-from rag_core.ports import ActiveCorpus, ChunkRow, DocumentRow, LinkedRun, PublishedChunk, SearchHit
+from rag_core.adapters.postgres import Database, store_errors
+from rag_core.ports import (
+    ActiveCorpus,
+    ChunkRow,
+    DocumentInfo,
+    DocumentRow,
+    LinkedRun,
+    PublishedChunk,
+    SearchHit,
+)
 
 log = structlog.get_logger()
 
@@ -73,6 +81,17 @@ JOIN documents d ON d.id = c.document_id
 WHERE d.id IN (SELECT id FROM kept)
 ORDER BY f.score DESC, c.id
 """
+
+
+DOCUMENTS = text(
+    "SELECT doc_key, title, kind, lang FROM documents WHERE corpus_version = :v ORDER BY doc_key"
+)
+DOCUMENT_CHUNKS = text("""
+SELECT c.id, d.title, c.content, d.authority
+FROM chunks c JOIN documents d ON d.id = c.document_id
+WHERE c.corpus_version = :v AND d.doc_key = :doc_key
+ORDER BY c.id
+""")
 
 
 def _or_query(configs: Iterable[str]) -> tuple[str, dict[str, str]]:
@@ -172,6 +191,16 @@ class PgVectorStore:
                 )
                 for r in rows
             ]
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        async with store_errors(), self.db.engine.connect() as conn:
+            rows = await conn.execute(DOCUMENTS, {"v": version})
+            return [DocumentInfo(r.doc_key, r.title, r.kind, r.lang) for r in rows]
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        async with store_errors(), self.db.engine.connect() as conn:
+            rows = await conn.execute(DOCUMENT_CHUNKS, {"v": version, "doc_key": doc_key})
+            return [SearchHit(r.id, r.title, r.content, 0.0, r.authority) for r in rows]
 
 
 # Only full runs are stored (LLD "6.12 Eval run"), so a later row of the same version is a newer full run.

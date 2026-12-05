@@ -21,6 +21,7 @@ F01_EVENTS = {
     "error",
     "done",
 }
+F04_EVENTS = {"tool"}  # F04-T01: the tool step's calls
 
 
 def test_committed_schema_matches_the_event_models() -> None:
@@ -28,13 +29,13 @@ def test_committed_schema_matches_the_event_models() -> None:
     assert committed == sse_schema(), "regenerate with: uv run python -m rag_core.events"
 
 
-def test_schema_covers_every_f01_event() -> None:
+def test_schema_covers_every_event() -> None:
     committed = json.loads(SCHEMA_PATH.read_text())
     defs = committed["$defs"]
     names = {
         defs[ref["$ref"].rsplit("/", 1)[1]]["properties"]["event"]["const"] for ref in committed["oneOf"]
     }
-    assert names == F01_EVENTS
+    assert names == F01_EVENTS | F04_EVENTS
 
 
 # -- F02-T12 AC1: the hit's similarity and excerpt ----------------------------------------------------------

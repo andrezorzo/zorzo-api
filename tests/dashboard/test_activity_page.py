@@ -43,6 +43,7 @@ class Span:
     tokens_out: int | None = 10
     fallback_reason: str | None = None
     latency_ms: int = 10
+    status: str | None = None  # a tool span's (`step` `tool`)
 
 
 @dataclass
@@ -105,7 +106,8 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
             for span in row.spans:
                 conn.execute(
                     "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
-                    "fallback_reason, tokens_in, tokens_out) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "fallback_reason, tokens_in, tokens_out, status)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         inserted[0],
                         span.step,
@@ -116,6 +118,7 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
                         span.fallback_reason,
                         span.tokens_in if span.model else None,
                         span.tokens_out if span.model else None,
+                        span.status,
                     ),
                 )
             ids.append(inserted[0])
@@ -360,6 +363,16 @@ def test_the_time_per_step_shows_each_steps_mean_per_utc_day_as_a_table(pages: A
         host = re.search(r"<div [^>]*class=\"steps3d\"[^>]*>", html)
         assert host is not None and " hidden" in host.group(0)
         assert 'data-three="/dash/static/pages/vendor/three/three.module.min.js"' in host.group(0)
+
+
+def test_tool_spans_are_not_a_step_in_the_time_per_step(pages: Any, db: str) -> None:
+    """F04-T01 AC5: `tools` comes after `rerank`, and a tool call's span (inside `tools`' time) is no step."""
+    tool = Span("tool", model=None, latency_ms=500, status="ok")
+    steps = [Span("assess", latency_ms=30), Span("tools", latency_ms=20), tool, Span("rerank", latency_ms=10)]
+    seed(db, [Row(today_start() + EDGE, spans=steps)])
+    text = text_of(open_activity(pages))
+    assert "Mean time per step and UTC day day rerank tools assess " in text
+    assert "10 ms 20 ms 30 ms" in text and "500 ms" not in text
 
 
 def test_with_no_step_in_the_last_days_the_panel_says_so(pages: Any, db: str) -> None:

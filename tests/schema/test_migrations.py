@@ -71,6 +71,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "tokens_in",
         "tokens_out",
         "cost_usd",
+        *("tool", "argument", "status", "cache_hit", "fetched_at"),  # F04-T01: tool spans
     },
     "trace_removals": {"id", "trace_id", "removed_at", "reason", "removed_by"},  # removed_by: F02-T10
     "questions_log": {"id", "trace_id", "created_at", "question_scrubbed", "intent", "outcome"},
@@ -217,6 +218,29 @@ def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
             " judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@a', '{}', true, 'p/m', 'staging')"
         )
+
+
+def test_a_tool_span_needs_a_known_status_and_another_steps_span_has_none(database_url: str) -> None:
+    """F04-T01 AC5: `status` is one of the four on a `tool` span, and set on tool spans only."""
+    span = (
+        "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, status)"
+        " VALUES (%s, %s, now(), 1, %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        trace = _one(conn.execute(TRACE_INSERT))
+        conn.execute(span, (trace, "tool", "ok"))  # a tool span with a known status
+        conn.execute(span, (trace, "route", None))  # a step span with none
+        for step, status in (("tool", "lost"), ("tool", None), ("route", "ok")):
+            with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+                conn.execute(span, (trace, step, status))
+        conn.rollback()
+
+
+TRACE_INSERT = """
+INSERT INTO public_traces (id, expires_at, outcome, latency_ms, cost_usd, public_ok, payload)
+VALUES (gen_random_uuid(), now() + interval '1 day', 'answered', 1, 0, true, '{}'::jsonb)
+RETURNING id
+"""
 
 
 # The trace insert of the API image before F02-T06 (`rag_core.adapters.trace_store`), as it was.
