@@ -87,6 +87,12 @@ async def test_a_null_argument_to_a_tool_with_no_values_is_refused_without_runni
     assert outcome.status == "refused" and tool.runs == 0
 
 
+async def test_a_tool_with_no_values_this_version_is_left_out_of_the_menu() -> None:
+    registry = ToolRegistry([FakeTool("declared", values=()), FakeTool("other")])
+    menu = await registry.menu(["declared", "other"], VERSION, asyncio.get_running_loop().time() + DEADLINE_S)
+    assert set(menu.items) == {"other"}
+
+
 async def test_a_call_that_returns_no_passage_ends_empty() -> None:
     tool, sink = FakeTool("declared"), Recorder()
     registry = ToolRegistry([tool])

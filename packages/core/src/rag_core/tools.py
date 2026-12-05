@@ -150,16 +150,20 @@ class ToolRegistry:
 
     async def menu(self, names: Collection[str], corpus_version: int, deadline_at: float) -> Menu:
         """The tools of `names` with their values for the version; a tool whose values can't be read before
-        `deadline_at` is left out (logged at `warning`)."""
+        `deadline_at` is left out (logged at `warning`), and so is a tool that takes an argument with no
+        values this version (nothing it could be called with)."""
         items: dict[str, MenuItem] = {}
         for name in names:
             tool = self._tools.get(name)
             if tool is None:
                 continue
             try:
-                items[name] = await self._item(tool, corpus_version, deadline_at)
+                item = await self._item(tool, corpus_version, deadline_at)
             except Exception as exc:  # a timeout or a failing store: the turn goes on without the tool
                 log.warning("tool_values_unavailable", tool=name, error=type(exc).__name__)
+                continue
+            if tool.argument is None or item.choices:
+                items[name] = item
         return Menu(items, corpus_version)
 
     async def warm(self, corpus_version: int, deadline_at: float) -> None:

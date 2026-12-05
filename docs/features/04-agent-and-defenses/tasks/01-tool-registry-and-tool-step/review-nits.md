@@ -50,3 +50,11 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   listed in `cut`; emit leftover calls as cut entries in `build`.
 - `services/tool_loop.py`, `tool_calls_schema`: a new Pydantic class per tool-step request; cache it per menu
   (corpus version and tool names) in the registry.
+
+## code-review high, round 2
+
+- `tools.py`, `argument_model`: the `Literal[None]` branch for empty choices is dead now that such a tool
+  leaves the menu and `_valid` refuses a null argument; drop the branch so the rule lives in one place.
+- `tests/core/test_tools.py`: the module and `FakeTool` docstrings don't mention the null-argument refusal or
+  the configurable `values`; the null-argument test checks the status but not the `tool` events, as its
+  sibling refusal test does.
