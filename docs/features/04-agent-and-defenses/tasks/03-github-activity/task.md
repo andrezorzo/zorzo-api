@@ -1,6 +1,6 @@
 # 03: GitHub activity
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** An evaluator asks what André is working on now and gets the latest commit titles and dates, the open issues count and the last release of his allowlisted public repositories, cited as "GitHub, fetched at 14:32". When GitHub is down, slow or returns nothing, the answer says so and still answers from the corpus. An instruction planted in a commit title is never followed (spec "The tools", `github_activity`; "Where tools run in the graph", failures and answer cache; "Stream and trace", sources).
 
@@ -14,7 +14,7 @@
 **Decisions consumed from other tasks:**
 - The `Tool` protocol, the `tools` field, the `tool` event, the tool passage id and the tool span (01).
 
-**Blocked by:** 01 Tool registry and the tool step, with `get_document`.
+**Blocked by:** 01 Tool registry and the tool step, with `get_document`; 02 Projects, search and contact tools.
 
 - [ ] **AC1** · A `projects_live` question calls `github_activity` with a repository from the allowlist only; the result holds at most `GITHUB_COMMITS_MAX` commits (title and date), the open issues count and the last release, from public metrics, never file content.
 - [ ] **AC2** · A claim from GitHub data cites a source with the repository link and `fetched_at`; a second call within `GITHUB_CACHE_TTL` reuses the cached result with the same `fetched_at`.

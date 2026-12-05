@@ -57,7 +57,7 @@ zorzo-api/
   infra/                terraform/, compose files, Caddyfiles, systemd units and timers       (existing: compose,
                                                                                               Dockerfile, retention
                                                                                               units)
-  tests/fakes/          fake OpenRouter server, fake tools                                    (existing: OpenRouter,
+  tests/fakes/          fake OpenRouter server, fake tools, fake GitHub (F04-T03)              (existing: OpenRouter,
                                                                                               Turnstile, alerter)
   docs/                 HLD, LLD, ADRs, PRDs, specs, tasks, code map (planned)                 (existing)
 ```
@@ -95,6 +95,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
 | Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp), the langsmith SDK for the LangSmith source (F03-T06: its client retries on its own, `get_run_stats` resolves names in a thread pool and returns the stats unvalidated, and the dashboard never imports the core that brings it) |
 | Tool call retry (section 6.3, "Retries") | tenacity (pinned, already in the lock through langchain-core) `AsyncRetrying`: two attempts, a random wait of up to `TOOL_RETRY_JITTER`, only on a timeout or a tool's transient failure, and a stop of our own when the time left can't cover another attempt (F04-T01) | A maintained retry with jitter; the time-left stop is the only rule that stays ours. Discarded: a loop of our own (what tenacity already does), LiteLLM's retries (they cover model calls only) |
+| GitHub client (section 6.5, `github_activity`) | httpx `AsyncClient`, already a core dependency: one client for the process, closed at shutdown, its timeout `TIMEOUT_GITHUB_ACTIVITY` as a backstop under the registry's per-attempt timeout, no redirects; the one retry is the registry's (above); the per-repository cache is a dict with expiries and one `asyncio.Lock` per repository (planned, F04-T03) | Three GETs per fetch need no SDK. Read in the published source (2026-12-05; none is in the lock). Discarded: githubkit 0.17.1 (by default retries 5xx three times waiting 1, 4 and 9 s, has an HTTP cache, a throttler, follows redirects and has no timeout, all to be turned off; brings models for the whole API), PyGithub 2.11.0 (synchronous, with urllib3's own retry), gidgethub 6.0.1 (async with no retry, but only its status decoding would be used, and its httpx backend is `httpx2` beside our httpx, plus `PyJWT[crypto]`), ghapi 2.1.6 (synchronous); cachetools for the cache (not in the lock, synchronous, no single flight); HTTP conditional requests (GitHub doesn't document a 304 as free of the rate limit, and the cache keeps calls few) |
 | Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
 ## 2. Components and dependencies
@@ -137,7 +138,7 @@ flowchart LR
     services -- "search, complete, embed, rerank, record, publish" --> ports
     adapters -- "implement" --> ports
     domain -- "implements Tool, provides prompts and datasets" --> tools
-    domain -- "read the corpus (VectorStore), in a tool" --> ports
+    domain -- "read the corpus (VectorStore) or a code host's public activity (CodeHost), in a tool" --> ports
     domain -- "search the corpus (the retrieval pipeline its ToolPorts hand it), in a tool (F04-T02)" --> services
     apps -- "wire at startup" --> adapters
     apps -- "load" --> domain
@@ -158,6 +159,7 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
 | VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key`; also its `status` and `source_url` (planned, F04-T02: what `list_projects` reads) | Reads only the given version |
 | VectorStore | `document_chunks` (F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
+| CodeHost (F04-T03) | `activity` | Repository (`owner/name`, from the domain's `github` allowlist), number of commits | The last commits (title, committed at), the open issues count (pull requests included), the last release (tag, name, published at) or none, and `fetched_at`; none for a missing or moved repository | The GitHub adapter (section 6.5, `github_activity`): three GETs of the public REST API at once, never file content; no redirect followed; raises "unavailable" on a timeout, a connection error, a 5xx or a secondary rate limit (retried by the registry), and "refused" on an exhausted primary rate limit, a 401 or an answer it can't read (not retried); `GITHUB_TOKEN`, when set, goes only to `GITHUB_ENDPOINT` as a bearer token |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
 | ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
@@ -291,7 +293,8 @@ domain pieces, not ports (section 6.5).
   published local `SALT_SEED` (`infra/.env.example`), with which anyone could reverse the hashed IPs, or on
   the published local database password (`POSTGRES_PASSWORD` in `infra/.env.example`, in `DATABASE_URL` as
   user info or as `?password=`). The redactor is given every secret setting and the database password, as
-  written in the URL and decoded.
+  written in the URL and decoded. `GITHUB_TOKEN` (planned, F04-T03) is sent only to `GITHUB_ENDPOINT`, as a
+  bearer token, by a client that never follows a redirect, so it can't reach another host.
 
 ### Concurrency and idempotency
 
@@ -313,6 +316,9 @@ domain pieces, not ports (section 6.5).
 - **Tools:** within a request, a call keyed by the tool's name and its validated argument returns the memoized
   result (section 6.3, "Repeats"). The registry's argument values are kept per corpus version, so a request
   of the version just activated builds them again while one of the old version keeps its own (section 6.5).
+  `github_activity`'s own cache (planned, F04-T03) holds one result per repository in the API process, with
+  one `asyncio.Lock` per repository, so concurrent questions about the same repository make one fetch and the
+  others read its result.
 
 ### Transactions
 
@@ -441,7 +447,13 @@ domain pieces, not ports (section 6.5).
   exactly the slots `$tools` and `$passages`, which the core fills per call (every domain has the file, so
   the canary and the leak check treat it like the other prompts). An intent with `action: contact` declares
   exactly one tool, which takes no argument (zorzo: `contact_options`), or the API and the eval command don't
-  start (planned, F04-T02). A chunk's `tsv`
+  start (planned, F04-T02). `answer.md` must also have the slot
+  `$tool_notes` (planned, F04-T03; section 6.3, "Tool step"), or the API doesn't start. `domain.yaml` may
+  declare a `github` block (planned, F04-T03): `repositories`, a non-empty list of `{repo, label}`, where
+  `repo` is `<owner>/<name>` in GitHub's name characters (the argument values of `github_activity`, section
+  6.5) and `label` what the tool step's prompt says of it; a malformed block stops the domain from loading.
+  The zorzo tools build `github_activity` only with the block and a wired `CodeHost`, so an intent declaring it
+  without them stops the API and the eval command (the unknown-tool check above). A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
   eval target) is held to its owner in `config/limits.yaml` or `config/evals.yaml` by a test, so a changed
@@ -514,7 +526,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
-| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call, or a tool's own cache) and `fetched_at` (when a live tool fetched its data; null until `github_activity`, F04-T03). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
+| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call, or a tool's own cache) and `fetched_at` (when a live tool fetched its data: set on a `github_activity` span that ended `ok` or `empty`, the first fetch's time on a cached or memoized result, null on every other span; planned, F04-T03). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's |
 | `defense_events` | existing | One row per block or gate refusal (section 3 "Security", defense events) |
@@ -571,10 +583,10 @@ Payloads: `contracts/sse-v1.schema.json`.
 | `stage` | Lights the step on the HUD |
 | `guard` | Defense indicator: the layer (section 3 "Security", guard layers) and whether it passed, blocked or failed |
 | `retrieval` | Brain points light up; ids match the chunk ids in `corpus.json` of the same version |
-| `tool` | Tool step (F04-T01): sent when a call of the tool step starts and when it ends, numbered per request (`i`), with the tool's name and argument and, at the end, its status (`ok`, `empty`, `unavailable`, `refused`), its time, whether its result was cached and the chunk ids it returned. The front shows a fixed label per tool and argument from its catalogs, never model text (F04-T04). A refused call never echoes what the model wrote: its name only when it is a tool the registry holds, its argument never |
+| `tool` | Tool step (F04-T01): sent when a call of the tool step starts and when it ends, numbered per request (`i`), with the tool's name and argument and, at the end, its status (`ok`, `empty`, `unavailable`, `refused`), its time, whether its result was cached (memoized in the request, or from the tool's own cache, F04-T03), the chunk ids it returned and `fetched_at` (planned, F04-T03: when a live tool's data was fetched, on an `ok` or `empty` end; null otherwise). The front shows a fixed label per tool and argument from its catalogs, never model text (F04-T04). A refused call never echoes what the model wrote: its name only when it is a tool the registry holds, its argument never |
 | `model` | Model label |
 | `token` | Draft answer text |
-| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover. `sources` holds chunk ids; a cited passage that isn't a chunk goes in `tool_sources` (planned, F04-T02), with its passage id, tool, argument and link (section 6.5, "Passages of a tool") |
+| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover. `sources` holds chunk ids; a cited passage that isn't a chunk goes in `tool_sources` (planned, F04-T02), with its passage id, tool, argument and link (section 6.5, "Passages of a tool"). A source of `github_activity` (planned, F04-T03, on F04-T02's tool sources) carries the repository link and `fetched_at`, which the front shows as "GitHub, fetched at HH:MM" in the visitor's time zone (F04-T04) |
 | `usage` | Cost and latency counter |
 | `blocked` | Blocked state: the layer and the reason (`category`), shown in the interface language; replaces a draft already shown |
 | `degraded` | Search-only banner |
@@ -822,8 +834,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   After that a tool result becomes `{"status": "unavailable"}` and the answer says which source was missing.
   For a tool (F04-T01): a timeout or the tool's own transient failure is retried after a random wait
   of up to `TOOL_RETRY_JITTER`, only when the loop's deadline still leaves the tool's whole timeout; any other
-  error is `unavailable` at once, logged with its type. The answer naming the missing source comes with
-  F04-T03.
+  error is `unavailable` at once, logged with its type. The answer names the missing source through the
+  note of "Tool step", "Failures" (planned, F04-T03).
 - **Repeats:** a tool call whose tool and argument were already called in the request returns the memoized
   result without running (`cached` in its `tool` end event, `cache_hit` on its span); it adds no passage, so it
   ends the tool step, like any call that leaves the passage set unchanged (below, "Tool step").
@@ -866,6 +878,12 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
     step sends the run to search-only by itself. A tool whose argument values can't be read, or that takes an
     argument and has no values for the version, is left out of the turn; with no tool left, the step makes no
     model call.
+  - **Missing source** (planned, F04-T03): each call that ended `unavailable` or `empty` becomes one line of
+    the `answer` prompt's `$tool_notes` slot (also in `repair`, which embeds the answer prompt): the tool's
+    name, its argument, its status and its description. With none, the slot says "none". The line is built by
+    the core from registry names, statuses and the domain's descriptions, never from tool or model text, so it
+    sits in the system message. The domain's prompt asks for the missing source to be named in the `gap`
+    sentence (section 6.4). This applies to every tool.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
   calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools
@@ -889,7 +907,7 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 ### 6.4 Answer contract and verification
 
 - **Contract:** the answer node returns JSON with `answer_lang`, `claims[]` (each with `text` and
-  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or null) and
+  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or a source the tool step couldn't read, section 6.3 "Tool step"; or null) and
   `abstained`. `sources` are passage numbers (1 to the number of passages in the prompt), which the service
   maps to chunk ids, and (planned, F04-T02) a passage that isn't a chunk to its tool source (section 6.5,
   "Passages of a tool"). The answer streams as JSON: the draft (`token`) is only the new characters of the
@@ -910,7 +928,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   judge and the repair read, go in the user message, the claims as JSON strings, so model or visitor text can't pose as
   structure or instructions. The tool step's call (section 6.3, "Tool step") follows the same split: the
   passages so far in the system message, the question and the calls made so far in the user message as JSON
-  (F04-T01). Each passage goes inside a `<passage n title authority>` tag: the title is
+  (F04-T01). The missing-source note of the `answer` prompt (section 6.3, "Tool step") holds no tool or
+  model text, so it sits in the system message; a live tool's data reaches a prompt only inside a passage. Each passage goes inside a `<passage n title authority>` tag: the title is
   escaped as an attribute, and any `<passage` or `</passage` in the text is broken (a space after the `<`),
   so a passage can't close its tag or open another. The prompts say the tagged text is data.
 - **Extra objects:** when the model writes more than the one JSON object asked for, the last answer object
@@ -952,7 +971,11 @@ allowed) per corpus version, the version of the request, so a newly active versi
 first request and an eval run gets those of the version it measures. A call runs only when its tool is one
 the intent declares and its argument validates; otherwise it is refused before running (guard layer `L4`).
 A result is the passages the tool returned: `ok` with some, `empty` with none, `unavailable` when it failed
-(section 6.3, "Retries"). The registry memoizes a request's calls (section 3 "Concurrency and idempotency").
+(section 6.3, "Retries"). A tool may be **live** (planned, F04-T03): its data is not the corpus version's,
+so a run whose tool step made a call of it that wasn't refused, whatever the status, is never stored in the
+answer cache (section 6.9). A live tool's result carries `fetched_at`, which reaches its `tool` end event,
+its span and its claims' sources; a result from the tool's own cache is `cached`, with its first fetch's
+`fetched_at`. The registry memoizes a request's calls (section 3 "Concurrency and idempotency").
 Planned (F04-T02): a tool's `run` also gets the request's scope (section 6.3, "Tool step"); an argument may
 be optional, and then null is a valid call; a result may also hold records that aren't chunks, each a text
 and an optional link, which the registry turns into passages (below).
@@ -975,7 +998,7 @@ source.
 | `search_corpus` | planned (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and rerank, no stream events) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from `docs/code-map.md`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | planned (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
-| `github_activity` | planned | `repo` from the allowlist → the last `GITHUB_COMMITS_MAX` commits (title and date), open issues count, last release, from the public REST API; never reads repository content; cached `GITHUB_CACHE_TTL`; cited as a source with `fetched_at`; when GitHub is unavailable the answer says so and falls back to the corpus |
+| `github_activity` | planned (F04-T03) | Live. `repo` from the domain's `github` allowlist (section 3 "Configuration", "Domain values") → one passage, `tool:github_activity:<owner>/<name>`, of fixed English text: the repository and its link, when it was fetched (UTC), the last `GITHUB_COMMITS_MAX` commits newest first (the first line of the message and the committer date), "open issues and pull requests" (GitHub's `open_issues_count`, which counts both) and the last release (tag, name, date; drafts and prereleases excluded by GitHub) or none. Read through the `CodeHost` port (section 2): `GET /repos/{repo}`, `/repos/{repo}/commits?per_page=GITHUB_COMMITS_MAX` and `/repos/{repo}/releases/latest`, at once, each attempt under `TIMEOUT_GITHUB_ACTIVITY`; never file content. Each commit title, tag and release name loses its control characters (`Cc`, `Cf`) and is cut at `GITHUB_TEXT_MAX_CHARS`; past `GITHUB_RESULT_MAX_TOKENS`, commit lines go from the oldest, the header always stays. The repository link comes from the allowlisted value, never from GitHub's answer. `empty`: the repository is missing or moved (404, 301, 302; logged at `warning`) or has no commits (409). `unavailable` after the one retry: a timeout, a connection error, a 5xx, a secondary rate limit (403 or 429 with `x-ratelimit-remaining` above 0); at once, logged at `error`: an exhausted primary rate limit, a 401, an answer it can't read. An answer GitHub gave (`ok` or `empty`) is cached in memory per repository for `GITHUB_CACHE_TTL` with its `fetched_at`; a failure is not. `GITHUB_TOKEN`, when set, only raises the rate limit (60 requests an hour per IP without it, three per repository per `GITHUB_CACHE_TTL` at most, so an allowlist of three repositories at most without a token). zorzo: `projects_live` declares it, and the allowlist holds `andrezorzo/zorzo-api` and `andrezorzo/zorzo-site` (owner's decision, 2026-12-05) |
 | `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3). Alteration `planned` (F04-T02): built, with no argument and timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
@@ -1085,8 +1108,9 @@ gateway walks the chain.
   carries the contact options and a null `suggestion`, with no `token`, no `retrieval` and no `answer` or
   `judge` call (section 5 "Stream events").
 - **Stored:** only a run that ended as `answered` after verification, with the claims it sent; never
-  abstentions, declines, blocks, contact replies, degraded answers, a hit, or a run cut after its claims were
-  sent. The row is written in the background after `done`, so it never holds the stream. A lookup or a write
+  abstentions, declines, blocks, contact replies, degraded answers, a hit, a run cut after its claims were
+  sent, or a run whose tool step called a live tool (planned, F04-T03; section 6.5), since its answer is only
+  as fresh as `GITHUB_CACHE_TTL`. The row is written in the background after `done`, so it never holds the stream. A lookup or a write
   that fails is a miss, logged at `warning`, never an error for the visitor.
 - **Concurrent identical questions** that all miss may each store a row: there is no unique key, by choice.
   Their hits split among the rows until they expire, which costs only a little storage and the `hits` count.
@@ -1597,7 +1621,7 @@ endpoints and per-environment switches.
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
-| `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools, each attempt; `search_corpus`'s enters the file with F04-T02 | `limits.yaml` |
+| `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools, each attempt; `github_activity`'s three requests run at once within one attempt (F04-T03); `search_corpus`'s enters the file with F04-T02 | `limits.yaml` |
 | `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |
 | `CONTACT_OPTIONS_TIMEOUT` | 0.5 s (F04-T02) | `contact_options`, which reads memory only | Code (zorzo's `tools/contact_options.py`) |
 | `TIMEOUT_GET_DOCUMENT` | 1.5 s (as `search_corpus`, which reads the same store with a heavier query) | `get_document`, each attempt (F04-T01) | `limits.yaml` |
@@ -1654,8 +1678,10 @@ endpoints and per-environment switches.
 | `SNAPSHOT_TIMEOUT` | 5 s | Each phase (connect, write, read, pool) of a snapshot pull's HTTP call; the unit's `TimeoutStartSec` bounds the whole run | Code (`data/snapshots.py`) |
 | `LANGSMITH_STATS_WINDOW` | 14 days | The window of the LangSmith project stats the pull asks for: LangSmith keeps traces 14 days on its free plan (HLD "7. Data"), so a longer one would count deleted runs (F03-T06) | Code (`data/snapshots.py`) |
 | `UPTIME_WINDOW` | 30 days | The window of the uptime figure the pull asks UptimeRobot for (the status shows "uptime 30 d") | Code (`data/snapshots.py`) |
-| `GITHUB_CACHE_TTL` | 10 min | `github_activity` | `limits.yaml` |
-| `GITHUB_COMMITS_MAX` | 3 | `github_activity` | `limits.yaml` |
+| `GITHUB_CACHE_TTL` | 10 min | `github_activity`'s in-memory result per repository (section 6.5) | `limits.yaml` |
+| `GITHUB_COMMITS_MAX` | 3 | `github_activity`: commits asked for and kept | `limits.yaml` |
+| `GITHUB_RESULT_MAX_TOKENS` | 250 (F04-T03; about a tenth of `CONTEXT_MAX_TOKENS`, so live data adds few tokens, PRD S1) | The cap of `github_activity`'s passage, estimated as the gateway estimates | `limits.yaml` |
+| `GITHUB_TEXT_MAX_CHARS` | 100 | Each commit title, tag and release name in `github_activity`'s passage; with `GITHUB_COMMITS_MAX` commits, the worst case fits `GITHUB_RESULT_MAX_TOKENS` | Code (`domain_zorzo/tools/github_activity.py`) |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
 | `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
 | `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days; `/dash/defenses` counts its blocks over both, side by side (section 8, "Defenses figures"), within `RETENTION_DEFENSE_EVENTS` | Code (`pages/activity.py`) |
@@ -1705,7 +1731,8 @@ endpoints and per-environment switches.
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
 | `AWS_DATA_WRITER_*`, `S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID` | ingest | Writes `data/` and invalidates the manifest | secret / env file |
 | `AWS_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
-| `GITHUB_TOKEN` (optional, read-only) | api, ingest | `github_activity`, repo fetch | secret |
+| `GITHUB_TOKEN` (optional, read-only) | api, evals, ingest | `github_activity` (F04-T03), repo fetch: a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit; without it the tool still works. Never logged; in `ApiSettings.secret_values()` | secret |
+| `GITHUB_ENDPOINT` | api, evals | GitHub's REST API URL; unset is `https://api.github.com`; the tests point it at a fake (F04-T03). Not `GITHUB_API_URL`, which GitHub Actions sets on its runners | env file |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end | secret / env file |
 | `DASH_ADMIN` | dashboard | `on` serves only the owner's admin under `/dash/admin/` (the admin process); unset or anything else serves only the public pages | env file |
 | `DASH_CACHE_TTL` | dashboard | `max-age` of the `/dash/*` pages, in seconds (section 8, "Dashboard pages") | env file |
