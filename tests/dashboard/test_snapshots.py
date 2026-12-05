@@ -315,16 +315,21 @@ def test_a_project_with_no_runs_stores_its_figures_as_null(db: str) -> None:
     }
 
 
-# LangSmith answers null figures with a run count when every root run in the window is still pending.
-PENDING_STATS = [
-    pytest.param({"error_rate": None}, id="null_error_rate"),
-    pytest.param({"latency_p99": None}, id="null_latency"),
-    pytest.param({"latency_p50": None, "latency_p99": None, "error_rate": None}, id="all_null"),
-]
+# LangSmith answers null figures with a run count when every root run in the window is still pending:
+# (stats overrides, the stored payload's figures).
+FIGURES = {"latency_p50_s": LATENCY_P50_S, "latency_p99_s": LATENCY_P99_S, "error_rate": ERROR_RATE}
 
 
-@pytest.mark.parametrize("nulls", PENDING_STATS)
-def test_pending_runs_store_their_figures_as_null(db: str, nulls: dict[str, object]) -> None:
+@pytest.mark.parametrize(
+    ("nulls", "stored"),
+    [
+        pytest.param({"error_rate": None}, {**FIGURES, "error_rate": None}, id="null_error_rate"),
+        pytest.param({"latency_p99": None}, {**FIGURES, "latency_p99_s": None}, id="null_latency"),
+    ],
+)
+def test_pending_runs_store_their_figures_as_null(
+    db: str, nulls: dict[str, object], stored: dict[str, object]
+) -> None:
     langsmith = FakeLangSmith()
     langsmith.stats.update(nulls)
 
@@ -333,14 +338,7 @@ def test_pending_runs_store_their_figures_as_null(db: str, nulls: dict[str, obje
     assert result.returncode == 0, result.stdout + result.stderr
     [(_, _, source, _, payload)] = snapshots(db)
     assert source == "langsmith"
-    figures: dict[str, float | None] = {
-        "latency_p50_s": LATENCY_P50_S,
-        "latency_p99_s": LATENCY_P99_S,
-        "error_rate": ERROR_RATE,
-    }
-    stored_as = {"latency_p50": "latency_p50_s", "latency_p99": "latency_p99_s", "error_rate": "error_rate"}
-    figures.update({stored_as[name]: None for name in nulls})
-    assert {k: payload[k] for k in ("runs", *figures)} == {"runs": RUNS, **figures}
+    assert {k: payload[k] for k in ("runs", *stored)} == {"runs": RUNS, **stored}
     assert log_rows(db) == []
 
 

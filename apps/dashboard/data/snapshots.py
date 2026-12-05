@@ -32,7 +32,7 @@ LANGSMITH_STATS_WINDOW = timedelta(days=14)
 ERROR_RATE_MIN, ERROR_RATE_MAX = 0, 1  # a share
 LATENCY_MIN_S, LATENCY_MAX_S = 0, math.inf  # seconds
 RUNS_MIN = 0  # a count of root runs
-STATS_KEYS = ("run_count", "latency_p50", "latency_p99", "error_rate")  # LangSmith's names, in this order
+STATS_KEYS = ("run_count", "latency_p50", "latency_p99", "error_rate")  # LangSmith's names
 
 
 # The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
@@ -135,13 +135,14 @@ def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
     runs, p50, p99, error_rate = (stats[name] for name in STATS_KEYS)
     if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
         return None
-    latencies_ok = all(
-        value is None or _in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) for value in (p50, p99)
-    )
-    error_rate_ok = error_rate is None or _in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX)
-    if not latencies_ok or not error_rate_ok:
+    latencies_ok = all(_null_or_in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) for value in (p50, p99))
+    if not latencies_ok or not _null_or_in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX):
         return None
     return {"runs": runs, "latency_p50_s": p50, "latency_p99_s": p99, "error_rate": error_rate}
+
+
+def _null_or_in_range(value: object, low: float, high: float) -> bool:
+    return value is None or _in_range(value, low, high)
 
 
 def _in_range(value: object, low: float, high: float) -> bool:
