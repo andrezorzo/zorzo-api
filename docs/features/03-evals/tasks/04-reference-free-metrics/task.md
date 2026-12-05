@@ -1,6 +1,6 @@
 # 04: Answer relevancy, context relevancy and correctness
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The eval run measures, per language, whether each answer addresses its question (answer relevancy), whether the retrieved passages are relevant to the question (context relevancy) and whether a `facts` answer states the expected fact (correctness), and reports them with the other metrics; they show on `/dash/evals` with their plain sentences. They are reported, not gated, until runs measure them (spec "New metrics").
 
