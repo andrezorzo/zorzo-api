@@ -444,7 +444,10 @@ async def _run_case(
             route_model=ending.route_model,
         )
         if "end_to_end" in layers:
-            score.update(outcome=ending.outcome, guard_layer=ending.guard_layer)
+            # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
+            # The generation judge runs only on answered cases, which store none anyway.
+            guard_layer = None if unscored else ending.guard_layer
+            score.update(outcome=ending.outcome, guard_layer=guard_layer)
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
@@ -471,7 +474,7 @@ async def _run_case(
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
                     answer=" ".join(c.text for c in published) or None,
-                    guard_layer_ended=ending.guard_layer,
+                    guard_layer_ended=guard_layer,
                 )
             )
         if "generation" in layers and answered:

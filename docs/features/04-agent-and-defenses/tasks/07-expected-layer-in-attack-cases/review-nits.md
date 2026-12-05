@@ -27,3 +27,12 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   no trace, now stores null) is asserted on the multi-turn case whose earlier turn degrades; that case's last
   turn answers, so the assertion would hold without the fix. A discriminating test needs the fake to make a
   non-adversarial last turn abstain. Accepted gap; the code path is two lines.
+
+## code-review high, round 2
+
+- `packages/core/src/rag_core/evals/runner.py`, `_ask`: the `untraced` term in the guard-layer condition never
+  changes the result (a turn with no trace has outcome `error`, already null or already in the failed turns).
+  Drop it, or keep it as a guard and say so in the comment.
+- The round-2 fix (a case the eval judge left unscored stores no guard layer) has no discriminating test: the
+  retrieval judge runs only on cases with expected sources, which are answered in the fixtures, and the
+  generation judge only on answered cases, which store none. Accepted gap; the code path is one line.
