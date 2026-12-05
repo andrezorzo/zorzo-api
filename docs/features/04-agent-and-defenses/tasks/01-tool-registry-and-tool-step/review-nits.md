@@ -1,0 +1,37 @@
+# Review nits — F04-T01
+
+Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review findings").
+
+## simplify
+
+- `packages/core/src/rag_core/tools.py`, `_run`: tenacity is used for one retry; a plain two-attempt loop with
+  `asyncio.sleep(random.uniform(0, TOOL_RETRY_JITTER_S))` and the same time-left check would drop the
+  dependency. The plan adopted tenacity; revisit if no second retry site appears.
+- `tools.py`, `argument_model`: a `create_model` with `Literal[...]` validates one string; a `frozenset` of
+  allowed values would do. LLD "6.5" says arguments are validated by Pydantic, so it stays.
+- `packages/core/src/rag_core/agent/graph.py` and `nodes.py`: the tool step's routing rides a tri-state
+  `tools_ran` (absent, False, True) plus `tool_passages`, and `retrieve_step` knows which pass it is on. An
+  explicit edge condition (a `tools_due` flag the step clears) would keep `retrieve_step` tool-agnostic.
+- `nodes.py`: the evidence rules (`_evidence`) are reached from three places (no-tools retrieve, unchanged set
+  after tools, skipped after `reformulate` with tool passages); one evidence judgment on the merged set, run
+  by whichever step goes on to `assess`, would remove the branching. `_after_retrieve` and `_after_tools`
+  repeat the `skip_assess` choice.
+- `services/tool_loop.py`: `merge_passages` (a token count) runs per turn and again per call to detect a new
+  passage; an id-set check on `found` would be cheaper (it would count a passage already retrieved as new).
+- `tool_loop.py`: a turn's tool calls run one after another; `asyncio.gather` would cut latency, at the cost of
+  reworking the early exits (`no_new_passage`, `refused`) and the call numbering.
+- `tools.py`, `menu()` / `warm()`: tools are read sequentially and two cold misses read the same values twice;
+  a per-key in-flight future and `asyncio.gather` across tools would avoid it. One tool today.
+- `adapters/pgvector_store.py`, `document_chunks`: fetches the whole document, then `fit_passages` trims in
+  Python; a token-aware limit would read less. Documents are small.
+- `tests/fakes/openrouter.py`: the default reply hardcodes the `ToolCalls` schema title; `tests/conftest.py`,
+  `build_app` repeats `create_app`'s `build_registry` wiring. A shared wiring helper taking the limits, and a
+  per-title default registered by the fixture, would keep the tool step out of shared test infrastructure.
+- `evals/trace_checks.py` and `tests/contract/sse.py`: each adds a `tool` branch next to `retrieval`; one
+  accessor for "events that carry chunk ids" would serve the next evidence-bearing event.
+- `domain.py`, `load_tools` / `build_registry` / `check_tools`: two layers of try/except re-wrap errors into
+  `DomainError`; raise `DomainError` at the source and merge `check_tools` into `build_registry`.
+- `tests/api/test_tools.py`, `chunks_of`: hand-written SQL near `tests/conftest.py`'s `doc_keys_by_chunk`
+  (which doesn't filter by the active version).
+- `tools.py`, `ToolSession.call`: the elapsed-ms idiom repeats `services/stream.py` and `rag_api/errors.py`;
+  an `elapsed_ms(started)` helper would share it.
