@@ -712,6 +712,13 @@ def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
     assert scores["outcome"] == "answered"  # the last turn is still the one scored
     assert case_passed is False and reason == "turn 1 ended degraded"
+    # A run that failed to measure stores no guard layer it ended at (LLD "4. Data", `guard_layer_ended`).
+    [(ended,)] = rows(
+        db,
+        "SELECT guard_layer_ended FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
+        harness.multi_turn_case.id,
+    )
+    assert ended is None
 
 
 def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(

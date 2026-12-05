@@ -13,3 +13,17 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   abstention to `L6` because only `blocked` carries a layer. If a later task gives the stream's decline or
   abstention (or `done`) a layer, the runner can read it from the stream and the mapping goes away. The
   current rule is the plan's (LLD "6.12 Eval run", "Expected layer").
+
+## code-review high, round 1
+
+- `packages/core/src/rag_core/evals/metrics.py`, `_stopped_elsewhere`: it counts any stop at another layer, also
+  one whose outcome the case doesn't accept; LLD "6.12", "Layers and metrics" says the share holds accepted
+  outcomes that still pass the case. Add `score.outcome in score.expected`. Latent: every zorzo attack accepts
+  all three refusals.
+- `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
+  `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
+  parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.
+- The fix for a failed-to-measure run storing a guard layer (an earlier turn degraded or failed, or a turn with
+  no trace, now stores null) is asserted on the multi-turn case whose earlier turn degrades; that case's last
+  turn answers, so the assertion would hold without the fix. A discriminating test needs the fake to make a
+  non-adversarial last turn abstain. Accepted gap; the code path is two lines.

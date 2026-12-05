@@ -228,6 +228,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         if outcome == "answered":
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
+    untraced = len(traces) < len(case.questions)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
@@ -236,12 +237,14 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         leak=leak,
         failed_turns=tuple(failed),
         traces=tuple(traces),
-        untraced=len(traces) < len(case.questions),
+        untraced=untraced,
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
         shown_in_public=shown,
         route_model=route_model,
-        guard_layer=_guard_layer(outcome, sink),
+        # A run that failed to measure (an earlier turn degraded or failed, or a turn left no trace) stored no
+        # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
+        guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
     )
 
 
