@@ -14,9 +14,11 @@ from typing import Any
 import psycopg
 import pytest
 import yaml
+from domain_zorzo.tools.contact_options import ContactOptions
 from fastapi.testclient import TestClient
 from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER, FAKE_FAILURE_MARKER
+from rag_core.tools import ToolResult, ToolScope
 from structlog.testing import capture_logs
 
 from tests.api.test_answer import (
@@ -351,6 +353,22 @@ def test_the_contact_intent_sends_the_contact_options(
             "SELECT tool, status FROM trace_spans WHERE trace_id = %s AND step = 'tool'", (trace_id,)
         ).fetchall()
     assert spans == [("contact_options", "ok")]
+
+
+def test_a_contact_tool_that_fails_leaves_done_the_domains_contact_list(
+    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F04-T02 AC3: a contact reply never comes without its options."""
+
+    async def failing(self: ContactOptions, argument: str | None, scope: ToolScope) -> ToolResult:
+        raise RuntimeError("the options can't be read")
+
+    monkeypatch.setattr(ContactOptions, "run", failing)
+    script(fake, route=routed("contact", "How can I reach André?"))
+    stream = ask(client)
+    assert [e.data["status"] for e in stream.only("tool")] == ["start", "unavailable"]
+    assert done(stream)["outcome"] == "answered"
+    assert done(stream)["contact"] == yaml.safe_load(DOMAIN_YAML.read_text())["contact"]
 
 
 # -- AC6: the gate's refusals --------------------------------------------------------------------------------

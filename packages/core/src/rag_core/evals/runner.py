@@ -33,7 +33,7 @@ from rag_core.evals.metrics import (
     reciprocal_rank,
     stopped_elsewhere,
 )
-from rag_core.evals.trace_checks import RedactionCheck, consistency, unique
+from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
 from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token, Tool
 from rag_core.limits import Limits
 from rag_core.ports import (
@@ -241,7 +241,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
                 *(c for t in tools for c in t.chunks),
             ]
         ),
-        returned=frozenset((t.name, t.argument) for t in tools if t.status == "ok"),
+        returned=ok_calls({"kind": t.kind, **t.model_dump()} for t in tools),
         tool_texts={key: p.content for key, p in context.tool_session.tool_passages().items()},
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
         leak=leak,

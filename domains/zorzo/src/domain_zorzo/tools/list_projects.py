@@ -4,7 +4,7 @@ answer's language."""
 from collections.abc import Sequence
 
 from rag_core.ports import DocumentInfo, StoreUnavailableError
-from rag_core.services.gateway import estimate_tokens
+from rag_core.services.prompts import fitting
 from rag_core.tools import Choice, ToolPorts, ToolRecord, ToolResult, ToolScope, ToolUnavailableError
 
 
@@ -40,7 +40,8 @@ class ListProjects:
         records = [
             ToolRecord(f"{d.title}; status: {d.status}; link: {d.source_url}", d.source_url) for d in projects
         ]
-        return ToolResult(records=_fit(records, self._ports.limits.context_max_tokens))
+        kept = fitting([r.text for r in records], self._ports.limits.context_max_tokens)
+        return ToolResult(records=records[:kept])
 
 
 def _project(document: DocumentInfo) -> tuple[str, str]:
@@ -60,16 +61,4 @@ def _one_per_project(documents: Sequence[DocumentInfo], language: str) -> list[D
         project = _project(document)
         if project not in kept or (document.lang == language and kept[project].lang != language):
             kept[project] = document
-    return sorted(kept.values(), key=lambda d: d.doc_key)
-
-
-def _fit(records: Sequence[ToolRecord], max_tokens: int) -> list[ToolRecord]:
-    """Whole records in order while they fit the prompt's budget."""
-    kept: list[ToolRecord] = []
-    used = 0
-    for record in records:
-        used += estimate_tokens(len(record.text))
-        if used > max_tokens:
-            break
-        kept.append(record)
-    return kept
+    return list(kept.values())

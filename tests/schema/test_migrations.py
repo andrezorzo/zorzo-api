@@ -1,8 +1,12 @@
 """AC3: the Django migrations create every F01 table, and the API reflects them."""
 
+import re
+from typing import get_args
+
 import psycopg
 import pytest
 from pgvector.sqlalchemy import Vector
+from rag_core.ingest.frontmatter import ProjectStatus
 
 # Independent source of truth: the contract in the F01-T01 plan.
 EXPECTED_COLUMNS: dict[str, set[str]] = {
@@ -173,6 +177,16 @@ def test_a_document_status_outside_the_four_is_refused(database_url: str) -> Non
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute(insert, (row[0], "other", "dormant"))
         conn.rollback()
+
+
+def test_the_database_checks_the_cores_project_statuses(database_url: str) -> None:
+    """F04-T02: the dashboard writes the core's statuses out (it never imports the core); both stay equal."""
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'documents_status_check'"
+        ).fetchone()
+    assert row is not None
+    assert set(re.findall(r"'(\w+)'", row[0])) == set(get_args(ProjectStatus))
 
 
 def test_accepts_the_error_outcome(database_url: str) -> None:

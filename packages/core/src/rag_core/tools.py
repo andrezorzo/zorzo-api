@@ -25,7 +25,7 @@ from tenacity.stop import stop_base
 from rag_core.events import ContactOption, ToolEndStatus, ToolSource, ToolStatus
 from rag_core.events import Tool as ToolEvent
 from rag_core.limits import Limits
-from rag_core.ports import Passage, SearchHit, ToolPassage, TraceSink, VectorStore
+from rag_core.ports import Passage, SearchHit, ToolPassage, TraceSink, VectorStore, chunks_of
 from rag_core.units import MS_PER_S
 
 # The random wait before a tool's one retry (LLD "9. Values and configuration"): a small share of a tool's
@@ -210,9 +210,6 @@ class ToolRegistry:
         for tool in self._tools.values():
             await self._item(tool, corpus_version, deadline_at)
 
-    def tool(self, name: str) -> Tool | None:
-        return self._tools.get(name)
-
     def session(self, sink: TraceSink) -> "ToolSession":
         """The calls of one request, sending their `tool` events to `sink`."""
         return ToolSession(self, sink)
@@ -277,7 +274,7 @@ class ToolSession:
                 status=status,
                 ms=ms,
                 cached=cached,
-                chunks=[p.id for p in passages if isinstance(p, SearchHit)],
+                chunks=[p.id for p in chunks_of(passages)],
             )
         )
 

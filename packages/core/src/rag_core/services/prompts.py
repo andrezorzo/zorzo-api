@@ -61,16 +61,19 @@ def passages_text(passages: Sequence[Passage]) -> str:
     )
 
 
+def fitting(texts: Sequence[str], max_tokens: int) -> int:
+    """How many of the texts, whole and in order, fit the prompt's budget."""
+    used = 0
+    for n, text in enumerate(texts):
+        used += estimate_tokens(len(text))
+        if used > max_tokens:
+            return n
+    return len(texts)
+
+
 def fit_passages[P: Passage](hits: Sequence[P], max_tokens: int) -> list[P]:
     """Whole passages in rank order while they fit the prompt's budget; the lowest-ranked go first."""
-    kept: list[P] = []
-    used = 0
-    for hit in hits:
-        used += estimate_tokens(len(hit.content))
-        if used > max_tokens:
-            break
-        kept.append(hit)
-    return kept
+    return list(hits[: fitting([hit.content for hit in hits], max_tokens)])
 
 
 def tool_messages(

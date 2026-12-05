@@ -17,7 +17,7 @@ from langchain_core.utils.json import parse_partial_json
 from pydantic import BaseModel, ConfigDict
 
 from rag_core.events import Claim, ToolSource
-from rag_core.ports import Passage, SearchHit, ToolPassage
+from rag_core.ports import Passage, ToolPassage, chunks_of
 from rag_core.services.guard import CanaryWatch, links_allowed
 
 Verdict = Literal["supported", "partial", "unsupported"]
@@ -161,7 +161,7 @@ def apply_verdicts(
     by_index = {v.i: v for v in verdicts.verdicts} if verdicts else {}
     checked: list[CheckedClaim] = []
     for i, claim in enumerate(claims):
-        sources = tuple(p.id for p in claim.passages if isinstance(p, SearchHit))
+        sources = tuple(p.id for p in chunks_of(claim.passages))
         tools = tuple(p.source for p in claim.passages if isinstance(p, ToolPassage))
         vote = by_index.get(i) if claim.passages else None
         kept = (vote.supported_text or "").strip() if vote else ""

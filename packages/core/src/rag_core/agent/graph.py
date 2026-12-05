@@ -147,12 +147,13 @@ async def run_agent(
     """Runs the graph for one question of the session and ends the stream with `usage` (unless search-only)
     and `done`. The session's thread is read before the run and written once at its end, even when a step
     raises (a run cut by the deadline keeps what it wrote)."""
-    state: dict[str, Any] = {}
+    # The options `done` carries: the domain's, which the `contact` step replaces with its tool's.
+    state: dict[str, Any] = {"contact_reply": list(context.contact)}
     deadline = asyncio.timeout_at(context.deadline_at)
     try:
         async with deadline:
             async for chunk in agent.astream(
-                {"question": question},
+                {"question": question, "contact_reply": state["contact_reply"]},
                 context=context,
                 config={
                     "recursion_limit": context.limits.recursion_limit,
@@ -203,8 +204,7 @@ async def run_agent(
             outcome=outcome,
             cached=cached,
             suggestion=suggestion,
-            # The `contact` step's options when its tool answered, otherwise the domain's.
-            contact=list(state.get("contact_reply") or context.contact),
+            contact=state["contact_reply"],
             notice=state.get("notice"),
         )
     )

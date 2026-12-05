@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -270,15 +270,27 @@ def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     drop_database(url)
 
 
-@pytest.fixture
-def mirrored_database(tmp_path: Path) -> Iterator[str]:
-    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+def fixture_corpus_database(
+    tmp_path: Path, added: Mapping[str, str], change: Callable[[Path], None] | None = None
+) -> str:
+    """A new database with the fixture corpus plus the `added` files (by name), the copy optionally changed
+    by `change` (given its folder), ingested and active. The caller drops it."""
     source = tmp_path / "corpus"
     shutil.copytree(ROOT / "tests/fixtures/corpus", source)
-    (source / "faq-pt.md").write_text(FAQ_PT)
+    for name, text in added.items():
+        (source / name).write_text(text)
+    if change is not None:
+        change(source)
     url = create_migrated_database()
     result = run_ingest(url, tmp_path / "data", "--source", str(source), "--activate")
     assert result.returncode == 0, result.stdout + result.stderr
+    return url
+
+
+@pytest.fixture
+def mirrored_database(tmp_path: Path) -> Iterator[str]:
+    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+    url = fixture_corpus_database(tmp_path, {"faq-pt.md": FAQ_PT})
     yield url
     drop_database(url)
 

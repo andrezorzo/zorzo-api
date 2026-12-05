@@ -1,10 +1,11 @@
 """YAML front matter of a corpus document."""
 
 import datetime
-from typing import Literal
+from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 # A project's status (LLD "6.1 Corpus version"): the core's, the same for any domain, so the database checks
 # it.
@@ -19,18 +20,19 @@ class DocumentMeta(BaseModel):
     kind: str = Field(min_length=1)  # one of the domain's `document_kinds` (checked by the gate)
     lang: str = Field(min_length=1)  # one of the domain's `languages` (checked by the gate)
     authority: int = Field(ge=1, le=3)
-    # Declared only by a project, whatever its kind (before `source_url`, which a project must have).
-    status: ProjectStatus | None = None
-    source_url: HttpUrl | None = Field(default=None, validate_default=True)
+    source_url: HttpUrl | None = None
     updated: datetime.date | None = None
     reviewed_by_owner: bool
+    status: ProjectStatus | None = None  # declared only by a project, whatever its kind
 
-    @field_validator("source_url")
-    @classmethod
-    def _project_has_a_link(cls, value: HttpUrl | None, info: ValidationInfo) -> HttpUrl | None:
-        if value is None and info.data.get("status") is not None:
-            raise ValueError("a project needs a source_url")
-        return value
+    @model_validator(mode="after")
+    def _project_has_a_link(self) -> Self:
+        """A project needs its link; the error names `source_url`, the field to add."""
+        if self.status is not None and self.source_url is None:
+            error = PydanticCustomError("project_link", "a project needs a source_url")
+            detail = InitErrorDetails(type=error, loc=("source_url",), input=None)
+            raise ValidationError.from_exception_data(type(self).__name__, [detail])
+        return self
 
 
 class FrontMatterError(ValueError):

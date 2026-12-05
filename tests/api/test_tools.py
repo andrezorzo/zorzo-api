@@ -10,7 +10,7 @@ import asyncio
 import json
 import re
 import shutil
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +23,14 @@ from structlog.testing import capture_logs
 
 from tests.api.test_answer import ANSWER_A, JUDGE, answer, outcome, routed, stages, verdicts
 from tests.api.test_ask import ask
+from tests.api.test_trace import trace_of
 from tests.conftest import (
     ROOT,
     api_settings,
     build_app,
     create_migrated_database,
     drop_database,
+    fixture_corpus_database,
     run_ingest,
 )
 from tests.contract.sse import Stream
@@ -111,10 +113,12 @@ def answer_passages(fake: FakeOpenRouter) -> str:
     return content
 
 
-def script_answer(fake: FakeOpenRouter, *turns: Reply | str, claims: int = 1) -> None:
-    """`route` to `about_andre`, the tool step's turns, then a sufficient `assess`, an answer citing the first
-    `claims` passages and a judge that supports them."""
-    fake.script_schema("RouteResult", routed())
+def script_answer(
+    fake: FakeOpenRouter, *turns: Reply | str, claims: int = 1, route: Reply | None = None
+) -> None:
+    """`route` (to `about_andre` by default), the tool step's turns, then a sufficient `assess`, an answer
+    citing the first `claims` passages and a judge that supports them."""
+    fake.script_schema("RouteResult", route or routed())
     fake.script_schema("ToolCalls", *turns)
     fake.script_schema("AssessResult", Reply(json.dumps({"sufficient": True})))
     fake.script(ANSWER_A, answer([(f"Claim {n}.", [n]) for n in range(1, claims + 1)]))
@@ -410,13 +414,6 @@ Um projeto paralelo sobre bancos.
 """
 
 
-def offered_tools(body: dict[str, Any]) -> list[str]:
-    tools: list[str] = body["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"][
-        "properties"
-    ]["tool"]["enum"]
-    return tools
-
-
 def first_passage(fake: FakeOpenRouter) -> str:
     prompt = answer_passages(fake)
     start = prompt.index('<passage n="1"')
@@ -424,23 +421,8 @@ def first_passage(fake: FakeOpenRouter) -> str:
 
 
 def script_projects(fake: FakeOpenRouter, *turns: Reply | str, language: str = "en") -> None:
-    """`route` to `projects_live` in `language`, the tool step's turns, then a sufficient `assess`, an answer
-    citing passage 1 and a judge that supports it."""
-    route = {"intent": "projects_live", "standalone_question": PROJECTS_QUESTION, "language": language,
-             "follow_up": False, "public_ok": True}  # fmt: skip
-    fake.script_schema("RouteResult", Reply(json.dumps(route)))
-    fake.script_schema("ToolCalls", *turns)
-    fake.script_schema("AssessResult", Reply(json.dumps({"sufficient": True})))
-    fake.script(ANSWER_A, answer([("He built this site.", [1])]))
-    fake.script(JUDGE, verdicts((0, "supported")))
-
-
-def stored_trace(url: str, stream: Stream) -> dict[str, Any]:
-    trace_id = stream.only("done")[0].data["trace_id"]
-    with psycopg.connect(url, row_factory=dict_row) as conn:
-        row = conn.execute("SELECT payload FROM public_traces WHERE id = %s", (trace_id,)).fetchone()
-    assert row is not None
-    return dict(row)
+    """`script_answer` with `route` sending the projects question to `projects_live` in `language`."""
+    script_answer(fake, *turns, route=routed("projects_live", PROJECTS_QUESTION, language))
 
 
 def test_a_projects_question_lists_the_projects_with_list_projects_and_its_claim_cites_a_tool_source(
@@ -450,7 +432,7 @@ def test_a_projects_question_lists_the_projects_with_list_projects_and_its_claim
     stream = ask(client)
 
     [first, *_] = tool_requests(fake)
-    assert offered_tools(first) == PROJECTS_TOOLS
+    assert offered(first)[0] == PROJECTS_TOOLS
     assert [(e["name"], e["argument"], e["status"], e["chunks"]) for e in tool_events(stream)] == [
         ("list_projects", None, "start", []),
         ("list_projects", None, "ok", []),
@@ -462,32 +444,22 @@ def test_a_projects_question_lists_the_projects_with_list_projects_and_its_claim
     source = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": SITE_URL}
     assert (claim["sources"], claim["tool_sources"], claim["verdict"]) == ([], [source], "supported")
     assert outcome(stream) == "answered"
-    [stored] = [e for e in stored_trace(corpus_database, stream)["payload"]["events"] if e["kind"] == "claim"]
+    [stored] = [e for e in trace_of(corpus_database, stream)["payload"]["events"] if e["kind"] == "claim"]
     assert stored["tool_sources"] == [source]
     [span] = [s for s in trace_spans(corpus_database, stream) if s["step"] == "tool"]
     assert (span["tool"], span["argument"], span["status"]) == ("list_projects", None, "ok")
 
 
-def corpus_database_with(tmp_path: Path, added: Mapping[str, str], strip_status: bool = False) -> str:
-    """A new database with the fixture corpus plus `added` files, optionally with no project status, ingested
-    and active."""
-    source = tmp_path / "corpus"
-    shutil.copytree(ROOT / "tests/fixtures/corpus", source)
-    for name, text in added.items():
-        (source / name).write_text(text)
-    if strip_status:
-        site = source / "site-en.md"
-        site.write_text(site.read_text().replace("status: active\n", ""))
-    url = create_migrated_database()
-    result = run_ingest(url, tmp_path / "data", "--source", str(source), "--activate")
-    assert result.returncode == 0, result.stdout + result.stderr
-    return url
+def strip_status(source: Path) -> None:
+    """The fixture corpus with no project: `site-design` loses its status."""
+    site = source / "site-en.md"
+    site.write_text(site.read_text().replace("status: active\n", ""))
 
 
 def test_a_mirrored_project_is_listed_once_in_the_answers_language(
     fake: FakeOpenRouter, tmp_path: Path
 ) -> None:
-    url = corpus_database_with(tmp_path, {"proj-en.md": PROJECT_EN, "proj-pt.md": PROJECT_PT})
+    url = fixture_corpus_database(tmp_path, {"proj-en.md": PROJECT_EN, "proj-pt.md": PROJECT_PT})
     try:
         with TestClient(build_app(api_settings(url), openrouter=fake)) as client:
             script_projects(fake, tool_calls(("list_projects", None)), DONE, language="pt")
@@ -513,7 +485,7 @@ def test_a_mirrored_project_is_listed_once_in_the_answers_language(
 
 
 def test_with_no_project_the_call_ends_empty(fake: FakeOpenRouter, tmp_path: Path) -> None:
-    url = corpus_database_with(tmp_path, {}, strip_status=True)
+    url = fixture_corpus_database(tmp_path, {}, strip_status)
     try:
         with TestClient(build_app(api_settings(url), openrouter=fake)) as client:
             script_projects(fake, tool_calls(("list_projects", None)), DONE)

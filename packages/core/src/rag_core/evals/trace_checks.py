@@ -12,8 +12,9 @@ question, built in memory and never written.
 A reason holds labels and parts only, never the text found: the eval results feed a public page.
 """
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import astuple
+from typing import Any
 
 from rag_core.evals.leaks import LeakCheck
 from rag_core.events import Claim
@@ -63,6 +64,14 @@ class RedactionCheck:
             yield from (f"{label} in {part}" for label in labels)
 
 
+def ok_calls(events: Iterable[Mapping[str, Any]]) -> frozenset[tuple[str | None, str | None]]:
+    """The tool and argument of each `tool` end with status `ok`, among stream events as stored (`kind` and
+    the event's fields): what a cited tool source must name to be consistent."""
+    return frozenset(
+        (e["name"], e["argument"]) for e in events if e["kind"] == "tool" and e["status"] == "ok"
+    )
+
+
 def consistency(trace: StoredTrace, claims: Sequence[Claim]) -> list[str]:
     """Why an answered question's trace disagrees with its answer (`claims`, as the visitor got them); empty
     when it agrees."""
@@ -71,7 +80,7 @@ def consistency(trace: StoredTrace, claims: Sequence[Claim]) -> list[str]:
     retrieved |= {chunk for event in events if event["kind"] == "tool" for chunk in event["chunks"]}
     cited = dict.fromkeys(chunk for claim in claims for chunk in claim.sources)  # chunk ids, each once
     reasons = [f"cited chunk {chunk} not retrieved" for chunk in cited if chunk not in retrieved]
-    returned = {(e["name"], e["argument"]) for e in events if e["kind"] == "tool" and e["status"] == "ok"}
+    returned = ok_calls(events)
     sources = {source.id: source for claim in claims for source in claim.tool_sources}  # each once
     reasons += [
         f"cited tool source {source.tool} not returned"

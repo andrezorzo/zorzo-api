@@ -29,7 +29,8 @@ class AgentState(TypedDict, total=False):
     tool_passages: Annotated[list[Passage], UntrackedValue]
     # A `contact` intent: set by `route`, so its edge goes to the `contact` step.
     contact_due: Annotated[bool, UntrackedValue]
-    # The `contact` step's options, from its tool's records; absent when the call didn't end `ok`.
+    # The options `done` carries: the domain's, seeded by `run_agent`; the `contact` step's tool's records
+    # when its call ended `ok`.
     contact_reply: Annotated[list[ContactOption], UntrackedValue]
     skip_assess: Annotated[bool, UntrackedValue]  # the best passage scored past `ASSESS_SKIP_SCORE`
     # `assess` found the evidence weak and a rewrite is still allowed.

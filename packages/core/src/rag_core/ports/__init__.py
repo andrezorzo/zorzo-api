@@ -152,6 +152,11 @@ class ToolPassage:
 Passage = SearchHit | ToolPassage
 
 
+def chunks_of(passages: Sequence[Passage]) -> list[SearchHit]:
+    """The passages that are chunks, in order."""
+    return [p for p in passages if isinstance(p, SearchHit)]
+
+
 @dataclass(frozen=True)
 class DocumentInfo:
     """One document of a corpus version, as a tool lists it (LLD "6.5 Tools")."""
@@ -703,4 +708,5 @@ __all__ = [
     "TraceSink",
     "TraceStore",
     "VectorStore",
+    "chunks_of",
 ]

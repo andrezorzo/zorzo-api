@@ -303,7 +303,9 @@ class ToolAgent:
     def __init__(self, claims: Sequence[Claim]) -> None:
         self.claims = claims
 
-    async def astream(self, _: Any, *, context: Any, **__: Any) -> AsyncIterator[dict[str, Any]]:
+    async def astream(
+        self, given: dict[str, Any], *, context: Any, **__: Any
+    ) -> AsyncIterator[dict[str, Any]]:
         context.sink.record(Retrieval(hits=[Hit(id=1, title="FAQ", score=1.0)], corpus_version=7))
         menu = await context.tool_session.registry.menu(
             ["opener"], ToolScope(7, "q", "en"), context.deadline_at
@@ -311,7 +313,7 @@ class ToolAgent:
         await context.tool_session.call(menu, "opener", None, context.deadline_at)
         for claim in self.claims:
             context.sink.record(claim)
-        yield {"outcome": "answered"}
+        yield {**given, "outcome": "answered"}  # a graph's values keep its input
 
 
 class RecordingJudge(AllRelevant):

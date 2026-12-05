@@ -16,6 +16,7 @@ from rag_core.domain import (
     load_domain,
     load_intents,
     load_prompts,
+    load_tools,
     tool_ports,
 )
 from rag_core.limits import load_limits
@@ -182,10 +183,10 @@ def test_a_contact_intent_declares_one_tool_with_no_argument(
         name, {"intents.yaml": f"reach: {{action: contact, description: Reach him., tools: {tools}}}\n"}
     )
     ports = tool_ports(ZORZO, None, None, (), load_limits(ROOT / "config/limits.yaml"))  # type: ignore[arg-type]
-    registry = build_registry("zorzo", load_intents("zorzo", ZORZO_KINDS), ports)
+    zorzo_tools = load_tools("zorzo", ports)
     with pytest.raises(DomainError, match="contact"):
-        check_contact(name, load_intents(name, ("faq",)), registry)
-    check_contact("zorzo", load_intents("zorzo", ZORZO_KINDS), registry)
+        check_contact(name, load_intents(name, ("faq",)), zorzo_tools)
+    check_contact("zorzo", load_intents("zorzo", ZORZO_KINDS), zorzo_tools)
 
 
 @pytest.mark.parametrize(

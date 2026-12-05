@@ -140,14 +140,15 @@ def check_tools(name: str, intents: Mapping[str, Intent], registered: Collection
         )
 
 
-def check_contact(name: str, intents: Mapping[str, Intent], registry: ToolRegistry) -> None:
-    """An intent with action `contact` declares exactly one tool, a registered one with no argument: the core
-    calls it, without naming it, for the options the reply carries (LLD "6.3 Agent run", "Routing")."""
+def check_contact(name: str, intents: Mapping[str, Intent], tools: Sequence[Tool]) -> None:
+    """An intent with action `contact` declares exactly one tool, one of the domain's with no argument: the
+    core calls it, without naming it, for the options the reply carries (LLD "6.3 Agent run", "Routing")."""
+    by_name = {tool.name: tool for tool in tools}
     for key, intent in intents.items():
         if intent.action != "contact":
             continue
-        tools = [registry.tool(tool) for tool in intent.tools]
-        if len(tools) != 1 or tools[0] is None or tools[0].argument is not None:
+        declared = [by_name.get(tool) for tool in intent.tools]
+        if len(declared) != 1 or declared[0] is None or declared[0].argument is not None:
             raise DomainError(
                 f"invalid intents in {_package(name)}/intents.yaml: the contact intent {key!r} must declare "
                 f"one registered tool with no argument (declares {list(intent.tools)})"
@@ -191,12 +192,13 @@ def tool_ports(
 def build_registry(name: str, intents: Mapping[str, Intent], ports: ToolPorts) -> ToolRegistry:
     """The registry of the domain's tools, checked against the tools its intents declare (and the `contact`
     intent's one tool): what the API and the eval command wire at startup."""
+    tools = load_tools(name, ports)
     try:
-        registry = ToolRegistry(load_tools(name, ports))
+        registry = ToolRegistry(tools)
     except ValueError as exc:
         raise DomainError(f"{_package(name)}.tools: {exc}") from exc
     check_tools(name, intents, registry.names)
-    check_contact(name, intents, registry)
+    check_contact(name, intents, tools)
     return registry
 
 

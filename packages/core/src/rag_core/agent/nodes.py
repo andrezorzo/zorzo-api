@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from rag_core.agent.context import AgentContext, answer_language
 from rag_core.agent.state import AgentState
 from rag_core.events import BlockCategory, Blocked, Claim, ContactOption, Guard, GuardLayer, Token
-from rag_core.ports import Passage, SearchHit, ToolPassage
+from rag_core.ports import Passage, ToolPassage, chunks_of
 from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
@@ -219,7 +219,7 @@ def _evidence(merged: Sequence[Passage], ctx: AgentContext) -> dict[str, Any]:
     """With no passage, or the best below `RELEVANCE_FLOOR`, the run abstains without `assess`; past
     `ASSESS_SKIP_SCORE` it skips `assess` (LLD "6.3 Agent run", evidence). Called on retrieved passages only:
     a tool passage has no rank score."""
-    passages = [p for p in merged if isinstance(p, SearchHit)]
+    passages = chunks_of(merged)
     floor, skip = ctx.limits.relevance_floor, ctx.limits.assess_skip_score
     if not passages or (floor is not None and passages[0].score < floor):
         return {"outcome": "abstained"}
@@ -262,7 +262,7 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     the retrieved passages stay. When it added no passage, the evidence rules read the retrieved ones."""
     ctx = runtime.context
     # On the tool step's first pass, the passages are the retrieved chunks only.
-    retrieved = [p for p in state["passages"] if isinstance(p, SearchHit)]
+    retrieved = chunks_of(state["passages"])
     deadline_at = ctx.before_answer - ctx.limits.timeout_route
 
     async def ask(prompt: list[dict[str, str]], schema: type[BaseModel], until: float) -> BaseModel | None:
