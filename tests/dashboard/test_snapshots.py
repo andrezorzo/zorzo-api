@@ -77,6 +77,14 @@ def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def uptimerobot_env(fake: FakeUptimeRobot) -> dict[str, str]:
+    return {
+        "UPTIMEROBOT_API_KEY": TEST_KEY,
+        "UPTIMEROBOT_MONITOR_ID": MONITOR_ID,
+        "UPTIMEROBOT_ENDPOINT": fake.serve(),
+    }
+
+
 def seed_earlier_snapshot(
     url: str, source: str = "uptimerobot", kind: str = "uptime", payload: dict[str, object] = EARLIER_PAYLOAD
 ) -> tuple[int, datetime]:
@@ -112,12 +120,9 @@ def parse_time(value: str) -> datetime:
 def test_a_good_pull_adds_a_snapshot_with_its_time(db: str) -> None:
     earlier_id, earlier_at = seed_earlier_snapshot(db)
     fake = FakeUptimeRobot()
-    endpoint = fake.serve()
 
     started = datetime.now(UTC) - CLOCK_SLACK
-    result = run_pull(
-        db, UPTIMEROBOT_API_KEY=TEST_KEY, UPTIMEROBOT_MONITOR_ID=MONITOR_ID, UPTIMEROBOT_ENDPOINT=endpoint
-    )
+    result = run_pull(db, **uptimerobot_env(fake))
     finished = datetime.now(UTC) + CLOCK_SLACK
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -145,9 +150,7 @@ def test_the_window_is_stored_in_utc(db: str) -> None:
     fake = FakeUptimeRobot()
     fake.mode = "offset"  # the same window, written at +05:00
 
-    result = run_pull(
-        db, UPTIMEROBOT_API_KEY=TEST_KEY, UPTIMEROBOT_MONITOR_ID=MONITOR_ID, UPTIMEROBOT_ENDPOINT=fake.serve()
-    )
+    result = run_pull(db, **uptimerobot_env(fake))
 
     assert result.returncode == 0, result.stdout + result.stderr
     [answer] = fake.answers
@@ -162,9 +165,7 @@ def test_a_window_before_the_year_1000_is_stored_as_iso_8601(db: str) -> None:
     fake = FakeUptimeRobot()
     fake.mode = "ancient"
 
-    result = run_pull(
-        db, UPTIMEROBOT_API_KEY=TEST_KEY, UPTIMEROBOT_MONITOR_ID=MONITOR_ID, UPTIMEROBOT_ENDPOINT=fake.serve()
-    )
+    result = run_pull(db, **uptimerobot_env(fake))
 
     assert result.returncode == 0, result.stdout + result.stderr
     [(_, _, _, _, payload)] = snapshots(db)
@@ -207,12 +208,7 @@ def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
     earlier = seed_earlier_snapshot(db)
     fake = FakeUptimeRobot()
     fake.mode = mode
-    env = {
-        "UPTIMEROBOT_API_KEY": TEST_KEY,
-        "UPTIMEROBOT_MONITOR_ID": MONITOR_ID,
-        "UPTIMEROBOT_ENDPOINT": fake.serve(),
-    }
-    env = {k: v for k, v in {**env, **overrides}.items() if v is not None}
+    env = {k: v for k, v in {**uptimerobot_env(fake), **overrides}.items() if v is not None}
     env = {k: refused_endpoint if v == REFUSED else v for k, v in env.items()}
 
     result = run_pull(db, **env)
@@ -232,9 +228,7 @@ def test_a_failed_pull_is_logged_and_keeps_the_last_snapshot(
 @pytest.mark.parametrize("key", [None, ""], ids=["unset", "empty"])
 def test_with_no_key_the_command_makes_no_call(db: str, key: str | None) -> None:
     fake = FakeUptimeRobot()
-    env = {"UPTIMEROBOT_MONITOR_ID": MONITOR_ID, "UPTIMEROBOT_ENDPOINT": fake.serve()}
-    if key is not None:
-        env["UPTIMEROBOT_API_KEY"] = key
+    env = {k: v for k, v in {**uptimerobot_env(fake), "UPTIMEROBOT_API_KEY": key}.items() if v is not None}
 
     result = run_pull(db, **env)
 
@@ -246,14 +240,6 @@ def test_with_no_key_the_command_makes_no_call(db: str, key: str | None) -> None
 
 
 # -- F03-T06: the LangSmith source ---------------------------------------------------------------------------
-
-
-def uptimerobot_env(fake: FakeUptimeRobot) -> dict[str, str]:
-    return {
-        "UPTIMEROBOT_API_KEY": TEST_KEY,
-        "UPTIMEROBOT_MONITOR_ID": MONITOR_ID,
-        "UPTIMEROBOT_ENDPOINT": fake.serve(),
-    }
 
 
 def langsmith_env(fake: FakeLangSmith) -> dict[str, str]:
@@ -331,7 +317,8 @@ def test_a_project_with_no_runs_stores_its_figures_as_null(db: str) -> None:
 
 MISSING = object()  # a stats override that deletes the key
 
-# (fake mode, project list, stats overrides, env overrides, error class, HTTP status).
+# (fake mode, project list, stats overrides, env overrides, error class, HTTP status); a `None` override
+# unsets it.
 LANGSMITH_FAILURES = [
     pytest.param("server_error", None, {}, {}, "HTTPStatusError", 500, id="server_error"),
     pytest.param("sessions_error", None, {}, {}, "HTTPStatusError", 500, id="sessions_error"),
@@ -352,6 +339,9 @@ LANGSMITH_FAILURES = [
     pytest.param("ok", None, {"latency_p99": 10**400}, {}, "InvalidResponse", 200, id="huge_latency"),
     pytest.param("ok", None, {"latency_p99": MISSING}, {}, "InvalidResponse", 200, id="no_latency"),
     pytest.param("ok", None, {}, {"LANGSMITH_ENDPOINT": REFUSED}, "ConnectError", None, id="refused"),
+    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": None}, "ConfigError", None, id="no_project"),
+    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": ""}, "ConfigError", None, id="empty_project"),
+    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": "  "}, "ConfigError", None, id="blank_project"),
 ]
 
 
@@ -362,7 +352,7 @@ def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
     mode: str,
     projects: list[dict[str, object]] | None,
     stats: dict[str, object],
-    overrides: dict[str, str],
+    overrides: dict[str, str | None],
     error: str,
     status: int | None,
 ) -> None:
@@ -376,8 +366,8 @@ def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
             del langsmith.stats[key]
         else:
             langsmith.stats[key] = value
-    env = {**uptimerobot_env(uptimerobot), **langsmith_env(langsmith), **overrides}
-    env = {k: refused_endpoint if v == REFUSED else v for k, v in env.items()}
+    wanted = {**uptimerobot_env(uptimerobot), **langsmith_env(langsmith), **overrides}
+    env = {k: refused_endpoint if v == REFUSED else v for k, v in wanted.items() if v is not None}
 
     result = run_pull(db, **env)
 
@@ -389,6 +379,8 @@ def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
     assert [row[2:4] for row in stored_snapshots[1:]] == [("uptimerobot", "uptime")]
     fields = {"source": "langsmith", "error": error, "status": status, "code": None}
     assert stored_logs == [("warning", "app", "snapshot", "snapshot_failed", None, fields)]
+    if "LANGSMITH_PROJECT" in overrides:  # no project, no call
+        assert langsmith.requests == []
     stored = json.dumps([stored_logs, stored_snapshots], default=str)
     assert TEST_LANGSMITH_KEY not in stored + result.stdout + result.stderr
 
@@ -396,10 +388,8 @@ def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
 @pytest.mark.parametrize("key", [None, "", "  "], ids=["unset", "empty", "blank"])
 def test_without_the_langsmith_key_no_call_is_made(db: str, key: str | None) -> None:
     langsmith, uptimerobot = FakeLangSmith(), FakeUptimeRobot()
-    env = {**uptimerobot_env(uptimerobot), **langsmith_env(langsmith)}
-    del env["LANGSMITH_API_KEY"]
-    if key is not None:
-        env["LANGSMITH_API_KEY"] = key
+    wanted = {**uptimerobot_env(uptimerobot), **langsmith_env(langsmith), "LANGSMITH_API_KEY": key}
+    env = {k: v for k, v in wanted.items() if v is not None}
 
     result = run_pull(db, **env)
 
@@ -408,24 +398,6 @@ def test_without_the_langsmith_key_no_call_is_made(db: str, key: str | None) -> 
     assert langsmith.requests == []
     assert [row[2:4] for row in snapshots(db)] == [("uptimerobot", "uptime")]
     assert log_rows(db) == []
-
-
-@pytest.mark.parametrize("project", [None, "", "  "], ids=["unset", "empty", "blank"])
-def test_a_key_without_a_project_fails_the_langsmith_source(db: str, project: str | None) -> None:
-    langsmith, uptimerobot = FakeLangSmith(), FakeUptimeRobot()
-    env = {**uptimerobot_env(uptimerobot), **langsmith_env(langsmith)}
-    del env["LANGSMITH_PROJECT"]
-    if project is not None:
-        env["LANGSMITH_PROJECT"] = project
-
-    result = run_pull(db, **env)
-
-    assert result.returncode != 0, result.stdout + result.stderr
-    assert "langsmith: failed (ConfigError)" in result.stderr.splitlines()
-    assert langsmith.requests == []
-    assert [row[2:4] for row in snapshots(db)] == [("uptimerobot", "uptime")]
-    fields = {"source": "langsmith", "error": "ConfigError", "status": None, "code": None}
-    assert log_rows(db) == [("warning", "app", "snapshot", "snapshot_failed", None, fields)]
 
 
 def test_an_uptimerobot_failure_doesnt_stop_langsmith(db: str) -> None:

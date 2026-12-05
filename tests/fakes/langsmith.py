@@ -61,7 +61,6 @@ class Received:
 class FakeLangSmith:
     def __init__(self) -> None:
         self.mode = "ok"  # "hang": every request waits, as an unreachable endpoint does
-        self.received: list[Received] = []
         self.requests: list[httpx.Request] = []
         self.projects: list[dict[str, object]] = [{"id": PROJECT_ID, "name": PROJECT_NAME}]
         self.stats: dict[str, object] = {
@@ -75,9 +74,6 @@ class FakeLangSmith:
 
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
-        self.received.append(
-            Received(request.url.path, request.content, request.headers.get("content-type", ""))
-        )
         if self.mode == "hang":
             await asyncio.sleep(HANG_S)
         if request.method == "GET" and request.url.path == "/sessions":
@@ -91,6 +87,11 @@ class FakeLangSmith:
                 return httpx.Response(HTTP_OK, text="<html>")
             return httpx.Response(HTTP_OK, json=self.stats)
         return httpx.Response(HTTP_ACCEPTED, json={})
+
+    @property
+    def received(self) -> list[Received]:
+        """Every request, as the ingest tests read them."""
+        return [Received(r.url.path, r.content, r.headers.get("content-type", "")) for r in self.requests]
 
     def serve(self) -> str:
         """Start serving (once); the URL to give the SDK as its endpoint. `stop_all` stops it."""
