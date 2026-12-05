@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-02 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-04 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -129,7 +129,7 @@ Rounded boxes are people; rectangles are systems; zorzo.dev.br is the system des
 | External system | What for | How | Who initiates |
 | --- | --- | --- | --- |
 | Model providers | Answers, routing, verification, rerank | HTTPS, OpenAI-compatible | zorzo.dev.br |
-| LangSmith | Traces in; stats and experiments out | HTTPS SDK + REST pull | zorzo.dev.br |
+| LangSmith | Traces in; project stats out | HTTPS SDK + REST pull | zorzo.dev.br |
 | Cloudflare Turnstile | Bot check | Browser widget + server-side verify | Visitor (widget), zorzo.dev.br (verify) |
 | GitHub | Code, CI/CD, image registry, ingest trigger, repo content | Actions over SSH, REST API | GitHub (deploy, ingest), zorzo.dev.br (repo fetch) |
 | UptimeRobot | External availability check; uptime figure for `/status` | HTTPS probe; REST pull | UptimeRobot (probe), zorzo.dev.br (pull) |
@@ -330,7 +330,7 @@ previous image runs against the new schema.
 
 The Django pages are server-rendered from Postgres: public traces, defense events, eval runs, budget,
 sources and status. A scheduled Django command pulls aggregates from LangSmith every 15 min (project
-stats and experiment results, never raw traces) and the uptime figure from the UptimeRobot API, and
+stats, never raw traces) and the uptime figure from the UptimeRobot API, and
 stores them as snapshots, so the pages never call an external service while a visitor waits and LangSmith
 stays within its free plan. The status (degraded mode and breaker state) is what the API itself holds: the
 API keeps one row with its current state up to date, with the time it was taken, and the pages show a row
