@@ -117,7 +117,7 @@ flowchart LR
     site -- "token check (HTTPS API)" --> turnstile
     site -- "prompts, rerank requests (HTTPS, OpenAI-compatible)" --> providers
     site -- "traces (HTTPS SDK); stats pull every 15 min (REST)" --> langsmith
-    site -- "allowlisted repo READMEs and docs at ingest (REST)" --> github
+    site -- "allowlisted repo READMEs and docs at ingest; public activity of allowlisted repos during a question (REST)" --> github
     uptime -- "health checks (HTTPS)" --> site
     site -- "uptime figure pull (REST)" --> uptime
     site -- "alerts: budget exhausted, providers down (HTTPS)" --> telegram
@@ -131,7 +131,7 @@ Rounded boxes are people; rectangles are systems; zorzo.dev.br is the system des
 | Model providers | Answers, routing, verification, rerank | HTTPS, OpenAI-compatible | zorzo.dev.br |
 | LangSmith | Traces in; project stats out | HTTPS SDK + REST pull | zorzo.dev.br |
 | Cloudflare Turnstile | Bot check | Browser widget + server-side verify | Visitor (widget), zorzo.dev.br (verify) |
-| GitHub | Code, CI/CD, image registry, ingest trigger, repo content | Actions over SSH, REST API | GitHub (deploy, ingest), zorzo.dev.br (repo fetch) |
+| GitHub | Code, CI/CD, image registry, ingest trigger, repo content; live public activity (latest commits, open issues, last release) of allowlisted repositories, for questions about current work | Actions over SSH, REST API | GitHub (deploy, ingest), zorzo.dev.br (repo fetch, live activity) |
 | UptimeRobot | External availability check; uptime figure for `/status` | HTTPS probe; REST pull | UptimeRobot (probe), zorzo.dev.br (pull) |
 | Telegram Bot API | Alerts to the owner from the API | HTTPS | zorzo.dev.br |
 | Email | Site-down alert to the owner, straight from UptimeRobot (its free plan has no Telegram), so it arrives even when the VPS is down | SMTP (UptimeRobot) | UptimeRobot |
@@ -154,6 +154,7 @@ flowchart TB
     providers[Model providers]
     turnstile[Cloudflare Turnstile]
     langsmith[LangSmith]
+    github[GitHub API]
 
     subgraph aws[AWS]
         edge[Edge<br/>CloudFront + WAF]
@@ -179,6 +180,7 @@ flowchart TB
     api -- "prompts, rerank (HTTPS)" --> providers
     api -- "token check (HTTPS)" --> turnstile
     api -- "traces (HTTPS)" --> langsmith
+    api -- "public activity of allowlisted repos, during a question (REST)" --> github
     dash -- "page reads, migrations (SQL)" --> db
     dash -- "stats pull every 15 min (REST)" --> langsmith
     ingest -- "document embeddings (HTTP)" --> ollama
