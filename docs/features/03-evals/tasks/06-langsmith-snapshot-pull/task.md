@@ -1,6 +1,6 @@
 # 06: LangSmith snapshot pull
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The snapshot pull command also pulls LangSmith's project stats and experiment results (never raw traces) into `external_snapshots`, each source on its own, skipped without its key, keeping the last snapshot on a failure as UptimeRobot does. The task decides what `/dash/evals` shows of them; if they add nothing the PRD asks for, it leaves them out of the page and updates the LLD and HLD lines that name them (spec "LangSmith snapshot pull").
 
