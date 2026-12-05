@@ -48,6 +48,10 @@ services:
       # The snapshot pull (pull_snapshots): UptimeRobot's read-only key; empty skips the pull.
       UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
       UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
+      # Its LangSmith source: the API's LangSmith key and project; empty skips it.
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
       MODELS_FILE: *models_file
     depends_on:
       migrate:

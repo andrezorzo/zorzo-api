@@ -1234,3 +1234,131 @@ def test_the_legend_names_the_three_marks(client: Any, db: str) -> None:
     ]
     with_both = legend.group(1).split("</li>")[-2]
     assert "is-live" in with_both and "is-blocked" in with_both
+
+
+# -- F03-T06 AC2: the LangSmith figures ----------------------------------------------------------------------
+
+LANGSMITH = "Traced in LangSmith"
+LANGSMITH_PT = "Traces no LangSmith"
+STATS_TAKEN_AT = datetime(2026, 12, 4, 10, 15, 42, tzinfo=UTC)
+STATS = {
+    "runs": 1240,
+    "latency_p50_s": 2.345,
+    "latency_p99_s": 9.876,
+    "error_rate": 0.054,
+    "from": "2026-11-20T10:15:00Z",
+    "to": "2026-12-04T10:15:00Z",
+}
+OLDER_STATS = {**STATS, "runs": 7, "latency_p50_s": 1.0, "latency_p99_s": 3.0, "error_rate": 0.5}
+NO_RUNS = {**STATS, "runs": 0, "latency_p50_s": None, "latency_p99_s": None, "error_rate": None}
+LANGSMITH_SECTION = re.compile(r'<section class="panel e-langsmith".*?</section>', re.S)
+
+
+def seed_stats(url: str, payload: dict[str, Any], taken_at: datetime = STATS_TAKEN_AT) -> None:
+    with psycopg.connect(url) as conn:
+        conn.execute(
+            "INSERT INTO external_snapshots (taken_at, source, kind, payload) "
+            "VALUES (%s, 'langsmith', 'project_stats', %s)",
+            (taken_at, Jsonb(payload)),
+        )
+
+
+def langsmith_text(html: str) -> str:
+    section = LANGSMITH_SECTION.search(html)
+    assert section is not None
+    return visible_text(section.group(0))
+
+
+def test_the_langsmith_section_shows_the_newest_snapshot_with_its_time(client: Any, db: str) -> None:
+    seed_current(db)
+    seed_stats(db, OLDER_STATS, STATS_TAKEN_AT - HOUR)
+    seed_stats(db, STATS)
+    seed_stats(db, {**OLDER_STATS, "runs": 99}, STATS_TAKEN_AT - 2 * HOUR)  # a newer id, an older time
+
+    html = open_evals(client, db).content.decode()
+
+    assert html.rindex('class="panel ') == html.index('class="panel e-langsmith"')  # the last section
+    assert langsmith_text(html) == (
+        f"{LANGSMITH} taken 2026-12-04 10:15 UTC "
+        "Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for "
+        "the last 14 days. "
+        "Traces 1,240 Median latency 2.3 s p99 latency 9.9 s Error rate 5.4%"
+    )
+    portuguese = langsmith_text(open_evals(client, db, "pt").content.decode())
+    assert portuguese == (
+        f"{LANGSMITH_PT} obtidos em 2026-12-04 10:15 UTC "
+        "Toda resposta também gera um trace no LangSmith, a ferramenta de observabilidade da LangChain; "
+        "estes são os números dele dos últimos 14 dias. "
+        "Traces 1.240 Latência mediana 2,3 s Latência p99 9,9 s Taxa de erro 5,4%"
+    )
+
+
+def test_with_zero_traces_the_figures_show_no_data(client: Any, db: str) -> None:
+    seed_stats(db, NO_RUNS)
+
+    text = langsmith_text(open_evals(client, db).content.decode())
+
+    assert text.endswith("Traces 0 Median latency no data p99 latency no data Error rate no data")
+    portuguese = langsmith_text(open_evals(client, db, "pt").content.decode())
+    assert portuguese.endswith(
+        "Traces 0 Latência mediana sem dados Latência p99 sem dados Taxa de erro sem dados"
+    )
+
+
+def test_the_langsmith_section_shows_without_an_active_version(client: Any, db: str) -> None:
+    seed_stats(db, STATS)
+
+    html = open_evals(client, db).content.decode()
+
+    assert "There are no results yet." in visible_text(html)
+    assert "Traces 1,240" in langsmith_text(html)
+    assert list(parse(html).tables) == ["Datasets"]  # the figures are no table
+
+
+@pytest.mark.parametrize("active", [True, False], ids=["active version", "no active version"])
+def test_without_a_langsmith_snapshot_the_section_says_so(client: Any, db: str, active: bool) -> None:
+    if active:
+        seed_current(db)
+    with psycopg.connect(db) as conn:  # another source's snapshot is not LangSmith's
+        conn.execute(
+            "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', %s)",
+            (Jsonb({"uptime_percent": 99.9, "from": STATS["from"], "to": STATS["to"]}),),
+        )
+
+    html = open_evals(client, db).content.decode()
+
+    assert langsmith_text(html) == f"{LANGSMITH} No LangSmith figures were pulled yet."
+    portuguese = langsmith_text(open_evals(client, db, "pt").content.decode())
+    assert portuguese == f"{LANGSMITH_PT} Nenhum número do LangSmith foi obtido ainda."
+
+
+def test_the_langsmith_section_names_no_project_and_links_nowhere(client: Any, db: str) -> None:
+    seed_stats(db, STATS)
+
+    html = open_evals(client, db).content.decode()
+
+    section = LANGSMITH_SECTION.search(html)
+    assert section is not None
+    assert "<a " not in section.group(0)
+    assert "smith.langchain.com" not in html
+    assert_no_inline_style(html)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {**STATS, "runs": "many"},
+        {**STATS, "runs": True},
+        {**STATS, "to": "later"},
+        {**STATS, "from": None},
+        [],
+    ],
+    ids=["string count", "boolean count", "bad window", "no start", "not an object"],
+)
+def test_an_unreadable_langsmith_snapshot_never_fails_the_page(client: Any, db: str, payload: Any) -> None:
+    seed_stats(db, payload)
+
+    response = open_evals(client, db)
+
+    assert response.status_code == 200
+    assert langsmith_text(response.content.decode()) == f"{LANGSMITH} No LangSmith figures were pulled yet."

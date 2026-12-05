@@ -819,3 +819,34 @@ msgstr "no ar, bloqueada"
 
 msgid "The trend below shows the runs stored so far; none of them is the live version's."
 msgstr "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."
+
+msgid "Traced in LangSmith"
+msgstr "Traces no LangSmith"
+
+#, python-format
+msgid "taken %(time)s UTC"
+msgstr "obtidos em %(time)s UTC"
+
+#, python-format
+msgid "Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last %(days)s day."
+msgid_plural "Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last %(days)s days."
+msgstr[0] "Toda resposta também gera um trace no LangSmith, a ferramenta de observabilidade da LangChain; estes são os números dele do último %(days)s dia."
+msgstr[1] "Toda resposta também gera um trace no LangSmith, a ferramenta de observabilidade da LangChain; estes são os números dele dos últimos %(days)s dias."
+
+msgid "Traces"
+msgstr "Traces"
+
+msgid "Median latency"
+msgstr "Latência mediana"
+
+msgid "p99 latency"
+msgstr "Latência p99"
+
+msgid "Error rate"
+msgstr "Taxa de erro"
+
+msgid "no data"
+msgstr "sem dados"
+
+msgid "No LangSmith figures were pulled yet."
+msgstr "Nenhum número do LangSmith foi obtido ainda."
