@@ -795,3 +795,27 @@ msgstr "Não há versão anterior para comparar."
 #, python-format
 msgid "No result changed since corpus version %(version)s."
 msgstr "Nenhum resultado mudou desde a versão do corpus %(version)s."
+
+msgid "Trend across versions"
+msgstr "Tendência entre versões"
+
+msgid "target"
+msgstr "meta"
+
+msgid "live"
+msgstr "no ar"
+
+msgid "blocked"
+msgstr "bloqueada"
+
+msgid "Every run made before a release, in the order it was made; its number is the one under each chart. A live run is the one a version went live with; a blocked run failed its checks."
+msgstr "Cada rodada feita antes de uma versão, na ordem em que foi feita; o número dela é o que aparece sob cada gráfico. Uma rodada no ar é aquela com que uma versão foi ao ar; uma rodada bloqueada falhou nos testes."
+
+msgid "run"
+msgstr "rodada"
+
+msgid "live, blocked"
+msgstr "no ar, bloqueada"
+
+msgid "The trend below shows the runs stored so far; none of them is the live version's."
+msgstr "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."

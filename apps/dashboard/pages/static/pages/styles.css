@@ -302,6 +302,38 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-texts dt { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
 .e-texts dd { margin: 0 0 calc(6 * var(--px)); }
 
+/* Evals trend (F03-T03): one card per gated metric, its geometry from pages/charts.py in a viewBox that keeps
+   its aspect ratio; English in mint, Portuguese in lilac, the target dashed; a live run's point filled, a
+   blocked one ringed in the fail colour with a cross (a live run that failed gets both), any other hollow.
+   Three cards across from 1100 px, two from 720 px, one below. */
+.e-trend-about { margin: 0 0 calc(12 * var(--px)); font-size: calc(12 * var(--px)); line-height: 1.45; color: var(--text-faint); }
+.e-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(12 * var(--px)); }
+@media (min-width: 720px) { .e-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .e-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.e-chart { margin: 0; padding: calc(10 * var(--px)) calc(12 * var(--px)); border: 1px solid var(--rule-soft); border-radius: calc(8 * var(--px)); min-width: 0; }
+.e-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: calc(2 * var(--px)) calc(8 * var(--px)); margin-bottom: calc(6 * var(--px)); }
+.e-chart-head h3 { margin: 0; font-weight: 400; font-size: calc(13.5 * var(--px)); color: var(--text); }
+.e-plot { display: block; width: 100%; height: auto; overflow: visible; }
+.e-axis { fill: var(--text-faint); font-family: var(--mono); font-size: 10px; }
+.e-target-line { stroke: var(--amber); stroke-width: 1.2; stroke-dasharray: 5 4; }
+.e-line--en { --line: var(--mint-bar); }
+.e-line--pt { --line: var(--lilac-bar); }
+.e-line polyline { fill: none; stroke: var(--line); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.e-mark { stroke-width: 1.5; stroke: var(--line); fill: var(--bg-mid); }
+.e-mark.is-live { fill: var(--line); }
+.e-mark.is-blocked { stroke: var(--rose); }
+.e-cross { stroke: var(--rose); stroke-width: 1.3; stroke-linecap: round; }
+.e-key { display: inline-block; width: calc(14 * var(--px)); border-top: 2px solid var(--line, var(--amber)); }
+.e-key--target { border-top-style: dashed; }
+.e-dot { display: inline-block; width: calc(8 * var(--px)); height: calc(8 * var(--px)); border-radius: 50%; border: 1.5px solid var(--text-dim); }
+.e-dot.is-live { background: var(--text-dim); }
+.e-dot.is-blocked { border-color: var(--rose); }
+.e-runs { list-style: none; margin: calc(14 * var(--px)) 0 0; padding: 0; display: grid; gap: calc(4 * var(--px)); font-size: calc(12 * var(--px)); color: var(--text-dim); }
+.e-runs li { overflow-wrap: anywhere; }
+.e-run-n { display: inline-block; min-width: calc(22 * var(--px)); color: var(--text-faint); }
+.e-run-mark.is-live { color: var(--mint); }
+.e-run-mark.is-blocked { color: var(--rose); }
+
 /* ================= Activity page ================= */
 
 /* Headline figures */
@@ -358,7 +390,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 }
 .y-axis { grid-row: 1; grid-column: 1; display: flex; flex-direction: column; justify-content: space-between; text-align: right; line-height: 1; margin: calc(-5 * var(--px)) 0; }
 .plot { grid-row: 1; grid-column: 2; display: block; width: 100%; height: 100%; min-height: 0; overflow: visible; }
-.plot .grid line { stroke: var(--rule-soft); stroke-width: 1; }
+.plot .grid line, .e-plot .grid line { stroke: var(--rule-soft); stroke-width: 1; }
 .col-day:hover .seg, .spend-day:hover .seg { filter: brightness(1.35); }
 .x-axis { grid-row: 2; grid-column: 2; display: grid; }
 .x-axis span { display: flex; justify-content: center; white-space: nowrap; }

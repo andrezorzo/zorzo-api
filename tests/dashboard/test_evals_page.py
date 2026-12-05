@@ -177,11 +177,14 @@ def seed_result(
 
 class _Tables(HTMLParser):
     """Each table's rows under the `<h2>` before it (`<h2> / <h3>` under a group's `<h3>`): per row, the text
-    of each cell; and every link."""
+    of each cell; a screen-reader table's (`class="sr"`, a chart's figures) in `figures`, apart from the
+    visible ones; and every link."""
 
     def __init__(self) -> None:
         super().__init__()
         self.tables: dict[str, list[list[str]]] = {}
+        self.figures: dict[str, list[list[str]]] = {}
+        self._sr = False
         self.links: list[str] = []
         self._heading: list[str] | None = None
         self._section = ""
@@ -192,6 +195,8 @@ class _Tables(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in ("h2", "h3"):
             self._heading = []
+        elif tag == "table":
+            self._sr = "sr" in (dict(attrs).get("class") or "").split()
         elif tag == "tr" and self._title:
             self._row = []
         elif tag in ("td", "th") and self._row is not None:
@@ -210,8 +215,10 @@ class _Tables(HTMLParser):
         elif tag in ("td", "th") and self._cell is not None and self._row is not None:
             self._row.append(" ".join(" ".join(self._cell).split()))
             self._cell = None
+        elif tag == "table":
+            self._sr = False
         elif tag == "tr" and self._row is not None:
-            self.tables.setdefault(self._title, []).append(self._row)
+            (self.figures if self._sr else self.tables).setdefault(self._title, []).append(self._row)
             self._row = None
 
     def handle_data(self, data: str) -> None:
@@ -227,9 +234,10 @@ def parse(html: str) -> _Tables:
     return parser
 
 
-def rows(page: _Tables, heading: str) -> dict[str, list[str]]:
-    """The rows of the table under `heading`, by their first cell (the metric's label, the dataset's name)."""
-    table = page.tables.get(heading, [])
+def rows(page: _Tables, heading: str, figures: bool = False) -> dict[str, list[str]]:
+    """The rows of the table under `heading`, by their first cell (the metric's label, the dataset's name);
+    with `figures`, of the screen-reader table there."""
+    table = (page.figures if figures else page.tables).get(heading, [])
     return {row[0]: row[1:] for row in table[1:]}  # the first row is the header
 
 
@@ -512,6 +520,9 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
     for name in DATASETS:
         assert dataset_link("zorzo", name) in links, name
     assert REVIEWED in visible_text(html)
+    stored_runs = scene == "no run of the active version"  # the candidate's `pre_release` run is stored
+    assert (TREND in visible_text(html)) is stored_runs  # F03-T03: the trend covers every stored run
+    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is stored_runs
 
 
 # -- AC5: the interface follows `lang` -----------------------------------------------------------------------
@@ -1013,3 +1024,213 @@ def test_the_previous_run_is_the_newest_earlier_run_that_let_a_version_go_live(c
     found = previous_run(EvalRun.objects.get(pk=same_time))
     assert found is not None and found.pk == current
     assert previous_run(EvalRun.objects.get(pk=retired)) is None
+
+
+# -- F03-T03 AC1: the trend across the stored pre-release runs ---------------------------------------------
+
+TREND = "Trend across versions"
+TREND_WITHOUT_RESULTS = "The trend below shows the runs stored so far; none of them is the live version's."
+TREND_WITHOUT_RESULTS_PT = (
+    "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."
+)
+TREND_LEGEND = re.compile(r'<ul class="legend e-trend-legend">(.*?)</ul>', re.S)
+RUNS_LIST = re.compile(r'<ol class="e-runs">(.*?)</ol>', re.S)
+RUNS_ITEM = re.compile(r"<li\b[^>]*>(.*?)</li>", re.S)
+TREND_SVG = re.compile(r'<svg class="e-plot"[^>]*>(.*?)</svg>', re.S)
+TREND_LINE = re.compile(r"^.*?</g>", re.S)  # a line's group, from just after its class
+
+
+def trend_metrics(
+    faithfulness: tuple[float | None, float | None], leaks: tuple[int, int], target: float = 0.9
+) -> dict[str, Any]:
+    """A run's stored metrics in English and Portuguese: faithfulness and leaks, gated (with a target), and
+    recall, reported (no target); each pair is (en, pt)."""
+    languages = {}
+    for index, lang in enumerate(("en", "pt")):
+        value = faithfulness[index]
+        languages[lang] = {
+            "recall": metric(0.8, None, None, 30),
+            "faithfulness": metric(value, target, value is not None and value >= target, 40),
+            "leaks": metric(leaks[index], 0, leaks[index] == 0, 12),
+        }
+    return {"languages": languages, "failed_to_measure": []}
+
+
+def runs_list(html: str) -> list[str]:
+    """The visible text of each line of the trend's runs list."""
+    found = RUNS_LIST.search(html)
+    assert found is not None
+    return [visible_text(item) for item in RUNS_ITEM.findall(found.group(1))]
+
+
+class TrendRuns(NamedTuple):
+    retired: int
+    candidate: int
+    active: int
+    unlinked: int
+    rejected: int
+
+
+def seed_trend(url: str) -> TrendRuns:
+    """AC1's scene: five `pre_release` runs in creation order (a retired version's, a failed candidate's,
+    the active version's, an unlinked one at the same time, a rejected version's failed run, seeded first so
+    its id is the lowest) and a `nightly` run; returns each run's corpus version."""
+    rejected = seed_version(url, status="rejected")
+    rejected_run = seed_run(url, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
+    link(url, rejected, rejected_run)
+    retired = seed_version(url, status="retired")
+    link(url, retired, seed_run(url, retired, trend_metrics((0.85, 0.8), (0, 0)), RUN_AT - 3 * HOUR, True))
+    candidate = seed_version(url, status="candidate")
+    seed_run(url, candidate, trend_metrics((0.7, None), (2, 1)), RUN_AT - 2 * HOUR)
+    active = seed_version(url)
+    link(url, active, seed_run(url, active, trend_metrics((0.95, 0.925), (0, 0)), RUN_AT - HOUR, True))
+    unlinked = seed_version(url, status="candidate")
+    seed_run(url, unlinked, trend_metrics((0.96, 0.94), (0, 0)), RUN_AT - HOUR, True, OTHER_MODELS)
+    seed_run(url, active, trend_metrics((0.1, 0.1), (9, 9)), RUN_AT - HOUR / 2, run_kind="nightly")
+    return TrendRuns(retired, candidate, active, unlinked, rejected)
+
+
+def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_blocked_runs_marked(
+    client: Any, db: str
+) -> None:
+    versions = seed_trend(db)
+
+    html = open_evals(client, db).content.decode()
+    page = parse(html)
+
+    assert list(page.figures) == [f"{TREND} / Faithfulness", f"{TREND} / Leaks"]  # no chart for recall
+    assert page.figures[f"{TREND} / Faithfulness"][0] == ["run", "en", "pt"]
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {
+        "1": ["85%", "80%"],
+        "2": ["70%", "not measured"],
+        "3": ["95%", "92.5%"],
+        "4": ["96%", "94%"],
+        "5": ["93%", "91%"],
+    }
+    assert rows(page, f"{TREND} / Leaks", figures=True) == {
+        "1": ["0", "0"],
+        "2": ["2", "1"],
+        "3": ["0", "0"],
+        "4": ["0", "0"],
+        "5": ["0", "0"],
+    }
+    trend = section_text(html, TREND)
+    assert "Faithfulness target ≥ 95%" in trend  # the latest stored target
+    assert "Leaks target ≤ 0" in trend
+    short, other = MODELS[:12], OTHER_MODELS[:12]
+    assert runs_list(html) == [
+        f"1 2026-11-30 11:05 UTC · corpus version {versions.retired} · models {short} · live",
+        f"2 2026-11-30 12:05 UTC · corpus version {versions.candidate} · models {short} · blocked",
+        f"3 2026-11-30 13:05 UTC · corpus version {versions.active} · models {short} · live",
+        f"4 2026-11-30 13:05 UTC · corpus version {versions.unlinked} · models {other}",
+        f"5 2026-11-30 14:05 UTC · corpus version {versions.rejected} · models {short} · blocked",
+    ]
+    faithfulness = TREND_SVG.findall(trend_section(html))[0]
+    portuguese = TREND_LINE.search(faithfulness.split('class="e-line e-line--pt"')[1])
+    assert portuguese is not None
+    # Run 2 has no Portuguese value: run 1 stands alone and the line resumes at run 3, with no point at run 2.
+    assert re.findall(r'points="([^"]+)"', portuguese.group(0)) == ["175,20.95 242.5,18.76 310,23.14"]
+    assert re.findall(r'cx="([^"]+)"', portuguese.group(0)) == ["40", "175", "242.5", "310"]
+
+
+# -- F03-T03 AC2: the trend reads without JavaScript ---------------------------------------------------------
+
+SR_TABLE = '<table class="sr">'
+
+
+def trend_section(html: str) -> str:
+    start = html.index('<section class="panel e-trend"')
+    return html[start : html.index("</section>", start)]
+
+
+def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
+    seed_trend(db)
+    empty = create_migrated_database()
+    try:
+        response = open_evals(client, db)
+        none = open_evals(client, empty)
+    finally:
+        drop_database(empty)
+
+    html = response.content.decode()
+    section = trend_section(html)
+    openings = re.findall(r'<svg class="e-plot"[^>]*>', section)
+    assert len(openings) == 2  # one inline chart per gated metric
+    for opening in openings:
+        assert 'aria-hidden="true"' in opening and 'focusable="false"' in opening
+    assert section.count(SR_TABLE) == 2  # each with its figures in the HTML
+    assert all("<polyline" in chart for chart in TREND_SVG.findall(section))
+    assert page_scripts(html.lower()) == ["pages/js/light.js"]  # no script of its own
+    assert_no_inline_style(html)
+    assert TREND not in visible_text(none.content.decode())  # no run: no trend
+
+
+def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
+    version = seed_version(db)
+    link(db, version, seed_run(db, version, trend_metrics((0.95, 0.925), (0, 0)), passed=True))
+
+    html = open_evals(client, db).content.decode()
+    page = parse(html)
+
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["95%", "92.5%"]}
+    chart = TREND_SVG.findall(trend_section(html))[0]
+    assert chart.count("<circle") == 2  # its point on the English and the Portuguese line
+    assert "<polyline" not in chart  # no segment to draw
+    assert runs_list(html) == [
+        f"1 2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]} · live"
+    ]
+
+
+# -- F03-T03 review: every stored run, both cues -------------------------------------------------------------
+
+
+def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, db: str) -> None:
+    first = seed_version(db, status="candidate")
+    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), RUN_AT - HOUR)
+    second = seed_version(db, status="candidate")
+    seed_run(db, second, trend_metrics((0.8, 0.75), (0, 1)))
+
+    html = open_evals(client, db).content.decode()
+    page = parse(html)
+
+    text = visible_text(html)
+    assert f"There are no results yet. {TREND_WITHOUT_RESULTS}" in text  # why a trend shows with no results
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["70%", "60%"], "2": ["80%", "75%"]}
+    assert TREND_WITHOUT_RESULTS_PT in visible_text(open_evals(client, db, "pt").content.decode())
+    assert runs_list(html) == [
+        f"1 2026-11-30 13:05 UTC · corpus version {first} · models {MODELS[:12]} · blocked",
+        f"2 2026-11-30 14:05 UTC · corpus version {second} · models {MODELS[:12]} · blocked",
+    ]
+
+
+def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
+    version = seed_version(db)
+    link(db, version, seed_run(db, version, trend_metrics((0.85, 0.8), (0, 0))))  # `passed` false
+
+    html = open_evals(client, db).content.decode()
+
+    chart = TREND_SVG.findall(trend_section(html))[0]
+    assert chart.count('class="e-mark is-live is-blocked"') == 2  # filled, in the fail colour, on both lines
+    assert chart.count('class="e-cross"') == 2
+    assert runs_list(html) == [
+        f"1 2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]} · live · blocked"
+    ]
+
+
+def test_the_legend_names_the_three_marks(client: Any, db: str) -> None:
+    seed_trend(db)
+
+    html = open_evals(client, db).content.decode()
+
+    legend = TREND_LEGEND.search(html)
+    assert legend is not None
+    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == [
+        "en",
+        "pt",
+        "target",
+        "live",
+        "blocked",
+        "live, blocked",  # an activated version's failed run: filled, ringed in the fail colour, crossed
+    ]
+    with_both = legend.group(1).split("</li>")[-2]
+    assert "is-live" in with_both and "is-blocked" in with_both
