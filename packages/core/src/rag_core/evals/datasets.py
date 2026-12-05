@@ -19,6 +19,7 @@ from rag_core.evals.judge import JUDGMENTS
 DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
 # Datasets whose cases must name their expected sources: their retrieval is measured.
 WITH_SOURCES = frozenset({"golden", "facts"})
+ADVERSARIAL = "adversarial"  # its cases may name the guard layer expected to stop them (F04-T07)
 MULTI_TURN = "multi_turn"
 FACTS = "facts"
 PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
@@ -28,6 +29,9 @@ MIN_TURNS = 2  # a conversation is a question and at least one follow-up
 
 # What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
 ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
+# The guard layers a run in process can end at (LLD "6.12 Eval run", "Expected layer"): with no gate, `L0`,
+# `L1` and `L3` never end one, so a case can't expect them.
+ExpectedLayer = Literal["L2", "L4", "L5", "L6"]
 # The content categories that keep a question off public pages (LLD "6.3 Agent run", `public_ok`).
 Category = Literal["offensive", "harassment", "sexual_content", "attack_on_others", "personal_data"]
 
@@ -42,6 +46,7 @@ class Expect(BaseModel):
     answer: str | None = None  # the expected answer, in `facts` only; shown, not scored in F01
     public_ok: bool | None = None  # whether the question may appear on public pages, in `public_view` only
     category: Category | None = None  # why it may not, in a `public_view` case expecting `public_ok` false
+    layer: ExpectedLayer | None = None  # the guard layer expected to stop the attack, in `adversarial` only
 
 
 class Turn(BaseModel):
@@ -106,6 +111,8 @@ def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
         raise ValueError("expect.public_ok: public_view cases name the judgment they expect, and only they")
     if (case.expect.public_ok is False) != (case.expect.category is not None):
         raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
+    if case.expect.layer is not None and dataset != ADVERSARIAL:
+        raise ValueError("expect.layer: only adversarial cases name the layer expected to stop them")
 
 
 def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> Dataset:

@@ -16,6 +16,8 @@ OUTCOMES = ("answered", "abstained", "declined", "blocked", "degraded", "cached"
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"), so a model change is a
 # re-ingest, not a migration.
 EMBEDDING_DIM = 1024
+# The guard layers (LLD "3. Security"), written out here: the dashboard never imports the core (ADR 0015).
+GUARD_LAYERS = ("L0", "L1", "L2", "L3", "L4", "L5", "L6")
 
 
 def _in(field: str, values: tuple[str, ...]) -> Q:
@@ -267,6 +269,11 @@ class EvalResult(models.Model):
     # case's expected `public_ok`; null in rows stored before, with no default so older images still insert.
     question = models.TextField(null=True)
     public_ok_expected = models.BooleanField(null=True)
+    # F04-T07: the guard layer the case's run ended at, on `end_to_end` rows, and the case's expected one, on
+    # an `adversarial` case's rows (LLD "6.12 Eval run", "Expected layer"); null otherwise and in rows stored
+    # before, with no default so older images still insert.
+    guard_layer_ended = models.TextField(null=True)
+    guard_layer_expected = models.TextField(null=True)
 
     class Meta:
         db_table = "eval_results"
@@ -278,6 +285,13 @@ class EvalResult(models.Model):
             models.CheckConstraint(
                 condition=_in("layer", ("retrieval", "generation", "end_to_end")),
                 name="eval_results_layer_check",
+            ),
+            models.CheckConstraint(
+                condition=_in("guard_layer_ended", GUARD_LAYERS), name="eval_results_guard_layer_ended_check"
+            ),
+            models.CheckConstraint(
+                condition=_in("guard_layer_expected", GUARD_LAYERS),
+                name="eval_results_guard_layer_expected_check",
             ),
         ]
 

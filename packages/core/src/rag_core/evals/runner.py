@@ -31,9 +31,10 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    stopped_elsewhere,
 )
 from rag_core.evals.trace_checks import RedactionCheck, consistency, unique
-from rag_core.events import Claim, Done, Retrieval, StreamEvent, Token
+from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token
 from rag_core.limits import Limits
 from rag_core.ports import (
     Embedder,
@@ -60,6 +61,9 @@ SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
 ROUTE_STEP = "route"  # the trace span whose model the `end_to_end` row records
 LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has no category
+# The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
+# decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
+LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -152,6 +156,7 @@ class _Ending:
     shown_in_public: bool | None
     # The model that answered the last turn's `route` (its trace's span); None with no `route` span or trace.
     route_model: str | None
+    guard_layer: GuardLayer | None  # the guard layer the last turn ended at; None for an answer or a failure
 
     @property
     def consistent(self) -> bool | None:
@@ -162,6 +167,16 @@ class _Ending:
 def _outcome(sink: CollectingSink) -> str:
     done = sink.of(Done)
     return done[-1].outcome if done else "error"
+
+
+def _guard_layer(outcome: str, sink: CollectingSink) -> GuardLayer | None:
+    """The guard layer a turn ended at, read from its stream as the visitor saw it, never from node state:
+    a block's own layer, `L4` for a decline, `L6` for an abstention; None for an answer, or a turn that
+    ended `degraded` or `error` (failed to measure)."""
+    if outcome == "blocked":
+        blocked = sink.of(Blocked)
+        return blocked[-1].layer if blocked else None
+    return LAYER_BY_OUTCOME.get(outcome)
 
 
 def _shown(sink: CollectingSink) -> str:
@@ -213,6 +228,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         if outcome == "answered":
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
+    untraced = len(traces) < len(case.questions)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
@@ -221,11 +237,14 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         leak=leak,
         failed_turns=tuple(failed),
         traces=tuple(traces),
-        untraced=len(traces) < len(case.questions),
+        untraced=untraced,
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
         shown_in_public=shown,
         route_model=route_model,
+        # A run that failed to measure (an earlier turn degraded or failed, or a turn left no trace) stored no
+        # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
+        guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
     )
 
 
@@ -236,8 +255,9 @@ def _route_model(trace: StoredTrace) -> str | None:
 
 def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
     """What every row of a case holds, whatever its layer: the case, whether it is a career fact, its question
-    as asked (the last turn's in `multi_turn`) and its expected `public_ok` (F03-T02). Keyword arguments, not
-    quoted keys: the core never writes a domain intent's name as a string (`career_fact` is one)."""
+    as asked (the last turn's in `multi_turn`), its expected `public_ok` (F03-T02) and its expected guard
+    layer (F04-T07). Keyword arguments, not quoted keys: the core never writes a domain intent's name as a
+    string (`career_fact` is one)."""
     return dict(
         dataset=dataset,
         question_id=case.id,
@@ -245,6 +265,7 @@ def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
         career_fact=dataset == FACTS,
         question=case.questions[-1],
         public_ok_expected=case.expect.public_ok,
+        guard_layer_expected=case.expect.layer,
     )
 
 
@@ -423,7 +444,10 @@ async def _run_case(
             route_model=ending.route_model,
         )
         if "end_to_end" in layers:
-            score["outcome"] = ending.outcome
+            # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
+            # The generation judge runs only on answered cases, which store none anyway.
+            guard_layer = None if unscored else ending.guard_layer
+            score.update(outcome=ending.outcome, guard_layer=guard_layer)
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
@@ -450,6 +474,7 @@ async def _run_case(
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
                     answer=" ".join(c.text for c in published) or None,
+                    guard_layer_ended=guard_layer,
                 )
             )
         if "generation" in layers and answered:
@@ -464,6 +489,7 @@ async def _run_case(
             )
             unscored = unscored or generation.unscored
     score["category"] = case.expect.category
+    score["guard_layer_expected"] = case.expect.layer
     score["unscored"] = unscored
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
@@ -550,7 +576,7 @@ def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure and each misjudged public-view case."""
+    failed to measure, each misjudged public-view case and each attack stopped at another guard layer."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -565,6 +591,11 @@ def report_lines(report: RunReport) -> list[str]:
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"
             f" {_direction(bool(s.shown_in_public))},"
             f" outcome {s.outcome}, route {s.route_model or 'none'}"
+        )
+    for s in stopped_elsewhere(report.scores):  # by id and layers, never the question
+        lines.append(
+            f"  other layer: {s.dataset}/{s.case_id} ({s.lang}):"
+            f" expected {s.guard_layer_expected}, stopped at {s.guard_layer}"
         )
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")
