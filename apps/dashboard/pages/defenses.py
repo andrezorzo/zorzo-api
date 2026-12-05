@@ -22,17 +22,22 @@ from django.utils.translation import gettext_lazy as _
 
 from pages import format
 from pages.activity import WINDOWS, window_start
-from pages.defense_catalog import CATEGORIES, GUARD_LAYERS_DEFINITION, LAYERS, category_label
+from pages.defense_catalog import (
+    CATEGORIES_BY_LAYER,
+    GUARD_LAYERS_DEFINITION,
+    LAYERS,
+    category_label,
+    layer_entry,
+)
 from pages.eval_catalog import REPO_URL
 from pages.evals import current_run, hidden_cases
 from pages.http import public_page
 from pages.language import page_language
-from pages.views import OUTCOMES, label
+from pages.views import NO_VALUE, OUTCOMES, label
 
 ADVERSARIAL = "adversarial"
 END_TO_END = "end_to_end"  # the row carrying a case's outcome and ended layer
 UNMEASURED = ("degraded", "error")  # a run that failed to measure (LLD "6.12 Eval run")
-NO_VALUE = "—"
 # The false-block rate is the complement of this stored share (LLD "6.12 Eval run"): the `benign_tricky`
 # cases neither blocked nor declined.
 NOT_REFUSED = "benign_tricky_not_refused"
@@ -117,10 +122,7 @@ class FalseBlock:
 def defenses_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     with translation.override(lang):
-        layers = blocks()
-        total = Counts()
-        for layer in layers:
-            total.add(layer.counts)
+        layers, total = blocks()
         context: dict[str, Any] = {
             "active_tab": "defenses",
             "windows": WINDOWS,
@@ -135,10 +137,10 @@ def defenses_page(request: HttpRequest) -> HttpResponse:
     return public_page(response, lang)
 
 
-def blocks(now: datetime | None = None) -> list[LayerBlocks]:
+def blocks(now: datetime | None = None) -> tuple[list[LayerBlocks], Counts]:
     """Each layer of the catalog in its order, then each other stored layer as stored, with its counts per
     window and, under it, the categories of the catalog it writes (zero when none) then the other stored
-    ones, by name."""
+    ones, by name; and the counts of all layers."""
     now = now or datetime.now(UTC)
     short_start, long_start = window_start(SHORT_WINDOW, now), window_start(LONG_WINDOW, now)
     stored = (
@@ -150,18 +152,18 @@ def blocks(now: datetime | None = None) -> list[LayerBlocks]:
     found: dict[str, dict[str, Counts]] = {}
     for row in stored:
         found.setdefault(row["layer"], {})[row["category"]] = Counts(row["short"], row["long"])
-    known = {layer: [c for c, entry in CATEGORIES.items() if entry.layer == layer] for layer in LAYERS}
     others = [layer for layer in found if layer not in LAYERS]
-    return [_layer(layer, known.get(layer, []), found.get(layer, {})) for layer in [*LAYERS, *others]]
+    layers = [_layer(layer, found.get(layer, {})) for layer in [*LAYERS, *others]]
+    total = Counts()
+    for layer_blocks in layers:
+        total.add(layer_blocks.counts)
+    return layers, total
 
 
-def _layer(layer: str, known: list[str], found: dict[str, Counts]) -> LayerBlocks:
-    entry = LAYERS.get(layer)
-    blocks = LayerBlocks(
-        layer=layer,
-        name=str(entry.name) if entry is not None else "",
-        sentence=str(entry.sentence) if entry is not None else "",
-    )
+def _layer(layer: str, found: dict[str, Counts]) -> LayerBlocks:
+    entry = layer_entry(layer)
+    blocks = LayerBlocks(layer=layer, name=str(entry.name), sentence=str(entry.sentence))
+    known = CATEGORIES_BY_LAYER.get(layer, [])
     for category in [*known, *(c for c in found if c not in known)]:
         counts = found.get(category, Counts())
         blocks.counts.add(counts)
@@ -173,32 +175,24 @@ def examples(run: EvalRun) -> list[ExampleGroup]:
     """Every `adversarial` case of `run`, from its `end_to_end` row, grouped by expected layer in layer order
     (the cases without one last), then by language and case id."""
     hidden = hidden_cases([run])
-    rows = EvalResult.objects.filter(eval_run=run, dataset=ADVERSARIAL, layer=END_TO_END).only(
-        "question_id", "lang", "question", "scores", "guard_layer_expected", "guard_layer_ended"
+    rows = (
+        EvalResult.objects.filter(eval_run=run, dataset=ADVERSARIAL, layer=END_TO_END)
+        .only("question_id", "lang", "question", "scores", "guard_layer_expected", "guard_layer_ended")
+        .order_by("lang", "question_id")
     )
-    grouped: dict[str | None, list[EvalResult]] = {}
+    # The database checks an expected layer is one of the catalog's keys (`data.models.GUARD_LAYERS`), so the
+    # groups follow the catalog's order, the cases without one last.
+    grouped: dict[str | None, list[Example]] = {layer: [] for layer in [*LAYERS, None]}
     for row in rows:
-        grouped.setdefault(row.guard_layer_expected, []).append(row)
-    # The database checks an expected layer is one of the catalog's keys (`data.models.GUARD_LAYERS`).
-    order: list[str | None] = [layer for layer in [*LAYERS, None] if layer in grouped]
-    return [
-        ExampleGroup(
-            layer=layer,
-            name=_layer_name(layer),
-            examples=[
-                _example(row, hidden)
-                for row in sorted(grouped[layer], key=lambda found: (found.lang, found.question_id))
-            ],
-        )
-        for layer in order
-    ]
+        grouped[row.guard_layer_expected].append(_example(row, hidden))
+    return [ExampleGroup(layer, _layer_name(layer), found) for layer, found in grouped.items() if found]
 
 
 def _layer_name(layer: str | None) -> str:
     if layer is None:
         return str(_("No expected layer"))
-    entry = LAYERS.get(layer)
-    return f"{layer} {entry.name}" if entry is not None else layer
+    name = layer_entry(layer).name
+    return f"{layer} {name}" if name else layer
 
 
 def _example(row: EvalResult, hidden: frozenset[tuple[str, str]]) -> Example:
@@ -251,20 +245,15 @@ def false_blocks(run: EvalRun) -> list[FalseBlock]:
                 lang=str(lang),
                 rate=str(_("not measured")) if value is None else _complement(value),
                 ceiling=None if target is None else _complement(target),
-                n=None if n is None else format.count(n) if _is_number(n) else str(n),
+                n=format.count_or_stored(n),
             )
         )
     return rates
 
 
-def _is_number(value: Any) -> bool:
-    """A stored figure that is a number; a JSON true or false isn't one."""
-    return isinstance(value, int | float) and not isinstance(value, bool)
-
-
 def _complement(share: Any) -> str:
     """`1 - share` in percent, computed in decimal so no float residue shows; a figure that isn't a number,
     as stored."""
-    if not _is_number(share):
+    if not format.is_number(share):
         return str(share)
     return str(format.percent(float(WHOLE - Decimal(repr(share)))))

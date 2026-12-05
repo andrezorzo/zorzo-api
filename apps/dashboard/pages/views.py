@@ -30,7 +30,7 @@ from pages import budget as spending
 from pages import charts
 from pages import format as fmt
 from pages import status as gateway_status
-from pages.defense_catalog import CATEGORIES
+from pages.defense_catalog import category_label
 from pages.http import public_page
 from pages.language import page_language
 
@@ -74,7 +74,6 @@ FALLBACK_REASONS = {
     "timeout": _("the earlier entry timed out"),
     "failed": _("the earlier entry failed"),
 }
-BLOCK_CATEGORIES = {category: entry.label for category, entry in CATEGORIES.items()}  # one copy
 DEGRADED_REASONS = {
     "models_unavailable": _("the models were unavailable"),
     "budget_exhausted": _("the day's budget was spent"),
@@ -479,7 +478,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
-        "block_category": label(BLOCK_CATEGORIES, blocked["category"]) if blocked else "",
+        "block_category": category_label(blocked["category"]) if blocked else "",
         "degraded_reason": label(DEGRADED_REASONS, degraded["reason"]) if degraded else None,
         "guard_passed": bool(guards) and all(action == "pass" for action in guards),
         "guard_failed": "error" in guards,

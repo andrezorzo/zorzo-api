@@ -18,8 +18,8 @@ GUARD_LAYERS_DEFINITION = "docs/lld.md#security"  # a table row has no anchor: t
 
 @dataclass(frozen=True)
 class LayerEntry:
-    name: Promise
-    sentence: Promise
+    name: Promise | str  # "" for a stored layer outside the catalog
+    sentence: Promise | str  # "" likewise
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,21 @@ CATEGORIES: dict[str, CategoryEntry] = {
 }
 
 
-def category_label(category: str) -> str:
+# Each layer's categories, in the catalog's order; a layer that writes none has an empty list.
+CATEGORIES_BY_LAYER: dict[str, list[str]] = {
+    layer: [category for category, entry in CATEGORIES.items() if entry.layer == layer] for layer in LAYERS
+}
+UNKNOWN_LAYER = LayerEntry(name="", sentence="")
+
+
+def layer_entry(layer: str) -> LayerEntry:
+    """A guard layer's name and sentence; a stored layer the catalog doesn't know has neither."""
+    return LAYERS.get(layer, UNKNOWN_LAYER)
+
+
+def category_label(category: str | None) -> str:
     """The translated label of a stored category; one the catalog doesn't know shows as stored."""
+    if category is None:
+        return ""
     entry = CATEGORIES.get(category)
     return str(entry.label) if entry is not None else category
