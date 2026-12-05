@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-04 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-05 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1117,7 +1117,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
   and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
-  and `correctness.md`, planned, F03-T04): a changed ruler is a new eval set, so runs
+  and `correctness.md`, F03-T04): a changed ruler is a new eval set, so runs
   measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
@@ -1136,12 +1136,12 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | Layer | Metric | Cases | Target |
   | --- | --- | --- | --- |
   | `retrieval` | Recall at `RERANK_TOP_N` and reciprocal rank of the expected sources | With expected sources | Reported |
-  | `retrieval` | Context relevancy (planned, F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
+  | `retrieval` | Context relevancy (F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
   | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites, over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
   | `generation` | Citation validity: every cited chunk is among the question's retrieval hits | Answered | `CITATION_VALIDITY_MIN` |
   | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
-  | `generation` | Answer relevancy (planned, F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
-  | `generation` | Correctness (planned, F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
+  | `generation` | Answer relevancy (F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
+  | `generation` | Correctness (F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
   | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained` | `ABSTENTION_MIN` |
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
@@ -1188,7 +1188,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429), set in the eval
   config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
-  relevancy and correctness (planned, F03-T04); a reported metric's low value is never a row's reason. A judge
+  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
   that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
