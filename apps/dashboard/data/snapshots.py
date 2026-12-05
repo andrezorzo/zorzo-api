@@ -30,6 +30,8 @@ PROJECT_STATS_KIND = "project_stats"
 # and configuration").
 LANGSMITH_STATS_WINDOW = timedelta(days=14)
 ERROR_RATE_MIN, ERROR_RATE_MAX = 0, 1  # a share
+LATENCY_MIN_S, LATENCY_MAX_S = 0, math.inf  # seconds
+RUNS_MIN = 0  # a count of root runs
 
 
 # The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
@@ -112,7 +114,7 @@ def pull_langsmith(client: httpx.Client) -> list[Row] | None:
     start = to - LANGSMITH_STATS_WINDOW
     response = client.post(
         f"{endpoint}/runs/stats",
-        json={"session": [project_id], "is_root": True, "start_time": _iso(start)},
+        json={"session": [project_id], "is_root": True, "start_time": _iso(start), "end_time": _iso(to)},
         headers=headers,
     )
     body = _answer(response)
@@ -129,10 +131,12 @@ def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
     runs, p50, p99, error_rate = (
         stats.get(name) for name in ("run_count", "latency_p50", "latency_p99", "error_rate")
     )
-    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 0:
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
         return None
-    no_runs = runs == 0
-    latencies_ok = all(_in_range(value, 0, math.inf) or (no_runs and value is None) for value in (p50, p99))
+    no_runs = runs == RUNS_MIN
+    latencies_ok = all(
+        _in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) or (no_runs and value is None) for value in (p50, p99)
+    )
     error_rate_ok = _in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX) or (no_runs and error_rate is None)
     if not latencies_ok or not error_rate_ok:
         return None

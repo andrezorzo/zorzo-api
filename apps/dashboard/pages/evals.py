@@ -58,6 +58,7 @@ SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
 LANGSMITH, PROJECT_STATS_KIND = "langsmith", "project_stats"  # the snapshot pull's row (LLD "4. Data")
+RUNS_MIN = 0  # a count of root runs
 DAY = timedelta(days=1)
 
 
@@ -262,7 +263,7 @@ def _langsmith() -> _LangSmith | None:
         return None
     payload = snapshot.payload
     runs = payload.get("runs")
-    if not isinstance(runs, int) or isinstance(runs, bool) or runs < 0:
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
         return None
     try:
         window = datetime.fromisoformat(str(payload.get("to"))) - datetime.fromisoformat(
