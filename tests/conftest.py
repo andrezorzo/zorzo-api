@@ -327,6 +327,24 @@ def wait_for_cache_writes(client: Any) -> None:
     client.portal.call(client.app.state.answer_cache.drain)
 
 
+# Settings that pass every production check (secrets, alerts, models), for tests that need production.
+PRODUCTION: dict[str, Any] = {
+    "app_env": "production",
+    # Not the local password; `create_app` never connects, so it needs no database behind it.
+    "database_url": "postgresql://zorzo:a-production-db-password@localhost:5432/zorzo",
+    "turnstile_secret": "0x4AAAAAAAreal-looking-secret",
+    "salt_seed": "a-production-seed-that-is-long-enough",
+    "telegram_bot_token": "123:abc",
+    "telegram_chat_id": "42",
+    "models_file": ROOT / "config/models.yaml",
+    "embedder": "ollama",
+    "reranker": "local",
+    "guard_classifier": "prompt_guard",
+    "canary": "a-production-canary-that-is-long-enough-0123",
+    "google_ai_api_key": "test-google-key",  # config/models.yaml has Google entries
+}
+
+
 def api_settings(url: str, domain: str = "zorzo", **overrides: object) -> ApiSettings:
     """Settings for an API under test, pointing at the given database; fakes unless overridden."""
     values: dict[str, object] = {

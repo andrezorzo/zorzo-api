@@ -315,6 +315,33 @@ def test_a_project_with_no_runs_stores_its_figures_as_null(db: str) -> None:
     }
 
 
+# LangSmith answers null figures with a run count when every root run in the window is still pending:
+# (stats overrides, the stored payload's figures).
+FIGURES = {"latency_p50_s": LATENCY_P50_S, "latency_p99_s": LATENCY_P99_S, "error_rate": ERROR_RATE}
+
+
+@pytest.mark.parametrize(
+    ("nulls", "stored"),
+    [
+        pytest.param({"error_rate": None}, {**FIGURES, "error_rate": None}, id="null_error_rate"),
+        pytest.param({"latency_p99": None}, {**FIGURES, "latency_p99_s": None}, id="null_latency"),
+    ],
+)
+def test_pending_runs_store_their_figures_as_null(
+    db: str, nulls: dict[str, object], stored: dict[str, object]
+) -> None:
+    langsmith = FakeLangSmith()
+    langsmith.stats.update(nulls)
+
+    result = run_pull(db, **langsmith_env(langsmith))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [(_, _, source, _, payload)] = snapshots(db)
+    assert source == "langsmith"
+    assert {k: payload[k] for k in ("runs", *stored)} == {"runs": RUNS, **stored}
+    assert log_rows(db) == []
+
+
 MISSING = object()  # a stats override that deletes the key
 
 # (fake mode, project list, stats overrides, env overrides, error class, HTTP status); a `None` override
@@ -331,11 +358,9 @@ LANGSMITH_FAILURES = [
     pytest.param("ok", None, {"run_count": MISSING}, {}, "InvalidResponse", 200, id="no_count"),
     pytest.param("ok", None, {"error_rate": 1.5}, {}, "InvalidResponse", 200, id="error_rate_above_1"),
     pytest.param("ok", None, {"error_rate": -0.1}, {}, "InvalidResponse", 200, id="negative_error_rate"),
-    pytest.param("ok", None, {"error_rate": None}, {}, "InvalidResponse", 200, id="null_error_rate"),
     pytest.param("ok", None, {"error_rate": MISSING}, {}, "InvalidResponse", 200, id="no_error_rate"),
     pytest.param("ok", None, {"latency_p50": -0.5}, {}, "InvalidResponse", 200, id="negative_latency"),
     pytest.param("ok", None, {"latency_p50": "2.3"}, {}, "InvalidResponse", 200, id="string_latency"),
-    pytest.param("ok", None, {"latency_p99": None}, {}, "InvalidResponse", 200, id="null_latency"),
     pytest.param("ok", None, {"latency_p99": 10**400}, {}, "InvalidResponse", 200, id="huge_latency"),
     pytest.param("ok", None, {"latency_p99": MISSING}, {}, "InvalidResponse", 200, id="no_latency"),
     pytest.param("ok", None, {}, {"LANGSMITH_ENDPOINT": REFUSED}, "ConnectError", None, id="refused"),

@@ -32,6 +32,7 @@ LANGSMITH_STATS_WINDOW = timedelta(days=14)
 ERROR_RATE_MIN, ERROR_RATE_MAX = 0, 1  # a share
 LATENCY_MIN_S, LATENCY_MAX_S = 0, math.inf  # seconds
 RUNS_MIN = 0  # a count of root runs
+STATS_KEYS = ("run_count", "latency_p50", "latency_p99", "error_rate")  # LangSmith's names
 
 
 # The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
@@ -126,21 +127,22 @@ def pull_langsmith(client: httpx.Client) -> list[Row] | None:
 
 def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
     """The four figures, or `None` unless the count is a non-negative integer, each latency a non-negative
-    number of seconds and the error rate a share; the latencies and error rate may be null only with zero
-    runs, as LangSmith answers then."""
-    runs, p50, p99, error_rate = (
-        stats.get(name) for name in ("run_count", "latency_p50", "latency_p99", "error_rate")
-    )
+    number of seconds and the error rate a share. Each latency and the error rate may be null with any count:
+    LangSmith answers null when the window has no root runs, or only pending ones. A missing key is
+    invalid."""
+    if not all(name in stats for name in STATS_KEYS):
+        return None
+    runs, p50, p99, error_rate = (stats[name] for name in STATS_KEYS)
     if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
         return None
-    no_runs = runs == RUNS_MIN
-    latencies_ok = all(
-        _in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) or (no_runs and value is None) for value in (p50, p99)
-    )
-    error_rate_ok = _in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX) or (no_runs and error_rate is None)
-    if not latencies_ok or not error_rate_ok:
+    latencies_ok = all(_null_or_in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) for value in (p50, p99))
+    if not latencies_ok or not _null_or_in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX):
         return None
     return {"runs": runs, "latency_p50_s": p50, "latency_p99_s": p99, "error_rate": error_rate}
+
+
+def _null_or_in_range(value: object, low: float, high: float) -> bool:
+    return value is None or _in_range(value, low, high)
 
 
 def _in_range(value: object, low: float, high: float) -> bool:

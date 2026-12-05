@@ -8,7 +8,6 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -27,7 +26,7 @@ from rag_core.services.gateway import SHUTDOWN_DRAIN_S
 from rag_core.services.status import StatusReporter
 from structlog.testing import capture_logs
 
-from tests.conftest import TEST_CANARY, DomainFactory, api_settings, with_domains
+from tests.conftest import PRODUCTION, ROOT, TEST_CANARY, DomainFactory, api_settings, with_domains
 from tests.fakes.turnstile import PASS_SECRET
 
 SLOW_WARM_UP_S = 60  # far past any test: only a cancel ends it
@@ -149,24 +148,6 @@ def test_refuses_the_published_salt_seed_in_production(database_url: str) -> Non
             turnstile_secret="0x4AAAAAAAreal-looking-secret",
             salt_seed="local-salt-seed-change-me-0123456789",
         )
-
-
-ROOT = Path(__file__).resolve().parents[2]
-PRODUCTION: dict[str, Any] = {
-    "app_env": "production",
-    # Not the local password; `create_app` never connects, so it needs no database behind it.
-    "database_url": "postgresql://zorzo:a-production-db-password@localhost:5432/zorzo",
-    "turnstile_secret": "0x4AAAAAAAreal-looking-secret",
-    "salt_seed": "a-production-seed-that-is-long-enough",
-    "telegram_bot_token": "123:abc",
-    "telegram_chat_id": "42",
-    "models_file": ROOT / "config/models.yaml",
-    "embedder": "ollama",
-    "reranker": "local",
-    "guard_classifier": "prompt_guard",
-    "canary": "a-production-canary-that-is-long-enough-0123",
-    "google_ai_api_key": "test-google-key",  # config/models.yaml has Google entries
-}
 
 
 @pytest.mark.parametrize(

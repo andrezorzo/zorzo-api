@@ -1,11 +1,14 @@
-"""The secret values the trace redactor is given (F01-T10 AC3), and the canary's format."""
+"""The secret values the trace redactor is given (F01-T10 AC3), the canary's format, and a LangSmith key
+needing its project."""
+
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 from rag_api.settings import PUBLISHED_LOCAL_DB_PASSWORD
 from rag_core.services.guard import CANARY_MIN_CHARS, new_canary
 
-from tests.conftest import api_settings
+from tests.conftest import PRODUCTION, api_settings
 
 
 def test_the_database_password_is_one_of_the_secret_values() -> None:
@@ -54,3 +57,37 @@ def test_a_generated_canary_is_fresh_and_in_the_accepted_format() -> None:
     canary = new_canary()
     assert api_settings("postgresql://localhost/zorzo", canary=canary).canary.get_secret_value() == canary
     assert canary != new_canary()
+
+
+LANGSMITH_KEY = "lsv2_pt_" + "fedcba9876543210" * 2  # never a real key
+LANGSMITH_PROJECT = "zorzo-dev-br-test"
+URL = "postgresql://localhost:5432/zorzo"
+# PRODUCTION passes production's own checks, so a refusal there can only be LangSmith's.
+ENVIRONMENTS = [pytest.param({"app_env": "local"}, id="local"), pytest.param(PRODUCTION, id="production")]
+
+
+@pytest.mark.parametrize(
+    "project", [pytest.param(None, id="unset"), pytest.param("", id="empty"), pytest.param("  ", id="blank")]
+)
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
+def test_a_langsmith_key_without_a_project_refuses_to_start(
+    environment: dict[str, Any], project: str | None
+) -> None:
+    with pytest.raises(ValidationError, match="LANGSMITH_PROJECT must be set when LANGSMITH_API_KEY is set"):
+        api_settings(URL, **environment, langsmith_api_key=LANGSMITH_KEY, langsmith_project=project)
+
+
+@pytest.mark.parametrize(
+    ("key", "project"),
+    [
+        pytest.param(LANGSMITH_KEY, LANGSMITH_PROJECT, id="key_and_project"),
+        pytest.param(None, None, id="neither"),
+        pytest.param(None, LANGSMITH_PROJECT, id="project_only"),
+    ],
+)
+@pytest.mark.parametrize("environment", ENVIRONMENTS)
+def test_langsmith_starts_with_a_key_and_its_project_or_without_a_key(
+    environment: dict[str, Any], key: str | None, project: str | None
+) -> None:
+    settings = api_settings(URL, **environment, langsmith_api_key=key, langsmith_project=project)
+    assert settings.langsmith_project == project

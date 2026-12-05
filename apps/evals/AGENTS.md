@@ -19,9 +19,9 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
-`{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, stored, run_id, linked). It
-exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget stopped, an
-expected source missing from the version (before any model call) or any other failure.
+`{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, judge, stored, run_id,
+linked). It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
+stopped, an expected source missing from the version (before any model call) or any other failure.
 
 ## Costs
 
@@ -35,7 +35,8 @@ expected source missing from the version (before any model call) or any other fa
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
-  model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker only).
+  model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker, plus
+  the eval judge for context relevancy: Groq's free tier with `config/evals.yaml`).
 - Tests use the fake provider server and the fake embedder, reranker and classifier: no real call.
 
 ## Practices
