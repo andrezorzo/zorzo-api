@@ -1284,7 +1284,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
-| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02); planned: `nightly` separately, the trend, the stale notice |
+| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03); planned: `nightly` separately, the stale notice |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
@@ -1373,14 +1373,17 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
   `residual-risk.md`).
-- **Evals trend** (planned, F03-T03): one chart per gated metric (a metric with a stored target in any
+- **Evals trend** (F03-T03): one chart per gated metric (a metric with a stored target in any
   `pre_release` run; reported metrics have none), with an English and a Portuguese line over every stored
   `pre_release` run in creation order (ties by `id`), evenly spaced, and the latest stored target as a line.
   Values are shown as stored; a run with no value in a language leaves a gap, not a zero. A run is live when
   it is the `eval_run_id` of an `active` or `retired` version, blocked when its `passed` is false, plain
   otherwise; a numbered runs list under the charts says which, with each run's date, corpus version and models
-  version. The charts are inline SVG hidden from assistive technology, each with its figures in a table in the
-  HTML; no script.
+  version. A run both live and blocked keeps both marks (a filled point with the fail colour and the cross),
+  and the legend names it. The charts are inline SVG hidden from assistive technology, each with its figures
+  in a table in the HTML; no script. The trend shows whenever a stored run has a gated metric, also when the
+  page has no current run: the "no results yet" sentence then adds that the trend shows the runs stored so
+  far, none of them the live version's (owner's decision, 2026-12-04).
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
