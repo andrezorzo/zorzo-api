@@ -851,8 +851,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
     what it has.
   - **Failures:** a loop model failing on every entry ends the loop with no call; a tool that fails or times
     out after its one retry is `unavailable`; neither removes a passage already found, and no failure of the
-    step sends the run to search-only by itself. A tool whose argument values can't be read is left out of
-    the turn; with no tool left, the step makes no model call.
+    step sends the run to search-only by itself. A tool whose argument values can't be read, or that takes an
+    argument and has no values for the version, is left out of the turn; with no tool left, the step makes no
+    model call.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
   calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools (planned,
