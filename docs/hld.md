@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-04 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-05 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -213,7 +213,7 @@ by the backend; a breaking change means `/v2`. The route-by-route contract is in
 | --- | --- |
 | Gate | Bot token, rate limit, budget check |
 | Guard | Injection and abuse classification |
-| Agent graph | route → retrieve → assess → answer → verify → emit, with bounded retries and abstention (ADR 0006) |
+| Agent graph | route → retrieve → tools (for the intents that declare them) → assess → answer → verify → emit, with bounded retries and abstention (ADR 0006) |
 | Retrieval | Hybrid search, fusion, rerank chain |
 | Verification | Claim-level grounding check, output guard |
 | Model gateway | Provider chain with fallback, cost accounting per call |

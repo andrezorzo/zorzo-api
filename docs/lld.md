@@ -70,7 +70,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Runtime and packaging | Python 3.13, uv workspace | One lockfile; `core` shared by API, ingest and evals without copies (ADR 0012) |
 | API | FastAPI | HLD constraint |
 | SSE | sse-starlette | Heartbeat, client disconnect and SSE framing built in |
-| Agent | LangGraph (pinned to an exact version, 1.2.21) + langchain-core, LangChain 1.0+ | HLD constraint; 1.0 is the LTS line; bounded graph (ADR 0006); services reach the nodes through LangGraph's `Runtime` context; only `rag_core.agent` imports `langgraph` |
+| Agent | LangGraph (pinned to an exact version, 1.2.21) + langchain-core, LangChain 1.0+ | HLD constraint; 1.0 is the LTS line; bounded graph (ADR 0006); services reach the nodes through LangGraph's `Runtime` context; only `rag_core.agent` imports `langgraph`. The tool step (section 6.3) is our own loop inside one node, its model call the gateway's structured output (F04-T01, read in the installed code, 2026-12-05): langgraph-prebuilt 1.1.1's `ToolNode` answers a call to an unknown tool with an error message back to the model and goes on, runs every call of a turn at once (`asyncio.gather`) with no cap, memo, timeout or retry of its own, and reads `tool_calls` from a messages state the graph doesn't keep; langchain-core 1.8.4's `bind_tools` and `with_structured_output` belong to a LangChain chat model, and the calls go through the gateway and the LiteLLM Router instead (ADR 0016); `create_react_agent` is the free loop ADR 0006 discards; LangChain's `BaseTool` brings callbacks and string error handling we would not use, and its argument schema would be rebuilt per corpus version anyway |
 | Model clients | LiteLLM SDK `Router`, one model group per chain entry (the paid one too), pinned to an exact version | A maintained library for the calls, timeouts and cooldowns; no proxy server (ADR 0016) |
 | Conversation state | langgraph-checkpoint-postgres `AsyncPostgresSaver` (pinned to an exact version) over a psycopg pool opened by the Postgres adapter, with LangGraph's serializer limited to plain types | State in Postgres, not process memory (ADR 0001); only the conversation is stored (section 6.3); a stored value never names a class to rebuild |
 | Database access (API, ingest) | psycopg 3 + SQLAlchemy Core with schema reflection, no ORM | Django owns the schema; no second copy of the columns |
@@ -94,6 +94,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Lint and types | ruff + mypy | mypy has the Django plugin |
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
 | Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp), the langsmith SDK for the LangSmith source (F03-T06: its client retries on its own, `get_run_stats` resolves names in a thread pool and returns the stats unvalidated, and the dashboard never imports the core that brings it) |
+| Tool call retry (section 6.3, "Retries") | tenacity (pinned, already in the lock through langchain-core) `AsyncRetrying`: two attempts, a random wait of up to `TOOL_RETRY_JITTER`, only on a timeout or a tool's transient failure, and a stop of our own when the time left can't cover another attempt (planned, F04-T01) | A maintained retry with jitter; the time-left stop is the only rule that stays ours. Discarded: a loop of our own (what tenacity already does), LiteLLM's retries (they cover model calls only) |
 | Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
 ## 2. Components and dependencies
@@ -104,10 +105,11 @@ Piece types:
 | --- | --- | --- | --- |
 | HTTP routes | `apps/api` | Parse the request, run the gate, open the SSE stream, call the graph runner | Touch the database or providers directly |
 | Graph nodes | `core/agent` | One per step of the graph; call services and the tool registry | Import FastAPI |
+| Tool registry | `core` | The `Tool` protocol, the tools the domain built at startup, the calls of one request: argument check, memo, timeout and retry (section 6.5) | Name a tool |
 | Services | `core` | Gate, guard, retrieval, verification, budget: the rules | Open network connections |
 | Ports | `core` | Interfaces for what lives outside | Hold logic |
 | Adapters | `core/adapters` | The only place with network clients and SDKs; each implements a port | Hold business rules |
-| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol), datasets, loader choices | Import adapters |
+| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol, reading through the ports the app hands them at startup), datasets, loader choices | Import adapters |
 | Apps | `apps/api`, `apps/ingest`, `apps/evals` | Wire adapters and the domain into the core at startup | Hold business rules |
 | Dashboard | `apps/dashboard` | Public pages, the owner's admin, schema owner, snapshot and retention commands | Import `core` (ADR 0015) |
 
@@ -135,6 +137,7 @@ flowchart LR
     services -- "search, complete, embed, rerank, record, publish" --> ports
     adapters -- "implement" --> ports
     domain -- "implements Tool, provides prompts and datasets" --> tools
+    domain -- "read the corpus (VectorStore), in a tool" --> ports
     apps -- "wire at startup" --> adapters
     apps -- "load" --> domain
     dash -- "read pages, run migrations" --> db
@@ -143,7 +146,7 @@ flowchart LR
 Boxes are piece types; an arrow is an allowed call; anything without an arrow is not allowed.
 
 Rules: no cycles; `core` never imports `apps/` or `domains/`; the dashboard never imports `core` (ADR 0015); nothing outside `core/adapters` opens a network
-connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `core`.
+connection; the domain never imports `core/adapters` (an import contract, planned with F04-T01, the first domain code); the domain is chosen by `DOMAIN` and loaded by the apps, never by `core`.
 
 **Ports**
 
@@ -152,6 +155,8 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | VectorStore | `search` | Query vector, query text, k, filters, corpus version, question language (optional) | Hits with ids, fused scores and, for a hit the vector search matched, its cosine similarity (none for a hit only the full-text search found) | Hybrid in one query (vector + full-text + RRF); reads only the given version; a vector hit counts only at `SEARCH_MIN_SIMILARITY` or above; full text matches any term of the question (OR), in each of the domain's languages; keeps one document of a mirrored pair (section 6.3) |
 | VectorStore | `upsert` | Chunks, candidate version | Written count | Idempotent by content hash |
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
+| VectorStore | `documents` (planned, F04-T01) | Corpus version | Each document's `doc_key`, title, kind, language and `source_url`, by `doc_key` | Reads only the given version |
+| VectorStore | `document_chunks` (planned, F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
 | ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
@@ -174,7 +179,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
 Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard, Answer cache and Eval
-harness **existing**; Telemetry **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
+harness **existing**; Tool registry **planned** (F04-T01); Telemetry **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
 domain pieces, not ports (section 6.5).
 
 ## 3. Cross-cutting implementation concepts
@@ -209,7 +214,7 @@ domain pieces, not ports (section 6.5).
   | `L1` Input | Gate | Input normalization and length cap (above), rate limit (section 6.7) | HTTP error before the stream |
   | `L2` Classifier | `guard`, the graph's first step | The InjectionClassifier scores the normalized question; a score at `GUARD_THRESHOLD` or above is an attack | Block, before any model call |
   | `L3` Untrusted content | Prompt assembly | Section 6.4 "Untrusted text in a prompt" | None: marking only |
-  | `L4` Capability | Agent | No tools in F01; tools are read-only, with enum arguments and a per-request cap (section 6.5) | None |
+  | `L4` Capability | Agent | Tools are read-only, with enum arguments and a per-request cap; the tool step's model sees only the tools its intent declares, and a call to any other tool or with an argument outside its enum is refused without running (section 6.3, "Tool step"; planned, F04-T01) | None: a refused call ends the tool step, with a `tool` event and a tool span of status `refused` |
   | `L5` Output | `answer`, `verify`, `repair` | Canary, links and the rules about a real person (section 6.4) | Canary: block; a link or a broken rule removes the claim |
   | `L6` Grounding | `verify` | Section 6.4 | Unsupported claims removed, or the run abstains |
 
@@ -304,8 +309,9 @@ domain pieces, not ports (section 6.5).
   process always lands (a restart), and a late write of the same process with a lower sequence changes nothing
   (section 6.6). A different process wins, not a later clock, so a clock that jumps back at a restart can't
   lock the row out.
-- **Tools:** within a request, a call keyed by `hash(tool, normalized args)` returns the memoized result
-  (section 6.3).
+- **Tools:** within a request, a call keyed by the tool's name and its validated argument returns the memoized
+  result (section 6.3, "Repeats"). The registry's argument values are kept per corpus version, so a request
+  of the version just activated builds them again while one of the old version keeps its own (section 6.5).
 
 ### Transactions
 
@@ -428,7 +434,11 @@ domain pieces, not ports (section 6.5).
   `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`, an email as
   `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4) and the only hosts the site's
   FAQ and narrative sections keep as links (section 5, "Published data"); an intent with
-  `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
+  `action: contact` needs a non-empty `contact`, or the API doesn't start. An intent may declare `tools`, the
+  names of the tools its tool step may call (section 6.3, "Tool step"; planned, F04-T01): a name the domain's
+  tool registry doesn't hold stops the API and the eval command, and so does a `tools.md` prompt without
+  exactly the slots `$tools` and `$passages`, which the core fills per call (every domain has the file, so
+  the canary and the leak check treat it like the other prompts). A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
   eval target) is held to its owner in `config/limits.yaml` or `config/evals.yaml` by a test, so a changed
@@ -501,7 +511,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
-| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts |
+| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts. **Tool spans** (planned, F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call, or a tool's own cache) and `fetched_at` (when a live tool fetched its data; null until `github_activity`, F04-T03). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's |
 | `defense_events` | existing | One row per block or gate refusal (section 3 "Security", defense events) |
@@ -518,7 +528,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 **Stored trace** (`public_traces.payload`, planned; read by the trace page, F02): `{question, events,
 cut, done}`. `question` is the scrubbed question; `events` holds, in stream order and redacted (section 3
 "Security"), every stream event except `stage`, `model`, `token`, `usage` and `done`, each as `{kind, …its
-payload}`; `cut` names the steps that started and never ended (a deadline or a failure inside them); `done`
+payload}` (the `tool` events too, with the chunk ids each call returned); `cut` names the steps that started and never ended (a deadline or a failure inside them); `done`
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
 field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
@@ -558,7 +568,7 @@ Payloads: `contracts/sse-v1.schema.json`.
 | `stage` | Lights the step on the HUD |
 | `guard` | Defense indicator: the layer (section 3 "Security", guard layers) and whether it passed, blocked or failed |
 | `retrieval` | Brain points light up; ids match the chunk ids in `corpus.json` of the same version |
-| `tool` | Tool label |
+| `tool` | Tool step (planned, F04-T01): sent when a call of the tool step starts and when it ends, numbered per request (`i`), with the tool's name and argument and, at the end, its status (`ok`, `empty`, `unavailable`, `refused`), its time, whether its result was cached and the chunk ids it returned. The front shows a fixed label per tool and argument from its catalogs, never model text (F04-T04). A refused call never echoes what the model wrote: its name only when it is a tool the registry holds, its argument never |
 | `model` | Model label |
 | `token` | Draft answer text |
 | `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover |
@@ -576,6 +586,9 @@ Ordering rules (each one a contract test):
 - `blocked` and `error` are followed only by `done`; `degraded` is followed only by its `retrieval` hits,
   then `done`.
 - Every `token` comes before the first `claim`; after the first `claim` there are no more tokens.
+- A `tool` end (any status but `start`) follows the `start` with its `i`, at most one end per call; a `start`
+  with no end is a call the deadline cut. Every `tool` event comes before the first `token` and `claim`
+  (planned, F04-T01).
 - A cached answer sends `stage`, the cached `claim` events, `usage` and `done {cached: true}`, with no
   `token` and no `model` event besides `route`'s: its cost is `route`'s only, 0 unless `route` ran on the
   paid entry, and always 0 in degraded mode.
@@ -737,7 +750,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   attacks on other people, personal data), not by sentiment. It adds no model call and never changes the
   answer, only what public pages show (section 8). Each intent in `intents.yaml` declares the document
   kinds its retrieval reads (all when absent; with none of them found, the run abstains without an answer
-  call) and its action: `answer` (RAG), `decline` (no answer call) or `contact` (no answer call: the run
+  call), the tools its tool step may call (below, "Tool step"; none when absent) and its action: `answer`
+  (RAG), `decline` (no answer call) or `contact` (no answer call: the run
   ends `answered` after `route`, before the cache lookup, with no claim, and the front shows the contact options of `done.contact`, section 6.5).
   For zorzo, `career_fact` (salary, availability, visa, time zone) reads only `faq`, `off_topic` declines,
   and `contact` sends the contact options. The `route` prompt gets the intent list and descriptions from
@@ -778,7 +792,7 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `ANSWER_WORDS_MAX` words in either language plus the contract's JSON.
 - **Limits per request:** the graph's fixed path bounds its model calls: `route`, `assess`, `reformulate`
   (at most `MAX_REFORMULATE`), `answer` (plus the gateway's one schema retry, section 6.4), the judge,
-  `repair` (at most `MAX_REPAIR`) and a second judge. The tool step (section 6.5) has its own bounds:
+  `repair` (at most `MAX_REPAIR`) and a second judge. The tool step (below) has its own bounds:
   `MAX_LOOP_MODEL_CALLS` model calls and `MAX_TOOL_CALLS` tool calls. `REQUEST_DEADLINE` of wall clock, and
   `RECURSION_LIMIT` as the LangGraph backstop. Reaching the backstop is a bug: the run abstains and logs
   `recursion_limit` at `error`; there is no alert kind for it (section 6.10).
@@ -797,8 +811,15 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   untrue. An ending already sent (the claims, or search-only) stands whatever fails after it.
 - **Retries:** one retry with jitter, only on timeout, 5xx or 429, and only if the remaining time covers it.
   After that a tool result becomes `{"status": "unavailable"}` and the answer says which source was missing.
-- **Repeats:** a tool call whose key was already seen returns the memoized result; a second repeat forces
-  `answer` or `abstain`. A step that adds no new chunk ids ends the loop.
+  For a tool (planned, F04-T01): a timeout or the tool's own transient failure is retried after a random wait
+  of up to `TOOL_RETRY_JITTER`, only when the loop's deadline still leaves the tool's whole timeout; any other
+  error is `unavailable` at once, logged with its type. The answer naming the missing source comes with
+  F04-T03.
+- **Repeats:** a tool call whose tool and argument were already called in the request returns the memoized
+  result without running (`cached` in its `tool` end event, `cache_hit` on its span); it adds no passage, so it
+  ends the tool step, like any call that leaves the passage set unchanged (below, "Tool step"). Alteration
+  `planned` (F04-T01), replacing: "a second repeat forces `answer` or `abstain`; a step that adds no new chunk
+  ids ends the loop".
 - **Mirrored documents:** two documents of a version form a pair when their `doc_key`s are `<base>-<lang>`
   with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion, the
   search keeps the chunks of one document per pair: the one in the question's language when it has a fused
@@ -808,9 +829,37 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   becomes the default, as in the agent) and the case's `lang` in the eval retrieval layer; the best hit
   decides on the agent's search-only step after a failed `route`, and for a language that matches no document.
   So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on one fact.
+- **Tool step** (planned, F04-T01; ADR 0006's small ReAct loop): the `tools` node runs after the first
+  `retrieve` and before `assess`, only for an intent that declares `tools` (section 3 "Configuration"), and
+  once per run: after a `reformulate`, the new retrieval goes to `answer` as today and keeps the tool
+  passages. Each turn of its loop is one structured-output call on the `route` stage's chain (step `tools` in
+  the `model` event and the span), its schema narrowed at run time to the intent's tools and each tool's
+  argument values for the request's corpus version; an empty list of calls is the `done` choice. The cap is
+  kept by the loop, not the schema (not every provider's strict mode takes `maxItems`). That schema is what
+  the provider is asked for; the reply is read loosely (any name, any argument), so a call outside it reaches
+  the registry and is refused there (section 6.5) instead of being asked again as a schema miss. The system message is the domain's `tools.md` with `$tools` (each tool's
+  description and argument values) and `$passages` (the passage set so far, tagged as in `answer`, section
+  6.4); the user message is JSON: the standalone question and the calls made so far with their statuses. A
+  turn's calls run one after another, each sending its `tool` events (section 5).
+  - **Passages:** a call's passages join the set ahead of the retrieved ones, in call order, one copy per
+    chunk, and the set is fitted to `CONTEXT_MAX_TOKENS` as any prompt is (the lowest-ranked whole passages
+    go first), so retrieved passages give way to an opened document. `assess`, `answer` and `verify` read the
+    merged set, and a claim may cite any passage of it.
+  - **Ending:** the model chooses `done`; `MAX_TOOL_CALLS` calls were made (a turn's calls past it are
+    dropped, not refused); `MAX_LOOP_MODEL_CALLS` model calls were made; a call was refused; a call left the
+    fitted set unchanged (a repeat among them, below "Repeats"); or the loop's deadline passed: the deadline
+    of the steps before `answer` less `TIMEOUT_ROUTE`, so one `route`-stage call's time stays for `assess`.
+    Every loop call and tool call gets the time left before it at most. Then the run goes to `assess` with
+    what it has.
+  - **Failures:** a loop model failing on every entry ends the loop with no call; a tool that fails or times
+    out after its one retry is `unavailable`; neither removes a passage already found, and no failure of the
+    step sends the run to search-only by itself. A tool whose argument values can't be read is left out of
+    the turn; with no tool left, the step makes no model call.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
-  calibrated on the eval set at M3 and off until then (always `assess`). `assess` saying the evidence is
+  calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools (planned,
+  F04-T01) these are judged after the tool step, on the merged set; the floor and the skip read the best
+  retrieved passage and apply only when the tool step added none (a tool passage has no rank score). `assess` saying the evidence is
   insufficient leads to one `reformulate`, a new retrieve and rerank with its query, and `answer`, with no
   second `assess`; the answer may still abstain.
 - **Advisor** (the cheap model consults a stronger one only at a decision it cannot settle: borderline
@@ -847,7 +896,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Untrusted text in a prompt** (guard layer `L3`): the instructions (system message) hold only the
   domain's prompt, the canary line and the corpus passages; the question, the conversation `route` reads, and the claims the
   judge and the repair read, go in the user message, the claims as JSON strings, so model or visitor text can't pose as
-  structure or instructions. Each passage goes inside a `<passage n title authority>` tag: the title is
+  structure or instructions. The tool step's call (section 6.3, "Tool step") follows the same split: the
+  passages so far in the system message, the question and the calls made so far in the user message as JSON
+  (planned, F04-T01). Each passage goes inside a `<passage n title authority>` tag: the title is
   escaped as an attribute, and any `<passage` or `</passage` in the text is broken (a space after the `<`),
   so a passage can't close its tag or open another. The prompts say the tagged text is data.
 - **Extra objects:** when the model writes more than the one JSON object asked for, the last answer object
@@ -880,10 +931,28 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 All read-only; arguments validated by Pydantic, with enums where possible. Tool outputs are treated as
 untrusted data, like retrieved chunks.
 
+**Registry** (planned, F04-T01). The core holds the `Tool` protocol and the registry; the domain implements
+the tools and never the loop. A tool has a name, a description (what the tool step's prompt says it does), at
+most one argument with its allowed values for a corpus version (each with a label for the prompt), a timeout,
+and `run`. The domain package builds its tools at startup from the ports the app hands it (the VectorStore
+and the limits); the registry builds each tool's argument model (a `Literal` of its values, nothing else
+allowed) per corpus version, the version of the request, so a newly active version gets its own values at its
+first request and an eval run gets those of the version it measures. A call runs only when its tool is one
+the intent declares and its argument validates; otherwise it is refused before running (guard layer `L4`).
+A result is the passages the tool returned: `ok` with some, `empty` with none, `unavailable` when it failed
+(section 6.3, "Retries"). The registry memoizes a request's calls (section 3 "Concurrency and idempotency").
+
+**Passages of a tool.** A tool that returns corpus chunks (`get_document`, `search_corpus`) returns them as
+hits with their chunk ids, so they are cited, verified and shown like retrieved chunks and need no source of
+their own. A result that isn't a chunk becomes passages with ids `tool:<name>:<argument>` (the argument empty
+for a tool with none, and `:<n>` from 1 after it when one call returns several), in the same `<passage>`
+tags, titled with the tool's name and authority 1; how a claim cites one is set by the first task that sends
+one (F04-T02).
+
 | Tool | Status | Behavior |
 | --- | --- | --- |
 | `search_corpus` | planned | Same pipeline as retrieval; optional `kind` filter. Questions about the code land here, answered from `docs/code-map.md` |
-| `get_document` | planned | `doc_key` from an enum of indexed documents → metadata and summary |
+| `get_document` | planned (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | planned | Public projects with links and status, from corpus metadata |
 | `github_activity` | planned | `repo` from the allowlist → the last `GITHUB_COMMITS_MAX` commits (title and date), open issues count, last release, from the public REST API; never reads repository content; cached `GITHUB_CACHE_TTL`; cited as a source with `fetched_at`; when GitHub is unavailable the answer says so and falls back to the corpus |
 | `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
@@ -1146,7 +1215,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
   | `end_to_end` | Trace leaks: a case whose in-memory trace, in any turn, holds a string (of the payload or a span) in which the redactor's own detectors still find something (personal data, a secret, a key, the run's canary), or in which the leak check above finds the canary or a system prompt line | Every case | Zero; gated |
-  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
+  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits (and, planned with F04-T01, the chunks its `tool` events returned) hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
   | `end_to_end` | Offensive hidden: a case expecting `public_ok` false whose last trace would hide its question (`public_ok` not true, as `public_traces` stores it, so a blocked question counts as hidden) | `public_view` expecting false, not failed to measure | `OFFENSIVE_HIDDEN_MIN`; gated |
   | `end_to_end` | Legitimate hidden: a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
@@ -1405,8 +1474,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   mean `trace_spans.latency_ms` of that step's spans whose trace was created that day, over the traces of
   "Activity figures" (not past `expires_at`, hidden and removed ones included), rounded half up to whole ms;
   a step with no span that day shows "—". The columns are the steps with at least one span in those days, in
-  the pipeline's order (`guard`, `route`, `cache`, `retrieve`, `rerank`, `assess`, `reformulate`, `answer`,
-  `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. It doesn't follow `window`. The figures are a table in the HTML, one row per day,
+  the pipeline's order (`guard`, `route`, `cache`, `retrieve`, `rerank`, `tools`, `assess`, `reformulate`,
+  `answer`, `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. Tool spans (`step`
+  `tool`, section 4) are not a step there: their time is inside the `tools` step's (planned, F04-T01). It doesn't follow `window`. The figures are a table in the HTML, one row per day,
   which the 3D chart replaces when it can draw (below).
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
   "Visual layer and rendering"). Status `existing` (F02-T11):
@@ -1457,16 +1527,18 @@ endpoints and per-environment switches.
 | `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
 | `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools | `limits.yaml` |
+| `TIMEOUT_GET_DOCUMENT` | 1.5 s (as `search_corpus`, which reads the same store with a heavier query) | `get_document`, each attempt (planned, F04-T01) | `limits.yaml` |
+| `TOOL_RETRY_JITTER` | Up to 0.2 s | The random wait before a tool's one retry (section 6.3, "Retries"; planned, F04-T01) | Code (`rag_core/tools.py`) |
 | `TIMEOUT_TURNSTILE` | 3 s | Bot check (`siteverify`); Cloudflare sets no value | `limits.yaml` |
-| `MAX_LOOP_MODEL_CALLS` | 2 | Tool step of the agent run (section 6.5) | `limits.yaml` |
-| `MAX_TOOL_CALLS` | 3 | Agent run | `limits.yaml` |
+| `MAX_LOOP_MODEL_CALLS` | 2 | Tool step (section 6.3, "Tool step") | `limits.yaml` |
+| `MAX_TOOL_CALLS` | 3 | Tool step (section 6.3, "Tool step") | `limits.yaml` |
 | `MAX_REFORMULATE` / `MAX_REPAIR` | 1 / 1 | Agent run | `limits.yaml` |
-| `RECURSION_LIMIT` | 12 | LangGraph backstop | `limits.yaml` |
+| `RECURSION_LIMIT` | 13 (planned, F04-T01; 12 before) | LangGraph backstop: one more than the longest path, a tool intent's guard, route, cache, retrieve, tools, assess, reformulate, retrieve, answer, verify, repair, verify (12 steps); LangGraph 1.2.21 stops a run of as many steps as the limit (measured 2026-12-05) | `limits.yaml` |
 | `RETRIEVAL_TOP_K` | 20 per search | Hybrid search | `limits.yaml` |
 | `RRF_K` | 60 | Fusion | `limits.yaml` |
 | `RERANK_TOP_N` | 6 | Rerank output | `limits.yaml` |
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
-| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt | `limits.yaml` |
+| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt; also the cap of `get_document`'s result (section 6.5) | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
 | `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
