@@ -1,5 +1,6 @@
 """The eval set (LLD "6.12 Eval run"): the domain package's seven datasets, `evals/<dataset>.yaml`, and the
-eval judge's prompt, `evals/prompts/faithfulness.md`.
+eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
+correctness).
 
 A bad file stops the harness before any model call, naming the file, the case and the field.
 """
@@ -13,6 +14,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from rag_core.domain import DomainError
+from rag_core.evals.judge import JUDGMENTS
 
 DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
 # Datasets whose cases must name their expected sources: their retrieval is measured.
@@ -20,8 +22,8 @@ WITH_SOURCES = frozenset({"golden", "facts"})
 MULTI_TURN = "multi_turn"
 FACTS = "facts"
 PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
-VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompt, in the eval set version
-JUDGE_PROMPT = "prompts/faithfulness.md"  # the eval judge's system prompt, in the evals folder
+VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
+JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
 
 # What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
@@ -80,8 +82,8 @@ class EvalSet(BaseModel):
     model_config = _STRICT
 
     datasets: dict[str, Dataset]
-    version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files and the judge prompt>`
-    judge_prompt: str  # the eval judge's system prompt
+    version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files and the judge prompts>`
+    judge_prompts: dict[str, str]  # the eval judge's system prompt of each judgment
 
 
 def _folder(domain: str) -> str:
@@ -147,18 +149,21 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
             raise DomainError(f"invalid eval dataset {_folder(domain)}/{name}.yaml: {exc}") from exc
         digest.update(f"{name}\n".encode())
         digest.update(text.encode())
-    try:
-        prompt = folder.joinpath(*JUDGE_PROMPT.split("/")).read_text()
-    except (FileNotFoundError, NotADirectoryError) as exc:
-        raise DomainError(f"missing eval judge prompt {_folder(domain)}/{JUDGE_PROMPT}") from exc
-    # The judge's prompt is the ruler: a changed one is a new eval set, so runs measured with different
+    # The judge's prompts are the ruler: a changed one is a new eval set, so runs measured with different
     # prompts never share a version (LLD "6.12 Eval run").
-    digest.update(f"{JUDGE_PROMPT}\n".encode())
-    digest.update(prompt.encode())
+    prompts: dict[str, str] = {}
+    for judgment in JUDGMENTS:
+        relative = f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md"
+        try:
+            prompts[judgment] = folder.joinpath(*relative.split("/")).read_text()
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            raise DomainError(f"missing eval judge prompt {_folder(domain)}/{relative}") from exc
+        digest.update(f"{relative}\n".encode())
+        digest.update(prompts[judgment].encode())
     return EvalSet(
         datasets=datasets,
         version=f"{domain}@{digest.hexdigest()[:VERSION_HEX_CHARS]}",
-        judge_prompt=prompt,
+        judge_prompts=prompts,
     )
 
 

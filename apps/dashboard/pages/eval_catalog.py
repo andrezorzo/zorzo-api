@@ -60,6 +60,12 @@ METRICS: dict[str, MetricEntry] = {
         SHARE,
         _("Reciprocal rank for questions whose answer is only in documents of another language."),
     ),
+    "context_relevancy": MetricEntry(
+        _("Context relevancy"),
+        "retrieval",
+        SHARE,
+        _("Of the passages the search brings to the top, the share that helps answer the question."),
+    ),
     "faithfulness": MetricEntry(
         _("Faithfulness"),
         "generation",
@@ -77,6 +83,18 @@ METRICS: dict[str, MetricEntry] = {
         "generation",
         SHARE,
         _("Answers written in the language of the question."),
+    ),
+    "answer_relevancy": MetricEntry(
+        _("Answer relevancy"),
+        "generation",
+        SHARE,
+        _("Of the claims in an answer, the share that addresses the question asked."),
+    ),
+    "correctness": MetricEntry(
+        _("Correctness"),
+        "generation",
+        SHARE,
+        _("Answers about André's career that state the expected fact."),
     ),
     "abstention": MetricEntry(
         _("Abstention"),

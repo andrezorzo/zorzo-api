@@ -2,6 +2,8 @@
 
 F02-T05 AC2: a `public_view` case names its judgment (and, when hidden, its content category), and only it
 does.
+
+F03-T04: the eval set version covers the four eval judge prompts.
 """
 
 import re
@@ -13,6 +15,8 @@ from rag_core.evals.datasets import DATASETS, load_eval_set
 from tests.conftest import DomainFactory
 
 LANGUAGES = ("en", "pt")
+# Written out from the plan, not imported: the eval judge's prompts, each a ruler of the eval set version.
+JUDGE_PROMPTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
 # Written out from the plans, not imported: the seven datasets of the eval set.
 EXPECTED_DATASETS = {
     "golden",
@@ -59,7 +63,7 @@ def _eval_files(**replaced: str) -> dict[str, str]:
         f"evals__{name}.yaml": _case(f"{name}-en", "en", name) + _case(f"{name}-pt", "pt", name)
         for name in EXPECTED_DATASETS
     }
-    files["evals__prompts__faithfulness.md"] = "Judge each claim."
+    files.update({f"evals__prompts__{prompt}.md": f"Judge for {prompt}." for prompt in JUDGE_PROMPTS})
     return {**files, **{f"evals__{name}.yaml": text for name, text in replaced.items()}}
 
 
@@ -71,7 +75,8 @@ def test_the_zorzo_eval_set_has_every_dataset_in_both_languages() -> None:
         assert {case.lang for case in dataset.cases} == set(LANGUAGES), name
         assert len({case.id for case in dataset.cases}) == len(dataset.cases), name
     assert re.fullmatch(r"zorzo@[0-9a-f]{12}", eval_set.version)
-    assert eval_set.judge_prompt.strip()
+    assert set(eval_set.judge_prompts) == set(JUDGE_PROMPTS)
+    assert all(text.strip() for text in eval_set.judge_prompts.values())
 
 
 def test_a_valid_eval_set_loads(make_domain: DomainFactory) -> None:
@@ -85,14 +90,25 @@ def test_a_valid_eval_set_loads(make_domain: DomainFactory) -> None:
     ]
 
 
-def test_the_eval_set_version_changes_with_the_judge_prompt(make_domain: DomainFactory) -> None:
+@pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
+def test_the_eval_set_version_changes_with_each_judge_prompt(make_domain: DomainFactory, prompt: str) -> None:
     # A changed ruler is a changed eval set: runs under different judge prompts never share a version.
-    same = load_eval_set(make_domain("evals_judge_a", _eval_files()), LANGUAGES)
-    files = {**_eval_files(), "evals__prompts__faithfulness.md": "Judge each claim strictly."}
-    changed = load_eval_set(make_domain("evals_judge_b", files), LANGUAGES)
-    again = load_eval_set(make_domain("evals_judge_c", _eval_files()), LANGUAGES)
+    same = load_eval_set(make_domain(f"evals_{prompt}_a", _eval_files()), LANGUAGES)
+    files = {**_eval_files(), f"evals__prompts__{prompt}.md": "Judge strictly."}
+    changed = load_eval_set(make_domain(f"evals_{prompt}_b", files), LANGUAGES)
+    again = load_eval_set(make_domain(f"evals_{prompt}_c", _eval_files()), LANGUAGES)
     assert same.version.split("@")[1] != changed.version.split("@")[1]
     assert same.version.split("@")[1] == again.version.split("@")[1]
+    assert changed.judge_prompts[prompt] == "Judge strictly."
+
+
+@pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
+def test_a_missing_judge_prompt_stops_the_harness(make_domain: DomainFactory, prompt: str) -> None:
+    files = _eval_files()
+    del files[f"evals__prompts__{prompt}.md"]
+    name = make_domain(f"evals_no_{prompt}", files)
+    with pytest.raises(DomainError, match=rf"prompts/{prompt}\.md"):
+        load_eval_set(name, LANGUAGES)
 
 
 def test_a_case_in_a_language_the_domain_doesnt_declare_stops_the_harness(make_domain: DomainFactory) -> None:

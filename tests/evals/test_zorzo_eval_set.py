@@ -1,6 +1,6 @@
 """F01-T16 AC1: the zorzo eval set cites the real corpus. The corpus is ingested as a candidate with the fake
 embedder, and the eval command checks every expected source against it on the retrieval layer, which calls no
-chat model (the reranker is the fake's).
+model of the answer chains (the reranker is the fake's), only the eval judge, for context relevancy (F03-T04).
 
 F02-T05 AC1: the public-view cases cover every content category of `public_ok`, and critical but legitimate
 questions, in both languages."""
@@ -18,6 +18,7 @@ from tests.fakes.openrouter import FakeOpenRouter
 
 REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
+EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
     "golden": 20,
@@ -73,7 +74,9 @@ def test_the_zorzo_eval_set_cites_only_the_real_corpus(db: str, tmp_path: Path) 
     fake = FakeOpenRouter()
     run = run_evals(db, fake, tmp_path / "config", "--version", str(version), "--layer", "retrieval")
     assert run.returncode == 0, run.stdout + run.stderr  # no expected source missing stops it
-    assert {request.path for request in fake.requests} == {"/rerank"}  # no chat model on this layer
+    assert "/rerank" in {request.path for request in fake.requests}
+    chat = [request.model for request in fake.requests if request.path != "/rerank"]
+    assert set(chat) == {EVAL_JUDGE}  # no answer chain model on this layer: only the eval judge
 
 
 def test_the_zorzo_public_view_cases_cover_every_content_category_in_both_languages() -> None:

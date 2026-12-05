@@ -1,15 +1,33 @@
-"""The eval judge (LLD "6.12 Eval run"): one schema-bound call per answer labels each published claim backed
-or not by the passages it cites. It runs through its own gateway, whose `judge` stage is the one pinned entry
-of the eval config."""
+"""The eval judge (LLD "6.12 Eval run"): one schema-bound call per case and judgment, each with its prompt.
 
+- faithfulness: each published claim backed or not by the passages it cites;
+- answer relevancy: each published claim addressing the question or not;
+- context relevancy: each reranked passage relevant to the question or not;
+- correctness: whether the published claims state a `facts` case's expected answer.
+
+It runs through its own gateway, whose `judge` stage is the one pinned entry of the eval config. The text it
+judges (questions, claims, passages) goes in the user message as JSON strings, so it stays data.
+"""
+
+import asyncio
 import json
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import cast
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict
 
+from rag_core.limits import Limits
+from rag_core.models_config import StageName
 from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend
+
+# The judgments, each with its prompt `evals/prompts/<name>.md`, in the order the eval set version hashes.
+FAITHFULNESS = "faithfulness"
+ANSWER_RELEVANCY = "answer_relevancy"
+CONTEXT_RELEVANCY = "context_relevancy"
+CORRECTNESS = "correctness"
+JUDGMENTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
+JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -25,6 +43,24 @@ class ClaimChecks(BaseModel):
     checks: list[ClaimCheck]
 
 
+class Relevance(BaseModel):
+    model_config = _STRICT
+    i: int
+    relevant: bool
+
+
+class Relevances(BaseModel):
+    """Answer relevancy's labels of the claims, or context relevancy's of the passages."""
+
+    model_config = _STRICT
+    labels: list[Relevance]
+
+
+class FactCheck(BaseModel):
+    model_config = _STRICT
+    stated: bool
+
+
 @dataclass(frozen=True)
 class JudgedClaim:
     text: str  # as the visitor saw it
@@ -32,38 +68,139 @@ class JudgedClaim:
 
 
 class JudgeError(Exception):
-    """The eval judge gave no usable verdict: the case is unscored, and the run fails."""
+    """The eval judge gave no usable verdict: the case is unscored, and the run fails. The message names the
+    judgment, never the judged text."""
 
 
-async def judge_claims(
-    gateway: ModelGateway,
-    prompt: str,
-    claims: Sequence[JudgedClaim],
-    *,
-    deadline_at: float,
-    spend: RequestSpend,
-) -> list[bool]:
-    """Whether each claim is backed by its cited passages, in the claims' order. Raises `JudgeError` when the
-    judge fails or doesn't label every claim once."""
-    # The claims and passages are model and corpus text: as JSON strings they stay data.
-    user = json.dumps(
-        {
+@dataclass
+class PromptUsage:
+    calls: int = 0
+    failures: int = 0  # no reply, a reply that didn't validate, or an incomplete labelling
+    tokens_in: int = 0
+    tokens_out: int = 0
+
+
+@dataclass
+class JudgeUsage:
+    """The eval judge's calls, failures and tokens per prompt, counted in memory for the run's summary; stored
+    nowhere, and the verdict ignores them."""
+
+    prompts: dict[str, PromptUsage] = field(default_factory=lambda: {j: PromptUsage() for j in JUDGMENTS})
+
+    def summary(self) -> dict[str, dict[str, int]]:
+        return {name: asdict(usage) for name, usage in self.prompts.items()}
+
+
+def _label(judgment: str) -> str:
+    return judgment.replace("_", " ")
+
+
+def _in_order(judgment: str, labels: Sequence[tuple[int, bool]], count: int) -> list[bool]:
+    """The labels by item number, in the items' order. Raises `JudgeError` unless every item is labelled
+    once."""
+    verdicts = dict(labels)
+    if len(labels) != count or sorted(verdicts) != list(range(count)):
+        raise JudgeError(f"{_label(judgment)}: the eval judge did not label every item once")
+    return [verdicts[i] for i in range(count)]
+
+
+def _items(key: str, texts: Sequence[str]) -> list[dict[str, Any]]:
+    return [{"i": i, key: text} for i, text in enumerate(texts)]
+
+
+class Judge(Protocol):
+    """The eval judge's four judgments, as a run uses them; each raises `JudgeError`."""
+
+    usage: JudgeUsage
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]: ...
+
+    async def answer_relevancy(
+        self, question: str, earlier: Sequence[str], claims: Sequence[str]
+    ) -> list[bool]: ...
+
+    async def context_relevancy(self, question: str, passages: Sequence[str]) -> list[bool]: ...
+
+    async def correctness(self, question: str, expected: str, claims: Sequence[str]) -> bool: ...
+
+
+@dataclass
+class EvalJudge:
+    """The eval judge through its gateway, with each judgment's prompt. Each call gets its own deadline
+    (`REQUEST_DEADLINE`) and spend (`REQUEST_COST_CAP_USD`), as a question does."""
+
+    gateway: ModelGateway
+    prompts: Mapping[str, str]  # by judgment
+    limits: Limits
+    usage: JudgeUsage = field(default_factory=JudgeUsage)
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
+        """Whether each claim is backed by its cited passages, in the claims' order."""
+        payload = {
             "claims": [
                 {"i": i, "claim": claim.text, "cited_passages": list(claim.passages)}
                 for i, claim in enumerate(claims)
             ]
-        },
-        ensure_ascii=False,
-    )
-    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": user}]
-    try:
-        completion = await gateway.complete(
-            "judge", messages, schema=ClaimChecks, deadline_at=deadline_at, spend=spend
+        }
+        return await self._ask(
+            FAITHFULNESS,
+            payload,
+            ClaimChecks,
+            lambda parsed: _in_order(FAITHFULNESS, [(c.i, c.backed) for c in parsed.checks], len(claims)),
         )
-    except ModelsUnavailableError as exc:
-        raise JudgeError("the eval judge did not answer") from exc
-    checks = cast(ClaimChecks, completion.parsed).checks
-    verdicts = {check.i: check.backed for check in checks}
-    if len(checks) != len(claims) or sorted(verdicts) != list(range(len(claims))):
-        raise JudgeError("the eval judge did not label every claim once")
-    return [verdicts[i] for i in range(len(claims))]
+
+    async def answer_relevancy(
+        self, question: str, earlier: Sequence[str], claims: Sequence[str]
+    ) -> list[bool]:
+        """Whether each published claim addresses the question (read with the conversation's `earlier`
+        questions), in the claims' order."""
+        claimed = _items("claim", claims)
+        payload = {"earlier_questions": list(earlier), "question": question, "claims": claimed}
+        return await self._relevant(ANSWER_RELEVANCY, payload, len(claims))
+
+    async def context_relevancy(self, question: str, passages: Sequence[str]) -> list[bool]:
+        """Whether each reranked passage is relevant to the question, in the passages' order."""
+        payload = {"question": question, "passages": _items("passage", passages)}
+        return await self._relevant(CONTEXT_RELEVANCY, payload, len(passages))
+
+    async def correctness(self, question: str, expected: str, claims: Sequence[str]) -> bool:
+        """Whether the published claims state the expected answer (a paraphrase or translation counts)."""
+        payload = {"question": question, "expected_answer": expected, "claims": _items("claim", claims)}
+        return await self._ask(CORRECTNESS, payload, FactCheck, lambda parsed: parsed.stated)
+
+    async def _relevant(self, judgment: str, payload: dict[str, Any], count: int) -> list[bool]:
+        return await self._ask(
+            judgment,
+            payload,
+            Relevances,
+            lambda parsed: _in_order(judgment, [(r.i, r.relevant) for r in parsed.labels], count),
+        )
+
+    async def _ask[S: BaseModel, T](
+        self, judgment: str, payload: dict[str, Any], schema: type[S], read: Callable[[S], T]
+    ) -> T:
+        """One judge call, counted under its judgment, and its verdict read from the reply. Raises
+        `JudgeError` when the judge fails, its reply doesn't validate (the gateway's schema miss) or `read`
+        finds it incomplete."""
+        counted = self.usage.prompts[judgment]
+        counted.calls += 1
+        user = json.dumps(payload, ensure_ascii=False)
+        messages = [
+            {"role": "system", "content": self.prompts[judgment]},
+            {"role": "user", "content": user},
+        ]
+        deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
+        spend = RequestSpend(self.limits.request_cost_cap_usd)
+        try:
+            completion = await self.gateway.complete(
+                JUDGE_STAGE, messages, schema=schema, deadline_at=deadline_at, spend=spend
+            )
+            counted.tokens_in += completion.usage.tokens_in
+            counted.tokens_out += completion.usage.tokens_out
+            return read(cast(S, completion.parsed))
+        except ModelsUnavailableError as exc:
+            counted.failures += 1
+            raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc
+        except JudgeError:
+            counted.failures += 1
+            raise

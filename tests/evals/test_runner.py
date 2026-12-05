@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
+from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.runner import (
     EvalWiring,
@@ -164,6 +165,27 @@ class MirroredVectors:
         return [SearchHit(2 if lang == "pt" else 1, "FAQ", text, 1.0)]
 
 
+class AllRelevant:
+    """An eval judge that backs every claim, finds everything relevant and every fact stated."""
+
+    def __init__(self) -> None:
+        self.usage = JudgeUsage()
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
+        return [True] * len(claims)
+
+    async def answer_relevancy(
+        self, question: str, earlier: Sequence[str], claims: Sequence[str]
+    ) -> list[bool]:
+        return [True] * len(claims)
+
+    async def context_relevancy(self, question: str, passages: Sequence[str]) -> list[bool]:
+        return [True] * len(passages)
+
+    async def correctness(self, question: str, expected: str, claims: Sequence[str]) -> bool:
+        return True
+
+
 class OneVector:
     tag = "t"
 
@@ -175,14 +197,15 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     expect = Expect(outcomes=("answered",), sources=("faq-pt",))
     case = Case(id="pt-aws", lang="pt", question="Quais serviços da AWS?", expect=expect)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompt=""
+        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
     )
     vectors = MirroredVectors()
     unused: Any = None  # the retrieval layer runs no model
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
-        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
-        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+        limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
+        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -196,7 +219,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     ids = ("pt-aws", "pt-azure", "pt-gcp")
     selected = tuple(Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ids)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompt=""
+        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompts={}
     )
     timeline: list[object] = []
 
@@ -212,8 +235,9 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     unused: Any = None  # the retrieval layer runs no model
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
-        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
-        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+        limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
+        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)

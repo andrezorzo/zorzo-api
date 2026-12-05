@@ -656,6 +656,12 @@ msgstr "Posição recíproca entre línguas"
 msgid "Reciprocal rank for questions whose answer is only in documents of another language."
 msgstr "Posição recíproca das perguntas cuja resposta só está em documentos de outra língua."
 
+msgid "Context relevancy"
+msgstr "Relevância dos trechos"
+
+msgid "Of the passages the search brings to the top, the share that helps answer the question."
+msgstr "Dos trechos que a busca traz ao topo, a parte que ajuda a responder à pergunta."
+
 msgid "Faithfulness"
 msgstr "Fidelidade"
 
@@ -673,6 +679,18 @@ msgstr "Língua certa"
 
 msgid "Answers written in the language of the question."
 msgstr "Respostas escritas na língua da pergunta."
+
+msgid "Answer relevancy"
+msgstr "Relevância da resposta"
+
+msgid "Of the claims in an answer, the share that addresses the question asked."
+msgstr "Das afirmações de uma resposta, a parte que trata da pergunta feita."
+
+msgid "Correctness"
+msgstr "Correção"
+
+msgid "Answers about André's career that state the expected fact."
+msgstr "Respostas sobre a carreira de André que afirmam o fato esperado."
 
 msgid "Abstention"
 msgstr "Abstenção"

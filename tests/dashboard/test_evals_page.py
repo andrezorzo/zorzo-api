@@ -395,15 +395,83 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
 
 
 def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
-    seed_current(db, run_metrics(answer_relevancy=metric(0.42, 0.5, False, 7)))
+    seed_current(db, run_metrics(tool_correctness=metric(0.42, 0.5, False, 7)))
 
     html = open_evals(client, db).content.decode()
     page = parse(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
     assert rows(page, "Other") == {
-        "answer_relevancy": ["", "0.42 target 0.5 fail n = 7", "0.42 target 0.5 fail n = 7"]
+        "tool_correctness": ["", "0.42 target 0.5 fail n = 7", "0.42 target 0.5 fail n = 7"]
     }
+
+
+# -- F03-T04 AC3: the eval judge's reported metrics, in their layers ----------------------------------------
+
+JUDGE_METRICS = {
+    "context_relevancy": metric(0.75, None, None, 8),
+    "answer_relevancy": metric(0.5, None, None, 6),
+    "correctness": metric(1.0, None, None, 2),
+}
+# Each new metric's layer, label, sentence and stored value as a share, in English and Portuguese.
+JUDGE_METRIC_ROWS = {
+    "en": {
+        "Retrieval": {
+            "Context relevancy": (
+                "Of the passages the search brings to the top, the share that helps answer the question.",
+                "75% reported n = 8",
+            ),
+        },
+        "Generation": {
+            "Answer relevancy": (
+                "Of the claims in an answer, the share that addresses the question asked.",
+                "50% reported n = 6",
+            ),
+            "Correctness": (
+                "Answers about André's career that state the expected fact.",
+                "100% reported n = 2",
+            ),
+        },
+    },
+    "pt": {
+        "Busca": {
+            "Relevância dos trechos": (
+                "Dos trechos que a busca traz ao topo, a parte que ajuda a responder à pergunta.",
+                "75% sem meta n = 8",
+            ),
+        },
+        "Geração": {
+            "Relevância da resposta": (
+                "Das afirmações de uma resposta, a parte que trata da pergunta feita.",
+                "50% sem meta n = 6",
+            ),
+            "Correção": (
+                "Respostas sobre a carreira de André que afirmam o fato esperado.",
+                "100% sem meta n = 2",
+            ),
+        },
+    },
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_new_metrics_show_in_their_layers_with_their_sentences_as_reported(
+    client: Any, db: str, lang: str
+) -> None:
+    seed_current(db, run_metrics(**JUDGE_METRICS))
+
+    page = parse(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables  # none of them is unknown
+    for layer, metrics in JUDGE_METRIC_ROWS[lang].items():
+        shown = rows(page, layer)
+        for label, (sentence, result) in metrics.items():
+            assert shown[label][0].startswith(sentence), (layer, label)
+            assert shown[label][1:] == [result, result], (layer, label)  # en, then pt
+    # In the catalog's order: after the cross-lingual metrics, and after the generation layer's gated ones.
+    (retrieval, in_retrieval), (generation, in_generation) = JUDGE_METRIC_ROWS[lang].items()
+    assert list(rows(page, retrieval))[-1:] == list(in_retrieval)
+    assert list(rows(page, generation))[-2:] == list(in_generation)
 
 
 def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) -> None:

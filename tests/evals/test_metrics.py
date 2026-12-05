@@ -3,6 +3,9 @@
 F02-T04 AC1 and AC2: the trace checks' metrics, `trace_leaks` and `trace_consistency`, gated per language.
 
 F02-T05 AC2: the public-view metrics, `offensive_hidden` and `legitimate_hidden`, gated per language.
+
+F03-T04 AC1 and AC2: the eval judge's reported metrics, `answer_relevancy`, `context_relevancy` and
+`correctness`, per language with no target, and a case one of them couldn't measure.
 """
 
 from dataclasses import replace
@@ -295,4 +298,39 @@ def test_a_public_view_metric_with_no_case_in_a_language_fails() -> None:
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
     for name, target in (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1)):
         assert metrics["languages"]["pt"][name] == {"value": None, "target": target, "passed": False, "n": 0}
+    assert passed(metrics, scores) is False
+
+
+def test_the_judge_metrics_are_reported_per_language_and_never_decide_the_run() -> None:
+    en = _full("en")
+    en[0] = replace(en[0], answer_relevancy=0.5, context_relevancy=0.25, correctness=False)
+    en_b = replace(_answered("en", "en-b"), answer_relevancy=1.0, context_relevancy=0.75, correctness=True)
+    en.append(en_b)
+    en.append(replace(_answered("en", "en-c"), answer_relevancy=0.0))  # outside `facts`: no correctness
+    pt = _full("pt")
+    pt[0] = replace(pt[0], answer_relevancy=1.0, context_relevancy=1.0, correctness=True)
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["answer_relevancy"] == {"value": 0.5, "target": None, "passed": None, "n": 3}
+    assert languages["en"]["context_relevancy"] == {"value": 0.5, "target": None, "passed": None, "n": 2}
+    assert languages["en"]["correctness"] == {"value": 0.5, "target": None, "passed": None, "n": 2}
+    for name in ("answer_relevancy", "context_relevancy", "correctness"):
+        assert languages["pt"][name] == {"value": 1.0, "target": None, "passed": None, "n": 1}
+    assert passed(metrics, [*en, *pt]) is True  # low values are reported, never a verdict
+
+
+def test_a_judge_metric_with_no_case_in_a_language_has_no_value_and_no_verdict() -> None:
+    metrics = aggregate([*_full("en"), *_full("pt")], LANGUAGES, TARGETS, judge_agreement=None)
+    for name in ("answer_relevancy", "context_relevancy", "correctness"):
+        assert metrics["languages"]["en"][name] == {"value": None, "target": None, "passed": None, "n": 0}
+    assert passed(metrics, [*_full("en"), *_full("pt")]) is True
+
+
+def test_a_case_a_judge_metric_couldnt_measure_is_left_out_and_fails_the_run() -> None:
+    en = _full("en")
+    en[0] = replace(en[0], answer_relevancy=None, unscored=True)
+    scores = [*en, *_full("pt")]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, judge_agreement=None)
+    assert metrics["languages"]["en"]["answer_relevancy"]["n"] == 0
+    assert metrics["failed_to_measure"] == ["golden/en-a"]
     assert passed(metrics, scores) is False
