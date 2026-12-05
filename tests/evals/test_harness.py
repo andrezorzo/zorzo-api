@@ -62,8 +62,7 @@ PUBLIC_VIEW_METRICS = (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1))
 ROUTE_MODEL = "test/route:free"  # the test models config's only `route` entry
 # The report's line for each misjudged public-view case (F02-T13): id, language, category, direction, outcome
 # and route model, never the question.
-# The eval judge's prompts (F03-T04), written out from the plan; the three reported metrics they measure, and
-# the layer whose rows hold each one's score.
+# The eval judge's prompts (F03-T04), written out from the plan.
 FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS = (
     "faithfulness",
     "answer_relevancy",
@@ -71,7 +70,13 @@ FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS = (
     "correctness",
 )
 JUDGE_PROMPTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
-JUDGE_METRIC_LAYERS = {
+# Each judge prompt's text (the harness domain copies zorzo's), so the fake judge knows which judgment it is.
+JUDGE_PROMPT_TEXTS = {
+    (ZORZO_PACKAGE / "evals" / "prompts" / f"{prompt}.md").read_text(): prompt for prompt in JUDGE_PROMPTS
+}
+# The layer whose rows hold each judgment's score.
+JUDGMENT_LAYERS = {
+    FAITHFULNESS: "generation",
     ANSWER_RELEVANCY: "generation",
     CONTEXT_RELEVANCY: "retrieval",
     CORRECTNESS: "generation",
@@ -86,6 +91,7 @@ INCORRECT_CASE = "en-remote"
 # AC2's case, per prompt whose reply is garbled: a golden case has a retrieval and a generation row;
 # correctness needs a `facts` case.
 GARBLED_CASES = {
+    FAITHFULNESS: ("golden", "pt-inicio"),
     ANSWER_RELEVANCY: ("golden", "pt-inicio"),
     CONTEXT_RELEVANCY: ("golden", "pt-inicio"),
     CORRECTNESS: ("facts", "pt-remoto"),
@@ -191,9 +197,9 @@ class Script:
         return Reply(json.dumps({"verdicts": rows}))
 
     def _checks(self, body: dict[str, Any]) -> Behavior:
-        """The eval judge, by the prompt each request is for, told apart by its payload's keys."""
+        """The eval judge, by the judgment each request is for: its system prompt."""
         payload = json.loads(body["messages"][-1]["content"])
-        prompt = _judge_prompt(payload)
+        prompt = JUDGE_PROMPT_TEXTS[body["messages"][0]["content"]]
         if prompt == FAITHFULNESS:
             case_ids = {_case_id(c["claim"]) for c in payload["claims"]}
         else:
@@ -213,15 +219,6 @@ class Script:
         checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
                   for c in payload["claims"]]  # fmt: skip
         return Reply(json.dumps({"checks": checks}))
-
-
-def _judge_prompt(payload: dict[str, Any]) -> str:
-    """Which eval judge prompt a request is for, by its payload's keys (the prompts' input formats)."""
-    if "passages" in payload:
-        return CONTEXT_RELEVANCY
-    if "expected_answer" in payload:
-        return CORRECTNESS
-    return ANSWER_RELEVANCY if "question" in payload else FAITHFULNESS
 
 
 def _case_id(claim: str) -> str:
@@ -600,17 +597,6 @@ def test_cross_lingual_cases_are_reported_on_their_own(
     assert languages["en"]["recall"]["n"] == len(measured)  # every English case is still measured, overall
 
 
-def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
-) -> None:
-    version = ingest(db, tmp_path)
-    Script(fake, harness.cases, garbled={"pt-inicio"})
-    run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
-    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
-    assert passed is False and metrics["failed_to_measure"] == ["golden/pt-inicio"]
-
-
 def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
@@ -818,8 +804,8 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
     assert count(db, "eval_runs") == 1
 
 
-@pytest.mark.parametrize("prompt", [ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS])
-def test_an_eval_judge_reply_that_isnt_its_json_on_a_new_metric_leaves_the_case_unscored_and_fails_the_run(
+@pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
+def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, prompt: str
 ) -> None:
     version = ingest(db, tmp_path)
@@ -831,7 +817,7 @@ def test_an_eval_judge_reply_that_isnt_its_json_on_a_new_metric_leaves_the_case_
     assert passed is False and metrics["failed_to_measure"] == [f"{dataset}/{case_id}"]
     assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
 
-    layer = _layer_scores(db, JUDGE_METRIC_LAYERS[prompt])
+    layer = _layer_scores(db, JUDGMENT_LAYERS[prompt])
     _, lang, scores, case_passed, reason = layer[case_id]
     assert scores[prompt] is None and case_passed is False
     assert reason is not None and prompt.replace("_", " ") in reason, reason

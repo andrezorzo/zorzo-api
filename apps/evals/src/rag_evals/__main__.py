@@ -16,7 +16,6 @@ import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 import anyio
@@ -55,18 +54,7 @@ from rag_core.domain import (
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import DATASETS, EvalSet, load_eval_set
-from rag_core.evals.judge import (
-    ANSWER_RELEVANCY,
-    CONTEXT_RELEVANCY,
-    CORRECTNESS,
-    FAITHFULNESS,
-    JudgedClaim,
-    JudgeUsage,
-    judge_answer_relevancy,
-    judge_claims,
-    judge_context_relevancy,
-    judge_correctness,
-)
+from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.runner import (
     LAYERS,
@@ -81,7 +69,7 @@ from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
 from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
-from rag_core.services.gateway import ModelGateway, RequestSpend
+from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
@@ -255,33 +243,6 @@ async def _wiring(
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:
         return services.context(sink, version, deadline_at, trace_id, now=time.time())
 
-    # Each judgment is one call per case, with its own deadline and spend, as an answer's (LLD "6.12").
-    usage = JudgeUsage()
-    judge_prompts = config.eval_set.judge_prompts
-
-    def bounds() -> dict[str, Any]:
-        loop = asyncio.get_running_loop()
-        return {
-            "deadline_at": loop.time() + limits.request_deadline,
-            "spend": RequestSpend(limits.request_cost_cap_usd),
-            "usage": usage,
-        }
-
-    async def judge(claims: Sequence[JudgedClaim]) -> list[bool]:
-        return await judge_claims(judge_gateway, judge_prompts[FAITHFULNESS], claims, **bounds())
-
-    async def answer_relevancy(question: str, earlier: Sequence[str], claims: Sequence[str]) -> list[bool]:
-        prompt = judge_prompts[ANSWER_RELEVANCY]
-        return await judge_answer_relevancy(judge_gateway, prompt, question, earlier, claims, **bounds())
-
-    async def context_relevancy(question: str, passages: Sequence[str]) -> list[bool]:
-        prompt = judge_prompts[CONTEXT_RELEVANCY]
-        return await judge_context_relevancy(judge_gateway, prompt, question, passages, **bounds())
-
-    async def correctness(question: str, expected: str, claims: Sequence[str]) -> bool:
-        prompt = judge_prompts[CORRECTNESS]
-        return await judge_correctness(judge_gateway, prompt, question, expected, claims, **bounds())
-
     return EvalWiring(
         agent=build_graph(memory.in_memory()),
         context=context,
@@ -290,11 +251,7 @@ async def _wiring(
         rerankers=rerankers,
         limits=limits,
         store=PgEvalStore(db),
-        judge=judge,
-        answer_relevancy=answer_relevancy,
-        context_relevancy=context_relevancy,
-        correctness=correctness,
-        judge_usage=usage,
+        judge=EvalJudge(judge_gateway, config.eval_set.judge_prompts, limits),
         detector=detector,
         leaks=LeakCheck(watch, prompts),
         redactor=redactor,

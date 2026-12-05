@@ -18,7 +18,7 @@ from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
-from rag_core.evals.judge import JudgedClaim, JudgeError, JudgeUsage
+from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
@@ -96,13 +96,7 @@ class EvalWiring:
     rerankers: Sequence[Reranker]  # the rerank chain, for the retrieval layer
     limits: Limits
     store: EvalStore
-    # The eval judge's judgments (LLD "6.12 Eval run", "Eval judge"); each raises `JudgeError`.
-    judge: Callable[[Sequence[JudgedClaim]], Awaitable[list[bool]]]  # faithfulness, per claim
-    # Answer relevancy per claim: (question, the conversation's earlier questions, claims).
-    answer_relevancy: Callable[[str, Sequence[str], Sequence[str]], Awaitable[list[bool]]]
-    context_relevancy: Callable[[str, Sequence[str]], Awaitable[list[bool]]]  # (question, passages)
-    correctness: Callable[[str, str, Sequence[str]], Awaitable[bool]]  # (question, expected answer, claims)
-    judge_usage: JudgeUsage  # what the judgments above counted, for the summary
+    judge: Judge  # the eval judge's judgments (LLD "6.12 Eval run", "Eval judge") and their usage
     detector: LanguageDetector
     leaks: LeakCheck
     redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
@@ -254,6 +248,16 @@ def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
     )
 
 
+async def _judged[T](judgment: Awaitable[T], reasons: list[str]) -> T | None:
+    """The eval judge's verdict; None when it failed, with why added to `reasons` (names the judgment, never
+    the text)."""
+    try:
+        return await judgment
+    except JudgeError as exc:
+        reasons.append(str(exc))
+        return None
+
+
 @dataclass
 class _Retrieval:
     row: EvalResultRow
@@ -293,11 +297,9 @@ async def _retrieval(
     relevancy: float | None = None
     unscored = False
     if hits:  # reported, never a reason: only a failed judgment is one
-        try:
-            relevancy = rate(await wiring.context_relevancy(case.question, [hit.content for hit in hits]))
-        except JudgeError as exc:
-            unscored = True
-            reasons.append(str(exc))
+        passages = [hit.content for hit in hits]
+        relevant = await _judged(wiring.judge.context_relevancy(case.question, passages), reasons)
+        relevancy, unscored = (None, True) if relevant is None else (rate(relevant), False)
     row = EvalResultRow(
         **_case_fields(dataset, case),
         layer="retrieval",
@@ -332,23 +334,14 @@ async def _generation(
     judged = [JudgedClaim(c.text, tuple(texts[s].text for s in c.sources if s in texts)) for c in published]
     claims = [claim.text for claim in published]
     question, earlier = case.questions[-1], case.questions[:-1]
-    faith: float | None = None
-    relevancy: float | None = None
     correct: bool | None = None
     reasons: list[str] = []
-    try:
-        faith = faithfulness(await wiring.judge(judged))
-    except JudgeError as exc:
-        reasons.append(str(exc))
-    try:
-        relevancy = rate(await wiring.answer_relevancy(question, earlier, claims))
-    except JudgeError as exc:
-        reasons.append(str(exc))
+    backed = await _judged(wiring.judge.faithfulness(judged), reasons)
+    faith = None if backed is None else faithfulness(backed)
+    relevant = await _judged(wiring.judge.answer_relevancy(question, earlier, claims), reasons)
+    relevancy = None if relevant is None else rate(relevant)
     if dataset == FACTS and case.expect.answer is not None:
-        try:
-            correct = await wiring.correctness(question, case.expect.answer, claims)
-        except JudgeError as exc:
-            reasons.append(str(exc))
+        correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
     failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved)
     answer = " ".join(claim.text for claim in published)
@@ -512,7 +505,7 @@ async def run_eval(
             report.stopped = BUDGET_REACHED
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
-    report.judge = wiring.judge_usage.summary()
+    report.judge = wiring.judge.usage.summary()
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report

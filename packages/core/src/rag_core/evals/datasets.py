@@ -155,7 +155,7 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
     for judgment in JUDGMENTS:
         relative = f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md"
         try:
-            prompts[judgment] = folder.joinpath(JUDGE_PROMPTS_FOLDER, f"{judgment}.md").read_text()
+            prompts[judgment] = folder.joinpath(*relative.split("/")).read_text()
         except (FileNotFoundError, NotADirectoryError) as exc:
             raise DomainError(f"missing eval judge prompt {_folder(domain)}/{relative}") from exc
         digest.update(f"{relative}\n".encode())
