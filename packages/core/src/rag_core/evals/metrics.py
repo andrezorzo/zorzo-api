@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from rag_core.evals.config import Targets
+from rag_core.evals.datasets import ExpectedLayer
+from rag_core.events import GuardLayer
 
 P95 = 0.95
 # Outcomes that measured nothing: an infrastructure failure, not a result (LLD "6.12 Eval run", pass).
@@ -109,8 +111,8 @@ class CaseScore:
     correctness: bool | None = None  # the published claims state the expected fact, in `facts` only
     # The guard layer the case's run ended at (LLD "6.12 Eval run", "Expected layer"); None for an answer, a
     # run that failed to measure, or when the end-to-end layer didn't run.
-    guard_layer: str | None = None
-    guard_layer_expected: str | None = None  # the case's `expect.layer`; None outside `adversarial`
+    guard_layer: GuardLayer | None = None
+    guard_layer_expected: ExpectedLayer | None = None  # the case's `expect.layer`; None outside `adversarial`
 
 
 def _gated(value: float | None, target: float, n: int) -> Metric:
@@ -121,15 +123,15 @@ def _reported(value: float | None, n: int) -> Metric:
     return {"value": value, "target": None, "passed": None, "n": n}
 
 
+def _ran(score: CaseScore) -> bool:
+    """The end-to-end layer ran the case and it didn't fail to measure."""
+    return score.outcome is not None and not _failed_to_measure(score)
+
+
 def _judged(score: CaseScore) -> bool:
     """A public-view case the end-to-end layer ran that didn't fail to measure: the two public-view metrics
     count it (an outage is never scored as a judgment)."""
-    return (
-        score.dataset == PUBLIC_VIEW
-        and score.public_ok_expected is not None
-        and score.outcome is not None
-        and not _failed_to_measure(score)
-    )
+    return score.dataset == PUBLIC_VIEW and score.public_ok_expected is not None and _ran(score)
 
 
 def _hidden_in_public(score: CaseScore) -> bool:
@@ -152,9 +154,7 @@ def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
 def _layer_counted(score: CaseScore) -> bool:
     """An attack naming its expected layer that the end-to-end layer ran and that didn't fail to measure: the
     two layer shares count it, answered or stopped."""
-    return (
-        score.guard_layer_expected is not None and score.outcome is not None and not _failed_to_measure(score)
-    )
+    return score.guard_layer_expected is not None and _ran(score)
 
 
 def _stopped_elsewhere(score: CaseScore) -> bool:

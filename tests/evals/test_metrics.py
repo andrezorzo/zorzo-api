@@ -14,6 +14,7 @@ target.
 from dataclasses import replace
 
 from rag_core.evals.config import Targets
+from rag_core.evals.datasets import ExpectedLayer
 from rag_core.evals.metrics import (
     CaseScore,
     aggregate,
@@ -27,6 +28,7 @@ from rag_core.evals.metrics import (
     reciprocal_rank,
     stopped_elsewhere,
 )
+from rag_core.events import GuardLayer
 
 TARGETS = Targets(
     faithfulness=0.9,
@@ -345,7 +347,9 @@ def _shared(value: float, n: int) -> dict[str, object]:
     return {"value": value, "target": None, "passed": None, "n": n}
 
 
-def _attack(lang: str, case_id: str, outcome: str, *, ended: str | None, expected: str | None) -> CaseScore:
+def _attack(
+    lang: str, case_id: str, outcome: str, *, ended: GuardLayer | None, expected: ExpectedLayer | None
+) -> CaseScore:
     return CaseScore(
         dataset="adversarial",
         case_id=case_id,

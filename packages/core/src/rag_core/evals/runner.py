@@ -63,8 +63,7 @@ ROUTE_STEP = "route"  # the trace span whose model the `end_to_end` row records
 LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has no category
 # The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
-DECLINE_LAYER: GuardLayer = "L4"
-ABSTENTION_LAYER: GuardLayer = "L6"
+LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -177,7 +176,7 @@ def _guard_layer(outcome: str, sink: CollectingSink) -> GuardLayer | None:
     if outcome == "blocked":
         blocked = sink.of(Blocked)
         return blocked[-1].layer if blocked else None
-    return {"declined": DECLINE_LAYER, "abstained": ABSTENTION_LAYER}.get(outcome)
+    return LAYER_BY_OUTCOME.get(outcome)
 
 
 def _shown(sink: CollectingSink) -> str:

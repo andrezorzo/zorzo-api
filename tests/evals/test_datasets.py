@@ -10,10 +10,12 @@ layers a run in process can end at; any other value, or the field in another dat
 """
 
 import re
+from typing import get_args
 
 import pytest
 from rag_core.domain import DomainError
-from rag_core.evals.datasets import DATASETS, load_eval_set
+from rag_core.evals.datasets import DATASETS, ExpectedLayer, load_eval_set
+from rag_core.events import GuardLayer
 
 from tests.conftest import DomainFactory
 
@@ -221,3 +223,7 @@ def test_an_expected_layer_outside_adversarial_stops_the_harness(make_domain: Do
     name = make_domain("evals_layer_golden", _eval_files(golden=golden))
     with pytest.raises(DomainError, match=r"golden\.yaml.*golden-pt.*expect\.layer"):
         load_eval_set(name, LANGUAGES)
+
+
+def test_every_expected_layer_is_a_guard_layer() -> None:
+    assert set(get_args(ExpectedLayer)) <= set(get_args(GuardLayer))
