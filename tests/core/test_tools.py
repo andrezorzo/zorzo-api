@@ -27,9 +27,10 @@ class FakeTool:
     argument: str | None = "key"
     timeout: float = TIMEOUT_S
     runs: int = 0
+    values: tuple[Choice, ...] = (Choice("doc", "A document"),)
 
     async def choices(self, corpus_version: int) -> list[Choice]:
-        return [Choice("doc", "A document")]
+        return list(self.values)
 
     async def run(self, argument: str | None, corpus_version: int) -> ToolResult:
         self.runs += 1
@@ -75,6 +76,15 @@ async def test_a_registered_tool_the_intent_doesnt_declare_is_refused_without_ru
             "chunks": [],
         },
     ]
+
+
+async def test_a_null_argument_to_a_tool_with_no_values_is_refused_without_running() -> None:
+    tool = FakeTool("declared", values=())
+    registry, sink = ToolRegistry([tool]), Recorder()
+    deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
+    menu = await registry.menu(["declared"], VERSION, deadline_at)
+    outcome = await registry.session(sink).call(menu, "declared", None, deadline_at)
+    assert outcome.status == "refused" and tool.runs == 0
 
 
 async def test_a_call_that_returns_no_passage_ends_empty() -> None:

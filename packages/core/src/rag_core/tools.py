@@ -247,6 +247,8 @@ class _NoTimeLeft(stop_base):
 def _valid(item: MenuItem, argument: str | None) -> bool:
     if item.model is None:
         return argument is None
+    if argument is None:  # a tool that takes an argument with no values this version has nothing to call
+        return False
     try:
         item.model.model_validate({"value": argument})
     except ValidationError:
