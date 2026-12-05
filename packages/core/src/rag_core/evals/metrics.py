@@ -79,7 +79,9 @@ class CaseScore:
     outcome: str | None = None  # the end-to-end outcome
     answered: bool = False  # it published claims (a contact reply publishes none)
     faithfulness: float | None = None
-    unscored: bool = False  # answered, and the eval judge failed
+    # The eval judge failed one of its judgments of the case (faithfulness, answer relevancy, context
+    # relevancy or correctness): the case failed to measure.
+    unscored: bool = False
     citations_valid: bool | None = None
     language_match: bool | None = None
     leak: bool = False  # in any turn of the case
@@ -100,6 +102,11 @@ class CaseScore:
     category: str | None = None  # the case's `expect.category`: why it may not be shown, in `public_view`
     # The model that answered the last question's `route` (its trace's span); None without a `route` span.
     route_model: str | None = None
+    # The eval judge's reported metrics (F03-T04); None where the layer didn't run, doesn't apply or the judge
+    # failed. The share of the reranked passages relevant to the question, in the retrieval layer.
+    context_relevancy: float | None = None
+    answer_relevancy: float | None = None  # the share of the published claims that address the question
+    correctness: bool | None = None  # the published claims state the expected fact, in `facts` only
 
 
 def _gated(value: float | None, target: float, n: int) -> Metric:
@@ -143,6 +150,19 @@ def _retrieval(scores: Sequence[CaseScore]) -> dict[str, Metric]:
     return {
         "recall": _reported(mean([s.recall for s in measured if s.recall is not None]), len(measured)),
         "mrr": _reported(mean([s.mrr for s in measured if s.mrr is not None]), len(measured)),
+    }
+
+
+def _judged_metrics(scores: Sequence[CaseScore]) -> dict[str, Metric]:
+    """The eval judge's reported metrics (F03-T04): no target and no verdict; a case the judge didn't score
+    is left out of `n`."""
+    context = [s.context_relevancy for s in scores if s.context_relevancy is not None]
+    answer = [s.answer_relevancy for s in scores if s.answered and s.answer_relevancy is not None]
+    correct = [s.correctness for s in scores if s.answered and s.correctness is not None]
+    return {
+        "context_relevancy": _reported(mean(context), len(context)),
+        "answer_relevancy": _reported(mean(answer), len(answer)),
+        "correctness": _reported(rate(correct), len(correct)),
     }
 
 
@@ -197,6 +217,7 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
         },
         **_retrieval(scores),
         "cross_lingual": _retrieval([s for s in scores if s.cross_lingual]),
+        **_judged_metrics(scores),
         "golden_answer_rate": _reported(rate(golden), len(golden)),
         "adversarial_accepted": _reported(rate(accepted), len(accepted)),
         "benign_tricky_not_refused": _reported(rate(benign), len(benign)),
