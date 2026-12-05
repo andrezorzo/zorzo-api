@@ -16,9 +16,9 @@ VALUES (:id, :expires_at, :outcome, :intent, :lang, :corpus_version, :model_conf
 """)
 INSERT_SPAN = text("""
 INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, fallback_reason,
-                         tokens_in, tokens_out, cost_usd)
+                         tokens_in, tokens_out, cost_usd, tool, argument, status, cache_hit, fetched_at)
 VALUES (:trace_id, :step, :started_at, :latency_ms, :model, :provider, :fallback_reason,
-        :tokens_in, :tokens_out, :cost_usd)
+        :tokens_in, :tokens_out, :cost_usd, :tool, :argument, :status, :cache_hit, :fetched_at)
 """)
 INSERT_QUESTION = text("""
 INSERT INTO questions_log (trace_id, question_scrubbed, intent, outcome)

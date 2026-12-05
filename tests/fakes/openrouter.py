@@ -15,6 +15,7 @@ model, body), so a test can assert which chain entries were called.
   "stall_after_headers" (a stream that opens and never sends a frame), "break_after_first_token" (a stream
   that dies mid-way);
 - `Reply(...)` for a given text, token counts or reported cost;
+- a request of the tool step (schema title `ToolCalls`) with nothing scripted answers `{"calls": []}` (done);
 - `respond(key, fn)`: when a request's queues are empty, `fn(body)` picks its behavior, by schema title first,
   then by model, so a long run (an eval run) is scripted by what each request asks, not by its order.
 """
@@ -33,6 +34,8 @@ from tests.fakes.server import FakeServer, start
 DEFAULT_TEXT = "Hello from the fake model"
 GEN_ID = "gen-1"
 CREATED = 1_700_000_000
+TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
+DONE_CALLS = '{"calls": []}'
 # Fields OpenRouter sends on every streamed frame (LiteLLM reads them).
 FRAME_FIELDS = {"id": GEN_ID, "object": "chat.completion.chunk", "created": CREATED, "model": "fake"}
 # Failures answered with an error status: 500 and 502 may come after the model ran, 503 and 400 before.
@@ -107,7 +110,9 @@ class FakeOpenRouter:
         title = body.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("title")
         queue = self.schema_scripts[title] if title and self.schema_scripts[title] else self.scripts[model]
         responder = self.responders.get(title or "") or self.responders.get(model)
-        behavior: Behavior = queue.popleft() if queue else responder(body) if responder else Reply()
+        behavior: Behavior = (
+            queue.popleft() if queue else responder(body) if responder else self._default(title)
+        )
         if behavior == "rate_limited":
             return httpx.Response(429, headers={"Retry-After": "30"}, json={"error": {"code": 429}})
         if isinstance(behavior, str) and behavior in STATUS:
@@ -146,6 +151,12 @@ class FakeOpenRouter:
                 "usage": reply.usage(),
             },
         )
+
+    @staticmethod
+    def _default(title: str | None) -> Reply:
+        """An unscripted request's reply: the tool step's `done`, so a tool intent runs it with no call (not
+        a schema miss walking the whole chain), otherwise the default text."""
+        return Reply(DONE_CALLS) if title == TOOL_CALLS_TITLE else Reply()
 
     def _rerank(self, body: dict[str, Any], reply: Reply) -> httpx.Response:
         scores = self.rerank_scores(body["documents"])

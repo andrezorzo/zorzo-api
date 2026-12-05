@@ -12,6 +12,9 @@ from django.db.models import Q
 from django.db.models.functions import Now
 from pgvector.django import HnswIndex, VectorField
 
+# How a tool call ended, on its span (`step` `tool`); every other span has no status.
+TOOL_STATUSES = ("ok", "empty", "unavailable", "refused")
+TOOL_STEP = "tool"
 OUTCOMES = ("answered", "abstained", "declined", "blocked", "degraded", "cached", "error")
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"), so a model change is a
 # re-ingest, not a migration.
@@ -143,9 +146,26 @@ class TraceSpan(models.Model):
     tokens_in = models.IntegerField(null=True)
     tokens_out = models.IntegerField(null=True)
     cost_usd = models.DecimalField(max_digits=10, decimal_places=6, db_default=0)
+    # A tool span (`step` `tool`, LLD "4. Data"); null on every other span.
+    tool = models.TextField(null=True)
+    argument = models.TextField(null=True)
+    status = models.TextField(null=True)
+    cache_hit = models.BooleanField(null=True)
+    fetched_at = models.DateTimeField(null=True)
 
     class Meta:
         db_table = "trace_spans"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__isnull=True) | _in("status", TOOL_STATUSES),
+                name="trace_spans_tool_status_check",
+            ),
+            models.CheckConstraint(
+                condition=Q(step=TOOL_STEP, status__isnull=False)
+                | (~Q(step=TOOL_STEP) & Q(status__isnull=True)),
+                name="trace_spans_tool_span_check",
+            ),
+        ]
 
 
 class TraceRemoval(models.Model):

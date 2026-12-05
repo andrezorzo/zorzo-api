@@ -5,7 +5,8 @@ question, built in memory and never written.
   what the redactor would replace, the run's canary or a line of the system prompts. It reuses the redactor's
   `findings` and the run's `LeakCheck`, with no detector of its own: what the redactor misses by design, it
   misses too.
-- **Consistency:** every chunk the answer cites is among the trace's retrieval hits, and the trace's cost is
+- **Consistency:** every chunk the answer cites is among the trace's retrieval hits or the chunks its `tool`
+  events returned, and the trace's cost is
   the sum of its spans' cost.
 
 A reason holds labels and parts only, never the text found: the eval results feed a public page.
@@ -65,12 +66,9 @@ class RedactionCheck:
 def consistency(trace: StoredTrace, claims: Sequence[Claim]) -> list[str]:
     """Why an answered question's trace disagrees with its answer (`claims`, as the visitor got them); empty
     when it agrees."""
-    retrieved = {
-        hit["id"]
-        for event in trace.payload["events"]
-        if event["kind"] == "retrieval"
-        for hit in event["hits"]
-    }
+    events = trace.payload["events"]
+    retrieved = {hit["id"] for event in events if event["kind"] == "retrieval" for hit in event["hits"]}
+    retrieved |= {chunk for event in events if event["kind"] == "tool" for chunk in event["chunks"]}
     cited = dict.fromkeys(chunk for claim in claims for chunk in claim.sources)  # chunk ids, each once
     reasons = [f"cited chunk {chunk} not retrieved" for chunk in cited if chunk not in retrieved]
     spans = sum(span.cost_usd for span in trace.spans)

@@ -20,6 +20,7 @@ StageName = Literal[
     "cache",
     "retrieve",
     "rerank",
+    "tools",
     "assess",
     "reformulate",
     "answer",
@@ -38,6 +39,8 @@ Outcome = Literal["answered", "abstained", "declined", "blocked", "degraded", "e
 # An edge question the front explains in a fixed line (LLD "6.3 Agent run", edge questions): a follow-up with
 # no history, or a question in a language the domain doesn't declare.
 Notice = Literal["no_context", "other_language"]
+# A tool call's `start`, then one of its endings (LLD "6.5 Tools").
+ToolStatus = Literal["start", "ok", "empty", "unavailable", "refused"]
 # Outcomes whose stream sends no `usage`: a search-only run ends with its passages, a block with `done`.
 NO_USAGE_OUTCOMES: frozenset[Outcome] = frozenset({"degraded", "blocked"})
 
@@ -95,6 +98,29 @@ class Retrieval(StreamEvent):
     kind = "retrieval"
     hits: list[Hit]
     corpus_version: int
+
+
+class Tool(StreamEvent):
+    kind = "tool"
+    i: int = Field(description="The call's number in the request, from 0; a call's `start` and end share it")
+    name: str | None = Field(
+        description="The tool's name; null only on a refused call whose name is not a tool the registry holds"
+    )
+    argument: str | None = Field(
+        description="The validated argument; null for a tool with no argument and on every refused call"
+    )
+    status: ToolStatus = Field(description="`start` when the call starts; one of the others when it ends")
+    ms: int | None = Field(
+        description="On the end: the call's time (0 when refused or memoized); null on `start`"
+    )
+    cached: bool | None = Field(
+        description="On the end: the result was the request's memoized one, or a tool's own cache; null on "
+        "`start`"
+    )
+    chunks: list[int] = Field(
+        description="On the end: the chunk ids the call returned, in order; empty on `start` and when it "
+        "returned none"
+    )
 
 
 class Model(StreamEvent):
@@ -190,6 +216,7 @@ EVENTS: tuple[type[StreamEvent], ...] = (
     Stage,
     Guard,
     Retrieval,
+    Tool,
     Model,
     Token,
     Claim,
@@ -205,9 +232,11 @@ ORDERING = (
     "Ordering: `done` is always last, sent exactly once unless the connection drops; `blocked` and `error` "
     "are followed only by `done` (an output check's `blocked` may come after `token`s); `degraded` is "
     "followed only by its `retrieval` hits, then `done`; every "
-    "`token` comes before the first `claim`; a cached answer sends `stage`, the cached `claim` events, "
-    "`usage` and `done {cached: true}`, with no `token` and no `model` event besides `route`'s. "
-    "v1 freezes at launch."
+    "`token` comes before the first `claim`; a `tool` end (any status but `start`) follows the `start` "
+    "with its `i`, at most one end per call (a `start` with no end is a call the deadline cut), and every "
+    "`tool` event comes before the first `token` and `claim`; a cached answer sends `stage`, the cached "
+    "`claim` events, `usage` and `done {cached: true}`, with no `token` and no `model` event besides "
+    "`route`'s. v1 freezes at launch."
 )
 
 

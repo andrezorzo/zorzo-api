@@ -22,6 +22,11 @@ class AgentState(TypedDict, total=False):
     query: Annotated[str, UntrackedValue]
     # In rerank order, trimmed to the prompt's budget; cited by number.
     passages: Annotated[list[SearchHit], UntrackedValue]
+    # A tool intent's tool step: False once the first retrieval found its passages and the step is due, True
+    # once it ran (LLD "6.3 Agent run", "Tool step"); absent for an intent with no tools.
+    tools_ran: Annotated[bool, UntrackedValue]
+    # The tool step's passages, kept apart so a retrieval after `reformulate` keeps them ahead of its own.
+    tool_passages: Annotated[list[SearchHit], UntrackedValue]
     skip_assess: Annotated[bool, UntrackedValue]  # the best passage scored past `ASSESS_SKIP_SCORE`
     # `assess` found the evidence weak and a rewrite is still allowed.
     reformulate: Annotated[bool, UntrackedValue]

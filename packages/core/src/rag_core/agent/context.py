@@ -28,6 +28,7 @@ from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
 from rag_core.services.route import RouteResult, route_schema
 from rag_core.services.suggestion import Suggestions
+from rag_core.tools import ToolRegistry
 
 
 def answer_language(language: str | None, languages: Sequence[str]) -> str:
@@ -59,6 +60,7 @@ class AgentContext:
     # What a remembered turn passes before it is stored: the stored trace's redactor, with the domain's
     # allowlist and the app's secrets (LLD "6.3 Agent run"). Required: a default would drop both silently.
     redactor: Redactor
+    tools: ToolRegistry  # the domain's tools, which an intent's tool step calls (LLD "6.5 Tools")
     contact: Sequence[ContactOption] = ()  # the domain's contact options, sent on every `done`
     link_hosts: Sequence[str] = ()  # the hosts a claim may link to; with none, no link is allowed
     # Wall clock at the request's start (seconds since the epoch): a conversation idle past `SESSION_TTL`
@@ -152,6 +154,7 @@ class AgentServices:
     cache: AnswerCaching
     canary: CanaryWatch
     redactor: Redactor
+    tools: ToolRegistry
     contact: Sequence[ContactOption]
     link_hosts: Sequence[str]
 
@@ -180,6 +183,7 @@ class AgentServices:
             canary=self.canary,
             trace_id=trace_id,
             redactor=self.redactor,
+            tools=self.tools,
             contact=self.contact,
             link_hosts=self.link_hosts,
             now=now,

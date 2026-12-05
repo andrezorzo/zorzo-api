@@ -3,7 +3,10 @@ name = "domain-zorzo"
 version = "0.1.0"
 description = "The zorzo.dev.br domain: corpus, prompts, intents, datasets"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = ["rag-core"]
+
+[tool.uv.sources]
+rag-core = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

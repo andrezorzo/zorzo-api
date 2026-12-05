@@ -92,3 +92,16 @@ async def test_a_refused_trace_leaves_no_question_row(store: PostgresTraceStore,
     with pytest.raises(StoreUnavailableError):
         await store.write(a_trace(outcome="other"))  # the outcome check
     assert rows(database_url) == (0, 0, 0)
+
+
+async def test_a_tool_span_is_written_with_its_call(store: PostgresTraceStore, database_url: str) -> None:
+    """F04-T01 AC5: the tool span's five columns reach `trace_spans`."""
+    tool = SpanRow("tool", NOW, 8, None, None, None, None, None, 0.0, "get_document", "faq-en", "ok", True)
+    trace = a_trace(spans=[tool])
+    await store.write(trace)
+    with psycopg.connect(database_url) as conn:
+        stored = conn.execute(
+            "SELECT step, tool, argument, status, cache_hit, fetched_at FROM trace_spans WHERE trace_id = %s",
+            (str(trace.facts.trace_id),),
+        ).fetchall()
+    assert stored == [("tool", "get_document", "faq-en", "ok", True, None)]

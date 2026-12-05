@@ -8,7 +8,7 @@ import pytest
 from rag_core.domain import Prompts
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.trace_checks import RedactionCheck, consistency
-from rag_core.events import Claim, Done, Hit, Model, Retrieval, Stage, StreamEvent
+from rag_core.events import Claim, Done, Hit, Model, Retrieval, Stage, StreamEvent, Tool
 from rag_core.ports import StoredTrace, TraceFacts
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
@@ -24,6 +24,7 @@ PROMPTS = Prompts(
     answer=f"Answer about André,\n{PROMPT_LINE}",
     judge="j",
     repair="p",
+    tools="t",
 )
 REDACTOR = Redactor(secrets=[SECRET, CANARY])
 CHECK = RedactionCheck(REDACTOR, LeakCheck(CanaryWatch(CANARY), PROMPTS))
@@ -150,4 +151,14 @@ def test_a_trace_whose_cost_is_the_sum_of_its_spans_is_consistent() -> None:
     # floating point the two differ in the last digit.
     trace, claims = _answer(cited=[1], hits=[1], steps=[_step("route", 0.1), _step("answer", 0.2, 0.3)])
     assert trace.cost_usd != sum(span.cost_usd for span in trace.spans)
+    assert consistency(trace, claims) == []
+
+
+def test_a_cited_chunk_a_tool_returned_is_consistent_with_the_trace() -> None:
+    tool = [
+        *_step("tools", 0.0, model="test/route:free"),
+        Tool(i=0, name="get_document", argument="site", status="start", ms=None, cached=None, chunks=[]),
+        Tool(i=0, name="get_document", argument="site", status="ok", ms=3, cached=False, chunks=[7, 8]),
+    ]
+    trace, claims = _answer(cited=[1, 8], hits=[1, 2], steps=[tool, _step("answer", 0.0)])
     assert consistency(trace, claims) == []

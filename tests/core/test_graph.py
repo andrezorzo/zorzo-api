@@ -19,6 +19,7 @@ from rag_core.events import Claim, StreamEvent
 from rag_core.services.gateway import RequestSpend
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
+from rag_core.tools import ToolRegistry
 from structlog.testing import capture_logs
 
 from tests.core.test_gateway import LIMITS
@@ -77,6 +78,7 @@ def agent_context(sink: Recorder, deadline_s: float = STALL_S) -> AgentContext:
         canary=CanaryWatch("canary"),
         trace_id=uuid4(),
         redactor=Redactor(),
+        tools=ToolRegistry([]),
     )
 
 

@@ -40,6 +40,7 @@ STEP_ORDER = (
     "cache",
     "retrieve",
     "rerank",
+    "tools",
     "assess",
     "reformulate",
     "answer",
@@ -94,7 +95,7 @@ LIMIT %(limit)s
 STEPS_SQL = """
 SELECT s.step, (t.created_at AT TIME ZONE 'UTC')::date AS day, avg(s.latency_ms) AS mean_ms
 FROM trace_spans s JOIN public_traces t ON t.id = s.trace_id
-WHERE t.created_at >= %(start)s AND t.expires_at > now()
+WHERE t.created_at >= %(start)s AND t.expires_at > now() AND s.step <> 'tool'  -- inside `tools`' time
 GROUP BY s.step, day
 """
 

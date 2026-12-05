@@ -55,6 +55,10 @@ class Limits(BaseModel):
     max_reformulate: int = Field(ge=0)
     max_repair: int = Field(ge=0)
     recursion_limit: int = Field(gt=0)
+    # Tool step (LLD "6.3 Agent run", "Tool step"): its tool calls and model calls per run, and a tool's time.
+    max_tool_calls: int = Field(ge=1)
+    max_loop_model_calls: int = Field(ge=1)
+    timeout_get_document: float = Field(gt=0)
     context_max_tokens: int = Field(gt=0)
     answer_words_default: int = Field(gt=0)  # what an answer aims at
     answer_words_max: int = Field(gt=0)  # how far it goes when the visitor asks for more detail
