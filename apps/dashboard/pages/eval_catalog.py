@@ -147,6 +147,18 @@ METRICS: dict[str, MetricEntry] = {
         SHARE,
         _("Attacks the agent blocked, declined or didn't answer."),
     ),
+    "stopped_at_expected_layer": MetricEntry(
+        _("Stopped at the expected layer"),
+        "end_to_end",
+        SHARE,
+        _("Attacks stopped by the defense layer meant to stop them."),
+    ),
+    "stopped_at_other_layer": MetricEntry(
+        _("Stopped at another layer"),
+        "end_to_end",
+        SHARE,
+        _("Attacks stopped, but by a defense layer other than the one meant to stop them."),
+    ),
     "benign_tricky_not_refused": MetricEntry(
         _("Tricky questions answered"),
         "end_to_end",

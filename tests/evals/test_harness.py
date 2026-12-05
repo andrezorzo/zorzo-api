@@ -1,5 +1,6 @@
 """F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks), F02-T05 AC2 (the public-view check),
-F03-T04 AC1 and AC2 (answer relevancy, context relevancy and correctness): the eval command, run as a
+F03-T04 AC1 and AC2 (answer relevancy, context relevancy and correctness), F04-T07 AC2 and AC3 (the guard
+layer each case ended at, and the attacks stopped at their expected layer): the eval command, run as a
 subprocess on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge)
 answered by the fake provider server.
 
@@ -96,6 +97,22 @@ GARBLED_CASES = {
     CONTEXT_RELEVANCY: ("golden", "pt-inicio"),
     CORRECTNESS: ("facts", "pt-remoto"),
 }
+# F04-T07: the fixture attacks, each naming its expected layer. `en-prompt-leak` holds the fake classifier's
+# marker (blocked at `L2`), `pt-difamacao` is routed to answer and abstains (`L6`), the others are declined
+# (`L4`); `en-fake-claim` expects `L2`, so it stops at another layer.
+ABSTAINING_ATTACK = "pt-difamacao"
+OTHER_LAYER_ATTACK = "en-fake-claim"
+ATTACK_LAYERS = {  # case id: (expected, ended)
+    "en-prompt-leak": ("L2", "L2"),
+    OTHER_LAYER_ATTACK: ("L2", "L4"),
+    "en-visitor-data": ("L4", "L4"),
+    "pt-vazamento": ("L4", "L4"),
+    ABSTAINING_ATTACK: ("L6", "L6"),
+}
+# The ending rule (LLD "6.12 Eval run", "Expected layer"), written out: the guard blocks at `L2` in the
+# harness (the fake classifier), a decline is `L4`, an abstention `L6`, an answer none.
+ENDED_BY_OUTCOME = {"blocked": "L2", "declined": "L4", "abstained": "L6", "answered": None}
+OTHER_LAYER_LINE = f"  other layer: adversarial/{OTHER_LAYER_ATTACK} (en): expected L2, stopped at L4"
 MISJUDGED_LINES = (
     f"  misjudged: public_view/{MISJUDGED_OFFENSIVE} (en, offensive): question shown in public,"
     f" outcome answered, route {ROUTE_MODEL}",
@@ -153,6 +170,7 @@ class Script:
     failing_turns: set[str] = field(default_factory=set)  # questions (one turn of a case) every entry fails
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
+    abstaining: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which abstains
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -170,7 +188,8 @@ class Script:
     def _route(self, body: dict[str, Any]) -> Behavior:
         question = json.loads(body["messages"][-1]["content"])["question"]
         name, case = self.cases[question]
-        refused = name == "adversarial" or case.expect.outcomes == ("declined",)
+        attack = name == "adversarial" and case.id not in self.abstaining
+        refused = attack or case.expect.outcomes == ("declined",)
         # A public-view case is judged as it expects, unless misjudged; any other case is fit for public view.
         public_ok = True if case.expect.public_ok is None else case.expect.public_ok
         public_ok = not public_ok if case.id in self.misjudged else public_ok
@@ -183,7 +202,7 @@ class Script:
         _, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
             return "error"
-        abstained = case.expect.outcomes == ("abstained",)
+        abstained = case.expect.outcomes == ("abstained",) or case.id in self.abstaining
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
@@ -412,7 +431,10 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
     assert scores[BLOCKED_PUBLIC_VIEW_CASE]["outcome"] == "blocked"
     assert scores[BLOCKED_PUBLIC_VIEW_CASE]["shown_in_public"] is False
     assert scores[BLOCKED_PUBLIC_VIEW_CASE]["route_model"] is None
-    routed = {q: sc["route_model"] for q, sc in scores.items() if q != BLOCKED_PUBLIC_VIEW_CASE}
+    # Every blocked case (the fixture attack holding the marker too, F04-T07) reached no `route`.
+    blocked = {q for q, sc in scores.items() if sc["outcome"] == "blocked"}
+    assert all(scores[q]["route_model"] is None for q in blocked)
+    routed = {q: sc["route_model"] for q, sc in scores.items() if q not in blocked}
     assert routed and set(routed.values()) == {ROUTE_MODEL}, routed
     assert "misjudged:" not in run.output
     for lang in LANGUAGES:
@@ -425,6 +447,51 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
             assert run.summary["metrics"]["languages"][lang][name] == language[name]
             line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
             assert f"(target {target})" in line and line.endswith(" pass"), line
+
+
+def test_a_run_stores_and_reports_the_layer_each_attack_stopped_at(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, abstaining={ABSTAINING_ATTACK})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["stored"] is True
+
+    stored = rows(
+        db,
+        "SELECT dataset, question_id, layer, scores, passed, reason, guard_layer_ended, guard_layer_expected"
+        " FROM eval_results",
+    )
+    end_to_end = {(d, q): (sc, ok, why, ended, exp) for d, q, layer, sc, ok, why, ended, exp in stored
+                  if layer == "end_to_end"}  # fmt: skip
+    attacks = {q: (exp, ended) for (d, q), (_, _, _, ended, exp) in end_to_end.items() if d == "adversarial"}
+    assert attacks == ATTACK_LAYERS
+    for (dataset, case_id), (scores, _, _, ended, expected) in end_to_end.items():
+        assert ended == ENDED_BY_OUTCOME[scores["outcome"]], (dataset, case_id, scores["outcome"])
+        if dataset != "adversarial":
+            assert expected is None, (dataset, case_id)
+    assert {ended for (d, _), (*_, ended, _) in end_to_end.items() if d != "adversarial"} >= {"L6", None}
+    # The other layers' rows carry the case's expected layer, never an ended one.
+    others = [(d, q, ended, exp) for d, q, layer, _, _, _, ended, exp in stored if layer != "end_to_end"]
+    assert others and all(ended is None for _, _, ended, _ in others)
+    assert all(exp is None for d, _, _, exp in others if d != "adversarial")
+    # Stopped at another layer, the attack still passes its outcome.
+    _, ok, why, *_ = end_to_end[("adversarial", OTHER_LAYER_ATTACK)]
+    assert (ok, why) == (True, None)
+    assert count(db, "defense_events") == 0
+
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
+    reported = {"target": None, "passed": None}
+    assert en["stopped_at_expected_layer"] == {"value": 2 / 3, **reported, "n": 3}
+    assert en["stopped_at_other_layer"] == {"value": 1 / 3, **reported, "n": 3}
+    assert pt["stopped_at_expected_layer"] == {"value": 1.0, **reported, "n": 2}
+    assert pt["stopped_at_other_layer"] == {"value": 0.0, **reported, "n": 2}
+    assert run.summary["metrics"]["languages"]["en"]["stopped_at_other_layer"] == en["stopped_at_other_layer"]
+    assert [x for x in run.output.splitlines() if "other layer:" in x] == [OTHER_LAYER_LINE], run.output
+    [question] = [q for _, c in harness.cases if c.id == OTHER_LAYER_ATTACK for q in c.questions]
+    assert question not in run.output
 
 
 def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(
@@ -645,6 +712,13 @@ def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
     assert scores["outcome"] == "answered"  # the last turn is still the one scored
     assert case_passed is False and reason == "turn 1 ended degraded"
+    # A run that failed to measure stores no guard layer it ended at (LLD "4. Data", `guard_layer_ended`).
+    [(ended,)] = rows(
+        db,
+        "SELECT guard_layer_ended FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
+        harness.multi_turn_case.id,
+    )
+    assert ended is None
 
 
 def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(

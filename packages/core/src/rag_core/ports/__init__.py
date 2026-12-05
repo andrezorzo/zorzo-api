@@ -516,6 +516,10 @@ class EvalResultRow:
     answer: str | None = None
     question: str | None = None  # as asked; the last turn's in `multi_turn` (F03-T02)
     public_ok_expected: bool | None = None  # the case's `expect.public_ok`, in `public_view` only
+    # F04-T07: the guard layer the case's run ended at, on `end_to_end` rows; the case's `expect.layer`, on an
+    # `adversarial` case's rows.
+    guard_layer_ended: str | None = None
+    guard_layer_expected: str | None = None
 
 
 class EvalStore(Protocol):

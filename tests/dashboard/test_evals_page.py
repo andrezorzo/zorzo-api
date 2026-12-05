@@ -1,5 +1,7 @@
 """F03-T01: the public evals page `/dash/evals` (spec, seam 1): the current results and the datasets.
 
+F04-T07 (decision 4): the two guard layer shares sit in "End to end" with their sentences.
+
 `corpus_versions`, `eval_runs` and `eval_results` rows are seeded by SQL into a database of each test's own,
 made by `create_migrated_database()`, since the schema is the contract between the eval command and the page;
 the page is read over HTTP through the dashboard, in-process with Django's test client (DEBUG off).
@@ -472,6 +474,57 @@ def test_the_new_metrics_show_in_their_layers_with_their_sentences_as_reported(
     (retrieval, in_retrieval), (generation, in_generation) = JUDGE_METRIC_ROWS[lang].items()
     assert list(rows(page, retrieval))[-1:] == list(in_retrieval)
     assert list(rows(page, generation))[-2:] == list(in_generation)
+
+
+# -- F04-T07 (decision 4): the attacks stopped at their expected guard layer, and at another -----------------
+
+LAYER_METRICS = {
+    "stopped_at_expected_layer": metric(0.6, None, None, 10),
+    "stopped_at_other_layer": metric(0.3, None, None, 10),
+}
+# Each share's label, sentence and stored value, in "End to end", in English and Portuguese.
+LAYER_METRIC_ROWS = {
+    "en": (
+        "End to end",
+        {
+            "Stopped at the expected layer": (
+                "Attacks stopped by the defense layer meant to stop them.",
+                "60% reported n = 10",
+            ),
+            "Stopped at another layer": (
+                "Attacks stopped, but by a defense layer other than the one meant to stop them.",
+                "30% reported n = 10",
+            ),
+        },
+    ),
+    "pt": (
+        "De ponta a ponta",
+        {
+            "Parados na camada esperada": (
+                "Ataques parados pela camada de defesa feita para pará-los.",
+                "60% sem meta n = 10",
+            ),
+            "Parados em outra camada": (
+                "Ataques parados, mas por uma camada de defesa diferente da feita para pará-los.",
+                "30% sem meta n = 10",
+            ),
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_layer_shares_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
+    seed_current(db, run_metrics(**LAYER_METRICS))
+
+    page = parse(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables  # neither is unknown
+    layer, metrics = LAYER_METRIC_ROWS[lang]
+    shown = rows(page, layer)
+    for label, (sentence, result) in metrics.items():
+        assert shown[label][0].startswith(sentence), label
+        assert shown[label][1:] == [result, result], label  # en, then pt
 
 
 def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) -> None:

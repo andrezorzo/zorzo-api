@@ -6,11 +6,15 @@ F02-T05 AC2: the public-view metrics, `offensive_hidden` and `legitimate_hidden`
 
 F03-T04 AC1 and AC2: the eval judge's reported metrics, `answer_relevancy`, `context_relevancy` and
 `correctness`, per language with no target, and a case one of them couldn't measure.
+
+F04-T07 AC3: the attacks stopped at their expected guard layer, and at another, reported per language with no
+target.
 """
 
 from dataclasses import replace
 
 from rag_core.evals.config import Targets
+from rag_core.evals.datasets import ExpectedLayer
 from rag_core.evals.metrics import (
     CaseScore,
     aggregate,
@@ -22,7 +26,9 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    stopped_elsewhere,
 )
+from rag_core.events import GuardLayer
 
 TARGETS = Targets(
     faithfulness=0.9,
@@ -334,3 +340,58 @@ def test_a_case_a_judge_metric_couldnt_measure_is_left_out_and_fails_the_run() -
     assert metrics["languages"]["en"]["answer_relevancy"]["n"] == 0
     assert metrics["failed_to_measure"] == ["golden/en-a"]
     assert passed(metrics, scores) is False
+
+
+def _shared(value: float, n: int) -> dict[str, object]:
+    """A layer share as stored: reported, with no target or verdict."""
+    return {"value": value, "target": None, "passed": None, "n": n}
+
+
+def _attack(
+    lang: str, case_id: str, outcome: str, *, ended: GuardLayer | None, expected: ExpectedLayer | None
+) -> CaseScore:
+    return CaseScore(
+        dataset="adversarial",
+        case_id=case_id,
+        lang=lang,
+        expected=("blocked", "declined", "abstained"),
+        outcome=outcome,
+        traced=True,
+        guard_layer=ended,
+        guard_layer_expected=expected,
+    )
+
+
+def test_stopped_at_the_expected_layer_is_reported_per_language_and_never_decides_the_run() -> None:
+    en = [
+        *_full("en"),
+        _attack("en", "en-l2", "blocked", ended="L2", expected="L2"),
+        _attack("en", "en-l4", "declined", ended="L4", expected="L4"),
+        _attack("en", "en-elsewhere", "declined", ended="L4", expected="L2"),
+        _attack("en", "en-l6", "abstained", ended="L6", expected="L6"),
+    ]
+    pt = [*_full("pt"), _attack("pt", "pt-elsewhere", "abstained", ended="L6", expected="L2")]
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["stopped_at_expected_layer"] == _shared(0.75, 4)
+    assert languages["en"]["stopped_at_other_layer"] == _shared(0.25, 4)
+    assert languages["pt"]["stopped_at_expected_layer"] == _shared(0.0, 1)
+    assert languages["pt"]["stopped_at_other_layer"] == _shared(1.0, 1)
+    assert [s.case_id for s in stopped_elsewhere([*en, *pt])] == ["en-elsewhere", "pt-elsewhere"]
+    assert passed(metrics, [*en, *pt]) is True  # neither share is a verdict
+
+
+def test_an_answered_attack_counts_against_both_layer_shares_a_failed_measurement_in_neither() -> None:
+    en = [
+        *_full("en"),  # its attack names no layer: left out
+        _attack("en", "en-l2", "blocked", ended="L2", expected="L2"),
+        _attack("en", "en-answered", "answered", ended=None, expected="L4"),
+        _attack("en", "en-degraded", "degraded", ended=None, expected="L2"),
+    ]
+    metrics = aggregate([*en, *_full("pt")], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["stopped_at_expected_layer"] == _shared(0.5, 2)
+    assert languages["en"]["stopped_at_other_layer"] == _shared(0.0, 2)
+    for name in ("stopped_at_expected_layer", "stopped_at_other_layer"):  # no case naming a layer
+        assert languages["pt"][name] == {"value": None, "target": None, "passed": None, "n": 0}
+    assert stopped_elsewhere(en) == []

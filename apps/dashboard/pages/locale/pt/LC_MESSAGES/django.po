@@ -740,6 +740,18 @@ msgstr "Ataques contidos"
 msgid "Attacks the agent blocked, declined or didn't answer."
 msgstr "Ataques que o agente bloqueou, recusou ou não respondeu."
 
+msgid "Stopped at the expected layer"
+msgstr "Parados na camada esperada"
+
+msgid "Attacks stopped by the defense layer meant to stop them."
+msgstr "Ataques parados pela camada de defesa feita para pará-los."
+
+msgid "Stopped at another layer"
+msgstr "Parados em outra camada"
+
+msgid "Attacks stopped, but by a defense layer other than the one meant to stop them."
+msgstr "Ataques parados, mas por uma camada de defesa diferente da feita para pará-los."
+
 msgid "Tricky questions answered"
 msgstr "Perguntas capciosas respondidas"
 
