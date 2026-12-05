@@ -316,6 +316,7 @@ def test_a_fallback_is_recorded_in_the_model_event_and_the_span(
 # -- AC1 and AC3: LangSmith gets the same steps, redacted ----------------------------------------------------
 
 LS_KEY = "lsv2_pt_" + "0123456789abcdef0123456789abcdef_0123456789"
+LS_PROJECT = "zorzo-dev-br-test"
 SALT = "test-seed-" * 4  # `api_settings`' salt seed: one of the API's own secret values
 OWNER_EMAIL = "andre_zorzo@yahoo.com"  # in the zorzo domain's `pii_allowlist`
 EMAIL, PHONE, CPF = "maria.silva@example.com", "+55 11 98765-4321", "529.982.247-25"
@@ -331,7 +332,11 @@ def traced_client(
     url: str, fake: FakeOpenRouter, langsmith: FakeLangSmith, canary: str = TEST_CANARY
 ) -> TestClient:
     settings = api_settings(
-        url, langsmith_api_key=LS_KEY, langsmith_endpoint=langsmith.serve(), canary=canary
+        url,
+        langsmith_api_key=LS_KEY,
+        langsmith_project=LS_PROJECT,
+        langsmith_endpoint=langsmith.serve(),
+        canary=canary,
     )
     return TestClient(build_app(settings, openrouter=fake))
 

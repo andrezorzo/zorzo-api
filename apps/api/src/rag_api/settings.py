@@ -82,6 +82,14 @@ class ApiSettings(ModelSettings):
         return [p for p in dict.fromkeys([*written, *known]) if p]
 
     @model_validator(mode="after")
+    def _langsmith_key_has_a_project(self) -> "ApiSettings":
+        # Without a project, LangSmith files the traces under its `default` project, outside the one project
+        # per environment (LLD "Environment variables"); the snapshot pull fails the same way.
+        if self.langsmith_api_key is not None and self.langsmith_project is None:
+            raise ValueError("LANGSMITH_PROJECT must be set when LANGSMITH_API_KEY is set")
+        return self
+
+    @model_validator(mode="after")
     def _real_secrets_in_production(self) -> "ApiSettings":
         if self.app_env != "production":
             return self

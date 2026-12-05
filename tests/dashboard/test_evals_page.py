@@ -1373,6 +1373,14 @@ def test_with_zero_traces_the_figures_show_no_data(client: Any, db: str) -> None
     )
 
 
+def test_with_only_pending_traces_the_null_figures_show_no_data(client: Any, db: str) -> None:
+    seed_stats(db, {**STATS, "latency_p50_s": None, "latency_p99_s": None, "error_rate": None})
+
+    text = langsmith_text(open_evals(client, db).content.decode())
+
+    assert text.endswith("Traces 1,240 Median latency no data p99 latency no data Error rate no data")
+
+
 def test_the_langsmith_section_shows_without_an_active_version(client: Any, db: str) -> None:
     seed_stats(db, STATS)
 

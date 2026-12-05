@@ -252,8 +252,8 @@ def evals_page(request: HttpRequest) -> HttpResponse:
 
 def _langsmith() -> _LangSmith | None:
     """The newest `langsmith` / `project_stats` snapshot (ties by id), or None without one, or with one whose
-    count or window can't be read. With zero runs, LangSmith has no latency or error rate: "no data", never
-    0."""
+    count or window can't be read. With zero runs, or only pending ones, LangSmith has no latency or error
+    rate: "no data", never 0."""
     snapshot = (
         ExternalSnapshot.objects.filter(source=LANGSMITH, kind=PROJECT_STATS_KIND)
         .order_by("-taken_at", "-id")
