@@ -23,16 +23,19 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
   `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
   parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.
-- The fix for a failed-to-measure run storing a guard layer (an earlier turn degraded or failed, or a turn with
-  no trace, now stores null) is asserted on the multi-turn case whose earlier turn degrades; that case's last
-  turn answers, so the assertion would hold without the fix. A discriminating test needs the fake to make a
-  non-adversarial last turn abstain. Accepted gap; the code path is two lines.
 
 ## code-review high, round 2
 
 - `packages/core/src/rag_core/evals/runner.py`, `_ask`: the `untraced` term in the guard-layer condition never
   changes the result (a turn with no trace has outcome `error`, already null or already in the failed turns).
   Drop it, or keep it as a guard and say so in the comment.
-- The round-2 fix (a case the eval judge left unscored stores no guard layer) has no discriminating test: the
-  retrieval judge runs only on cases with expected sources, which are answered in the fixtures, and the
-  generation judge only on answered cases, which store none. Accepted gap; the code path is one line.
+
+## code-review high, round 3
+
+- `packages/core/src/rag_core/evals/runner.py`, `_run_case`: the stored guard layer is decided before
+  `unscored` is final (the generation judge ORs in later); safe only because the generation judge runs on
+  answered cases. The "failed to measure → null" rule now lives in `_ask`, `LAYER_BY_OUTCOME` and here. Set
+  `guard_layer` once after every layer ran, from one predicate on the finished score.
+- No test proves an unscored case stores a null guard layer: a unit test of `_run_case` with a stub judge raising
+  `JudgeError` on context relevancy, on a case with expected sources whose last turn declines, would.
+
