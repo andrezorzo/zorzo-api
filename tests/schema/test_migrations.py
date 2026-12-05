@@ -105,6 +105,8 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "scores",
         "question",  # F03-T02
         "public_ok_expected",
+        "guard_layer_ended",  # F04-T07
+        "guard_layer_expected",
     },
     "external_snapshots": {"id", "taken_at", "source", "kind", "payload"},
     "alert_states": {"kind", "open_since", "last_sent_at", "closed_at"},
@@ -282,6 +284,55 @@ def test_an_eval_result_written_without_the_question_still_inserts(database_url:
         conn.rollback()
     assert stored == (None, None)
     assert defaults == [("public_ok_expected", None, "YES"), ("question", None, "YES")]
+
+
+def _eval_run(conn: psycopg.Connection[tuple[object, ...]]) -> object:
+    return _one(
+        conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
+            " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+            " 'production') RETURNING id"
+        )
+    )
+
+
+def test_an_eval_result_written_without_the_guard_layers_still_inserts(database_url: str) -> None:
+    """F04-T07 AC2: `guard_layer_ended` and `guard_layer_expected` are nullable with no default, so the column
+    list of the evals image before them (through `public_ok_expected`) still inserts."""
+    with psycopg.connect(database_url) as conn:
+        run = _eval_run(conn)
+        stored = conn.execute(
+            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact, passed,"
+            " reason, expected, answer, scores, question, public_ok_expected) VALUES (%s, 'adversarial',"
+            " 'a1', 'en', 'end_to_end', false, true, NULL, NULL, NULL, '{}', 'q', NULL)"
+            " RETURNING guard_layer_ended, guard_layer_expected",
+            (run,),
+        ).fetchone()
+        defaults = conn.execute(
+            "SELECT column_name, column_default, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'eval_results' AND column_name LIKE 'guard_layer_%' ORDER BY column_name"
+        ).fetchall()
+        conn.rollback()
+    assert stored == (None, None)
+    assert defaults == [("guard_layer_ended", None, "YES"), ("guard_layer_expected", None, "YES")]
+
+
+@pytest.mark.parametrize("column", ["guard_layer_ended", "guard_layer_expected"])
+def test_a_guard_layer_outside_l0_to_l6_is_refused(database_url: str, column: str) -> None:
+    """F04-T07 AC2: both guard layer columns hold only the guard layers, `L0` to `L6`."""
+    insert = (
+        "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed, {column})"
+        " VALUES (%s, 'adversarial', %s, 'en', 'end_to_end', true, %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        run = _eval_run(conn)
+        for n, layer in enumerate(("L0", "L6")):
+            conn.execute(insert.format(column=column), (run, f"ok-{n}", layer))
+        for layer in ("L7", "decline"):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(insert.format(column=column), (run, f"bad-{layer}", layer))
+            conn.rollback()
+            run = _eval_run(conn)
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:
