@@ -1,6 +1,6 @@
 # 01: Tool registry and the tool step, with `get_document`
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor asks about one document ("summarize his résumé") and the agent opens it with `get_document`, in the new `tools` step between `route` and `answer`; the answer is built from the whole document and verified like any other. The step shows up live as a `tool` event and in the stored trace. Only the tools an intent declares can run; a call to any other tool, or an argument outside its enum, is refused; the loop stops at its caps (spec "Where tools run in the graph", "The tools" registry and `get_document`, "Stream and trace").
 
