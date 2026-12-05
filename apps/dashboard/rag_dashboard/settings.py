@@ -45,6 +45,11 @@ MODELS_FILE = _models_file if _models_file.is_absolute() else BASE_DIR.parent.pa
 UPTIMEROBOT_API_KEY = os.environ.get("UPTIMEROBOT_API_KEY", "").strip() or None
 UPTIMEROBOT_MONITOR_ID = os.environ.get("UPTIMEROBOT_MONITOR_ID", "").strip() or None
 UPTIMEROBOT_ENDPOINT = os.environ.get("UPTIMEROBOT_ENDPOINT", "").strip() or "https://api.uptimerobot.com/v3"
+# Its LangSmith source (F03-T06): the key the API traces with, a secret of the env file; unset or blank skips
+# it, and a key without a project fails it.
+LANGSMITH_API_KEY = os.environ.get("LANGSMITH_API_KEY", "").strip() or None
+LANGSMITH_PROJECT = os.environ.get("LANGSMITH_PROJECT", "").strip() or None
+LANGSMITH_ENDPOINT = os.environ.get("LANGSMITH_ENDPOINT", "").strip() or "https://api.smith.langchain.com"
 # `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
 # public pages, which have no admin route (LLD "9. Values and configuration").
 DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"

@@ -1,0 +1,14 @@
+{% load i18n %}<section class="panel e-langsmith" aria-labelledby="h-langsmith">
+  <div class="panel-head"><h2 id="h-langsmith">{% translate "Traced in LangSmith" %}</h2>{% if langsmith %}<span class="hint mono">{% blocktranslate with time=langsmith.taken_at|date:"Y-m-d H:i" %}taken {{ time }} UTC{% endblocktranslate %}</span>{% endif %}</div>
+  {% if langsmith %}
+  <p class="e-id">{% blocktranslate count days=langsmith.days %}Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last {{ days }} day.{% plural %}Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last {{ days }} days.{% endblocktranslate %}</p>
+  <dl class="facts">
+    <div><dt>{% translate "Traces" %}</dt><dd class="mono">{{ langsmith.traces }}</dd></div>
+    <div><dt>{% translate "Median latency" %}</dt><dd class="mono">{{ langsmith.latency_p50 }}</dd></div>
+    <div><dt>{% translate "p99 latency" %}</dt><dd class="mono">{{ langsmith.latency_p99 }}</dd></div>
+    <div><dt>{% translate "Error rate" %}</dt><dd class="mono">{{ langsmith.error_rate }}</dd></div>
+  </dl>
+  {% else %}
+  <p class="empty">{% translate "No LangSmith figures were pulled yet." %}</p>
+  {% endif %}
+</section>

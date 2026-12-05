@@ -1,7 +1,7 @@
 """The evals page, `/dash/evals` (LLD "Dashboard pages", "Evals figures"): the current pre-release run of the
 active version, each metric per layer and language as `eval_runs.metrics` stores it, its failures, the results
 that flipped against the previous version's run, the trend of each gated metric across the stored
-`pre_release` runs, and the datasets.
+`pre_release` runs, the datasets, and the newest LangSmith project stats the snapshot pull stored (F03-T06).
 
 Values, targets, verdicts and `n` are shown, never recomputed (F03-T01, "Decisions"): only their formatting is
 the page's. A career fact's expected and answer, and a question meant to stay off the public pages, never
@@ -10,13 +10,13 @@ reach the template (F03-T02, "Decisions").
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from data.models import CorpusVersion, EvalResult, EvalRun
+from data.models import CorpusVersion, EvalResult, EvalRun, ExternalSnapshot
 from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
@@ -57,6 +57,9 @@ TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "De
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
+LANGSMITH, PROJECT_STATS_KIND = "langsmith", "project_stats"  # the snapshot pull's row (LLD "4. Data")
+RUNS_MIN = 0  # a count of root runs
+DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -194,6 +197,18 @@ class _TrendChart:
 
 
 @dataclass(frozen=True)
+class _LangSmith:
+    """The newest LangSmith project stats, formatted; a figure LangSmith had none for reads "no data"."""
+
+    traces: str
+    latency_p50: str
+    latency_p99: str
+    error_rate: str
+    days: int  # the window, in whole days
+    taken_at: datetime
+
+
+@dataclass(frozen=True)
 class _Trend:
     charts: list[_TrendChart]
     runs: list[_TrendRun]
@@ -211,6 +226,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "linked": linked,
             "datasets": _datasets(run),
             "trend": _trend(list(_trend_query())),  # every stored run, with or without a current one
+            "langsmith": _langsmith(),  # with or without a current run
         }
         if run is not None:
             previous = previous_run(run)
@@ -232,6 +248,47 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             )
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
+
+
+def _langsmith() -> _LangSmith | None:
+    """The newest `langsmith` / `project_stats` snapshot (ties by id), or None without one, or with one whose
+    count or window can't be read. With zero runs, LangSmith has no latency or error rate: "no data", never
+    0."""
+    snapshot = (
+        ExternalSnapshot.objects.filter(source=LANGSMITH, kind=PROJECT_STATS_KIND)
+        .order_by("-taken_at", "-id")
+        .first()
+    )
+    if snapshot is None or not isinstance(snapshot.payload, dict):
+        return None
+    payload = snapshot.payload
+    runs = payload.get("runs")
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
+        return None
+    try:
+        window = datetime.fromisoformat(str(payload.get("to"))) - datetime.fromisoformat(
+            str(payload.get("from"))
+        )
+    except (TypeError, ValueError):  # not ISO 8601, or one time with an offset and one without
+        return None
+    no_data = _("no data")
+
+    def shown(value: Any, formatter: Callable[[float], str]) -> str:
+        return formatter(value) if runs and _is_number(value) else no_data
+
+    return _LangSmith(
+        traces=format.count(runs),
+        latency_p50=shown(payload.get("latency_p50_s"), _seconds),
+        latency_p99=shown(payload.get("latency_p99_s"), _seconds),
+        error_rate=shown(payload.get("error_rate"), _share),
+        days=round(window / DAY),
+        taken_at=snapshot.taken_at,
+    )
+
+
+def _seconds(value: float) -> str:
+    """A latency in seconds with one decimal (`2.3 s`)."""
+    return str(format.seconds(format.whole_ms(Decimal(repr(value)) * format.MS_PER_S)))
 
 
 def _went_live() -> QuerySet[CorpusVersion]:
