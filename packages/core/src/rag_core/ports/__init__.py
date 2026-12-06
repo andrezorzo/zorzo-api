@@ -602,8 +602,9 @@ class SpanRow:
     tokens_in: int | None
     tokens_out: int | None
     cost_usd: float
-    # A tool span (`step` `tool`, LLD "4. Data"): the tool, its validated argument, how the call ended,
-    # whether its result was memoized or cached, and when a live tool fetched its data. None on other spans.
+    # A tool span (`step` `tool`, LLD "4. Data"): the tool, its validated argument, how the call ended and
+    # whether its result was memoized or cached. None on other spans. `fetched_at` is reserved and always
+    # None: no tool fetches live data (LLD "6.5 Tools").
     tool: str | None = None
     argument: str | None = None
     status: str | None = None

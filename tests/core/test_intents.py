@@ -144,7 +144,7 @@ def test_the_prompts_name_no_intent() -> None:
 
 
 def test_zorzos_intents_declare_the_specs_tools() -> None:
-    """F04-T02 AC4: the spec's tools of each intent, but `github_activity` (F04-T03 adds it with its tool)."""
+    """F04-T02 AC4: the spec's tools of each intent."""
     intents = load_intents("zorzo", ZORZO_KINDS)
     assert {name: intent.tools for name, intent in intents.items()} == {
         "career_fact": (),
