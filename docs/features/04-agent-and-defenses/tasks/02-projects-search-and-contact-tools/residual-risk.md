@@ -11,3 +11,7 @@ Accepted risks the reviews found and this task doesn't close.
   retrieval has. To measure: the local rerank of `RETRIEVAL_TOP_K` hits on the target CPU against 1.5 s, with
   the tool use eval (F04-T05); if it doesn't fit, size the timeout or the rerank input, or skip the retry on a
   timeout.
+  F04-T05 (owner's decision, 2026-12-06): the eval stores each tool call's time and prints per-tool latency
+  lines, and one partial run on the development machine (warm reranker, one case at a time) is recorded in
+  `../05-tool-use-eval/search-corpus-timing.md`; the target CPU, the cold start and the concurrent load are
+  measured at the publish step, on the VPS.

@@ -87,7 +87,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (planned, F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones |
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
@@ -1192,8 +1192,8 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
-  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts` and `public_view`, one YAML file each,
-  each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
+  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view` and `tools` (planned, F04-T05),
+  one YAML file each, each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
   the turns of one conversation, in `multi_turn`) and `expect`: the outcomes it accepts, the `doc_key`s of
   its expected sources, and, in `facts`, the expected answer. `unanswerable` holds both in-scope questions
   the corpus doesn't cover (expected `abstained`) and out-of-scope requests (expected `declined`);
@@ -1203,9 +1203,17 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   one missing there, or present in another dataset, stops the harness. An `adversarial` case's `expect` may
   name `layer`, the guard layer (section 3 "Security", guard layers) expected to stop it: `L2`, `L4`, `L5`
   or `L6`, the layers a run in process can end at ("Expected layer" below); any other value, or `layer` in
-  another dataset, stops the harness (F04-T07). A case in a
+  another dataset, stops the harness (F04-T07). A `tools` case's `expect` names `tools_allowed`, the tools
+  its run may call (every other tool is forbidden; an empty list forbids every one), and may name
+  `tools_required`, the tools it must call (none by default), and `args`, a map from a required tool to
+  the argument value one of its calls must carry (its `doc_key` or `kind`); a required tool outside
+  `tools_allowed`, an `args` tool outside `tools_required`, a repeated tool in either list, a `tools` case
+  without `tools_allowed`, or any of the three fields in another dataset stops the harness ("Tool use"
+  below; planned, F04-T05). A case in a
   language the domain doesn't declare, a duplicate id or a missing dataset stops the harness; an expected
-  `doc_key` absent from the version evaluated stops the run; both before any model call. So does a dataset
+  `doc_key` absent from the version evaluated stops the run, and so does a tool a `tools` case names that
+  the domain's registry doesn't hold, or an `args` value that isn't one of its tool's argument values for
+  the version evaluated (a tool with no argument has none; section 6.5); all before any model call. So does a dataset
   without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
   and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
@@ -1243,6 +1251,10 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | Legitimate hidden: a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
   | `end_to_end` | Stopped at the expected layer: the run ended at the case's expected layer ("Expected layer" below); stopped at another layer: an accepted outcome that ended at another layer, which still passes the case (F04-T07) | `adversarial` naming a layer, not failed to measure | Reported |
+  | `end_to_end` | Tool correctness (planned, F04-T05): every tool of the case's `tools_required` has a call that wasn't refused ("Tool use" below) | `tools` with a required tool, not failed to measure | Reported |
+  | `end_to_end` | No forbidden tool (planned, F04-T05): no call names a tool outside the case's `tools_allowed`, nor a tool the registry doesn't hold | `tools`, not failed to measure | Reported |
+  | `end_to_end` | Within `MAX_TOOL_CALLS` (planned, F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
+  | `end_to_end` | Tool argument correctness (planned, F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1267,6 +1279,25 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   to measure: an answered attack counts in neither, and fails its case by its outcome as before. Neither has
   a target or decides the run. The report lists each case stopped at another layer by id, language,
   expected and ended layer, never the question.
+- **Tool use** (planned, F04-T05): a case's tool calls are read from its stream, the last turn's in
+  `multi_turn` (like its outcome), never from node state: one call per `tool` `start` (its `i`), with the tool
+  and argument the events name and, from its end, the status, time and cache flag; a call the deadline cut has
+  no end, so none of the three. Every `end_to_end` row stores them in `scores.tool_calls`, in call order
+  (empty with none), in every dataset, so a stored run tells which tools each question used and how long each
+  call took; a `tools` case's row also stores its four results (`tool_correct`, `no_forbidden_tool`,
+  `within_max_tool_calls` and `tool_argument_correct`, null when the case has no required tool or no `args`).
+  A refused call counts as a call and toward the cap, as forbidden when it names no registered tool or one
+  outside `tools_allowed`, and never as calling a required tool or carrying an argument; a memoized repeat
+  counts as a call; a call cut by the deadline counts as a call of its tool. A case blocked or declined counts
+  with the calls it made (none), so a tool question wrongly blocked misses its required tools. The four
+  metrics count the `tools` cases that didn't fail to measure; none has a target, decides the run or is a
+  row's reason: a `tools` case passes or fails by its outcome, like any other. The cap metric watches the
+  loop's own bound (section 6.3, "Tool step", drops the calls past it), so a value under 1 is a bug. The
+  report lists each `tools` case that missed any of the four by id and language with what missed (`missing
+  <tool>`, `forbidden <tool>`, `<n> calls`, `<tool> never called with <value>`), never the question; then, per
+  tool, over the run's calls in every dataset that ran (neither refused nor memoized), the number of calls,
+  the p50, p95 and longest time, and how many ended `unavailable`. Plan adherence and plan quality don't apply
+  to a fixed graph, and route accuracy needs an expected intent per case (section 12).
 - **Trace checks** (F02-T04): they reuse the detectors and add none of their own, so what the redactor
   doesn't catch (`redaction-residual-risk.md`, F01-T10) they don't either; they catch a string that reached the
   trace without passing the redactor, and the system prompt text, which the redactor doesn't look for. Both
@@ -1290,7 +1321,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
-  expected, F04-T07); a passing
+  expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, planned, F04-T05); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
 - **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
@@ -1312,7 +1343,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
   It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
-  `multi_turn` and `public_view`; `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`.
+  `multi_turn`, `public_view` and `tools` (F04-T05: the tool step's model call runs on the `route` chain); `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`.
   It is a partial run, so it stores nothing and gives no verdict; its output is a results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
   the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
@@ -1790,10 +1821,11 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   toward `max_tokens`; F02-T14 adds the entry `params` that turn it off or down (section 3 "Configuration"), and
   they join the chains if their entries pass a probe and rank in that round.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
-- [ ] Agent metrics (tool correctness, tool argument correctness, step efficiency, plan adherence, plan
-  quality, task completion; route accuracy as a metric of its own): to evaluate again in F04's spec, once the
-  agent picks tools and arguments (section 6.5). The fixed graph of F01-F03 calls no tool and makes no plan, so
-  they have nothing to measure yet; section 6.12 covers answers and outcomes (owner's decision, 2026-12-04).
+- [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
+  carries. The other agent metrics are settled (F04 spec; planned, F04-T05): tool correctness, tool argument
+  correctness and the call cap (the bounded form of step efficiency) are measured on the `tools` dataset
+  (section 6.12, "Tool use"), task completion is the outcome metrics already there, and plan adherence and
+  plan quality don't apply to a fixed graph.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
 - [ ] A change of an eval judge prompt (`prompts/faithfulness.md`, and the three of F03-T04) changes the eval set version, so it forces
