@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from typing import Any
 
 from django.utils.formats import number_format
 
@@ -40,6 +41,21 @@ def _number(value: int | float | Decimal, decimals: int | None = None) -> str:
 def count(value: float) -> str:
     """Grouped (`1,240`); an axis tick between whole numbers keeps its decimals (`0.25`)."""
     return _number(int(value) if value == int(value) else value)
+
+
+def is_number(value: Any) -> bool:
+    """A stored figure that is a number; a JSON true or false isn't one."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def count_or_stored(n: Any) -> str | None:
+    """A stored number of cases: a number grouped (`40.0` as `40`), anything else as stored; None when not
+    stored."""
+    if n is None:
+        return None
+    if is_number(n):
+        return count(n)
+    return str(n)
 
 
 def milliseconds(value: int) -> str:

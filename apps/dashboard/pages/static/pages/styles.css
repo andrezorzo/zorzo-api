@@ -302,6 +302,56 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-texts dt { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
 .e-texts dd { margin: 0 0 calc(6 * var(--px)); }
 
+/* Defenses (F04-T08): the blocks per layer, a row per layer with its category rows under it, and the
+   false-block figures beside them from 1100 px (below, after them); the examples a table per expected layer */
+.stage--defenses > .panel { grid-column: 1 / -1; }
+.d-rule, .d-about, .d-note { margin: 0; font-size: calc(12 * var(--px)); line-height: 1.45; color: var(--text-faint); }
+.d-about { margin-bottom: calc(10 * var(--px)); }
+.d-note { margin: calc(4 * var(--px)) 0 calc(10 * var(--px)); }
+.d-run { margin: 0 0 calc(10 * var(--px)); font-size: calc(12.5 * var(--px)); color: var(--text-dim); }
+.d-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
+.d-table th { text-align: left; font-weight: 400; vertical-align: top; }
+.d-table thead th { font-size: calc(11.5 * var(--px)); color: var(--text-faint); padding: 0 calc(8 * var(--px)) calc(6 * var(--px)); border-bottom: 1px solid var(--rule); }
+.d-table tbody th, .d-table td, .d-table tfoot th { padding: calc(8 * var(--px)); vertical-align: top; overflow-wrap: anywhere; }
+.d-table .r { text-align: right; }
+.d-table--blocks .d-col-layer { width: 22%; }
+.d-table--blocks .d-col-count { width: calc(96 * var(--px)); }
+.d-layer { border-bottom: 1px solid var(--rule-soft); }
+.d-name { color: var(--text); }
+.d-name .mono { color: var(--mint); margin-right: .3em; }
+.d-sentence { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
+.d-sentence a { color: var(--mint); text-decoration: none; }
+.d-sentence a:hover { text-decoration: underline; }
+.d-count { color: var(--text); font-size: calc(13.5 * var(--px)); }
+.d-table .d-category-row th, .d-table .d-category-row td { padding-top: 0; }
+.d-table tbody th.d-category { padding-left: calc(28 * var(--px)); color: var(--text-dim); font-size: calc(12.5 * var(--px)); }
+.d-category-row .d-count { color: var(--text-dim); font-size: calc(12.5 * var(--px)); }
+.d-total-row th, .d-total-row td { border-top: 1px solid var(--rule); font-weight: 500; }
+.d-table--rates .d-col-lang { width: calc(56 * var(--px)); }
+.d-table--rates tbody th, .d-table--rates td { border-bottom: 1px solid var(--rule-soft); }
+.d-rate { line-height: 1.6; }
+.d-value { color: var(--text); font-size: calc(15 * var(--px)); margin-right: .4em; }
+.d-target, .d-n { color: var(--text-faint); font-size: calc(11.5 * var(--px)); margin-right: .4em; }
+.d-group { margin: calc(14 * var(--px)) 0 calc(4 * var(--px)); font-size: calc(12.5 * var(--px)); font-weight: 400; color: var(--text-dim); }
+.d-table--examples .d-col-question { width: 40%; }
+.d-table--examples .d-col-lang { width: calc(64 * var(--px)); }
+.d-table--examples .d-col-expected { width: calc(96 * var(--px)); }
+.d-table--examples .d-col-outcome { width: 22%; }
+.d-table--examples tbody th, .d-table--examples td { border-bottom: 1px solid var(--rule-soft); }
+.d-q { color: var(--text); line-height: 1.45; }
+.d-lang, .d-expected { color: var(--text-dim); font-size: calc(12 * var(--px)); }
+.d-outcome { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
+.mark { font-size: calc(12 * var(--px)); font-weight: 500; }
+.mark.is-expected { color: var(--mint); }
+.mark.is-other { color: var(--amber); }
+.mark.is-open { color: var(--rose); }
+.mark.is-unmeasured { color: var(--text-faint); }
+@media (min-width: 1100px) {
+  .stage.stage--defenses { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .stage--defenses > .d-blocks { grid-column: 1; }
+  .stage--defenses > .d-rates { grid-column: 2; }
+}
+
 /* Evals trend (F03-T03): one card per gated metric, its geometry from pages/charts.py in a viewBox that keeps
    its aspect ratio; English in mint, Portuguese in lilac, the target dashed; a live run's point filled, a
    blocked one ringed in the fail colour with a cross (a live run that failed gets both), any other hollow.
@@ -601,6 +651,27 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .e-table--flipped .e-q { grid-area: q; } .e-table--flipped .e-layer-name { grid-area: layer; }
   .e-table--flipped .e-before { grid-area: before; } .e-table--flipped .e-after { grid-area: after; }
   .e-layer-name::before, .e-reason[data-label]::before, .e-side::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+  /* Defenses: one card per layer with both windows labelled, its categories under it; one per example */
+  .d-table thead { display: none; }
+  .d-table, .d-table tbody, .d-table tfoot { display: block; }
+  .d-table tr { display: grid; gap: 2px 12px; padding: 6px 2px; }
+  .d-table tbody th, .d-table td, .d-table tfoot th { padding: 0; border: 0; }
+  .d-table--blocks tbody { padding: 8px 0; border-bottom: 1px solid var(--rule-soft); }
+  .d-table--blocks tr { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "name short long" "about about about"; }
+  .d-table--blocks .d-name, .d-table--blocks .d-category { grid-area: name; }
+  .d-table--blocks .d-sentence { grid-area: about; }
+  .d-table--blocks td:nth-of-type(2) { grid-area: short; } .d-table--blocks td:nth-of-type(3) { grid-area: long; }
+  .d-table--blocks .d-blank { display: none; }
+  .d-table tbody th.d-category { padding-left: 14px; }
+  .d-total-row th, .d-total-row td { border-top: 0; }
+  .d-count { text-align: right; }
+  .d-count::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--sans); font-size: 10.5px; font-weight: 400; }
+  .d-category-row .d-count::before { display: none; }
+  .d-table--rates tr { grid-template-columns: 40px minmax(0, 1fr); border-bottom: 1px solid var(--rule-soft); }
+  .d-table--examples tr { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "q q q" "lang expected mark" "outcome outcome outcome"; padding: 10px 2px; border-bottom: 1px solid var(--rule-soft); }
+  .d-q { grid-area: q; } .d-table--examples .d-lang { grid-area: lang; } .d-expected { grid-area: expected; }
+  .d-outcome { grid-area: outcome; } .d-mark { grid-area: mark; }
+  .d-table--examples .d-lang::before, .d-expected::before, .d-outcome::before { content: attr(data-label) " "; color: var(--text-faint); font-family: var(--sans); font-size: 11px; }
   .found--detailed tr { grid-template-columns: 34px 1fr 1fr; grid-template-areas: "rank doc doc" "rank ex ex" "rank sim rr"; }
   .found--detailed td { padding: 0; }
   .found--detailed td:nth-child(1) { grid-area: rank; } .found--detailed td:nth-child(2) { grid-area: doc; }

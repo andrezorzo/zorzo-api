@@ -1,0 +1,61 @@
+# Review nits (F04-T08)
+
+Findings the reviews raised that were not applied. None changes behavior.
+
+## Simplify
+
+- `Example` keeps both `mark` and `mark_text`; the template could look the text up from `mark`.
+- The `.d-table` rules repeat most of `.e-table` (header, numbers column, group row, mobile cards); the tables
+  could carry `.e-table` as a second class and keep only the column widths. The dim small-text rule repeats on
+  four classes. Left as is so the approved screenshots still match.
+- The page has no server-side cache, only the edge `Cache-Control`, like the other dashboard pages.
+- The tests write the seven layer names and sentences as literals, a second copy of `defense_catalog.py`;
+  kept on purpose: they are the owner-approved public text, and the test is their contract.
+- The example marks repeat the harness's rule for which outcomes count as not measured (`degraded`, `error`);
+  a per-case verdict stored by the run, or one shared classifier, would keep `/dash/defenses` and the layer
+  shares on `/dash/evals` from drifting.
+- `pages.defenses` imports `label` and `OUTCOMES` from `pages.views` and `current_run`/`hidden_cases` from
+  `pages.evals`; a neutral `pages/labels.py` and a shared eval-data module would avoid page-to-page imports.
+- `hidden_cases` reads every dataset of the run while the page only needs `adversarial`; a dataset filter
+  would save part of one query per cache miss.
+- Every page repeats `page_language` → `translation.override` → `render` → `public_page`; a
+  `render_public` helper in `pages/http.py` would cut it.
+- zorzo-site: the defenses link builds `/dash/...?lang=` by hand next to the trace link's own; a `dashUrl(path)`
+  helper would make the next dashboard link carry the language too. The e2e test repeats the whole block test
+  per language instead of parametrizing only the link assertion.
+
+## Code review, round 1
+
+- `pages/defenses.py` `examples`: `hidden_cases([run])` reads only the current run, while `/dash/evals` passes
+  the current and the previous run, so a judgment stored only on the previous run hides a case there and not
+  here. The plan fixes "the current run"; aligning both pages is the owner's call.
+- `pages/defenses.py` `_complement`: a stored share that isn't a number shows as is in the rate slot (and a
+  stored target as "target ≤ <raw>"); show "not measured" instead.
+- `templates/pages/defenses.html`: block counts print as raw ints; other pages group digits per language with
+  `format.count`.
+- `tests/dashboard/test_defenses_page.py`: the window-edge rows are seeded from `window_start(7)` at seed time
+  while the page computes it at request time, so a run across 00:00 UTC can fail (same exposure as the
+  activity tests); constants (`LAYER_ROWS`, `OTHER_QUESTION`, `OFFENSIVE`, `LANGS`) sit between tests and some
+  scenario numbers are bare (`range(3)`, `timedelta(days=10)`, `timedelta(days=31)`, `rows[-3]`).
+- zorzo-site `tests/e2e/guard.spec.ts`: the per-language cases accept either language in the block text
+  (`/(layer|camada) L2/`), so a block message stuck in one language would still pass.
+
+## Code review, round 2 (zorzo-site language switch)
+
+- zorzo-site `assets/js/ui/ask.js` (pre-existing): on a language switch, `onLang` refills only the main example
+  list; the answer panel's `.ans-examples` keeps the old language's questions (and its hint), and a click asks
+  one of them. Refill it in `onLang` too.
+- zorzo-site `assets/js/ui/ask.js` (pre-existing): the panel's other notes (failure reasons, other-language
+  note, reused, checking, suggestion prefix, new-conversation notice) stay in the old language after a switch;
+  decide whether an open panel follows the language, and if so mark and rewrite each in `onLang`.
+
+## Code review, round 3 (zorzo-site block redraw)
+
+- zorzo-site `assets/js/ui/ask.js` (pre-existing): the redraw reuses the contact labels `done.contact` sent in
+  the question's language; only the fallback label follows the switch.
+- zorzo-site `tests/e2e/guard.spec.ts`: no case covers block → normal answer → switch, the path the
+  `shownBlock?.nodes[0].isConnected` guard protects.
+- zorzo-site `assets/js/ui/ask.js`: each switch re-announces the whole block in the `aria-live` panel; updating
+  the nodes in place would avoid it.
+- zorzo-site `assets/js/ui/ask.js`: the doc comment says the block is redrawn "like the trace link", which is
+  rewritten in place, not redrawn.
