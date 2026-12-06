@@ -230,7 +230,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
         }
         if run is not None:
             previous = previous_run(run)
-            hidden = _hidden_cases([run] if previous is None else [run, previous])
+            hidden = hidden_cases([run] if previous is None else [run, previous])
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
@@ -274,7 +274,7 @@ def _langsmith() -> _LangSmith | None:
     no_data = _("no data")
 
     def shown(value: Any, formatter: Callable[[float], str]) -> str:
-        return formatter(value) if runs and _is_number(value) else no_data
+        return formatter(value) if runs and format.is_number(value) else no_data
 
     return _LangSmith(
         traces=format.count(runs),
@@ -342,7 +342,7 @@ def _hides_question(dataset: str, judgments: Sequence[bool | None]) -> bool:
     return dataset == PUBLIC_VIEW
 
 
-def _hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
+def hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
     """The (dataset, case id) whose question is hidden, decided once per case over every layer's row in
     `runs` (the current run and the previous version's), so both lists agree."""
     judgments: dict[tuple[str, str], list[bool | None]] = {}
@@ -356,18 +356,18 @@ def _hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
 
 def _shown(
     results: list[EvalResult],
-    hidden_cases: frozenset[tuple[str, str]],
+    hidden: frozenset[tuple[str, str]],
     *,
     expected: bool = True,
     answer: bool = True,
     dash: bool = True,
 ) -> _Shown:
     """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
-    the case is in `hidden_cases` (`_hidden_cases`), and no expected or answer for a career fact (F03-T02,
-    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash stands in
-    for none."""
+    the case is in `hidden` (`hidden_cases`), and no expected or answer for a career fact (F03-T02,
+    "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash
+    stands in for none."""
     first = results[0]
-    hidden = (first.dataset, first.question_id) in hidden_cases
+    is_hidden = (first.dataset, first.question_id) in hidden
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
     shown_expected = first.expected if expected and not career_fact else None
@@ -381,9 +381,9 @@ def _shown(
     else:
         summary = ""
     return _Shown(
-        question=None if hidden else question,
-        hidden=hidden,
-        case_id="" if hidden else first.question_id,
+        question=None if is_hidden else question,
+        hidden=is_hidden,
+        case_id="" if is_hidden else first.question_id,
         career_note=career_fact,
         expected=shown_expected,
         answer=shown_answer,
@@ -519,27 +519,13 @@ def _result(stored: dict[str, Any], entry: MetricEntry) -> _Result:
         target=None if target is None else _figure(target, entry),
         verdict=verdict,
         verdict_text=verdict_text,
-        n=_n(stored.get("n")),
+        n=format.count_or_stored(stored.get("n")),
     )
 
 
 def _bound(entry: MetricEntry) -> str:
     """`≥` or `≤` before a target; nothing for a metric outside the catalog."""
     return "" if entry.unit is None else "≤" if entry.at_most else "≥"
-
-
-def _n(n: Any) -> str | None:
-    """The stored number of cases: a number grouped (`40.0` as `40`), anything else as stored."""
-    if n is None:
-        return None
-    if _is_number(n):
-        return format.count(n)
-    return str(n)
-
-
-def _is_number(value: Any) -> bool:
-    """A stored figure that is a number; a JSON true or false isn't one."""
-    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _figure(value: Any, entry: MetricEntry) -> str:
@@ -594,7 +580,7 @@ def _trend_languages(run: EvalRun) -> list[dict[str, dict[str, Any]]]:
 
 
 def _number(value: Any) -> float | None:
-    return float(value) if _is_number(value) else None
+    return float(value) if format.is_number(value) else None
 
 
 def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:

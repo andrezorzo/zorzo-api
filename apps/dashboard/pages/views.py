@@ -30,6 +30,7 @@ from pages import budget as spending
 from pages import charts
 from pages import format as fmt
 from pages import status as gateway_status
+from pages.defense_catalog import category_label
 from pages.http import public_page
 from pages.language import page_language
 
@@ -73,7 +74,6 @@ FALLBACK_REASONS = {
     "timeout": _("the earlier entry timed out"),
     "failed": _("the earlier entry failed"),
 }
-BLOCK_CATEGORIES = {"injection": _("prompt injection"), "prompt_leak": _("prompt leak")}
 DEGRADED_REASONS = {
     "models_unavailable": _("the models were unavailable"),
     "budget_exhausted": _("the day's budget was spent"),
@@ -103,7 +103,7 @@ NOTICES = {
 }
 
 
-def _label(labels: dict[str, Any], key: str | None) -> str:
+def label(labels: dict[str, Any], key: str | None) -> str:
     """The translated label of a stored value; a value the page doesn't know shows as stored."""
     return str(labels.get(key, key)) if key is not None else ""
 
@@ -249,7 +249,7 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
                 "created_at": row.created_at,
                 "question": row.question,
                 "outcome": row.outcome,
-                "outcome_label": _label(OUTCOMES, row.outcome),
+                "outcome_label": label(OUTCOMES, row.outcome),
                 "time": fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
             }
             for row in activity.recent
@@ -321,7 +321,7 @@ def _mode_line(status: gateway_status.Status) -> str:
     if state is not None:
         mode = [str(_("normal mode")) if state.mode == "normal" else str(_("search-only mode"))]
         if state.reason is not None:
-            mode.append(_label(MODE_REASONS, state.reason))
+            mode.append(label(MODE_REASONS, state.reason))
         mode.append(str(_("as of %(time)s UTC") % {"time": _clock(state.taken_at)}))
         return SEPARATOR.join(mode)
     if status.last_taken_at is not None:
@@ -465,7 +465,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
     return {
         "trace": trace,
         "short_id": str(trace.id)[:SHORT_ID_CHARS],
-        "outcome_label": _label(OUTCOMES, trace.outcome),
+        "outcome_label": label(OUTCOMES, trace.outcome),
         "question": payload.get("question", "") if trace.public_ok else None,
         "total_time": total_time,
         "total_cost": fmt.cost(Decimal(trace.cost_usd)),
@@ -478,8 +478,8 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
-        "block_category": _label(BLOCK_CATEGORIES, blocked["category"]) if blocked else "",
-        "degraded_reason": _label(DEGRADED_REASONS, degraded["reason"]) if degraded else None,
+        "block_category": category_label(blocked["category"]) if blocked else "",
+        "degraded_reason": label(DEGRADED_REASONS, degraded["reason"]) if degraded else None,
         "guard_passed": bool(guards) and all(action == "pass" for action in guards),
         "guard_failed": "error" in guards,
     }
@@ -509,7 +509,7 @@ def _claims(claims: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[_C
         _Claim(
             text=claim["text"],
             verdict=claim["verdict"],
-            verdict_label=_label(VERDICTS, claim["verdict"]),
+            verdict_label=label(VERDICTS, claim["verdict"]),
             refs=[
                 (f"[{numbers[s]}]", numbers[s]) if s in numbers else (f"#{s}", None) for s in claim["sources"]
             ],
@@ -539,7 +539,7 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
         start=fmt.milliseconds(fmt.whole_ms(start_ms)),
-        fallback=_label(FALLBACK_REASONS, span.fallback_reason),
+        fallback=label(FALLBACK_REASONS, span.fallback_reason),
         x=round(x, BAR_DECIMALS),
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),
     )

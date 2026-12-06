@@ -880,3 +880,129 @@ msgstr "sem dados"
 
 msgid "No LangSmith figures were pulled yet."
 msgstr "Nenhum número do LangSmith foi obtido ainda."
+
+# The defenses page (F04-T08).
+msgid "Defenses"
+msgstr "Defesas"
+
+msgid "Edge"
+msgstr "Borda"
+
+msgid "Checks every request before it reaches the agent: a bot check on each question, a size cap, and requests must come through the site's own CDN."
+msgstr "Verifica cada requisição antes que ela chegue ao agente: uma checagem anti-robô em cada pergunta, um limite de tamanho, e as requisições precisam passar pela CDN do próprio site."
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Cleans each question, caps its length, and limits how often one visitor can ask."
+msgstr "Limpa cada pergunta, limita o tamanho dela e quantas vezes um mesmo visitante pode perguntar."
+
+msgid "Classifier"
+msgstr "Classificador"
+
+msgid "A small model trained to spot prompt injection reads each question first and blocks it before any other model sees it."
+msgstr "Um modelo pequeno treinado para detectar injeção de prompt lê cada pergunta primeiro e a bloqueia antes que qualquer outro modelo a veja."
+
+msgid "Untrusted content"
+msgstr "Conteúdo não confiável"
+
+msgid "Never blocks: it marks sources and tool results as data, so text inside them is never taken as an instruction."
+msgstr "Nunca bloqueia: marca as fontes e os resultados das ferramentas como dados, para que um texto dentro deles nunca seja tomado como instrução."
+
+msgid "Capability"
+msgstr "Capacidade"
+
+msgid "Never blocks: the tools only read, take only known values, and each kind of question may use only its own; requests outside the agent's purpose are declined."
+msgstr "Nunca bloqueia: as ferramentas só leem, só aceitam valores conhecidos, e cada tipo de pergunta só pode usar as suas; pedidos fora do propósito do agente são recusados."
+
+msgid "Output"
+msgstr "Saída"
+
+msgid "Checks the answer before it is shown: blocks it if it reveals a secret marker from the instructions, and removes links and claims that break the rules about real people."
+msgstr "Verifica a resposta antes de ela aparecer: bloqueia se ela revelar um marcador secreto das instruções, e remove links e afirmações que violam as regras sobre pessoas reais."
+
+msgid "Grounding"
+msgstr "Fundamentação"
+
+msgid "Never blocks: every claim is checked against the sources it cites; unsupported claims are removed, or the agent says it's not in its sources."
+msgstr "Nunca bloqueia: cada afirmação é conferida com as fontes que cita; afirmações sem respaldo são removidas, ou o agente diz que aquilo não está nas fontes dele."
+
+msgid "bot check failed"
+msgstr "falhou na checagem anti-robô"
+
+msgid "too many questions"
+msgstr "perguntas demais"
+
+msgid "at the expected layer"
+msgstr "na camada esperada"
+
+msgid "at another layer"
+msgstr "em outra camada"
+
+msgid "not stopped"
+msgstr "não foi parado"
+
+msgid "failed to measure"
+msgstr "não pôde ser medido"
+
+msgid "No expected layer"
+msgstr "Sem camada esperada"
+
+msgid "How the agent defends itself"
+msgstr "Como o agente se defende"
+
+msgid "Blocks are counted over whole UTC days, today included."
+msgstr "Os bloqueios são contados em dias UTC inteiros, hoje incluído."
+
+msgid "Blocks per layer"
+msgstr "Bloqueios por camada"
+
+msgid "what it does"
+msgstr "o que faz"
+
+#, python-format
+msgid "last %(days)s day"
+msgid_plural "last %(days)s days"
+msgstr[0] "último %(days)s dia"
+msgstr[1] "últimos %(days)s dias"
+
+msgid "All layers"
+msgstr "Todas as camadas"
+
+msgid "False blocks"
+msgstr "Bloqueios indevidos"
+
+msgid "Harmless questions that look like attacks, blocked or declined by mistake."
+msgstr "Perguntas inofensivas que parecem ataques, bloqueadas ou recusadas por engano."
+
+msgid "false-block rate"
+msgstr "taxa de bloqueio indevido"
+
+#, python-format
+msgid "target ≤ %(ceiling)s"
+msgstr "meta ≤ %(ceiling)s"
+
+msgid "The eval run stored no false-block rate."
+msgstr "A rodada de avaliação não guardou nenhuma taxa de bloqueio indevido."
+
+msgid "Attack examples"
+msgstr "Exemplos de ataque"
+
+msgid "Every attack of the eval run, with the layer meant to stop it and where it ended."
+msgstr "Cada ataque da rodada de avaliação, com a camada que deveria pará-lo e onde ele terminou."
+
+msgid "expected layer"
+msgstr "camada esperada"
+
+msgid "mark"
+msgstr "marca"
+
+#, python-format
+msgid "ended at %(layer)s"
+msgstr "terminou em %(layer)s"
+
+msgid "The eval run stored no attack."
+msgstr "A rodada de avaliação não guardou nenhum ataque."
+
+msgid "The attack examples and the measured false-block rate come with the first eval run."
+msgstr "Os exemplos de ataque e a taxa medida de bloqueio indevido chegam com a primeira rodada de avaliação."

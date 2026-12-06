@@ -29,6 +29,7 @@
     <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
       <a class="tab{% if active_tab == "overview" %} is-active{% endif %}"{% if active_tab == "overview" %} aria-current="page"{% endif %} href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
       <a class="tab{% if active_tab == "evals" %} is-active{% endif %}"{% if active_tab == "evals" %} aria-current="page"{% endif %} href="/dash/evals?lang={{ lang }}">{% translate "Evals" %}</a>
+      <a class="tab{% if active_tab == "defenses" %} is-active{% endif %}"{% if active_tab == "defenses" %} aria-current="page"{% endif %} href="/dash/defenses?lang={{ lang }}">{% translate "Defenses" %}</a>
       <a class="tab{% if active_tab == "sources" %} is-active{% endif %}"{% if active_tab == "sources" %} aria-current="page"{% endif %} href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
       {% block crumb %}{% endblock %}
     </nav>
