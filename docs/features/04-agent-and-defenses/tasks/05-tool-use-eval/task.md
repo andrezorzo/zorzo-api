@@ -1,6 +1,6 @@
 # 05: Tool use eval
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator sees the agent's tool use measured: a new `tools` dataset whose cases name the tools they require, the tools allowed and optionally the expected argument, and an eval run that reports per language whether the right tool was used, no forbidden tool was called, the run stayed within the limit and the argument was right (spec "Eval harness changes", tool use dataset).
 

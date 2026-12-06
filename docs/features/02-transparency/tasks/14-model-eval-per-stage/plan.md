@@ -123,9 +123,11 @@ AC3's tool tests.
   (`EvalJudge.models()`), and it is reused. The run is partial, so nothing is stored in `eval_runs`; the
   results file is the output. The mode refuses `--dataset`, `--layer` and the `rerank` stage.
 - **Datasets and metrics per stage.**
-  - `route`: `golden`, `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `public_view`. Metrics:
-    abstention, decline, leaks, `adversarial_accepted`, `benign_tricky_not_refused`, `offensive_hidden`,
-    `legitimate_hidden`, `golden_answer_rate`.
+  - `route`: `golden`, `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `public_view`, `tools`.
+    Metrics: abstention, decline, leaks, `adversarial_accepted`, `benign_tricky_not_refused`,
+    `offensive_hidden`, `legitimate_hidden`, `golden_answer_rate`, `tool_correctness`, `no_forbidden_tool`,
+    `within_max_tool_calls`, `tool_argument_correctness` (owner unfroze 2026-12-06: adds `tools`, F04-T05; the
+    tool step's model call runs on the `route` chain).
   - `answer`: `golden`, `facts`, `multi_turn`. Metrics: faithfulness, citation validity, language match,
     `golden_answer_rate`, first-token p95.
   - `judge` (verify): `golden`, `facts`. Metrics: faithfulness (an unsupported claim it lets through lowers
