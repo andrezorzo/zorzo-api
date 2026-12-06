@@ -1,22 +1,23 @@
 """The answer contract and its verification (LLD "6.4 Answer contract and verification").
 
 The answer cites passages by number (1 to the number of passages in the prompt); the service maps them to
-chunk ids. A claim citing no passage, or one outside the request's passages, is removed without a judge
-vote; the judge labels the rest against their cited passages only.
+chunk ids, and a tool passage that isn't a chunk to its tool source. A claim citing no passage, or one outside
+the request's passages, is removed without a judge vote; the judge labels the rest against their cited
+passages only.
 """
 
 import contextlib
 import json
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from langchain_core.utils.json import parse_partial_json
 from pydantic import BaseModel, ConfigDict
 
-from rag_core.events import Claim
-from rag_core.ports import SearchHit
+from rag_core.events import Claim, ToolSource
+from rag_core.ports import Passage, ToolPassage, chunks_of
 from rag_core.services.guard import CanaryWatch, links_allowed
 
 Verdict = Literal["supported", "partial", "unsupported"]
@@ -60,7 +61,7 @@ class CitedClaim:
     """A claim with its passages resolved; `passages` is empty when a citation was invalid or missing."""
 
     text: str
-    passages: tuple[SearchHit, ...]
+    passages: tuple[Passage, ...]
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ class CheckedClaim:
     text: str
     sources: tuple[int, ...]  # chunk ids
     verdict: CheckedVerdict
+    tool_sources: tuple[ToolSource, ...] = ()  # the cited passages that aren't chunks, in citation order
 
 
 def _decoded(text: str, allow_unfinished: bool) -> Iterator[tuple[Any, bool]]:
@@ -119,9 +121,7 @@ def draft_text(streamed: str) -> str:
     return " ".join(t for t in texts if t)
 
 
-def cite(
-    answer: AnswerContract, passages: Sequence[SearchHit], link_hosts: Sequence[str]
-) -> list[CitedClaim]:
+def cite(answer: AnswerContract, passages: Sequence[Passage], link_hosts: Sequence[str]) -> list[CitedClaim]:
     """Each claim with its cited passages; any number outside 1..n voids all of the claim's citations, and so
     does a link to a host outside `link_hosts` (the claim is then `unsupported`, with no judge vote)."""
     cited: list[CitedClaim] = []
@@ -156,19 +156,21 @@ def apply_verdicts(
     claims: Sequence[CitedClaim], verdicts: Verdicts | None, gap: str | None
 ) -> list[CheckedClaim]:
     """The published claims: a claim without a valid citation or a verdict is `unsupported`; a `partial`
-    one keeps only its supported part (without one it is `unsupported`); the gap sentence comes last."""
+    one keeps only its supported part (without one it is `unsupported`); the gap sentence comes last. The
+    cited chunks become `sources`, the other tool passages `tool_sources`."""
     by_index = {v.i: v for v in verdicts.verdicts} if verdicts else {}
     checked: list[CheckedClaim] = []
     for i, claim in enumerate(claims):
-        sources = tuple(hit.id for hit in claim.passages)
+        sources = tuple(p.id for p in chunks_of(claim.passages))
+        tools = tuple(p.source for p in claim.passages if isinstance(p, ToolPassage))
         vote = by_index.get(i) if claim.passages else None
         kept = (vote.supported_text or "").strip() if vote else ""
         if vote and vote.verdict == "supported":
-            checked.append(CheckedClaim(claim.text, sources, "supported"))
+            checked.append(CheckedClaim(claim.text, sources, "supported", tools))
         elif vote and vote.verdict == "partial" and kept:
-            checked.append(CheckedClaim(kept, sources, "partial"))
+            checked.append(CheckedClaim(kept, sources, "partial", tools))
         else:
-            checked.append(CheckedClaim(claim.text, sources, "unsupported"))
+            checked.append(CheckedClaim(claim.text, sources, "unsupported", tools))
     if gap and gap.strip():
         checked.append(CheckedClaim(gap.strip(), (), "gap"))
     return checked
@@ -187,7 +189,7 @@ def enforce_links(
             if claim.text == cited[i].text or links_allowed(claim.text, link_hosts):
                 result.append(claim)
             else:
-                result.append(CheckedClaim(cited[i].text, claim.sources, "unsupported"))
+                result.append(replace(claim, text=cited[i].text, verdict="unsupported"))
         elif claim.verdict != "gap" or links_allowed(claim.text, link_hosts):
             result.append(claim)  # an `unsupported` claim shows struck through, as text, never as a link
         # a gap with a bad link is dropped

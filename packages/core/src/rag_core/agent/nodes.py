@@ -16,8 +16,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from rag_core.agent.context import AgentContext, answer_language
 from rag_core.agent.state import AgentState
-from rag_core.events import BlockCategory, Blocked, Claim, Guard, GuardLayer, Token
-from rag_core.ports import SearchHit
+from rag_core.events import BlockCategory, Blocked, Claim, ContactOption, Guard, GuardLayer, Token
+from rag_core.ports import Passage, ToolPassage, chunks_of
 from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
@@ -45,6 +45,7 @@ from rag_core.services.verification import (
     publishable,
     read_answer,
 )
+from rag_core.tools import ToolScope
 
 # While the draft streams, its JSON is parsed again once this many characters arrived (or a string closed).
 DRAFT_PARSE_EVERY = 24
@@ -75,6 +76,14 @@ class ReformulateResult(BaseModel):
 
 def _language(state: AgentState, ctx: AgentContext) -> str:
     return answer_language(state["route"].language, ctx.languages)
+
+
+def _scope(state: AgentState, ctx: AgentContext) -> ToolScope:
+    """What a tool call knows of the request: its version, the standalone question, the answer language and
+    the intent's document kinds."""
+    route = state["route"]
+    kinds = ctx.intents[route.intent].kinds
+    return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds, ctx.vectors)
 
 
 def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
@@ -152,9 +161,29 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     action = ctx.intents[result.intent].action
     if action == "decline":
         return {**update, "outcome": "declined"}
-    if action == "contact":  # the reply is the contact options `done` carries
-        return {**update, "outcome": "answered"}
+    if action == "contact":  # the reply is the contact options the `contact` step reads, sent in `done`
+        return {**update, "contact_due": True}
     return {**update, "query": result.standalone_question}
+
+
+async def contact_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
+    """The `contact` intent's reply: its one tool (no argument, `rag_core.domain.check_contact`), called
+    through the request's tool session in a `tools` stage, with no model call. Its records are the options
+    `done` carries; a call that doesn't end `ok` leaves `done` the domain's list."""
+    ctx = runtime.context
+    [name] = ctx.intents[state["route"].intent].tools
+    with stage(ctx.sink, "tools"):
+        menu = await ctx.tools.menu([name], _scope(state, ctx), ctx.before_answer)
+        call = await ctx.tool_session.call(menu, name, None, ctx.before_answer)
+    update: dict[str, Any] = {"outcome": "answered"}
+    options = [
+        ContactOption(label=p.content, url=p.source.url)
+        for p in call.passages
+        if isinstance(p, ToolPassage) and p.source.url is not None
+    ]
+    if call.status == "ok" and options:
+        update["contact_reply"] = options
+    return update
 
 
 async def cache_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
@@ -186,9 +215,11 @@ async def cache_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     return {"cached": True, "outcome": "answered", "hit_claims": found.claims, "conversation": remembered}
 
 
-def _evidence(passages: Sequence[SearchHit], ctx: AgentContext) -> dict[str, Any]:
+def _evidence(merged: Sequence[Passage], ctx: AgentContext) -> dict[str, Any]:
     """With no passage, or the best below `RELEVANCE_FLOOR`, the run abstains without `assess`; past
-    `ASSESS_SKIP_SCORE` it skips `assess` (LLD "6.3 Agent run", evidence)."""
+    `ASSESS_SKIP_SCORE` it skips `assess` (LLD "6.3 Agent run", evidence). Called on retrieved passages only:
+    a tool passage has no rank score."""
+    passages = chunks_of(merged)
     floor, skip = ctx.limits.relevance_floor, ctx.limits.assess_skip_score
     if not passages or (floor is not None and passages[0].score < floor):
         return {"outcome": "abstained"}
@@ -230,20 +261,21 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     `answer` less one `route`-stage call, kept for `assess`. No failure of it sends the run to search-only;
     the retrieved passages stay. When it added no passage, the evidence rules read the retrieved ones."""
     ctx = runtime.context
-    retrieved = state["passages"]
+    # On the tool step's first pass, the passages are the retrieved chunks only.
+    retrieved = chunks_of(state["passages"])
     deadline_at = ctx.before_answer - ctx.limits.timeout_route
 
     async def ask(prompt: list[dict[str, str]], schema: type[BaseModel], until: float) -> BaseModel | None:
         return await ctx.call("tools", "route", prompt, schema, until)
 
     with stage(ctx.sink, "tools"):
-        menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, ctx.corpus_version, deadline_at)
+        menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, _scope(state, ctx), deadline_at)
         step = await run_tool_step(
             state["route"].standalone_question,
             retrieved,
             template=ctx.prompts.tools,
             menu=menu,
-            session=ctx.tools.session(ctx.sink),
+            session=ctx.tool_session,
             ask=ask,
             limits=ctx.limits,
             deadline_at=deadline_at,
@@ -396,7 +428,10 @@ def _publish_claims(
 
 def claim_events(claims: Sequence[CheckedClaim]) -> list[Claim]:
     """The checked claims as the `claim` events sent, numbered in order: what the answer cache stores too."""
-    return [Claim(i=i, text=c.text, sources=list(c.sources), verdict=c.verdict) for i, c in enumerate(claims)]
+    return [
+        Claim(i=i, text=c.text, sources=list(c.sources), verdict=c.verdict, tool_sources=list(c.tool_sources))
+        for i, c in enumerate(claims)
+    ]
 
 
 def _send_claims(claims: Sequence[CheckedClaim], ctx: AgentContext) -> None:

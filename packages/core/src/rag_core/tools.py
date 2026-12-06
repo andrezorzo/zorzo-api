@@ -1,12 +1,13 @@
 """The tool registry (LLD "6.5 Tools"): the `Tool` protocol the domain implements, the argument values of each
-tool per corpus version, and the calls of one request (argument check, memo, timeout, retry, `tool` events).
+tool per corpus version, and the calls of one request (argument check, memo, timeout, retry, `tool` events,
+and the ids and sources of the passages that aren't chunks).
 
 The core never names a tool: the domain builds its tools at startup (`rag_core.domain.load_tools`).
 """
 
 import asyncio
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -21,16 +22,17 @@ from tenacity import (
 )
 from tenacity.stop import stop_base
 
+from rag_core.events import ContactOption, ToolEndStatus, ToolSource, ToolStatus
 from rag_core.events import Tool as ToolEvent
-from rag_core.events import ToolEndStatus, ToolStatus
 from rag_core.limits import Limits
-from rag_core.ports import SearchHit, TraceSink, VectorStore
+from rag_core.ports import Passage, SearchHit, ToolPassage, TraceSink, VectorStore, chunks_of
 from rag_core.units import MS_PER_S
 
 # The random wait before a tool's one retry (LLD "9. Values and configuration"): a small share of a tool's
 # timeout, so the retry still fits the step.
 TOOL_RETRY_JITTER_S = 0.2
 TOOL_ATTEMPTS = 2  # the call and its one retry (LLD "6.3 Agent run", "Retries")
+TOOL_PASSAGE_AUTHORITY = 1  # a tool passage's authority: the lowest, which allows no superlative
 
 log = structlog.get_logger()
 
@@ -48,8 +50,45 @@ class Choice:
 
 
 @dataclass(frozen=True)
+class ToolScope:
+    """What a call knows of its request: the corpus version, the standalone question, the answer language,
+    the intent's document kinds (empty means every kind) and the texts the request embedded so far, by text
+    (a search reuses the question's embedding; None: nothing kept)."""
+
+    corpus_version: int
+    question: str
+    language: str
+    kinds: tuple[str, ...] = ()
+    vectors: MutableMapping[str, list[float]] | None = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class ToolRecord:
+    """A result that isn't a chunk: its text, and the link it stands for (the tool's own data)."""
+
+    text: str
+    url: str | None = None
+
+
+@dataclass(frozen=True)
 class ToolResult:
-    passages: Sequence[SearchHit]
+    passages: Sequence[SearchHit] = ()  # chunks of the version
+    records: Sequence[ToolRecord] = ()  # the registry makes each one a `ToolPassage`
+
+
+class Search(Protocol):
+    """The core's retrieval pipeline as a tool reads it: the search and rerank (local levels only) of a
+    question over one version, with `kinds` (None: every kind) and the question's language, sending no stream
+    event; `vectors`, when given, holds the texts embedded so far (the question's is read or added)."""
+
+    async def __call__(
+        self,
+        question: str,
+        corpus_version: int,
+        kinds: Sequence[str] | None,
+        lang: str | None,
+        vectors: MutableMapping[str, list[float]] | None = None,
+    ) -> list[SearchHit]: ...
 
 
 @dataclass(frozen=True)
@@ -58,10 +97,14 @@ class ToolPorts:
 
     store: VectorStore
     limits: Limits
+    search: Search  # with the local rerank levels only: a tool's timeout can't cover a remote call
+    document_kinds: Sequence[str]  # the domain's
+    contact: Sequence[ContactOption]  # the domain's contact options, in order
 
 
 class Tool(Protocol):
-    """A read-only tool: at most one argument, whose allowed values depend on the corpus version."""
+    """A read-only tool: at most one argument, whose allowed values depend on the corpus version, and may be
+    optional."""
 
     @property
     def name(self) -> str: ...
@@ -75,15 +118,19 @@ class Tool(Protocol):
         """The argument's name; None for a tool with no argument."""
 
     @property
+    def argument_optional(self) -> bool:
+        """True when a null argument is also a valid call; False for a tool with no argument."""
+
+    @property
     def timeout(self) -> float:
         """Seconds per attempt."""
 
     async def choices(self, corpus_version: int) -> list[Choice]:
         """The allowed argument values of the version; none for a tool with no argument."""
 
-    async def run(self, argument: str | None, corpus_version: int) -> ToolResult:
-        """The tool's passages for a validated argument; raises `ToolUnavailableError` on a transient
-        failure."""
+    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
+        """The tool's result for a validated argument in the request's scope; raises `ToolUnavailableError` on
+        a transient failure."""
 
 
 @dataclass(frozen=True)
@@ -100,7 +147,7 @@ class Menu:
     """The tools one turn offers, by name, in the intent's order."""
 
     items: Mapping[str, MenuItem]
-    corpus_version: int
+    scope: ToolScope
 
     def __bool__(self) -> bool:
         return bool(self.items)
@@ -109,7 +156,7 @@ class Menu:
 @dataclass(frozen=True)
 class CallOutcome:
     status: ToolEndStatus
-    passages: Sequence[SearchHit] = ()
+    passages: Sequence[Passage] = ()
     name: str | None = None  # the registry's name, None when the model named no registered tool
     argument: str | None = None  # the validated argument
 
@@ -148,23 +195,23 @@ class ToolRegistry:
         self._values[tool.name] = (corpus_version, item)
         return item
 
-    async def menu(self, names: Collection[str], corpus_version: int, deadline_at: float) -> Menu:
-        """The tools of `names` with their values for the version; a tool whose values can't be read before
-        `deadline_at` is left out (logged at `warning`), and so is a tool that takes an argument with no
-        values this version (nothing it could be called with)."""
+    async def menu(self, names: Collection[str], scope: ToolScope, deadline_at: float) -> Menu:
+        """The tools of `names` with their values for the scope's version; a tool whose values can't be read
+        before `deadline_at` is left out (logged at `warning`), and so is a tool that takes a required
+        argument with no values this version (nothing it could be called with)."""
         items: dict[str, MenuItem] = {}
         for name in names:
             tool = self._tools.get(name)
             if tool is None:
                 continue
             try:
-                item = await self._item(tool, corpus_version, deadline_at)
+                item = await self._item(tool, scope.corpus_version, deadline_at)
             except Exception as exc:  # a timeout or a failing store: the turn goes on without the tool
                 log.warning("tool_values_unavailable", tool=name, error=type(exc).__name__)
                 continue
-            if tool.argument is None or item.choices:
+            if tool.argument is None or item.choices or tool.argument_optional:
                 items[name] = item
-        return Menu(items, corpus_version)
+        return Menu(items, scope)
 
     async def warm(self, corpus_version: int, deadline_at: float) -> None:
         """Read every tool's values for the version, at startup; raises on the first failure."""
@@ -183,9 +230,13 @@ class ToolSession:
     registry: ToolRegistry
     sink: TraceSink
     _count: int = 0
-    _memo: dict[tuple[str, str | None], tuple[ToolEndStatus, Sequence[SearchHit]]] = field(
-        default_factory=dict
-    )
+    _memo: dict[tuple[str, str | None], tuple[ToolEndStatus, Sequence[Passage]]] = field(default_factory=dict)
+
+    def tool_passages(self) -> Mapping[str, ToolPassage]:
+        """The passages that aren't chunks the request's calls returned, by id, in call order."""
+        return {
+            p.id: p for _, passages in self._memo.values() for p in passages if isinstance(p, ToolPassage)
+        }
 
     async def call(self, menu: Menu, tool: str, argument: str | None, deadline_at: float) -> CallOutcome:
         """Validates the call against the turn's `menu`, then runs it (or returns its memoized result), with
@@ -206,7 +257,7 @@ class ToolSession:
             self._send(i, tool, argument, status, ms=0, cached=True, passages=passages)
             return CallOutcome(status, passages, tool, argument)
         started = time.perf_counter()
-        status, passages = await _run(item.tool, argument, menu.corpus_version, deadline_at)
+        status, passages = await _run(item.tool, argument, menu.scope, deadline_at)
         self._memo[key] = (status, passages)
         ms = round((time.perf_counter() - started) * MS_PER_S)
         self._send(i, tool, argument, status, ms=ms, cached=False, passages=passages)
@@ -221,7 +272,7 @@ class ToolSession:
         *,
         ms: int | None = None,
         cached: bool | None = None,
-        passages: Sequence[SearchHit] = (),
+        passages: Sequence[Passage] = (),
     ) -> None:
         self.sink.record(
             ToolEvent(
@@ -231,7 +282,7 @@ class ToolSession:
                 status=status,
                 ms=ms,
                 cached=cached,
-                chunks=[p.id for p in passages],
+                chunks=[p.id for p in chunks_of(passages)],
             )
         )
 
@@ -251,8 +302,8 @@ class _NoTimeLeft(stop_base):
 def _valid(item: MenuItem, argument: str | None) -> bool:
     if item.model is None:
         return argument is None
-    if argument is None:  # a tool that takes an argument with no values this version has nothing to call
-        return False
+    if argument is None:  # valid only when optional: a required one with no values has nothing to call
+        return item.tool.argument_optional
     try:
         item.model.model_validate({"value": argument})
     except ValidationError:
@@ -260,9 +311,22 @@ def _valid(item: MenuItem, argument: str | None) -> bool:
     return True
 
 
+def tool_passages(tool: str, argument: str | None, records: Sequence[ToolRecord]) -> list[ToolPassage]:
+    """The records of one call as passages: id `tool:<name>:<argument>` (empty for no argument), plus `:<n>`
+    from 1 when there are several; the source carries the tool, the argument and the record's link."""
+    base = f"tool:{tool}:{'' if argument is None else argument}"
+    numbered = len(records) > 1
+    passages: list[ToolPassage] = []
+    for n, record in enumerate(records, 1):
+        passage_id = f"{base}:{n}" if numbered else base
+        source = ToolSource(id=passage_id, tool=tool, argument=argument, url=record.url)
+        passages.append(ToolPassage(passage_id, tool, record.text, TOOL_PASSAGE_AUTHORITY, source))
+    return passages
+
+
 async def _run(
-    tool: Tool, argument: str | None, corpus_version: int, deadline_at: float
-) -> tuple[ToolEndStatus, Sequence[SearchHit]]:
+    tool: Tool, argument: str | None, scope: ToolScope, deadline_at: float
+) -> tuple[ToolEndStatus, Sequence[Passage]]:
     """The call, each attempt under `min(tool.timeout, time left)`; a timeout or a transient failure is
     retried once after a random wait, only when the time left still covers a whole attempt. `unavailable`
     after that, or at once on any other error (logged with its type only)."""
@@ -276,12 +340,12 @@ async def _run(
         ):
             with attempt:
                 async with asyncio.timeout(min(tool.timeout, deadline_at - loop.time())):
-                    result = await tool.run(argument, corpus_version)
+                    result = await tool.run(argument, scope)
     except (TimeoutError, ToolUnavailableError) as exc:
         log.warning("tool_unavailable", tool=tool.name, error=type(exc).__name__)
         return "unavailable", ()
     except Exception as exc:
         log.error("tool_failed", tool=tool.name, error=type(exc).__name__)  # the type only: it may quote data
         return "unavailable", ()
-    passages = list(result.passages)
+    passages: list[Passage] = [*result.passages, *tool_passages(tool.name, argument, result.records)]
     return ("ok" if passages else "empty"), passages

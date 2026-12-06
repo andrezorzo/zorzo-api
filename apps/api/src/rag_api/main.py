@@ -46,6 +46,7 @@ from rag_core.domain import (
     load_examples,
     load_intents,
     load_prompts,
+    tool_ports,
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import config_version, load_models_file
@@ -58,7 +59,6 @@ from rag_core.services.redact import Redactor
 from rag_core.services.status import StatusReporter
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
-from rag_core.tools import ToolPorts
 
 from rag_api import ask, errors, health
 from rag_api.body_limit import BodyLimit
@@ -258,9 +258,12 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.local_rerankers = build_rerankers(settings)
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
-    # The domain's tools, read through the store; an intent naming a tool it lacks stops the API.
+    # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
+    # stops the API.
     app.state.tools = build_registry(
-        settings.domain, app.state.intents, ToolPorts(app.state.vector_store, limits)
+        settings.domain,
+        app.state.intents,
+        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.local_rerankers, limits),
     )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()

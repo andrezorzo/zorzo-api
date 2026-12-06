@@ -1,9 +1,15 @@
 """YAML front matter of a corpus document."""
 
 import datetime
+from typing import Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
+
+# A project's status (LLD "6.1 Corpus version"): the core's, the same for any domain, so the database checks
+# it.
+ProjectStatus = Literal["active", "maintained", "paused", "archived"]
 
 
 class DocumentMeta(BaseModel):
@@ -17,6 +23,16 @@ class DocumentMeta(BaseModel):
     source_url: HttpUrl | None = None
     updated: datetime.date | None = None
     reviewed_by_owner: bool
+    status: ProjectStatus | None = None  # declared only by a project, whatever its kind
+
+    @model_validator(mode="after")
+    def _project_has_a_link(self) -> Self:
+        """A project needs its link; the error names `source_url`, the field to add."""
+        if self.status is not None and self.source_url is None:
+            error = PydanticCustomError("project_link", "a project needs a source_url")
+            detail = InitErrorDetails(type=error, loc=("source_url",), input=None)
+            raise ValidationError.from_exception_data(type(self).__name__, [detail])
+        return self
 
 
 class FrontMatterError(ValueError):

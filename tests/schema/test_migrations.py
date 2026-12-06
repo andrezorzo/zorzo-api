@@ -1,8 +1,12 @@
 """AC3: the Django migrations create every F01 table, and the API reflects them."""
 
+import re
+from typing import get_args
+
 import psycopg
 import pytest
 from pgvector.sqlalchemy import Vector
+from rag_core.ingest.frontmatter import ProjectStatus
 
 # Independent source of truth: the contract in the F01-T01 plan.
 EXPECTED_COLUMNS: dict[str, set[str]] = {
@@ -18,6 +22,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "source_url",
         "updated",
         "hash",
+        "status",
     },
     "chunks": {
         "id",
@@ -155,6 +160,33 @@ def test_rejects_an_unknown_outcome(database_url: str) -> None:
         conn.rollback()
     with psycopg.connect(database_url) as conn, pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("INSERT INTO questions_log (question_scrubbed, outcome) VALUES ('q', 'other')")
+
+
+def test_a_document_status_outside_the_four_is_refused(database_url: str) -> None:
+    insert = (
+        "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash, status) "
+        "VALUES (%s, %s, 'T', 'faq', 'en', 1, 'h', %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "INSERT INTO corpus_versions (embed_model_tag) VALUES ('m') RETURNING version"
+        ).fetchone()
+        assert row is not None
+        for n, status in enumerate(["active", "maintained", "paused", "archived", None]):
+            conn.execute(insert, (row[0], f"d{n}", status))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(insert, (row[0], "other", "dormant"))
+        conn.rollback()
+
+
+def test_the_database_checks_the_cores_project_statuses(database_url: str) -> None:
+    """F04-T02: the dashboard writes the core's statuses out (it never imports the core); both stay equal."""
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'documents_status_check'"
+        ).fetchone()
+    assert row is not None
+    assert set(re.findall(r"'(\w+)'", row[0])) == set(get_args(ProjectStatus))
 
 
 def test_accepts_the_error_outcome(database_url: str) -> None:

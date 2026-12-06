@@ -11,14 +11,16 @@ from rag_core.domain import (
     DomainError,
     Intent,
     build_registry,
+    check_contact,
     check_domain,
     load_domain,
     load_intents,
     load_prompts,
+    load_tools,
+    tool_ports,
 )
 from rag_core.limits import load_limits
 from rag_core.services.route import route_schema
-from rag_core.tools import ToolPorts
 
 from tests.conftest import ROOT, DomainFactory, named_in_core
 
@@ -141,21 +143,50 @@ def test_the_prompts_name_no_intent() -> None:
 # -- F04-T01: the tools an intent declares ----------------------------------------------------------------
 
 
-def test_the_domain_declares_the_tools_of_its_intents() -> None:
+def test_zorzos_intents_declare_the_specs_tools() -> None:
+    """F04-T02 AC4: the spec's tools of each intent, but `github_activity` (F04-T03 adds it with its tool)."""
     intents = load_intents("zorzo", ZORZO_KINDS)
-    declaring = {name for name, intent in intents.items() if intent.tools}
-    assert declaring == {"about_andre", "about_system", "projects_live"}
-    assert {intent.tools for intent in intents.values() if intent.tools} == {("get_document",)}
+    assert {name: intent.tools for name, intent in intents.items()} == {
+        "career_fact": (),
+        "about_andre": ("get_document", "search_corpus"),
+        "about_system": ("get_document", "search_corpus"),
+        "projects_live": ("list_projects", "get_document", "search_corpus"),
+        "contact": ("contact_options",),
+        "off_topic": (),
+    }
 
 
 def test_an_intent_naming_a_tool_the_registry_lacks_stops_the_app(make_domain: DomainFactory) -> None:
     name = make_domain("toolless", {"intents.yaml": "other: {description: Other., tools: [no_such_tool]}\n"})
     intents = load_intents(name, ("faq",))
-    ports = ToolPorts(store=None, limits=load_limits(ROOT / "config/limits.yaml"))  # type: ignore[arg-type]
+    ports = tool_ports(ZORZO, None, None, (), load_limits(ROOT / "config/limits.yaml"))  # type: ignore[arg-type]
     with pytest.raises(DomainError, match="no_such_tool"):
         build_registry(name, intents, ports)  # the package has no `tools` module: no tool at all
     zorzo = build_registry("zorzo", load_intents("zorzo", ZORZO_KINDS), ports)
-    assert zorzo.names == {"get_document"}
+    assert zorzo.names == {"get_document", "list_projects", "search_corpus", "contact_options"}
+
+
+@pytest.mark.parametrize(
+    ("name", "tools"),
+    [
+        ("contactnotool", "[]"),
+        ("contacttwotools", "[contact_options, list_projects]"),
+        ("contactargument", "[get_document]"),
+    ],
+    ids=["no tool", "two tools", "a tool that takes an argument"],
+)
+def test_a_contact_intent_declares_one_tool_with_no_argument(
+    make_domain: DomainFactory, name: str, tools: str
+) -> None:
+    """F04-T02 AC3: the core calls the `contact` intent's one tool, with no argument."""
+    make_domain(
+        name, {"intents.yaml": f"reach: {{action: contact, description: Reach him., tools: {tools}}}\n"}
+    )
+    ports = tool_ports(ZORZO, None, None, (), load_limits(ROOT / "config/limits.yaml"))  # type: ignore[arg-type]
+    zorzo_tools = load_tools("zorzo", ports)
+    with pytest.raises(DomainError, match="contact"):
+        check_contact(name, load_intents(name, ("faq",)), zorzo_tools)
+    check_contact("zorzo", load_intents("zorzo", ZORZO_KINDS), zorzo_tools)
 
 
 @pytest.mark.parametrize(

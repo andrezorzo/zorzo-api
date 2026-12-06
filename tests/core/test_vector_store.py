@@ -90,8 +90,14 @@ async def test_lists_a_versions_documents_and_reads_one_in_order(store: tuple[Pg
         old = add_version(conn, [("old text", unit((0, 1)))], doc_key="b")
         version, *ids = add_version(conn, [("first", unit((0, 1))), ("second", unit((1, 1)))], doc_key="b")
         add_version(conn, [("other", unit((2, 1)))], doc_key="a", version=version)
+    with psycopg.connect(url) as conn:  # F04-T02: a project's status and link
+        conn.execute(
+            "UPDATE documents SET status = 'paused', source_url = 'https://example.org/a' "
+            "WHERE corpus_version = %s AND doc_key = 'a'",
+            (version,),
+        )
     assert await vs.documents(version) == [
-        DocumentInfo("a", "Doc", "faq", "en"),
+        DocumentInfo("a", "Doc", "faq", "en", "paused", "https://example.org/a"),
         DocumentInfo("b", "Doc", "faq", "en"),
     ]
     chunks = await vs.document_chunks(version, "b")

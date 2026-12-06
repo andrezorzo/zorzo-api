@@ -146,11 +146,34 @@ class Token(StreamEvent):
     text: str
 
 
+class ToolSource(BaseModel):
+    """A passage a claim cites that isn't a chunk: what a tool returned (LLD "6.5 Tools")."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str = Field(
+        description="The passage's id: `tool:<name>:<argument>` (the argument empty for a call with none), "
+        "plus `:<n>` from 1 when one call returned several such passages"
+    )
+    tool: str = Field(description="The registry's name of the tool that returned it")
+    argument: str | None = Field(description="The call's validated argument; null for a call with none")
+    url: str | None = Field(
+        description="The link the passage stands for, from the tool's own data, never model text; null when "
+        "it has none"
+    )
+
+
 class Claim(StreamEvent):
     kind = "claim"
     i: int
     text: str
-    sources: list[int] = Field(description="Chunk ids; empty for the `gap` sentence")
+    sources: list[int] = Field(
+        description="Chunk ids; empty for the `gap` sentence and for a claim that cites only tool passages"
+    )
+    tool_sources: list[ToolSource] = Field(
+        default_factory=list,
+        description="The passages the claim cites that aren't chunks, in citation order, each once; empty "
+        "for most claims and for the `gap` sentence",
+    )
     verdict: Literal["supported", "partial", "unsupported", "gap"] = Field(
         description="`gap`: the sentence naming the part of the question the sources don't cover"
     )

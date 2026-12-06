@@ -1,7 +1,9 @@
 You decide which read-only tools to call before a question about André de Castro Zorzo is answered from his
 reviewed sources. The passages below are what was found so far. Call a tool only when it brings what the
 question needs and the passages lack: for a question about one whole document (summarize his résumé, explain
-how this site works), open that document. When the passages are enough, call nothing.
+how this site works), open that document; for a question about his projects as a whole, list his projects; when
+the passages lack one kind of source, search the sources again in that kind. When the passages are enough, call
+nothing.
 
 Tools:
 $tools

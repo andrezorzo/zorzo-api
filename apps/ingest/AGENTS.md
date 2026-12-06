@@ -51,7 +51,8 @@ eval run and `--activate-version` (locally, `--activate` in one run).
 ## Practices
 
 - Corpus files are Markdown with YAML front matter (`doc_key`, `title`, `kind`, `lang`, `authority`,
-  `source_url`, `updated`, `reviewed_by_owner`); they live in the domain package's `corpus/` folder.
+  `source_url`, `updated`, `reviewed_by_owner`, and `status` for a project, which then needs a `source_url`);
+  they live in the domain package's `corpus/` folder.
 - After changing the FAQ or the career narrative (`faq-<lang>.md`, `narrative-<lang>.md`), regenerate the
   site's sections once the change is on `main`: in `zorzo-site`, `uv run tools/build_sections.py`, then commit
   `index.html` (zorzo-site `docs/lld.md`, "Corpus sections"); its CI check fails until then.

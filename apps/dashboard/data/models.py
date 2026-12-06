@@ -21,6 +21,8 @@ OUTCOMES = ("answered", "abstained", "declined", "blocked", "degraded", "cached"
 EMBEDDING_DIM = 1024
 # The guard layers (LLD "3. Security"), written out here: the dashboard never imports the core (ADR 0015).
 GUARD_LAYERS = ("L0", "L1", "L2", "L3", "L4", "L5", "L6")
+# A project's status (LLD "6.1 Corpus version"), the core's values written out here like the guard layers.
+DOCUMENT_STATUSES = ("active", "maintained", "paused", "archived")
 
 
 def _in(field: str, values: tuple[str, ...]) -> Q:
@@ -58,14 +60,20 @@ class Document(models.Model):
     source_url = models.TextField(null=True)
     updated = models.DateField(null=True)
     hash = models.TextField()
+    # A project's status from the front matter; null for a document that isn't a project (LLD "4. Data").
+    status = models.TextField(null=True)
 
     class Meta:
         db_table = "documents"
         # `kind` and `lang` are the domain's (domain.yaml) and have no check here: the database can't know the
-        # domain, so the ingest, the only writer, checks them (LLD "4. Data").
+        # domain, so the ingest, the only writer, checks them (LLD "4. Data"). `status` is the core's.
         constraints = [
             models.CheckConstraint(
                 condition=Q(authority__gte=1, authority__lte=3), name="documents_authority_check"
+            ),
+            models.CheckConstraint(
+                condition=Q(status__isnull=True) | Q(status__in=DOCUMENT_STATUSES),
+                name="documents_status_check",
             ),
             models.UniqueConstraint(fields=["corpus_version", "doc_key"], name="documents_version_doc_key"),
         ]

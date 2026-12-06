@@ -8,7 +8,7 @@ from typing import Any
 
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import ExpectedLayer
-from rag_core.events import GuardLayer
+from rag_core.events import GuardLayer, ToolSource
 
 P95 = 0.95
 # Outcomes that measured nothing: an infrastructure failure, not a result (LLD "6.12 Eval run", pass).
@@ -49,9 +49,17 @@ def faithfulness(backed: Sequence[bool]) -> float | None:
     return sum(backed) / len(backed) if backed else None
 
 
-def citations_valid(cited: Iterable[int], retrieved: Collection[int]) -> bool:
-    """Whether every cited chunk is among the question's retrieval hits."""
-    return all(chunk in retrieved for chunk in cited)
+def citations_valid(
+    cited: Iterable[int],
+    retrieved: Collection[int],
+    tool_sources: Iterable[ToolSource] = (),
+    returned: Collection[tuple[str | None, str | None]] = (),
+) -> bool:
+    """Whether every cited chunk is among the question's retrieval hits or the chunks its tools returned, and
+    every cited tool source names a tool and argument whose call ended `ok` (`returned`)."""
+    return all(chunk in retrieved for chunk in cited) and all(
+        (source.tool, source.argument) in returned for source in tool_sources
+    )
 
 
 def rate(flags: Sequence[bool]) -> float | None:

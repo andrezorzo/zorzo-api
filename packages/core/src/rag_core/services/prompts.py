@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from string import Template
 
 from rag_core.limits import Limits
-from rag_core.ports import SearchHit
+from rag_core.ports import Passage
 from rag_core.services.gateway import estimate_tokens
 
 # An opening or closing `passage` tag in a passage's text, spaces and case allowed: the `<` of each gets a
@@ -51,7 +51,7 @@ def repair_messages(
     return messages(template, user, answer_prompt=_system(answer_template, slots))
 
 
-def passages_text(passages: Sequence[SearchHit]) -> str:
+def passages_text(passages: Sequence[Passage]) -> str:
     """The passages, numbered from 1 and marked as data, each with its source's authority. The title is
     escaped; in the text only the tags of `passage` are broken, so code the answer may quote stays as is."""
     return "\n".join(
@@ -61,16 +61,19 @@ def passages_text(passages: Sequence[SearchHit]) -> str:
     )
 
 
-def fit_passages(hits: Sequence[SearchHit], max_tokens: int) -> list[SearchHit]:
-    """Whole passages in rank order while they fit the prompt's budget; the lowest-ranked go first."""
-    kept: list[SearchHit] = []
+def fitting(texts: Sequence[str], max_tokens: int) -> int:
+    """How many of the texts, whole and in order, fit the prompt's budget."""
     used = 0
-    for hit in hits:
-        used += estimate_tokens(len(hit.content))
+    for n, text in enumerate(texts):
+        used += estimate_tokens(len(text))
         if used > max_tokens:
-            break
-        kept.append(hit)
-    return kept
+            return n
+    return len(texts)
+
+
+def fit_passages[P: Passage](hits: Sequence[P], max_tokens: int) -> list[P]:
+    """Whole passages in rank order while they fit the prompt's budget; the lowest-ranked go first."""
+    return list(hits[: fitting([hit.content for hit in hits], max_tokens)])
 
 
 def tool_messages(

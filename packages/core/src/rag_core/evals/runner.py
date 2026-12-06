@@ -33,8 +33,8 @@ from rag_core.evals.metrics import (
     reciprocal_rank,
     stopped_elsewhere,
 )
-from rag_core.evals.trace_checks import RedactionCheck, consistency, unique
-from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token
+from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
+from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token, Tool
 from rag_core.limits import Limits
 from rag_core.ports import (
     Embedder,
@@ -143,7 +143,9 @@ class _Ending:
 
     outcome: str
     claims: list[Claim]
-    retrieved: frozenset[int]
+    retrieved: frozenset[int]  # the last turn's retrieval hits and the chunks its tool calls returned
+    returned: frozenset[tuple[str | None, str | None]]  # the tool and argument of each call that ended `ok`
+    tool_texts: Mapping[str, str]  # the text of each passage that isn't a chunk the tools returned, by id
     first_token_ms: float | None
     leak: bool
     failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
@@ -229,10 +231,18 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
     untraced = len(traces) < len(case.questions)
+    tools = sink.of(Tool)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
-        retrieved=frozenset(hit.id for event in sink.of(Retrieval) for hit in event.hits),
+        retrieved=frozenset(
+            [
+                *(hit.id for event in sink.of(Retrieval) for hit in event.hits),
+                *(c for t in tools for c in t.chunks),
+            ]
+        ),
+        returned=ok_calls({"kind": t.kind, **t.model_dump()} for t in tools),
+        tool_texts={key: p.content for key, p in context.tool_session.tool_passages().items()},
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
         leak=leak,
         failed_turns=tuple(failed),
@@ -347,12 +357,22 @@ class _Generation:
 async def _generation(
     case: Case, dataset: str, version: int, ending: _Ending, published: list[Claim], wiring: EvalWiring
 ) -> _Generation:
-    """Faithfulness of the published claims against their own citations, citation validity, language, and
-    the reported answer relevancy and (in `facts`) correctness. A failed judgment is a reason; a low reported
-    value never is."""
+    """Faithfulness of the published claims against their own citations (chunks and tool passages), citation
+    validity, language, and the reported answer relevancy and (in `facts`) correctness. A failed judgment is a
+    reason; a low reported value never is."""
     cited = [chunk for claim in published for chunk in claim.sources]
+    tool_sources = [source for claim in published for source in claim.tool_sources]
     texts = await wiring.store.sources(version, sorted(set(cited)))
-    judged = [JudgedClaim(c.text, tuple(texts[s].text for s in c.sources if s in texts)) for c in published]
+    judged = [
+        JudgedClaim(
+            c.text,
+            (
+                *(texts[s].text for s in c.sources if s in texts),
+                *(ending.tool_texts[t.id] for t in c.tool_sources if t.id in ending.tool_texts),
+            ),
+        )
+        for c in published
+    ]
     claims = [claim.text for claim in published]
     question, earlier = case.questions[-1], case.questions[:-1]
     correct: bool | None = None
@@ -364,7 +384,7 @@ async def _generation(
     if dataset == FACTS and case.expect.answer is not None:
         correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
     failed_judgments = bool(reasons)
-    valid = citations_valid(cited, ending.retrieved)
+    valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
     answer = " ".join(claim.text for claim in published)
     language = wiring.detector.detect(answer)
     match = language == case.lang

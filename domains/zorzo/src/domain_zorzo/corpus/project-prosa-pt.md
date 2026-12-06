@@ -7,6 +7,7 @@ authority: 2
 source_url: https://github.com/andrezorzo/prosa
 updated: 2026-11-28
 reviewed_by_owner: true
+status: paused
 ---
 # prosa — busca semântica em PDFs técnicos
 

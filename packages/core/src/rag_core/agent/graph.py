@@ -1,6 +1,6 @@
 """The bounded graph (ADR 0006, LLD "6.3 Agent run"): guard → route → cache → retrieve → rerank → the tool
 step (an intent with tools) → assess → optional reformulate → answer → verify → optional repair, with abstain,
-decline and search-only exits.
+decline, contact (route → contact, its one tool) and search-only exits.
 
 `run_agent` emits the whole stream after the gate, ending with `done`; it never raises.
 """
@@ -71,6 +71,7 @@ def _next_after_retrieve(state: AgentState) -> str:
     return "answer" if state.get("skip_assess") else "assess"
 
 
+_after_route = _edge(lambda s: "contact" if s.get("contact_due") else "cache")
 _after_retrieve = _edge(_next_after_retrieve)
 _after_tools = _edge(lambda s: "answer" if s.get("skip_assess") else "assess")
 _after_assess = _edge(lambda s: "reformulate" if s.get("reformulate") else "answer")
@@ -83,6 +84,7 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
     graph = StateGraph(AgentState, context_schema=AgentContext)
     graph.add_node("guard", nodes.guard_step)
     graph.add_node("route", nodes.route_step)
+    graph.add_node("contact", nodes.contact_step)
     graph.add_node("cache", nodes.cache_step)
     graph.add_node("retrieve", nodes.retrieve_step)
     graph.add_node("tools", nodes.tools_step)
@@ -94,7 +96,8 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> Agent:
     graph.add_node("search_only", nodes.search_only_step)
     graph.add_edge(START, "guard")
     graph.add_conditional_edges("guard", _to("route"), ["route", "search_only", END])
-    graph.add_conditional_edges("route", _to("cache"), ["cache", "search_only", END])
+    graph.add_conditional_edges("route", _after_route, ["contact", "cache", "search_only", END])
+    graph.add_edge("contact", END)
     graph.add_conditional_edges("cache", _to("retrieve"), ["retrieve", "search_only", END])
     graph.add_conditional_edges(
         "retrieve", _after_retrieve, ["tools", "assess", "answer", "search_only", END]
@@ -144,12 +147,13 @@ async def run_agent(
     """Runs the graph for one question of the session and ends the stream with `usage` (unless search-only)
     and `done`. The session's thread is read before the run and written once at its end, even when a step
     raises (a run cut by the deadline keeps what it wrote)."""
-    state: dict[str, Any] = {}
+    # The options `done` carries: the domain's, which the `contact` step replaces with its tool's.
+    state: dict[str, Any] = {"contact_reply": list(context.contact)}
     deadline = asyncio.timeout_at(context.deadline_at)
     try:
         async with deadline:
             async for chunk in agent.astream(
-                {"question": question},
+                {"question": question, "contact_reply": state["contact_reply"]},
                 context=context,
                 config={
                     "recursion_limit": context.limits.recursion_limit,
@@ -200,7 +204,7 @@ async def run_agent(
             outcome=outcome,
             cached=cached,
             suggestion=suggestion,
-            contact=list(context.contact),
+            contact=state["contact_reply"],
             notice=state.get("notice"),
         )
     )

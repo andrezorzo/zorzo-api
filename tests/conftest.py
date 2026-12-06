@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,13 +24,12 @@ from rag_api.settings import ApiSettings
 from rag_core.adapters.factory import build_gateway, rerank_chain
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
-from rag_core.domain import build_registry
+from rag_core.domain import build_registry, tool_ports
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
 from rag_core.ports import SearchHit
 from rag_core.services import retrieval
 from rag_core.services.gateway import ModelGateway
-from rag_core.tools import ToolPorts
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
@@ -271,15 +270,27 @@ def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     drop_database(url)
 
 
-@pytest.fixture
-def mirrored_database(tmp_path: Path) -> Iterator[str]:
-    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+def fixture_corpus_database(
+    tmp_path: Path, added: Mapping[str, str], change: Callable[[Path], None] | None = None
+) -> str:
+    """A new database with the fixture corpus plus the `added` files (by name), the copy optionally changed
+    by `change` (given its folder), ingested and active. The caller drops it."""
     source = tmp_path / "corpus"
     shutil.copytree(ROOT / "tests/fixtures/corpus", source)
-    (source / "faq-pt.md").write_text(FAQ_PT)
+    for name, text in added.items():
+        (source / name).write_text(text)
+    if change is not None:
+        change(source)
     url = create_migrated_database()
     result = run_ingest(url, tmp_path / "data", "--source", str(source), "--activate")
     assert result.returncode == 0, result.stdout + result.stderr
+    return url
+
+
+@pytest.fixture
+def mirrored_database(tmp_path: Path) -> Iterator[str]:
+    """The fixture corpus plus a Portuguese twin of `faq-en`, ingested and active."""
+    url = fixture_corpus_database(tmp_path, {"faq-pt.md": FAQ_PT})
     yield url
     drop_database(url)
 
@@ -407,7 +418,15 @@ def build_app(
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     # The tools again, with the test limits (their timeouts).
     app.state.tools = build_registry(
-        settings.domain, app.state.intents, ToolPorts(app.state.vector_store, gate.limits)
+        settings.domain,
+        app.state.intents,
+        tool_ports(
+            app.state.domain,
+            app.state.vector_store,
+            app.state.embedder,
+            app.state.local_rerankers,
+            gate.limits,
+        ),
     )
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and
     # every later failure in the session would run them all (the cooldown tests then lose the race).

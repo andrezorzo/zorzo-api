@@ -59,6 +59,8 @@ class Limits(BaseModel):
     max_tool_calls: int = Field(ge=1)
     max_loop_model_calls: int = Field(ge=1)
     timeout_get_document: float = Field(gt=0)
+    timeout_search_corpus: float = Field(gt=0)  # seconds per search_corpus attempt
+    timeout_list_projects: float = Field(gt=0)  # seconds per list_projects attempt
     context_max_tokens: int = Field(gt=0)
     answer_words_default: int = Field(gt=0)  # what an answer aims at
     answer_words_max: int = Field(gt=0)  # how far it goes when the visitor asks for more detail

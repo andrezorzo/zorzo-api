@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from rag_core.events import StreamEvent
+from rag_core.events import StreamEvent, ToolSource
 
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"); the dashboard's models
 # declare the same size for the `vector` columns.
@@ -137,6 +137,27 @@ class SearchHit:
 
 
 @dataclass(frozen=True)
+class ToolPassage:
+    """A passage a tool returned that isn't a chunk (LLD "6.5 Tools"): the registry builds its id and source
+    from the call, so no tool can forge either."""
+
+    id: str  # `tool:<name>:<argument>`, plus `:<n>` when the call returned several
+    title: str  # the tool's name
+    content: str
+    authority: int
+    source: ToolSource
+
+
+# What the merged set of a request holds: retrieved or tool-returned chunks, and the tools' other passages.
+Passage = SearchHit | ToolPassage
+
+
+def chunks_of(passages: Sequence[Passage]) -> list[SearchHit]:
+    """The passages that are chunks, in order."""
+    return [p for p in passages if isinstance(p, SearchHit)]
+
+
+@dataclass(frozen=True)
 class DocumentInfo:
     """One document of a corpus version, as a tool lists it (LLD "6.5 Tools")."""
 
@@ -144,6 +165,8 @@ class DocumentInfo:
     title: str
     kind: str
     lang: str
+    status: str | None = None  # a project's status from the front matter; None for a document that isn't one
+    source_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -403,6 +426,7 @@ class DocumentRow:
     source_url: str | None
     updated: str | None
     hash: str
+    status: str | None = None  # a project's status (`active`, `maintained`, `paused`, `archived`)
 
 
 @dataclass(frozen=True)
@@ -668,6 +692,7 @@ __all__ = [
     "HealthProbe",
     "LinkedRun",
     "ModelRouter",
+    "Passage",
     "ProviderError",
     "PublishedChunk",
     "RateLimitedError",
@@ -678,8 +703,10 @@ __all__ = [
     "SpanRow",
     "StoreUnavailableError",
     "StoredTrace",
+    "ToolPassage",
     "TraceFacts",
     "TraceSink",
     "TraceStore",
     "VectorStore",
+    "chunks_of",
 ]

@@ -52,6 +52,7 @@ from rag_core.domain import (
     load_examples,
     load_intents,
     load_prompts,
+    tool_ports,
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import DATASETS, EvalSet, load_eval_set
@@ -75,7 +76,6 @@ from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
-from rag_core.tools import ToolPorts
 
 from rag_evals.settings import EvalSettings
 
@@ -223,7 +223,9 @@ async def _wiring(
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
     # The run's version is what the tools offer and read (LLD "6.5 Tools").
-    tools = build_registry(settings.domain, config.intents, ToolPorts(vectors, limits))
+    tools = build_registry(
+        settings.domain, config.intents, tool_ports(domain, vectors, embedder, local, limits)
+    )
 
     services = AgentServices(
         gateway=gateway,
