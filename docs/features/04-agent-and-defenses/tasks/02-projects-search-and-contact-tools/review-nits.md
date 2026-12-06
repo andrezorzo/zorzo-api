@@ -6,7 +6,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 
 - `search_corpus` re-embeds the standalone question on each call: `retrieval.pipeline` calls `search` without
   the request's `ctx.vectors` memo. Passing the memo through (a `vectors` field on the scope, or on `Search`)
-  saves one embedder call per tool search; it touches the `ToolScope` contract F04-T03 consumes, so it waits.
+  saves one embedder call per tool search; it touches the `ToolScope` contract, which F04-T03 would have consumed; F04-T03 is cancelled (2026-12-05), so nothing blocks it.
 - `search_corpus` with a null argument and the intent's own kinds repeats the retrieval `retrieve` already ran
   (search and rerank); returning the retrieved hits in that case would save both.
 - `list_projects` reads every document of the version per call and filters `status` in Python; a store query
