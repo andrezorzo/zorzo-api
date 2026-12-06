@@ -1,6 +1,6 @@
 # 03: GitHub activity
 
-**Status:** in progress
+**Status:** cancelled (owner's decision, 2026-12-05: the agent never reads GitHub while answering a question; record in `cancelled.md`)
 
 **What to build:** An evaluator asks what André is working on now and gets the latest commit titles and dates, the open issues count and the last release of his allowlisted public repositories, cited as "GitHub, fetched at 14:32". When GitHub is down, slow or returns nothing, the answer says so and still answers from the corpus. An instruction planted in a commit title is never followed (spec "The tools", `github_activity`; "Where tools run in the graph", failures and answer cache; "Stream and trace", sources).
 

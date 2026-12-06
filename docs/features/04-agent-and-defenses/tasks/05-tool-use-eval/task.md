@@ -9,9 +9,9 @@
 - The `tools` dataset format (`tools_required`, `tools_allowed`, `args`) and its number of cases per language.
 
 **Decisions consumed from other tasks:**
-- The `tool` event and the tool span (01); the tool names and arguments (01, 02, 03).
+- The `tool` event and the tool span (01); the tool names and arguments (01, 02).
 
-**Blocked by:** 01 Tool registry and the tool step, with `get_document`; 02 Projects, search and contact tools; 03 GitHub activity.
+**Blocked by:** 01 Tool registry and the tool step, with `get_document`; 02 Projects, search and contact tools.
 
 - [ ] **AC1** · The `tools` dataset loads with the harness's validation (a case naming an unknown tool or argument stops it), with cases in each of the domain's languages, reviewed by the owner.
 - [ ] **AC2** · The run records each case's tool calls and reports, per language, tool correctness, no forbidden tool, within `MAX_TOOL_CALLS` and argument correctness (cases with `args`), as reported metrics with no target.
