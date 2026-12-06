@@ -52,3 +52,12 @@ Findings the reviews raised that were not applied. None changes behavior.
   `test_sse_schema.py`, `test_runner.py`, `test_trace_checks.py`.
 - `ToolSession.tool_passages()` and the module function `tool_passages(...)` share a name and do different
   things; `prompts.fitting` returns a count.
+
+## Code review, round 2 (local rerank and the embedding reuse)
+
+- `rag_core/tools.py`: `ToolScope.vectors` hands every tool the request's mutable embedding memo, which also
+  feeds the answer-cache row and the abstention suggestion; a read-only mapping, or only the question's vector,
+  would keep a tool from writing into it.
+- `tests/api/test_tools.py` `test_search_corpus_reranks_locally_and_reuses_the_requests_embedding`: passes the
+  same whether retrieval or the cache lookup stored the vector, and doesn't check the tool's search reached the
+  store with it; a case with the cache skipped (personal data) would cover the retrieval-only path.
