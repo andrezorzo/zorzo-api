@@ -67,4 +67,4 @@ with `APP_ENV=local`, and headless Chromium (Playwright 1.64.1) with reduced mot
 
 ## 3. The owner's verdict
 
-Pending: André's review of the screenshots above.
+Approved by André on 2026-12-05, in the chat: the screenshots above, the page's own interface text and the Portuguese translations, including the layer sentences.
