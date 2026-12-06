@@ -416,12 +416,16 @@ def build_app(
         config, {"openrouter": "test-key"}, app.state.db, app.state.alerter, gate.limits
     )
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
-    # The tools again, with the test limits (their timeouts) and the test rerank chain.
+    # The tools again, with the test limits (their timeouts).
     app.state.tools = build_registry(
         settings.domain,
         app.state.intents,
         tool_ports(
-            app.state.domain, app.state.vector_store, app.state.embedder, app.state.rerankers, gate.limits
+            app.state.domain,
+            app.state.vector_store,
+            app.state.embedder,
+            app.state.local_rerankers,
+            gate.limits,
         ),
     )
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and

@@ -7,7 +7,7 @@ The core never names a tool: the domain builds its tools at startup (`rag_core.d
 
 import asyncio
 import time
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -51,13 +51,15 @@ class Choice:
 
 @dataclass(frozen=True)
 class ToolScope:
-    """What a call knows of its request: the corpus version, the standalone question, the answer language and
-    the intent's document kinds (empty means every kind)."""
+    """What a call knows of its request: the corpus version, the standalone question, the answer language,
+    the intent's document kinds (empty means every kind) and the texts the request embedded so far, by text
+    (a search reuses the question's embedding; None: nothing kept)."""
 
     corpus_version: int
     question: str
     language: str
     kinds: tuple[str, ...] = ()
+    vectors: MutableMapping[str, list[float]] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -75,11 +77,17 @@ class ToolResult:
 
 
 class Search(Protocol):
-    """The core's retrieval pipeline as a tool reads it: the search and rerank of a question over one version,
-    with `kinds` (None: every kind) and the question's language, sending no stream event."""
+    """The core's retrieval pipeline as a tool reads it: the search and rerank (local levels only) of a
+    question over one version, with `kinds` (None: every kind) and the question's language, sending no stream
+    event; `vectors`, when given, holds the texts embedded so far (the question's is read or added)."""
 
     async def __call__(
-        self, question: str, corpus_version: int, kinds: Sequence[str] | None, lang: str | None
+        self,
+        question: str,
+        corpus_version: int,
+        kinds: Sequence[str] | None,
+        lang: str | None,
+        vectors: MutableMapping[str, list[float]] | None = None,
     ) -> list[SearchHit]: ...
 
 
@@ -89,7 +97,7 @@ class ToolPorts:
 
     store: VectorStore
     limits: Limits
-    search: Search
+    search: Search  # with the local rerank levels only: a tool's timeout can't cover a remote call
     document_kinds: Sequence[str]  # the domain's
     contact: Sequence[ContactOption]  # the domain's contact options, in order
 

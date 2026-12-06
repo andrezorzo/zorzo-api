@@ -43,7 +43,9 @@ class SearchCorpus:
             return ToolResult()
         kinds = [argument] if argument is not None else list(scope.kinds) or None
         try:
-            hits = await self._ports.search(scope.question, scope.corpus_version, kinds, scope.language)
+            hits = await self._ports.search(
+                scope.question, scope.corpus_version, kinds, scope.language, scope.vectors
+            )
         except Exception as exc:  # the store's or the embedder's: the embedder port names no error type
             raise ToolUnavailableError(type(exc).__name__) from exc
         return ToolResult(hits)

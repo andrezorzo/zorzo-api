@@ -83,7 +83,7 @@ def _scope(state: AgentState, ctx: AgentContext) -> ToolScope:
     the intent's document kinds."""
     route = state["route"]
     kinds = ctx.intents[route.intent].kinds
-    return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds)
+    return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds, ctx.vectors)
 
 
 def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:

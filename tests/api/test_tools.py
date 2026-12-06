@@ -21,7 +21,7 @@ from psycopg.rows import dict_row
 from rag_core.ports import StoreUnavailableError
 from structlog.testing import capture_logs
 
-from tests.api.test_answer import ANSWER_A, JUDGE, answer, outcome, routed, stages, verdicts
+from tests.api.test_answer import ANSWER_A, JUDGE, STANDALONE, answer, outcome, routed, stages, verdicts
 from tests.api.test_ask import ask
 from tests.api.test_trace import trace_of
 from tests.conftest import (
@@ -585,3 +585,25 @@ def test_a_hanging_search_corpus_ends_unavailable_at_its_timeout(
     retrieved = [h["id"] for h in stream.only("retrieval")[0].data["hits"]]
     assert [e.data["sources"] for e in stream.only("claim")] == [[retrieved[0]]]
     assert outcome(stream) == "answered"
+
+
+def test_search_corpus_reranks_locally_and_reuses_the_requests_embedding(
+    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner decision (2026-12-05, code review): the tool's search never calls the remote rerank level, and
+    the standalone question, embedded by the retrieval, is not embedded again."""
+    embedder = client.app.state.embedder  # type: ignore[attr-defined]
+    real = embedder.embed
+    embedded: list[str] = []
+
+    async def embed(texts: list[str]) -> list[list[float]]:
+        embedded.extend(texts)
+        result: list[list[float]] = await real(texts)
+        return result
+
+    monkeypatch.setattr(embedder, "embed", embed)
+    script_answer(fake, tool_calls(("search_corpus", "faq")), DONE)
+    stream = ask(client)
+    assert tool_events(stream)[-1]["status"] == "ok"
+    assert len([r for r in fake.requests if r.path == "/rerank"]) == 1  # the retrieval's only
+    assert embedded == [STANDALONE]  # once, by the retrieval

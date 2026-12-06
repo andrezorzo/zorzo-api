@@ -224,7 +224,7 @@ async def _wiring(
     defenses = LogDefenseLog()
     # The run's version is what the tools offer and read (LLD "6.5 Tools").
     tools = build_registry(
-        settings.domain, config.intents, tool_ports(domain, vectors, embedder, rerankers, limits)
+        settings.domain, config.intents, tool_ports(domain, vectors, embedder, local, limits)
     )
 
     services = AgentServices(

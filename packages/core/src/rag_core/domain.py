@@ -175,15 +175,16 @@ def tool_ports(
     domain: DomainConfig,
     store: VectorStore,
     embedder: Embedder,
-    rerankers: Sequence[Reranker],
+    local_rerankers: Sequence[Reranker],
     limits: Limits,
 ) -> ToolPorts:
-    """What the domain's tools read through: the store, the limits, the retrieval pipeline (with the app's
-    rerank chain), the domain's document kinds and its contact options."""
+    """What the domain's tools read through: the store, the limits, the retrieval pipeline (with the local
+    rerank levels only, owner decision of 2026-12-05: a tool's timeout can't cover the remote level), the
+    domain's document kinds and its contact options."""
     return ToolPorts(
         store=store,
         limits=limits,
-        search=pipeline(embedder, store, rerankers, limits),
+        search=pipeline(embedder, store, local_rerankers, limits),
         document_kinds=domain.document_kinds,
         contact=domain.contact,
     )

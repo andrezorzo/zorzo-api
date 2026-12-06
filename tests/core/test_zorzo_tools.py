@@ -1,7 +1,7 @@
 """F04-T02 AC2 (unit): a tool never widens what an intent reads. No zorzo intent declares both document kinds
 and `search_corpus`, so only a fake intent scope shows it."""
 
-from collections.abc import Sequence
+from collections.abc import MutableMapping, Sequence
 from typing import Any
 
 from domain_zorzo.tools.search_corpus import SearchCorpus
@@ -21,7 +21,12 @@ class RecordingSearch:
         self.kinds: list[Sequence[str] | None] = []
 
     async def __call__(
-        self, question: str, corpus_version: int, kinds: Sequence[str] | None, lang: str | None
+        self,
+        question: str,
+        corpus_version: int,
+        kinds: Sequence[str] | None,
+        lang: str | None,
+        vectors: MutableMapping[str, list[float]] | None = None,
     ) -> list[SearchHit]:
         self.kinds.append(kinds)
         return [HIT]

@@ -78,13 +78,24 @@ async def retrieve(
 
 def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranker], limits: Limits) -> Search:
     """The search and rerank of a question with `kinds` and a language, sending no stream event: what a tool
-    reads the corpus with (`ToolPorts.search`, LLD "6.5 Tools")."""
+    reads the corpus with (`ToolPorts.search`, LLD "6.5 Tools"). `rerankers` are the local levels only."""
 
     async def run(
-        question: str, corpus_version: int, kinds: Sequence[str] | None, lang: str | None
+        question: str,
+        corpus_version: int,
+        kinds: Sequence[str] | None,
+        lang: str | None,
+        vectors: MutableMapping[str, list[float]] | None = None,
     ) -> list[SearchHit]:
         hits = await search(
-            question, corpus_version, embedder=embedder, store=store, limits=limits, kinds=kinds, lang=lang
+            question,
+            corpus_version,
+            embedder=embedder,
+            store=store,
+            limits=limits,
+            kinds=kinds,
+            vectors=vectors,
+            lang=lang,
         )
         return await rerank(question, hits, rerankers=rerankers, limits=limits)
 

@@ -263,7 +263,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.tools = build_registry(
         settings.domain,
         app.state.intents,
-        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.rerankers, limits),
+        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.local_rerankers, limits),
     )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()
