@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-05 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-06 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1374,8 +1374,9 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `502`, `503`, `504` or network failure | `offline` state (`503` comes from the API; `502` and `504` from CloudFront or Caddy when the API doesn't answer) |
   | Stream dropped before `done` | "Connection lost, ask again" (no resume) |
   | `blocked` | Any draft is removed; the defense layer and the reason in plain words, in the interface language from `layer` and `category`, a link to `/dash/defenses`, and "this was a mistake?" linking to the contact options |
+  | `tool` | (planned, F04-T04) One line per call in the steps list, in the interface language: a fixed label per tool from the front's catalogs, with the argument (`get_document`: "opening" and the document's title from `corpus.json`, or the `doc_key` when the page's corpus doesn't have it; `search_corpus`: "searching" and the kind's name from the catalogs, or "the sources" with none; `list_projects`, `contact_options`: their own label; a tool the catalogs don't know: its name; a refused call with no name: "refused tool call"); the `start` draws it, and its end adds the status (`ok` with its time, or "reused" when `cached`; `empty` "nothing found"; `unavailable`; `refused`). A `start` with no end is marked "cut" at `done`. Never model text: the name and argument come from the registry |
   | `token` | Draft text, marked "checking against sources" |
-  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link; a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note |
+  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link; a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note. (planned, F04-T04) A tool source (`tool_sources`) is a citation like a chunk, numbered in the same order of first use (within a claim, its chunks first, then its tool sources): its item in the sources list is the tool's fixed label from the catalogs ("projects list" for `list_projects`; a tool the catalogs don't know, its name) and its `url` as a link with the URL as its text, only when `http` or `https`; it has no passage text and no brain point |
   | `degraded` | Banner plus up to `DEGRADED_MAX_PASSAGES` passages, each with its source's title and link; with none, "no matching sources for this question", the example questions and the contact options |
   | `done {outcome: abstained}` | The draft is replaced by "not in my sources", with the passages found and the contact link |
   | `done {outcome: declined}` | The decline message |
@@ -1398,7 +1399,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
-| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
+| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (planned, F04-T04) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (planned, F04-T04; "Tool calls on the trace" below); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06); planned: `nightly` separately, the stale notice |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
@@ -1535,6 +1536,29 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     complement); none is set (section 9), so the rate is reported.
   - *No run:* with no current run, the blocks still show, and one line says the examples and the measured
     rate come with the first run.
+- **Tool calls on the trace** (planned, F04-T04): what `/dash/t/<id>` shows of the tool step, from the tool
+  spans (section 4, `trace_spans`) and the stored `tool` and `claim` events:
+  - *Timeline:* each tool span is a row in start order, so right under its `tools` row, shown apart from the
+    steps: the tool's name, or "refused call" when it is null; its argument as stored, "—" when null; its
+    status in the interface language (`ok`, `empty` "nothing found", `unavailable`, `refused`; a status the
+    page doesn't know, as stored); "cache hit" when `cache_hit` is true; its time and bar like any span, with
+    no model, tokens or cost. `fetched_at` is never shown. A `tool` `start` with no end in the stored events
+    is a call the deadline cut: a cut row with its tool and argument, after the cut steps. The header counts
+    the steps without the tool rows, plus the tool calls when there is one.
+  - *Tool passages:* under the retrieved chunks, numbered after them, so a claim's `[n]` reaches them too.
+    First the chunks the `tool` ends returned (`chunks`) that aren't among the retrieval hits, in call order,
+    each once, with the document's title and an excerpt read from `chunks` and `documents` by id (the excerpt
+    rule of the SSE contract's `Hit.excerpt`, at `EXCERPT_CHARS`), and "—" for both scores; a chunk no longer
+    in the database shows its id. These excerpts are corpus text, which passed the ingest's secret and PII
+    gate and is public in `corpus.json`, so they don't pass the trace's redactor, which is for what the visitor
+    and the run produce (owner's decision, 2026-12-06). Then each tool source the published claims cite (`tool_sources`), each
+    passage id once, in claim order, when the stored events hold an `ok` end of that tool and argument (the
+    trace consistency rule of section 6.5): the tool and its link, a link only when `http` or `https`. A
+    cited tool source with no such end, and a cited chunk in neither list, keep their id as the claim's
+    reference, as today. Every tool passage, and a retrieval hit a tool also returned, is marked by the tool
+    and argument of each call that returned it. A tool passage that isn't a chunk and that no claim cites is
+    not stored, so the page can't show it.
+  - A trace with no tool span and no `tool` event renders as before.
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
