@@ -207,7 +207,7 @@ class CountingReads:
 
 @pytest.mark.parametrize(
     ("call", "name"),
-    [(("get_document", "no-such-doc"), "get_document"), (("no_such_tool", "zorzo-api"), None)],
+    [(("get_document", "no-such-doc"), "get_document"), (("no_such_tool", "anything"), None)],
     ids=["value outside the enum", "tool the registry lacks"],
 )
 def test_a_call_outside_the_intents_tools_or_their_values_is_refused_without_running_and_ends_the_step(
