@@ -26,3 +26,28 @@ The local profile's `route` model can't drive the tool step on this machine, so 
   `search_corpus` line is added here.
 - The target CPU, the cold start and the concurrent load stay with the publish step on the VPS (F04-T02
   `residual-risk.md`).
+
+## Partial real run, 2026-12-07 (plan decision 4)
+
+`--version 3 --models config/models.yaml --dataset tools --layer end_to_end`, on the development machine with the
+production models file and `config/limits.yaml` as is; stores nothing, no eval judge call (all four judge counters
+0). No paid entry appears in the log, so the spend is the free tiers only.
+
+| Metric | en | pt |
+| --- | --- | --- |
+| tool_correctness | 0.429 (n=7) | 0.5 (n=6) |
+| no_forbidden_tool | 1 (n=8) | 1 (n=7) |
+| within_max_tool_calls | 1 (n=8) | 1 (n=7) |
+| tool_argument_correctness | 0.5 (n=4) | 0.333 (n=3) |
+| trace_consistency | 1 (n=4) | 1 (n=7) |
+
+- One case failed to measure (`tools/pt-search-kind`); seven cases missed a required tool (the run's report lines
+  name them by id, never the question).
+- Per-tool latency, calls that ran: `contact_options` 2 calls, 0 ms; `get_document` 3 calls, p50 5 ms, p95 6 ms;
+  `list_projects` 1 call, 4 ms; no call ended `unavailable`.
+- **`search_corpus`: no call**, so still no figure. The tool step ended at its deadline with no call 5 times and
+  with one call 2 times, and the free entries answered 429 or empty (`route`, `answer`) several times: the model
+  side, not the tools, is what this run measured.
+
+What this means for the residual risk: the tools that ran answer in milliseconds; the `search_corpus` local rerank
+under 1.5 s stays unmeasured and moves, with the target CPU, to the publish step (F04-T02 `residual-risk.md`).
