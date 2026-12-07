@@ -12,13 +12,20 @@ log = structlog.get_logger()
 
 
 class RunBudget:
-    """The Budget port for one eval run: paid calls reserve against `cap` (`EVAL_RUN_BUDGET_USD`), whatever
-    day it is. The first reservation that doesn't fit marks the run `exhausted`, which stops it."""
+    """The Budget port for one eval run: paid calls reserve against `cap` (`EVAL_RUN_BUDGET_USD`, or a nightly
+    run's `NIGHTLY_RUN_BUDGET_USD`: `name`), whatever day it is. The first reservation that doesn't fit marks
+    the run `exhausted`, which stops it."""
 
-    def __init__(self, cap: float) -> None:
+    def __init__(self, cap: float, name: str) -> None:
         self.cap = cap
+        self.name = name
         self.spent = 0.0
         self.exhausted = False
+
+    @property
+    def reached(self) -> str | None:
+        """Why the run stopped, naming the budget, once a reservation didn't fit; None until then."""
+        return f"the run's budget ({self.name}) was reached" if self.exhausted else None
 
     async def state(self, day: date) -> BudgetState:
         return "normal"

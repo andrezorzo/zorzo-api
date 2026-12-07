@@ -1275,7 +1275,8 @@ def test_a_nightly_run_spends_against_the_nightly_budget(
     run = evals(db, fake, tmp_path, harness, "--nightly", nightly_run_budget_usd=0.0, run_budget_usd=0.50)
 
     assert run.code == 1, run.output
-    assert run.summary["stopped"] and run.summary["stored"] is False
+    assert run.summary["stopped"] == "the run's budget (NIGHTLY_RUN_BUDGET_USD) was reached"
+    assert run.summary["stored"] is False
     assert run.summary["cases"] == 1  # ended after the case whose paid call didn't fit
     assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
     assert PAID_ANSWER not in fake.models_called()

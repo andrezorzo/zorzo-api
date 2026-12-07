@@ -510,13 +510,16 @@ class ChunkSource:
     text: str
 
 
+RunKind = Literal["pre_release", "nightly"]  # `eval_runs.run_kind` (LLD "6.12 Eval run")
+
+
 @dataclass(frozen=True)
 class EvalRunRow:
     """One `eval_runs` row (LLD "6.12 Eval run")."""
 
     corpus_version: int
     model_config_version: str
-    run_kind: Literal["pre_release", "nightly"]
+    run_kind: RunKind
     dataset: str  # the eval set's name and version
     metrics: dict[str, Any]
     passed: bool
@@ -699,6 +702,7 @@ __all__ = [
     "RateLimitedError",
     "RateLimiter",
     "Reranker",
+    "RunKind",
     "SearchHit",
     "SecretScanner",
     "SpanRow",

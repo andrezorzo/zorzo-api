@@ -117,7 +117,7 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
     config: Any = SimpleNamespace(
         domain=SimpleNamespace(languages={"en": "english"}), judge_models=None, limits=None,
         models=SimpleNamespace(providers={"p": KEYLESS}),
-        evals=SimpleNamespace(run_budget_usd=0, judge=SimpleNamespace(
+        evals=SimpleNamespace(budget=lambda kind: (0, "EVAL_RUN_BUDGET_USD"), judge=SimpleNamespace(
             name="p/m", provider="p", json_object_entries=lambda: ())),
         eval_set=None, model_config_version="c", nightly=None,
     )  # fmt: skip

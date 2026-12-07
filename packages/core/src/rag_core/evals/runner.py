@@ -74,6 +74,7 @@ from rag_core.ports import (
     EvalStore,
     LanguageDetector,
     Reranker,
+    RunKind,
     StoredTrace,
     TraceSink,
     VectorStore,
@@ -88,14 +89,7 @@ from rag_core.units import MS_PER_S
 Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
-RunKind = Literal["pre_release", "nightly"]
 PRE_RELEASE: Final = "pre_release"
-NIGHTLY: Final = "nightly"
-# Why a run stopped before its last case, by the budget its kind spends against.
-BUDGET_REACHED = {
-    PRE_RELEASE: "the run's budget (EVAL_RUN_BUDGET_USD) was reached",
-    NIGHTLY: "the run's budget (NIGHTLY_RUN_BUDGET_USD) was reached",
-}
 EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
@@ -162,7 +156,8 @@ class EvalWiring:
     detector: LanguageDetector
     leaks: LeakCheck
     redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
-    exhausted: Callable[[], bool]  # the run's budget refused a paid call
+    # Why the run's budget stopped it (it refused a paid call), naming the budget; None while it hasn't.
+    budget_reached: Callable[[], str | None]
     targets: Targets
     languages: Sequence[str]
     judge_agreement: float | None
@@ -674,6 +669,7 @@ async def run_eval(
     layers: Collection[Layer] = LAYERS,
     pause_s: float = 0,
     subset: NightlySubset | None = None,
+    run_kind: RunKind = PRE_RELEASE,
 ) -> RunReport:
     """Runs the cases of the given datasets (all by default), or of the nightly `subset` (a `nightly` run, not
     a partial one), through the given layers, sleeping `pause_s`
@@ -696,7 +692,6 @@ async def run_eval(
         )
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
-    run_kind: RunKind = PRE_RELEASE if subset is None else NIGHTLY
     report = RunReport(eval_set.version, version, partial, run_kind=run_kind)
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
@@ -704,8 +699,9 @@ async def run_eval(
         score, rows = await _run_case(name, case, version, langs, wiring, layers)
         report.scores.append(score)
         report.results.extend(rows)
-        if wiring.exhausted():  # the first paid call that didn't fit ends the run after its case
-            report.stopped = BUDGET_REACHED[run_kind]
+        reached = wiring.budget_reached()
+        if reached is not None:  # the first paid call that didn't fit ends the run after its case
+            report.stopped = reached
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
     report.judge = wiring.judge.usage.summary()

@@ -77,7 +77,15 @@ from rag_core.evals.runner import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
-from rag_core.ports import Alerter, Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
+from rag_core.ports import (
+    Alerter,
+    Embedder,
+    InjectionClassifier,
+    LanguageDetector,
+    Reranker,
+    RunKind,
+    TraceSink,
+)
 from rag_core.services.alerts import Alerts
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
@@ -112,7 +120,7 @@ class _Config:
     nightly: NightlySubset | None  # with `--nightly` only
 
 
-def _read_config(settings: EvalSettings, models_file: Path | None, nightly: bool = False) -> _Config:
+def _read_config(settings: EvalSettings, models_file: Path | None, nightly: bool) -> _Config:
     domain = load_domain(settings.domain)
     intents = load_intents(settings.domain, domain.document_kinds)
     check_domain(domain, intents)
@@ -178,8 +186,8 @@ async def _main(
         if problem is not None:
             log.error("eval_refused", reason=problem)
             return 1
-        cap = config.evals.run_budget_usd if config.nightly is None else config.evals.nightly_run_budget_usd
-        budget = RunBudget(cap)
+        run_kind: RunKind = "pre_release" if config.nightly is None else "nightly"
+        budget = RunBudget(*config.evals.budget(run_kind))
         # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
         # the eval judge's, and around each tool of the registry.
         faults = FaultSwitch()
@@ -200,6 +208,7 @@ async def _main(
             layers=layers,
             pause_s=args.pause,
             subset=config.nightly,
+            run_kind=run_kind,
         )
         store = PgEvalStore(db)
         run_id, linked = await save(
@@ -320,7 +329,7 @@ async def _wiring(
         detector=detector,
         leaks=LeakCheck(watch, prompts),
         redactor=redactor,
-        exhausted=lambda: budget.exhausted,
+        budget_reached=lambda: budget.reached,
         targets=config.evals.targets,
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,

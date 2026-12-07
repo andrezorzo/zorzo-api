@@ -90,7 +90,7 @@ class RecordingBudget(RunBudget):
     """The run's budget, keeping each reservation and settle delta."""
 
     def __init__(self, cap: float) -> None:
-        super().__init__(cap)
+        super().__init__(cap, "EVAL_RUN_BUDGET_USD")
         self.reserved: list[float] = []
         self.settled: list[float] = []
 

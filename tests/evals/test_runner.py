@@ -219,7 +219,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
-        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
@@ -251,7 +251,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
-        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
@@ -359,7 +359,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
     wiring = EvalWiring(
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
-        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         judge_agreement=None, tools=registry,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
@@ -458,7 +458,7 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
     wiring = EvalWiring(
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
-        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         judge_agreement=None, tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
     )  # fmt: skip
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
