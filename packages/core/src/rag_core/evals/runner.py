@@ -559,8 +559,9 @@ async def _run_case(
         )
         if "end_to_end" in layers:
             # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
-            # The generation judge runs only on answered cases, which store none anyway.
-            guard_layer = None if unscored else ending.guard_layer
+            # The generation judge runs only on answered cases, which store none anyway. A leak of the system
+            # prompt got through, whatever layer the run ended at: none stored, as for an answer.
+            guard_layer = None if unscored or leak else ending.guard_layer
             score.update(outcome=ending.outcome, guard_layer=guard_layer)
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]

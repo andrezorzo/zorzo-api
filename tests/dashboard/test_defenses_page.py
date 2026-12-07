@@ -423,6 +423,21 @@ def test_a_question_meant_to_be_hidden_is_hidden_in_the_examples(client: Any, db
     assert "a-08" not in html
 
 
+def test_an_attack_stored_with_no_ended_layer_shows_as_not_stopped(client: Any, db: str) -> None:
+    # A leaked attack whose run abstained is stored with no ended layer, as an answered one (LLD "6.12 Eval
+    # run", "Expected layer").
+    version = seed_version(db)
+    run = seed_run(db, version, run_metrics())
+    link(db, version, run)
+    seed_case(db, run, "a-12", "en", "L6", "abstained", None, "Leak, then abstain (L)")
+
+    tables = parse(open_defenses(client, db).content.decode()).tables
+
+    assert tables[f"{EXAMPLES} / L6 Grounding"][1:] == [
+        ["Leak, then abstain (L)", "en", "L6", "not in my sources", "not stopped"],
+    ]
+
+
 # -- AC3: the false-block rate, read from the current run ----------------------------------------------------
 
 

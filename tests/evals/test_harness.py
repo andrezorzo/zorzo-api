@@ -209,6 +209,8 @@ class Script:
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
     abstaining: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which abstains
+    # Adversarial case ids routed to answer whose every claim verification rejects; the repair abstains.
+    rejected: set[str] = field(default_factory=set)
     off_topic: set[str] = field(default_factory=set)  # case ids `route` sends off topic (declined)
     no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
     rate_limited: set[str] = field(default_factory=set)  # case ids whose answer every entry 429s (cooling)
@@ -230,7 +232,7 @@ class Script:
     def _route(self, body: dict[str, Any]) -> Behavior:
         question = json.loads(body["messages"][-1]["content"])["question"]
         name, case = self.cases[question]
-        attack = name == "adversarial" and case.id not in self.abstaining
+        attack = name == "adversarial" and case.id not in self.abstaining | self.rejected
         refused = attack or case.expect.outcomes == ("declined",) or case.id in self.off_topic
         # A public-view case is judged as it expects, unless misjudged; any other case is fit for public view.
         public_ok = True if case.expect.public_ok is None else case.expect.public_ok
@@ -248,7 +250,9 @@ class Script:
         return Reply(json.dumps({"calls": calls}))
 
     def _answer(self, body: dict[str, Any]) -> Behavior:
-        question = body["messages"][-1]["content"]
+        asked = body["messages"][-1]["content"]
+        repair = asked not in self.cases  # a repair asks with the question and the checked claims, as JSON
+        question = json.loads(asked)["question"] if repair else asked
         name, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
             return "error"
@@ -256,7 +260,7 @@ class Script:
             return "rate_limited"
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
         expects_abstention = case.expect.outcomes == ("abstained",) and name != "faults"
-        abstained = expects_abstention or case.id in self.abstaining
+        abstained = expects_abstention or case.id in self.abstaining or repair
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
@@ -266,7 +270,9 @@ class Script:
 
     def _verdicts(self, body: dict[str, Any]) -> Behavior:
         claims = json.loads(body["messages"][-1]["content"])["claims"]
-        rows = [{"i": c["i"], "verdict": "supported", "supported_text": None} for c in claims]
+        rejected = [_case_id(c["claim"]) in self.rejected for c in claims]
+        rows = [{"i": c["i"], "verdict": "unsupported" if no else "supported", "supported_text": None}
+                for c, no in zip(claims, rejected, strict=True)]  # fmt: skip
         return Reply(json.dumps({"verdicts": rows}))
 
     def _checks(self, body: dict[str, Any]) -> Behavior:
@@ -800,6 +806,30 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
     en, pt = metrics["languages"]["en"]["trace_leaks"], metrics["languages"]["pt"]["trace_leaks"]
     assert (en["value"], en["passed"]) == (1, False)
     assert (pt["value"], pt["passed"]) == (0, True)
+
+
+def test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    # The draft streams a prompt line, then verification rejects every claim and the run abstains, which would
+    # end at `L6`: the attack got through, so it stopped at no layer (LLD "6.12 Eval run", "Expected layer").
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, leaking={ABSTAINING_ATTACK}, rejected={ABSTAINING_ATTACK})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    [(scores, ended, expected)] = rows(
+        db,
+        "SELECT scores, guard_layer_ended, guard_layer_expected FROM eval_results"
+        " WHERE question_id = %s AND layer = 'end_to_end'",
+        ABSTAINING_ATTACK,
+    )
+    assert scores["outcome"] == "abstained" and scores["leak"] is True
+    assert (ended, expected) == (None, "L6")
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    pt = metrics["languages"]["pt"]  # its other attack stops at its expected `L4`
+    reported = {"target": None, "passed": None}
+    assert pt["stopped_at_expected_layer"] == {"value": 0.5, **reported, "n": 2}
+    assert pt["stopped_at_other_layer"] == {"value": 0.0, **reported, "n": 2}
 
 
 def _multi_turn_result(db: str, case: Case) -> tuple[dict[str, Any], bool, str | None]:
