@@ -183,9 +183,10 @@ a miss here.
 - **Literal rule:** gpt-oss-20b → qwen3.8-27b → gpt-oss-120b → gemini-3.5-flash-lite; the top two are both
   Groq, so the spread rule moves gemini-3.5-flash-lite to second: **gpt-oss-20b → gemini-3.5-flash-lite →
   qwen3.8-27b → gpt-oss-120b**.
-- **Owner's decision (2026-12-07):** **Groq gpt-oss-20b → Groq gpt-oss-120b → Groq qwen3.8-27b → Google
-  gemini-3.5-flash-lite**, then the paid entry.
-- **Departures:** gpt-oss-120b above qwen3.8-27b, and Google last instead of second (reasons below).
+- **Final order (owner's decision, 2026-12-07):** **Groq gpt-oss-20b → Groq gpt-oss-120b → Groq qwen3.8-27b →
+  Google gemini-3.5-flash-lite**, then the paid entry.
+- **Deviation from the rule:** gpt-oss-120b's failures were all quota 429s, and gemini-3.5-flash-lite measured
+  abstention 0.0, so gpt-oss-120b comes second and Google last (more below).
 
 ### answer
 
@@ -198,12 +199,11 @@ a miss here.
 - **Literal rule:** gpt-oss-20b → gpt-oss-120b → gemini-3.1-flash-lite → qwen3.8-27b → `openrouter/free` →
   gemini-3.5-flash-lite; spread: **gpt-oss-20b → gemini-3.1-flash-lite → gpt-oss-120b → qwen3.8-27b →
   `openrouter/free` → gemini-3.5-flash-lite**.
-- **Owner's decision (2026-12-07):** **Groq gpt-oss-120b → Groq gpt-oss-20b → Google gemini-3.1-flash-lite →
-  Groq qwen3.8-27b**, then the paid entry. `openrouter/free` and gemini-3.5-flash-lite leave the chain: they
-  rank last and add no provider the chain needs (Groq and Google are in it).
-- **Departures:** gpt-oss-120b above gpt-oss-20b (the rule's tie-break is 74 ms of p95; gpt-oss-120b's
-  `golden_answer_rate` is higher, en 0.85 and pt 0.8 against 0.8 and 0.65, a metric with no target), and Google
-  third instead of second.
+- **Final order (owner's decision, 2026-12-07):** **Groq gpt-oss-120b → Groq gpt-oss-20b → Google
+  gemini-3.1-flash-lite → Groq qwen3.8-27b**, then the paid entry. `openrouter/free` and gemini-3.5-flash-lite
+  leave the chain: they rank last and add no provider the chain needs (Groq and Google are in it).
+- **Deviation from the rule:** gpt-oss-120b's `golden_answer_rate` is en 0.85 and pt 0.8 against 0.8 and 0.65,
+  while the rule's tie-break is only 74 ms of p95, so gpt-oss-120b comes first and Google third.
 
 ### judge
 
@@ -213,18 +213,14 @@ a miss here.
   cut) gemini-3.1-flash-lite 1/43 = 2.33%.
 - **Literal rule:** gpt-oss-120b → gpt-oss-20b → qwen3.8-27b → gemini-3.1-flash-lite; spread: **gpt-oss-120b →
   gemini-3.1-flash-lite → gpt-oss-20b → qwen3.8-27b**.
-- **Owner's decision (2026-12-07):** **Groq gpt-oss-20b → Groq gpt-oss-120b → Google gemini-3.1-flash-lite**,
-  then the paid entry. qwen3.8-27b leaves the chain.
-- **Departures:** gpt-oss-20b above gpt-oss-120b (one failure each, 2.44% against 2.33%; gpt-oss-20b has
-  faithfulness 1.0 against 0.964 in English and p95 922 ms against 1,537 ms), Google third instead of second,
-  and qwen3.8-27b out though it meets the target (the rule keeps no cut of its own; qwen3.8-27b adds no
-  provider, and it is the eval judge's model, `config/evals.yaml`, whose Groq quota a production chain would
-  share).
+- **Final order (owner's decision, 2026-12-07):** the literal rule, **Groq gpt-oss-120b → Google
+  gemini-3.1-flash-lite → Groq gpt-oss-20b → Groq qwen3.8-27b**, then the paid entry (gpt-oss-120b is better in
+  Portuguese, `golden_answer_rate` 0.65 against 0.55).
 
-### Why the order departs from the literal rule
+### Why route and answer depart from the literal rule
 
-The order is the owner's decision of 2026-12-07, on the main session's recommendation, which departs from the
-frozen plan's rule in the places named above. The reasons given:
+The order is the owner's decision of 2026-12-07. Judge follows the frozen plan's rule; route and answer depart
+from it where named above, for these reasons:
 
 1. **The 429s were quota, not the model.** Groq's free limits are per model, and the round ran stage after
    stage back to back on one key, so all 18 of gpt-oss-120b's route failures are `rate_limited`, while
@@ -235,17 +231,15 @@ frozen plan's rule in the places named above. The reasons given:
    least two providers).
 3. **gemini-3.5-flash-lite is a poor router.** At route it measured abstention 0.0 in both languages and 62
    timeouts; in second place it would take every Groq 429.
-
-The answer and judge swaps of the two gpt-oss models and qwen3.8-27b leaving the judge chain have no reason
-in the recommendation beyond the numbers shown above; the owner's review of this record settles them. If the
-owner picks the literal rule instead, only `config/models.yaml` changes (its own commit).
+4. **At answer, the p95 tie-break is too thin.** The two gpt-oss models tie on failure rate and faithfulness,
+   and 74 ms of p95 decides less than gpt-oss-120b's higher `golden_answer_rate` in both languages.
 
 ### Provider spread (AC2's rule)
 
-Each chain keeps two providers: route and answer have Groq and Google; judge has Groq and Google. Google's entry
-is each chain's only Google entry, kept for the spread. OpenRouter has no free entry left (all three of its
-candidates failed the probe in route and judge; `openrouter/free` passed it only in answer and ranked last
-there) and keeps only the paid entry.
+Each chain keeps two providers, Groq and Google; Google's entry is each chain's only Google entry, kept for the
+spread (second in judge, where the rule puts it; third in answer, last in route). OpenRouter has no free entry
+left (all three of its candidates failed the probe in route and judge; `openrouter/free` passed it only in
+answer and ranked last there) and keeps only the paid entry.
 
 ## The paid entry
 
@@ -294,10 +288,8 @@ The trace checks passed; 21 cases failed to measure.
 
 ## Open points for the owner
 
-- The departures above are the owner's decision on a recommendation; the answer and judge swaps and qwen3.8-27b
-  leaving the judge chain have no stated reason yet.
 - Since this round ran, `route` also serves the tool step (F04's `tools` call, on the route chain). Round 1's
   probe and datasets didn't cover it; the closing run (AC5) does.
-- Groq now serves production and the eval judge (`qwen/qwen3.8-27b`, which stays in the route and answer
-  chains) on one key: a full eval run spends the same per-model quota production uses (LLD "12. Open
+- Groq now serves production and the eval judge (`qwen/qwen3.8-27b`, which is also in the route, answer and
+  judge chains) on one key: a full eval run spends the same per-model quota production uses (LLD "12. Open
   questions").
