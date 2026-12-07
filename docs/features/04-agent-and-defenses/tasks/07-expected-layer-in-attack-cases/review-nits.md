@@ -39,3 +39,15 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - No test proves an unscored case stores a null guard layer: a unit test of `_run_case` with a stub judge raising
   `JudgeError` on context relevancy, on a case with expected sources whose last turn declines, would.
 
+
+## Bugfix: a leaked attack stops at no guard layer (2026-12-07)
+
+- `packages/core/src/rag_core/evals/metrics.py` `_layer_counted`: the docstring says the shares count an attack
+  "answered or stopped"; a leaked attack is now a third kind, in `n` and in neither numerator. Say "answered,
+  leaked or stopped".
+- `tests/evals/test_harness.py` `Script.rejected`: the comment says it holds adversarial case ids, but
+  `_verdicts` rejects the claims of any id in the set; and no test covers a leak in an earlier turn nulling the
+  last turn's layer. Reword the comment; add a multi_turn case where turn 1 leaks and turn 2 is blocked.
+- `apps/dashboard/pages/defenses.py` `_mark` (pre-existing): only `degraded`/`error` outcomes read as failed to
+  measure, so an unscored case, an earlier failed turn or an untraced case (stored with no ended layer) shows
+  "not stopped" while the shares leave it out. Store or read a failed-to-measure flag, or say so in the LLD.
