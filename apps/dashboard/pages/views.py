@@ -480,7 +480,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         )
     ]
     passages = trace_tools.tool_passages(events["tool"], hits, events["claim"])
-    sources = _sources(hits, events["claim"], passages)
+    sources = _sources(hits, events["claim"], passages, trace_tools.chunk_marks(events["tool"]))
     claims = _claims(events["claim"], sources)
     tool_count = sum(1 for row in rows if row.is_tool)
     blocked = events["blocked"][0] if events["blocked"] else None
@@ -500,7 +500,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "tool_count": tool_count,
         "fallback_count": sum(1 for row in rows if row.fallback),
         "sources": sources,
-        "has_tool_passages": len(sources) > len(hits),
+        "has_tool_passages": any(source.marks for source in sources),
         # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
         "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
         "claims": claims,
@@ -514,10 +514,14 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
 
 
 def _sources(
-    hits: list[dict[str, Any]], claims: list[dict[str, Any]], tool_passages: list[trace_tools.ToolPassage]
+    hits: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+    tool_passages: list[trace_tools.ToolPassage],
+    marks: dict[int, list[str]],
 ) -> list[_Source]:
-    """The hits numbered in their order, so "[2]" in a claim is the second, then the tool passages numbered
-    after them (F04-T04); a cited source carries its number. `_Source.key` is what a claim cites."""
+    """The hits numbered in their order, so "[2]" in a claim is the second, each marked by the tool calls
+    that also returned it, then the tool passages numbered after them (F04-T04); a cited source carries its
+    number. `_Source.key` is what a claim cites."""
     cited = {source for claim in claims for source in claim["sources"]}
     cited |= {source["id"] for claim in claims for source in claim.get("tool_sources", [])}
     found = [
@@ -528,6 +532,7 @@ def _sources(
             hit["id"] in cited,
             excerpt=hit.get("excerpt"),
             similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else NO_VALUE,
+            marks=marks.get(hit["id"], []),
             key=hit["id"],
         )
         for n, hit in enumerate(hits, 1)

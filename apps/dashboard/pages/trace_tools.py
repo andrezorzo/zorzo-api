@@ -25,7 +25,8 @@ TOOL_STATUSES = {
     "refused": pgettext_lazy("tool status", "refused"),
 }
 # Only the start of a chunk is read: enough for its excerpt, with room for whitespace runs that flatten.
-EXCERPT_READ_CHARS = 4 * fmt.EXCERPT_CHARS
+EXCERPT_READ_FACTOR = 4  # room for whitespace runs that flatten to one space
+EXCERPT_READ_CHARS = EXCERPT_READ_FACTOR * fmt.EXCERPT_CHARS
 TOOL_CHUNKS_SQL = """
 SELECT c.id, d.title, left(c.content, %(read)s)
 FROM chunks c JOIN documents d ON d.id = c.document_id
@@ -70,28 +71,35 @@ def tool_passages(
     events: list[dict[str, Any]], hits: list[dict[str, Any]], claims: list[dict[str, Any]]
 ) -> list[ToolPassage]:
     """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`."""
-    ends = [event for event in events if event["status"] != "start"]
-    return _chunk_passages(ends, hits) + _source_passages(ends, claims)
+    return _chunk_passages(chunk_marks(events), hits) + _source_passages(_ends(events), claims)
 
 
-def _chunk_passages(ends: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[ToolPassage]:
-    """The chunks the calls returned that aren't among the hits, in the order the calls returned them, each
-    with the marks of the calls that returned it."""
-    hit_ids = {hit["id"] for hit in hits}
+def chunk_marks(events: Iterable[dict[str, Any]]) -> dict[int, list[str]]:
+    """Each chunk the calls returned, in the order they returned them, with the marks of the calls that
+    returned it: a tool passage's, and a retrieval hit's that a tool also returned."""
     marks: dict[int, list[str]] = {}
-    for end in ends:
+    for end in _ends(events):
         for chunk in end.get("chunks", []):
-            if chunk in hit_ids:
-                continue
             shown = marks.setdefault(chunk, [])
             if (call := mark(end.get("name"), end.get("argument"))) not in shown:
                 shown.append(call)
-    rows = _chunk_rows(list(marks))
+    return marks
+
+
+def _ends(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [event for event in events if event["status"] != "start"]
+
+
+def _chunk_passages(marks: dict[int, list[str]], hits: list[dict[str, Any]]) -> list[ToolPassage]:
+    """The chunks the calls returned that aren't among the hits, with their title and excerpt."""
+    hit_ids = {hit["id"] for hit in hits}
+    new = {chunk: shown for chunk, shown in marks.items() if chunk not in hit_ids}
+    rows = _chunk_rows(list(new))
     return [
         ToolPassage(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
         if chunk in rows
         else ToolPassage(chunk, f"#{chunk}", None, shown)
-        for chunk, shown in marks.items()
+        for chunk, shown in new.items()
     ]
 
 

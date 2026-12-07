@@ -1029,6 +1029,60 @@ def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_d
     assert "tool 0 ms chamada recusada · — · recusada " in pt
 
 
+HIT_ALSO_RETURNED = 1_000_001  # a chunk id no corpus holds: the hit shows from the stored trace alone
+HIT_RETURNED_PAYLOAD = {
+    "question": "Which AWS services has he used?",
+    "events": [
+        {
+            "kind": "retrieval",
+            "corpus_version": 1,
+            "hits": [
+                {
+                    "id": HIT_ALSO_RETURNED,
+                    "title": "FAQ",
+                    "score": 0.5,
+                    "similarity": 0.4,
+                    "excerpt": "On AWS...",
+                },
+            ],
+        },
+        *[
+            {
+                "kind": "tool",
+                "i": 0,
+                "name": "get_document",
+                "argument": "faq-en",
+                "status": status,
+                "ms": ms,
+                "cached": cached,
+                "chunks": chunks,
+            }
+            for status, ms, cached, chunks in [
+                ("start", None, None, []),
+                ("ok", 5, False, [HIT_ALSO_RETURNED]),
+            ]
+        ],
+    ],
+    "cut": [],
+    "done": {"cached": False, "contact": []},
+}
+
+
+def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_database: str) -> None:
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'abstained', 900, 0, %s) RETURNING id",
+            (Jsonb(HIT_RETURNED_PAYLOAD),),
+        ).fetchone()
+        assert row
+
+    found = sources_of(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    assert "1 FAQ get_document · faq-en On AWS... 0.400 0.500" in found
+    assert " 2 " not in found  # listed once, as the hit: not again as a tool passage
+
+
 def test_a_trace_with_no_tool_span_renders_as_before(
     api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
 ) -> None:

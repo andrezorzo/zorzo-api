@@ -1,0 +1,33 @@
+# Review nits (F04-T04)
+
+## code-review high, round 1
+
+- **`tests/dashboard/test_trace_page.py`, `test_a_trace_with_no_tool_span_renders_as_before`:** the check
+  `'class="via"' not in html` can never fail, because the template renders `class="via mono"`. Fix: assert on
+  `'class="via'`.
+- **`apps/dashboard/pages/trace_tools.py`, `TOOL_CHUNKS_SQL`:** the excerpt is built from
+  `left(c.content, EXCERPT_READ_CHARS)`. When whitespace runs in those 640 characters flatten to 160 or fewer, a
+  longer chunk loses the "..." mark. Fix: also select `length(c.content)` and add the mark when the read was cut.
+- **zorzo-site `assets/js/i18n.js`, `toolStatus`:** an `ok` end with `ms: null` is valid under the schema, and
+  it renders "null ms". Fix: show the bare label (no time) when `ms` is null.
+- **`apps/dashboard/pages/views.py`, timeline order `(started_at, id)`:** if a tool span and its `tools` span
+  start at the same moment, the tool row can sort above its `tools` row. Fix: break ties with the stage
+  first (non-tool spans before tool spans).
+- **`apps/dashboard/pages/trace_tools.py`, interface:** the plan's `tool_rows(spans, events) -> (rows,
+  cut_rows)` became `cut_calls(events)` plus the tool fields filled in `views._row`. The behavior matches the
+  plan, so nothing changes; recorded for whoever compares the code with the plan.
+- **zorzo-site `assets/js/ui/ask.js`, `toolSourceItem`:** the item is a focusable `<button>` with no action (a
+  tool source has no text to open). Fix: use a non-interactive element with the same styling.
+- **`apps/dashboard/pages/static/pages/styles.css`, trace sources table:** at 1536 px the cited number badge
+  in the first column wraps ("[1" over "]"). This was already so before this task (seen in the AC4 screenshots).
+  Fix: `white-space: nowrap` on the badge, or a wider first column.
+- **zorzo-site `assets/styles.css`, `.src-link`:** the link under a source item is small at 390 px. This was
+  already so before this task (seen in the AC4 screenshots). Fix: a larger size in the narrow-screen rules.
+
+## simplify (skipped, recorded)
+
+- zorzo-site `assets/js/ui/ask.js`, `showClaims`: build `{key, render}` items instead of branching on the
+  key's type when drawing the sources.
+- `apps/dashboard/pages/views.py`, `_Row`: precomputed `detail` and `tip_lines` for the template.
+- `apps/dashboard/pages/views.py` and `trace_tools.py`: merge `_Source` and `ToolPassage`.
+- zorzo-site `assets/js/ui/ask.js`: build the `docTitles` map lazily.
