@@ -12,7 +12,15 @@ from types import MappingProxyType
 from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
@@ -80,6 +88,11 @@ class Expect(BaseModel):
     def _frozen_args(cls, value: Mapping[str, str] | None) -> Mapping[str, str] | None:
         """The model is frozen, so its one map is too: a read-only view of a private copy."""
         return None if value is None else MappingProxyType(dict(value))
+
+    @field_serializer("args")
+    def _plain_args(self, value: Mapping[str, str] | None) -> dict[str, str] | None:
+        """Dumped as a plain dict: the read-only view itself can't be serialized."""
+        return None if value is None else dict(value)
 
 
 class Turn(BaseModel):

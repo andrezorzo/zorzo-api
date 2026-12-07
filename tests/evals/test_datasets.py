@@ -13,6 +13,7 @@ F04-T05 AC1 and AC3: a `tools` case names the tools it may call (`tools_allowed`
 dataset, stops the harness, and the eval set version covers `tools.yaml`.
 """
 
+import json
 import re
 from typing import get_args
 
@@ -263,6 +264,15 @@ def test_a_tools_case_loads_with_its_required_and_allowed_tools_and_arguments(
     assert full.expect.tools_allowed == ("get_document", "search_corpus")
     assert full.expect.args == {"get_document": "resume-en"}
     assert (empty.expect.tools_required, empty.expect.tools_allowed, empty.expect.args) == ((), (), None)
+
+
+def test_a_tools_cases_args_are_frozen_and_still_dump_as_a_map(make_domain: DomainFactory) -> None:
+    tools = _tools_case("tools-en", "en", RESUME) + _tools_case("tools-pt", "pt", "tools_allowed: []")
+    name = make_domain("evals_tools_frozen", _eval_files(tools=tools))
+    case, _ = load_eval_set(name, LANGUAGES).datasets["tools"].cases
+    with pytest.raises(TypeError):
+        case.expect.args["get_document"] = "narrative-en"  # type: ignore[index]
+    assert json.loads(case.expect.model_dump_json())["args"] == {"get_document": "resume-en"}
 
 
 @pytest.mark.parametrize(

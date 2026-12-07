@@ -4,9 +4,10 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
 
 ## code-review high, round 1
 
-- **`packages/core/src/rag_core/evals/datasets.py`, `Expect`:** a case with `args` is not hashable (`args` is a
-  read-only `MappingProxyType`, not a hashable value). Nothing hashes cases today. Fix if one ever needs to: store
-  `args` as a sorted tuple of pairs, exposing a mapping property.
+- **`packages/core/src/rag_core/evals/datasets.py`, `Expect`:** `args` is a read-only `MappingProxyType` (dumped
+  as a plain dict by a field serializer), so `copy.deepcopy` and `pickle` of a case with `args` still fail; nothing
+  copies or pickles cases today. Fix if one ever needs to: store `args` as a sorted tuple of pairs, exposing a
+  mapping property.
 - **`packages/core/src/rag_core/evals/runner.py`, `_check_tools`:** a store error or timeout while reading a tool's
   values escapes as a bare `eval_failed error=<type>`, naming neither the tool nor the pre-run check. Fix: catch
   around `registry.argument_values` and raise `ToolExpectationError` naming the tool and case.
