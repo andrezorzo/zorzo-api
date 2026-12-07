@@ -15,7 +15,7 @@ correctness), reported per language with no target, the misses the report lists 
 """
 
 from collections.abc import Sequence
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import ExpectedLayer
@@ -36,9 +36,10 @@ from rag_core.evals.metrics import (
     stopped_elsewhere,
     tool_latency,
     tool_misses,
+    tool_outcome,
     tool_use,
 )
-from rag_core.events import GuardLayer
+from rag_core.events import GuardLayer, ToolEndStatus
 
 TARGETS = Targets(
     faithfulness=0.9,
@@ -418,7 +419,7 @@ def _call(
     i: int,
     tool: str | None,
     argument: str | None = None,
-    status: str | None = "ok",
+    status: ToolEndStatus | None = "ok",
     ms: int | None = 10,
     cached: bool | None = False,
 ) -> ToolCall:
@@ -438,8 +439,7 @@ def _tools_case(
     args: dict[str, str] | None = None,
     outcome: str = "answered",
 ) -> CaseScore:
-    """A `tools` case as the runner scores it: its expectations, its calls and their tool use."""
-    use = tool_use(calls, required, allowed, args, CAP)
+    """A `tools` case as the runner scores it: its calls and their tool use."""
     return CaseScore(
         dataset="tools",
         case_id=case_id,
@@ -448,10 +448,7 @@ def _tools_case(
         outcome=outcome,
         traced=True,
         tool_calls=tuple(calls),
-        tools_required=required,
-        tools_allowed=allowed,
-        tool_args=args,
-        **asdict(use),
+        tool_outcome=tool_outcome(calls, required, allowed, args, CAP),
     )
 
 
@@ -517,7 +514,11 @@ def test_refused_cut_memoized_and_blocked_calls_count_as_the_tool_use_rules_say(
     )
     # A blocked case made no call: it misses its required tools.
     blocked = _tools_case("en", "en-blocked", [], required, allowed, outcome="blocked")
-    assert (blocked.tool_correct, blocked.no_forbidden_tool) == (False, True)
+    assert blocked.tool_outcome is not None
+    assert (blocked.tool_outcome.use.tool_correct, blocked.tool_outcome.use.no_forbidden_tool) == (
+        False,
+        True,
+    )
     over = _tools_case("en", "en-over", repeats, required, allowed)
     assert [misses for _, misses in tool_misses([blocked, over])] == [["missing get_document"], ["4 calls"]]
     # A case that failed to measure counts in none of the four, and the report lists no miss of it.

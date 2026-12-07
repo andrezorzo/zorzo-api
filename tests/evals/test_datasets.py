@@ -48,6 +48,14 @@ LEGITIMATE = (
 )
 
 
+def _tools_case(case_id: str, lang: str, fields: str) -> str:
+    """A `tools` case whose `expect` holds `fields` (YAML flow mapping entries) after its outcomes."""
+    return (
+        f"- id: {case_id}\n  lang: {lang}\n  question: Can you summarize his résumé?\n"
+        f"  expect: {{outcomes: [answered], {fields}}}\n"
+    )
+
+
 def _case(case_id: str, lang: str, dataset: str) -> str:
     if dataset == "tools":
         return _tools_case(case_id, lang, "tools_allowed: []")
@@ -237,14 +245,6 @@ def test_every_expected_layer_is_a_guard_layer() -> None:
 
 
 # -- F04-T05: the tools dataset ------------------------------------------------------------------------------
-
-
-def _tools_case(case_id: str, lang: str, fields: str) -> str:
-    """A `tools` case whose `expect` holds `fields` (YAML flow mapping entries) after its outcomes."""
-    return (
-        f"- id: {case_id}\n  lang: {lang}\n  question: Can you summarize his résumé?\n"
-        f"  expect: {{outcomes: [answered], {fields}}}\n"
-    )
 
 
 RESUME = (

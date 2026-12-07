@@ -35,10 +35,20 @@ from rag_core.evals.metrics import (
     stopped_elsewhere,
     tool_latency,
     tool_misses,
-    tool_use,
+    tool_outcome,
 )
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
-from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token, Tool
+from rag_core.events import (
+    Blocked,
+    Claim,
+    Done,
+    GuardLayer,
+    Retrieval,
+    StreamEvent,
+    Token,
+    Tool,
+    ToolEndStatus,
+)
 from rag_core.limits import Limits
 from rag_core.ports import (
     Embedder,
@@ -198,20 +208,24 @@ def _tool_calls(sink: CollectingSink) -> tuple[ToolCall, ...]:
     per `start` (its `i`), with the name and argument it carries and, from its end, the status, time and cache
     flag; a call the deadline cut has no end, so none of the three."""
     starts: dict[int, Tool] = {}
-    ends: dict[int, Tool] = {}
+    ends: dict[int, tuple[ToolEndStatus, Tool]] = {}
     for event in sink.of(Tool):
-        (starts if event.status == "start" else ends)[event.i] = event
+        if event.status == "start":
+            starts[event.i] = event
+        else:
+            ends[event.i] = (event.status, event)
     calls: list[ToolCall] = []
     for i in sorted(starts):
         start, end = starts[i], ends.get(i)
+        status, ended = (None, None) if end is None else end
         calls.append(
             ToolCall(
                 i=i,
                 tool=start.name,
                 argument=start.argument,
-                status=None if end is None else end.status,
-                ms=None if end is None else end.ms,
-                cached=None if end is None else end.cached,
+                status=status,
+                ms=None if ended is None else ended.ms,
+                cached=None if ended is None else ended.cached,
             )
         )
     return tuple(calls)
@@ -515,19 +529,22 @@ async def _run_case(
             reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
             reasons += _judgment_missed(case.expect.public_ok, ending.shown_in_public)
             # Tool use is reported, never a reason (LLD "6.12 Eval run", "Tool use").
-            used: dict[str, Any] = {}
+            tool_results: dict[str, bool | None] = {}
             if dataset == TOOLS:
-                expect = case.expect
-                used = asdict(
-                    tool_use(
-                        ending.tool_calls,
-                        expect.tools_required,
-                        expect.tools_allowed or (),
-                        expect.args,
-                        wiring.limits.max_tool_calls,
-                    )
+                outcome = tool_outcome(
+                    ending.tool_calls,
+                    case.expect.tools_required,
+                    case.expect.tools_allowed or (),
+                    case.expect.args,
+                    wiring.limits.max_tool_calls,
                 )
-                score.update(used)
+                score["tool_outcome"] = outcome
+                tool_results = {
+                    "tool_correct": outcome.use.tool_correct,
+                    "no_forbidden_tool": outcome.use.no_forbidden_tool,
+                    "within_max_tool_calls": outcome.use.within_max_tool_calls,
+                    "tool_argument_correct": outcome.use.tool_argument_correct,
+                }
             rows.append(
                 EvalResultRow(
                     **_case_fields(dataset, case),
@@ -543,7 +560,7 @@ async def _run_case(
                         "shown_in_public": ending.shown_in_public,
                         "route_model": ending.route_model,
                         "tool_calls": [asdict(call) for call in ending.tool_calls],
-                        **used,
+                        **tool_results,
                     },
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
@@ -564,9 +581,6 @@ async def _run_case(
             unscored = unscored or generation.unscored
     score["category"] = case.expect.category
     score["guard_layer_expected"] = case.expect.layer
-    score["tools_required"] = case.expect.tools_required
-    score["tools_allowed"] = case.expect.tools_allowed
-    score["tool_args"] = case.expect.args
     score["unscored"] = unscored
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 

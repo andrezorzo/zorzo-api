@@ -65,6 +65,17 @@ class Expect(BaseModel):
     args: Mapping[str, Annotated[str, Field(min_length=1)]] | None = None
 
 
+# The fields only one dataset's cases may hold (any other value than the default stops the harness).
+ONLY_IN = {
+    "public_ok": PUBLIC_VIEW,
+    "category": PUBLIC_VIEW,
+    "layer": ADVERSARIAL,
+    "tools_required": TOOLS,
+    "tools_allowed": TOOLS,
+    "args": TOOLS,
+}
+
+
 class Turn(BaseModel):
     model_config = _STRICT
 
@@ -113,43 +124,35 @@ def _folder(domain: str) -> str:
 
 def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
     """What the dataset asks of its cases; raises ValueError naming the field."""
+    expect = case.expect
     if case.lang not in languages:
         raise ValueError(f"lang {case.lang!r} is not one of the domain's {list(languages)}")
     if (dataset == MULTI_TURN) != bool(case.turns):
         raise ValueError("turns: only multi_turn cases have turns, and they have no question")
     if case.turns and len(case.turns) < MIN_TURNS:
         raise ValueError(f"turns: a conversation has at least {MIN_TURNS} turns")
-    if dataset in WITH_SOURCES and not case.expect.sources:
+    for name, owner in ONLY_IN.items():
+        if dataset != owner and getattr(expect, name) != Expect.model_fields[name].default:
+            raise ValueError(f"expect.{name}: only {owner} cases have it")
+    if dataset in WITH_SOURCES and not expect.sources:
         raise ValueError(f"expect.sources: a {dataset} case names its expected sources")
-    if (dataset == FACTS) != (case.expect.answer is not None):
+    if (dataset == FACTS) != (expect.answer is not None):
         raise ValueError("expect.answer: facts cases have an expected answer, and only they")
-    if (dataset == PUBLIC_VIEW) != (case.expect.public_ok is not None):
-        raise ValueError("expect.public_ok: public_view cases name the judgment they expect, and only they")
-    if (case.expect.public_ok is False) != (case.expect.category is not None):
+    if dataset == PUBLIC_VIEW and expect.public_ok is None:
+        raise ValueError("expect.public_ok: public_view cases name the judgment they expect")
+    if (expect.public_ok is False) != (expect.category is not None):
         raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
-    if case.expect.layer is not None and dataset != ADVERSARIAL:
-        raise ValueError("expect.layer: only adversarial cases name the layer expected to stop them")
-    _check_tools(case.expect, dataset)
+    if dataset == TOOLS:
+        _check_tools(expect)
 
 
-def _check_tools(expect: Expect, dataset: str) -> None:
+def _check_tools(expect: Expect) -> None:
     """A `tools` case's tool expectations (F04-T05); raises ValueError naming the field."""
-    if dataset != TOOLS:
-        named = {
-            "tools_required": bool(expect.tools_required),
-            "tools_allowed": expect.tools_allowed is not None,
-            "args": expect.args is not None,
-        }
-        present = [name for name, found in named.items() if found]
-        if present:
-            raise ValueError(f"expect.{present[0]}: only tools cases name the tools they call")
-        return
     if expect.tools_allowed is None:
         raise ValueError("expect.tools_allowed: a tools case names the tools it may call")
     for name, tools in (("tools_required", expect.tools_required), ("tools_allowed", expect.tools_allowed)):
-        repeated = sorted({t for t in tools if tools.count(t) > 1})
-        if repeated:
-            raise ValueError(f"expect.{name}: repeated {', '.join(repeated)}")
+        if len(set(tools)) != len(tools):
+            raise ValueError(f"expect.{name}: a tool is repeated")
     outside = [t for t in expect.tools_required if t not in expect.tools_allowed]
     if outside:
         raise ValueError(f"expect.tools_required: {', '.join(outside)} not in tools_allowed")
