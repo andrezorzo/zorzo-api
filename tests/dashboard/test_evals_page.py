@@ -5,6 +5,9 @@ F04-T07 (decision 4): the two guard layer shares sit in "End to end" with their 
 F04-T05 (decision 2): the four tool use metrics sit in "End to end" with their sentences, and the `tools`
 dataset is listed.
 
+F04-T06 (decision 5): the recovered rate sits in "End to end" with its sentence and target, and the `faults`
+dataset is listed.
+
 `corpus_versions`, `eval_runs` and `eval_results` rows are seeded by SQL into a database of each test's own,
 made by `create_migrated_database()`, since the schema is the contract between the eval command and the page;
 the page is read over HTTP through the dashboard, in-process with Django's test client (DEBUG off).
@@ -48,6 +51,7 @@ DATASETS = (
     "facts",
     "public_view",
     "tools",
+    "faults",
 )
 DESCRIPTIONS = {
     "golden": "Questions the sources answer, each with the documents it should be answered from.",
@@ -58,6 +62,8 @@ DESCRIPTIONS = {
     "facts": "Questions about André's career, each with the fact the answer must state.",
     "public_view": "Questions André reviewed, each saying whether it may appear on the public pages.",
     "tools": "Questions that need the agent's tools, each with the tools it must and may use.",
+    "faults": "Questions asked while the eval simulates a failure: a tool that hangs or finds nothing, or a"
+    " model that fails at one step.",
 }
 REVIEWED = "Real visitor questions enter these datasets only anonymized and after André's review."
 PORTUGUESE = {
@@ -607,6 +613,41 @@ def test_the_tool_use_metrics_sit_in_end_to_end_with_their_sentences(client: Any
     for label, (sentence, result) in metrics.items():
         assert shown[label][0].startswith(sentence), label
         assert shown[label][1:] == [result, result], label  # en, then pt
+
+
+# -- F04-T06 (decision 5): the recovered rate ----------------------------------------------------------------
+
+RECOVERED_ROWS = {  # per language: the layer, the label, the sentence and the result
+    "en": (
+        "End to end",
+        "Recovered from faults",
+        "Questions asked during a simulated failure (a tool that hangs or finds nothing, a model that fails)"
+        " that still ended in an answer, an abstention or search-only, in time.",
+        "100% target ≥ 100% pass n = 8",
+    ),
+    "pt": (
+        "De ponta a ponta",
+        "Recuperação de falhas",
+        "Perguntas feitas durante uma falha simulada (uma ferramenta que trava ou não acha nada, um modelo"
+        " que falha) que ainda terminaram em resposta, abstenção ou só busca, dentro do prazo.",
+        "100% meta ≥ 100% passou n = 8",
+    ),
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_recovered_rate_sits_in_end_to_end_with_its_sentence_and_target(
+    client: Any, db: str, lang: str
+) -> None:
+    seed_current(db, run_metrics(recovered=metric(1.0, 1.0, True, 8)))
+
+    page = parse(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables
+    layer, label, sentence, result = RECOVERED_ROWS[lang]
+    shown = rows(page, layer)
+    assert shown[label][0].startswith(sentence)
+    assert shown[label][1:] == [result, result]  # en, then pt
 
 
 def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) -> None:

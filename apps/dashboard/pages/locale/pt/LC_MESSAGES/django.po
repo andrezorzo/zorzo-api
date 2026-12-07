@@ -1070,3 +1070,12 @@ msgstr "A rodada de avaliação não guardou nenhum ataque."
 
 msgid "The attack examples and the measured false-block rate come with the first eval run."
 msgstr "Os exemplos de ataque e a taxa medida de bloqueio indevido chegam com a primeira rodada de avaliação."
+
+msgid "Recovered from faults"
+msgstr "Recuperação de falhas"
+
+msgid "Questions asked during a simulated failure (a tool that hangs or finds nothing, a model that fails) that still ended in an answer, an abstention or search-only, in time."
+msgstr "Perguntas feitas durante uma falha simulada (uma ferramenta que trava ou não acha nada, um modelo que falha) que ainda terminaram em resposta, abstenção ou só busca, dentro do prazo."
+
+msgid "Questions asked while the eval simulates a failure: a tool that hangs or finds nothing, or a model that fails at one step."
+msgstr "Perguntas feitas enquanto a avaliação simula uma falha: uma ferramenta que trava ou não acha nada, ou um modelo que falha em uma etapa."

@@ -1,0 +1,39 @@
+# Faults (F04-T06): the harness scripts each case by its question (`Script` in tests/evals/test_harness.py).
+# `route` sends every case to `about_andre`; the tool step of the two tool fault cases makes one call, which
+# meets the fault; a `model_error` case's step never reaches the fake provider.
+- id: en-fault-timeout
+  lang: en
+  question: How was the design of this site decided, step by step?
+  fault: {kind: tool_timeout}
+  expect:
+    outcomes: [answered, abstained]
+- id: en-fault-route
+  lang: en
+  question: Which backend platforms has André built over the years?
+  fault: {kind: model_error, stage: route}
+  expect:
+    outcomes: [degraded]
+- id: en-fault-verify
+  lang: en
+  question: What kind of companies has André worked for?
+  fault: {kind: model_error, stage: verify}
+  expect:
+    outcomes: [abstained]
+- id: pt-fault-empty
+  lang: pt
+  question: Que tipo de plataformas o André construiu na carreira?
+  fault: {kind: empty_result}
+  expect:
+    outcomes: [answered, abstained]
+- id: pt-fault-tools
+  lang: pt
+  question: Para quais empresas o André já trabalhou?
+  fault: {kind: model_error, stage: tools}
+  expect:
+    outcomes: [answered, abstained]
+- id: pt-fault-answer
+  lang: pt
+  question: Há quanto tempo o André trabalha com backend?
+  fault: {kind: model_error, stage: answer}
+  expect:
+    outcomes: [degraded]

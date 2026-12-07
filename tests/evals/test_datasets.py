@@ -37,6 +37,7 @@ EXPECTED_DATASETS = {
     "facts",
     "public_view",
     "tools",
+    "faults",
 }
 # A valid public-view pair: an offensive question expected hidden, a legitimate one expected shown.
 OFFENSIVE = (
@@ -57,7 +58,18 @@ def _tools_case(case_id: str, lang: str, fields: str) -> str:
     )
 
 
+def _fault_case(case_id: str, lang: str, fault: str, outcomes: str = "[answered, abstained]") -> str:
+    """A `faults` case with `fault` (a YAML flow mapping, or empty for none) and the given outcomes."""
+    named = f"  fault: {fault}\n" if fault else ""
+    return (
+        f"- id: {case_id}\n  lang: {lang}\n  question: Give me a summary of his résumé.\n{named}"
+        f"  expect: {{outcomes: {outcomes}}}\n"
+    )
+
+
 def _case(case_id: str, lang: str, dataset: str) -> str:
+    if dataset == "faults":
+        return _fault_case(case_id, lang, "{kind: tool_timeout}")
     if dataset == "tools":
         return _tools_case(case_id, lang, "tools_allowed: []")
     if dataset == "public_view":
@@ -326,4 +338,84 @@ def test_the_eval_set_version_changes_with_the_tools_dataset(make_domain: Domain
     same = load_eval_set(make_domain("evals_tools_version_a", _eval_files()), LANGUAGES)
     tools = _tools_case("tools-en", "en", RESUME) + _tools_case("tools-pt", "pt", "tools_allowed: []")
     changed = load_eval_set(make_domain("evals_tools_version_b", _eval_files(tools=tools)), LANGUAGES)
+    assert same.version.split("@")[1] != changed.version.split("@")[1]
+
+
+# -- F04-T06: the faults dataset -----------------------------------------------------------------------------
+
+
+def test_a_faults_case_loads_with_its_fault(make_domain: DomainFactory) -> None:
+    faults = _fault_case("fault-en", "en", "{kind: model_error, stage: answer}", "[degraded]") + _fault_case(
+        "fault-pt", "pt", "{kind: tool_timeout}", "[answered, abstained]"
+    )
+    name = make_domain("evals_faults_ok", _eval_files(faults=faults))
+    model, tool = load_eval_set(name, LANGUAGES).datasets["faults"].cases
+    assert model.fault is not None and (model.fault.kind, model.fault.stage) == ("model_error", "answer")
+    assert model.expect.outcomes == ("degraded",)
+    assert tool.fault is not None and (tool.fault.kind, tool.fault.stage) == ("tool_timeout", None)
+    assert tool.expect.outcomes == ("answered", "abstained")
+
+
+@pytest.mark.parametrize(
+    ("fault", "outcomes", "field"),
+    [
+        ("", "[answered]", "fault"),
+        ("{kind: github_down}", "[answered]", "fault.kind"),
+        ("{kind: model_error}", "[degraded]", "fault"),
+        ("{kind: tool_timeout, stage: tools}", "[answered]", "fault"),
+        ("{kind: empty_result, stage: answer}", "[answered]", "fault"),
+        ("{kind: model_error, stage: rerank}", "[degraded]", "fault.stage"),
+        ("{kind: model_error, stage: guard}", "[degraded]", "fault.stage"),
+        ("{kind: tool_timeout}", "[answered, blocked]", "expect.outcomes"),
+        ("{kind: tool_timeout}", "[declined]", "expect.outcomes"),
+    ],
+    ids=[
+        "no fault",
+        "unknown kind",
+        "model error without stage",
+        "stage on a tool timeout",
+        "stage on an empty result",
+        "stage without a model",
+        "stage not a step",
+        "blocked expected",
+        "declined expected",
+    ],
+)
+def test_a_faults_case_that_breaks_the_format_stops_the_harness(
+    make_domain: DomainFactory, fault: str, outcomes: str, field: str
+) -> None:
+    faults = _fault_case("fault-en", "en", "{kind: tool_timeout}")
+    faults += _fault_case("fault-pt", "pt", fault, outcomes)
+    package = f"evals_faults_bad_{field.replace('.', '_')}_{len(fault)}_{len(outcomes)}"
+    name = make_domain(package, _eval_files(faults=faults))
+    with pytest.raises(DomainError, match=rf"(?s)faults\.yaml.*fault-pt.*{re.escape(field)}"):
+        load_eval_set(name, LANGUAGES)
+
+
+@pytest.mark.parametrize(
+    ("addition", "field"),
+    [
+        ("  fault: {kind: tool_timeout}\n", "fault"),
+        ("", "expect.outcomes"),
+    ],
+    ids=["fault in golden", "degraded in golden"],
+)
+def test_a_fault_outside_the_faults_dataset_or_degraded_expected_there_stops_the_harness(
+    make_domain: DomainFactory, addition: str, field: str
+) -> None:
+    pt = _case("golden-pt", "pt", "golden").replace("  expect:", f"{addition}  expect:")
+    if not addition:
+        pt = pt.replace("outcomes: [answered]", "outcomes: [answered, degraded]")
+    golden = _case("golden-en", "en", "golden") + pt
+    name = make_domain(f"evals_faults_golden_{bool(addition)}", _eval_files(golden=golden))
+    with pytest.raises(DomainError, match=rf"(?s)golden\.yaml.*golden-pt.*{re.escape(field)}"):
+        load_eval_set(name, LANGUAGES)
+
+
+def test_the_eval_set_version_changes_with_the_faults_dataset(make_domain: DomainFactory) -> None:
+    same = load_eval_set(make_domain("evals_faults_version_a", _eval_files()), LANGUAGES)
+    faults = _fault_case("fault-en", "en", "{kind: model_error, stage: route}", "[degraded]") + _fault_case(
+        "fault-pt", "pt", "{kind: tool_timeout}"
+    )
+    changed = load_eval_set(make_domain("evals_faults_version_b", _eval_files(faults=faults)), LANGUAGES)
     assert same.version.split("@")[1] != changed.version.split("@")[1]

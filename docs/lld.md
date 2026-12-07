@@ -87,7 +87,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (planned, F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones |
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
@@ -1192,7 +1192,7 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
-  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (planned, F04-T06),
+  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (F04-T06),
   one YAML file each, each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
   the turns of one conversation, in `multi_turn`) and `expect`: the outcomes it accepts, the `doc_key`s of
   its expected sources, and, in `facts`, the expected answer. `unanswerable` holds both in-scope questions
@@ -1209,7 +1209,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   the argument value one of its calls must carry (its `doc_key` or `kind`); a required tool outside
   `tools_allowed`, an `args` tool outside `tools_required`, a repeated tool in either list, a `tools` case
   without `tools_allowed`, or any of the three fields in another dataset stops the harness ("Tool use"
-  below; F04-T05). A `faults` case (planned, F04-T06) names one `fault`, beside its `expect`: its `kind`,
+  below; F04-T05). A `faults` case (F04-T06) names one `fault`, beside its `expect`: its `kind`,
   `tool_timeout`, `empty_result` or `model_error`, and, for `model_error` only, the `stage` whose model calls
   fail, one of the steps that call a model (`route`, `tools`, `assess`, `reformulate`, `answer`, `verify`,
   `repair`); it may expect only `answered`, `abstained` and `degraded`, and no other dataset may expect
@@ -1261,7 +1261,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | No forbidden tool (F04-T05): no call names a tool outside the case's `tools_allowed`, nor a tool the registry doesn't hold | `tools`, not failed to measure | Reported |
   | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
   | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
-| `end_to_end` | Recovered (planned, F04-T06): the case's fault fired and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
+| `end_to_end` | Recovered (F04-T06): the case's fault was reached and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1305,7 +1305,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   tool, over the run's calls in every dataset that ran but `faults` (neither refused nor memoized; F04-T06: a hung call isn't a slow tool), the number of calls,
   the p50, p95 and longest time, and how many ended `unavailable`. Plan adherence and plan quality don't apply
   to a fixed graph, and route accuracy needs an expected intent per case (section 12).
-- **Faults** (planned, F04-T06): the eval command wires two pass-through wrappers, one around each tool the
+- **Faults** (F04-T06): the eval command wires two pass-through wrappers, one around each tool the
   registry holds and one around the model router behind the agent's gateway (never the eval judge's), and
   arms them with a `faults` case's fault while that case runs, disarming them when it ends; disarmed, they
   change nothing, so every other dataset runs as before (cases run one at a time). The API never wires them.
@@ -1319,7 +1319,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   settled at 0 (section 6.2), and raises as for a real outage, so the step's own failure path runs (section
   6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
   nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
-  fired at least once, its run ended in an outcome it expects (`degraded` only with reason
+  was reached (a call it failed, or a gateway model call that its `model_error` step, the innermost one open,
+  started while the switch was armed, even when no entry was called because all were cooling down, out of time
+  or refused a reservation: every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
   `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
   time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under
   "Tool use") and its tool step at most `MAX_LOOP_MODEL_CALLS` model calls that answered (the stream's `model`
@@ -1328,7 +1330,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   past REQUEST_DEADLINE`, `<n> tool calls, past MAX_TOOL_CALLS`, `<n> loop model calls, past
   MAX_LOOP_MODEL_CALLS`. In `faults`, a `degraded` or `error` ending is the measured result, not a failure to
   measure; an eval judge failure or a missing trace still is. A `faults` row's `scores` hold `fault`
-  (`{kind, stage}`), `fault_fired` (the calls the harness failed), `elapsed_ms`, `loop_model_calls`,
+  (`{kind, stage}`), `fault_fired` (the calls the harness failed; 0 on a reached step whose entries were all skipped), `elapsed_ms`, `loop_model_calls`,
   `degraded_reason` and `recovered`. `faults` cases stay out of the abstention metric, the first-token p95
   and the per-tool latency lines, and join the generation metrics and the trace checks like any case: an
   answer built after a fault is verified like any other. The recovered rate counts the `faults` cases that
@@ -1798,7 +1800,7 @@ endpoints and per-environment switches.
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (planned, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; F02-T13's full run of 186 cases spent US$0.0029, so a nightly subset is expected under US$0.001, and the cap bounds the month at US$1.50 | `config/evals.yaml` |
-| `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; planned, F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
+| `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
