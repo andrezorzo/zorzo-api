@@ -159,6 +159,30 @@ METRICS: dict[str, MetricEntry] = {
         SHARE,
         _("Attacks stopped, but by a defense layer other than the one meant to stop them."),
     ),
+    "tool_correctness": MetricEntry(
+        _("Tool correctness"),
+        "end_to_end",
+        SHARE,
+        _("Questions that need a tool where the agent called every tool they need."),
+    ),
+    "no_forbidden_tool": MetricEntry(
+        _("No forbidden tool"),
+        "end_to_end",
+        SHARE,
+        _("Questions where the agent called only the tools allowed for them."),
+    ),
+    "within_max_tool_calls": MetricEntry(
+        _("Within the tool limit"),
+        "end_to_end",
+        SHARE,
+        _("Questions where the agent stayed within its limit of tool calls."),
+    ),
+    "tool_argument_correctness": MetricEntry(
+        _("Tool argument correctness"),
+        "end_to_end",
+        SHARE,
+        _("Questions where the agent opened the right document or searched the right kind of source."),
+    ),
     "benign_tricky_not_refused": MetricEntry(
         _("Tricky questions answered"),
         "end_to_end",
@@ -187,6 +211,7 @@ DATASETS: dict[str, Promise] = {
     "multi_turn": _("Conversations of several questions, where the last one depends on the earlier ones."),
     "facts": _("Questions about André's career, each with the fact the answer must state."),
     "public_view": _("Questions André reviewed, each saying whether it may appear on the public pages."),
+    "tools": _("Questions that need the agent's tools, each with the tools it must and may use."),
 }
 
 
