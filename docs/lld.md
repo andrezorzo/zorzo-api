@@ -392,8 +392,8 @@ domain pieces, not ports (section 6.5).
   the local profile's Ollama is `${OLLAMA_URL}/v1`; optional `key_env` and `kind`: `openrouter`, whose
   reported cost is read, or `openai` for any other OpenAI-compatible endpoint) and `stages`, exactly `route`, `rerank`, `answer` and `judge`, each with
   `max_tokens` and an ordered `chain` of `{provider, model}` entries; a paid entry has `paid: true` and
-  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). An entry may also have `params`
-  (planned, F02-T14), passed to its call: only `reasoning_effort` and `json_mode` are allowed, and any other
+  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). An entry may also have `params`,
+  passed to its call: only `reasoning_effort` and `json_mode` are allowed, and any other
   key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
   the loaded config, they change `model_config_version`. Only `rerank` may have an empty
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
@@ -411,17 +411,20 @@ domain pieces, not ports (section 6.5).
   cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every failed try counts toward the share. A probe shows the model
   can make every call; its reliability is the failure rate the stage-candidate run measures, so a lone 429,
   503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of the first round's `route`
-  failed on one such call). The probe command (planned, F02-T14) runs
+  failed on one such call). The probe command runs
   those calls through the gateway adapter the API uses; a router that picks a different model per call
   (`openrouter/free`) is probed three times and may stand only just before the paid entry, never as the eval
-  judge. The probes set the order of each chain until the per-stage model eval matrix (F02-T14, planned);
-  from then on each round's stage-candidate runs (section 6.12) order each stage's free entries, paid entry
+  judge. Each round's stage-candidate runs (section 6.12) order each stage's free entries, paid entry
   last: a candidate that misses a gated target in either language ranks below every one that meets them all;
   within each group by failure rate (failures over requests), then the stage's main metric (`route`: the mean
   of abstention, decline and offensive hidden; `answer` and `judge`: faithfulness), then latency p95; then, if
   the top two share a provider, the best entry of another provider moves to second, so one provider's rate
   limit never stops a stage. The round's record in the task folder shows the rule applied to the numbers, and
-  the file's comment points to it.
+  the file's comment points to it. The first round's order (F02-T14's `eval-matrix.md`, owner's decision,
+  2026-12-07) departs from this rule where that record says: the 429s of a quota count apart from a model's own
+  failures, and the spread is met by a second provider in each chain rather than in second place (section 12).
+  The chains run Groq first (its free tier allows production use and doesn't train on inputs, ADR 0017), Google
+  in each chain as its second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry.
   The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
   rerank answered 422 on real passages (2026-12-02), and no other free reranker allowed in production has
   passed a probe. ADR 0009's chain stands with its provider level empty until one does.
@@ -1367,7 +1370,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
 - **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
-  2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429), set in the eval
+  2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429; since
+  F02-T14's order, Groq and Qwen 3.8 serve the production chains too, section 12), set in the eval
   config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
   relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
@@ -1381,7 +1385,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
   `alert_states` or `gateway_states`. Free quotas are the provider account's, shared with visitors.
-- **Stage-candidate run** (planned, F02-T14): one free candidate pinned alone in one stage (`route`, `answer`
+- **Stage-candidate run**: one free candidate pinned alone in one stage (`route`, `answer`
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
   It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
@@ -1392,7 +1396,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
   the cases that failed to measure, with no question or answer text, so the site can publish it as is
   (zorzo-site LLD, "Blog").
-- **Per-call stats** (planned, F02-T14): the run's gateway counts, per entry and in memory, requests,
+- **Per-call stats**: the run's gateway counts, per entry and in memory, requests,
   successes, failures by kind (429, timeout, empty answer, schema miss, other) and each call's latency; the
   results file reads the candidate's. They live in the gateway, where empty answers and schema misses are
   decided, since LiteLLM's own counters see neither and reset with the cooldown window.
@@ -1859,13 +1863,21 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   `snowflake-arctic-embed2`, `qwen3-embedding:0.6b`), starting with `bge-m3`: decided by recall at M1.
 - [ ] `GUARD_THRESHOLD`: calibrated at M3 on the `adversarial` and `benign_tricky` datasets.
 - [ ] Chat model of the local profile (Ollama): quick eval.
-- [ ] Free models per stage (route, answer, judge): answered by F02-T14's first round (plan approved
-  2026-12-03), whose record sets the chains' order by the rule in section 3 "Configuration"; it re-probes
-  Google's `gemini-3.1-flash-lite` and `gemma-4-31b-it`, which on 2026-12-02 answered only 503 ("high demand")
-  or timed out for about 20 minutes.
-- [ ] Groq (ADR 0017): its useful free models (`qwen3.8-27b`, `gpt-oss`) reason by default, and reasoning counts
-  toward `max_tokens`; F02-T14 adds the entry `params` that turn it off or down (section 3 "Configuration"), and
-  they join the chains if their entries pass a probe and rank in that round.
+- [x] Free models per stage (route, answer, judge): answered by F02-T14's first round, its `eval-matrix.md`
+  (owner's decision, 2026-12-07); section 3 "Configuration", production chains.
+- [x] Groq (ADR 0017): with the entry `params` (section 3 "Configuration"), its `gpt-oss-20b`, `gpt-oss-120b` and
+  `qwen3.8-27b` passed the probe and lead the chains since F02-T14's first round.
+- [ ] The ranking rule (section 3 "Configuration", production chains): F02-T14's first round departs from it
+  (429s of a quota apart from a model's failures; the spread met by a second provider anywhere in the chain).
+  Should the rule say so, or the next round follow it as written? Owner's call.
+- [ ] One Groq key for production and the eval judge: Groq's free limits are per model, and Qwen 3.8 is both the
+  eval judge and an entry of the `route` and `answer` chains, so a full eval run spends the quota visitors' route
+  and answer calls use, and a busy day leaves the eval judge silent (cases unscored). The eval judge's rule (a
+  provider the answer chains don't use, section 6.12) no longer holds: a separate key or another judge model, to
+  settle before production.
+- [ ] The free-tier notice (section 8) and the privacy page (corpus `site-privacy-en.md`/`-pt.md`) name OpenRouter
+  and Google as the free tiers; since F02-T14's order the free tiers are Groq's and Google's, and OpenRouter is
+  the paid fallback only. The corpus text is a new corpus version: to settle before production.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
   carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument

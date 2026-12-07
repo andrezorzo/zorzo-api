@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-05 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-07 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -101,7 +101,7 @@ flowchart LR
     owner([André<br/>owner])
     site[zorzo.dev.br]
     turnstile[Cloudflare Turnstile]
-    providers[Model providers<br/>OpenRouter, Google AI Studio]
+    providers[Model providers<br/>Groq, Google AI Studio, OpenRouter]
     langsmith[LangSmith]
     github[GitHub<br/>repos, Actions, GHCR, API]
     uptime[UptimeRobot]
