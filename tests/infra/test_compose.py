@@ -2,7 +2,8 @@
 
 F02-T03 AC4: the UptimeRobot key reaches the dashboard only from the env file. F02-T07: the api, the dashboard
 and ingest read one models file, set from the env file. F02-T10: the owner's admin is its own service, bound
-to localhost.
+to localhost. F03-T05 AC3: the one-shot `evals` service runs the eval command with the api's image and
+models file, and its keys only from the env file.
 """
 
 import json
@@ -17,13 +18,16 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "infra/compose.yaml"
 ENV_EXAMPLE = ROOT / "infra/.env.example"
 KEY = "UPTIMEROBOT_API_KEY"
-MODELS_SERVICES = ("api", "dashboard", "ingest")
+MODELS_SERVICES = ("api", "dashboard", "ingest", "evals")
+# Every key the eval command may read, each optional and only from the env file (written out from the plan).
+EVALS_SECRETS = ("OPENROUTER_API_KEY", "GOOGLE_AI_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 OTHER_MODELS = "config/models.other.yaml"  # any path: compose only passes it on
 LOCAL_MODELS = "config/models.local.yaml"  # the default: the local config, no paid provider
 # The variables compose requires to render the file, set to throwaway values (no env file is read).
 REQUIRED_ENV = {"POSTGRES_PASSWORD": "x", "SALT_SEED": "x", "CANARY": "x"}
 COMPOSE_TIMEOUT_S = 30
-RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, "--profile", "ingest", "config"]
+RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, "--profile", "ingest", "--profile",
+          "evals", "config"]  # fmt: skip
 
 
 def _compose_available() -> bool:
@@ -54,6 +58,23 @@ def test_the_admin_is_its_own_service_bound_to_localhost() -> None:
     assert admin["ports"] == ["127.0.0.1:8002:8002"]
     assert "--bind" in admin["command"] and "0.0.0.0:8002" in admin["command"]  # inside the container
     assert "DASH_ADMIN" not in services["dashboard"]["environment"]
+
+
+def test_the_evals_service_reads_the_apis_models_file_and_its_keys_from_the_env_file() -> None:
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    evals, api = services["evals"], services["api"]
+
+    assert evals["profiles"] == ["evals"]  # one-shot: never started by `up`
+    assert evals["build"] == api["build"]  # the api image: the reranker and the classifier baked in, offline
+    assert evals["entrypoint"] == ["python", "-m", "rag_evals"]  # `run evals --nightly` appends the arguments
+    environment = evals["environment"]
+    assert environment["MODELS_FILE"] == api["environment"]["MODELS_FILE"]
+    for name in EVALS_SECRETS:
+        assert environment[name] == f"${{{name}:-}}", name
+    assert environment["GUARD_CLASSIFIER"] == "prompt_guard"
+    assert set(evals["depends_on"]) == {"migrate", "ollama"}
+    lines = ENV_EXAMPLE.read_text().splitlines()
+    assert "# GROQ_API_KEY=" in lines  # named in the example, commented out like the other optional keys
 
 
 def test_api_dashboard_and_ingest_use_one_models_file_value() -> None:

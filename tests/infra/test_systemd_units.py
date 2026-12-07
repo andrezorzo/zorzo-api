@@ -1,5 +1,6 @@
 """The systemd units of the background jobs (LLD "7. Background processes"): the retention job nightly
-(F01-T15 AC6) and the snapshot pull every SNAPSHOT_INTERVAL (F02-T03 AC4)."""
+(F01-T15 AC6), the snapshot pull every SNAPSHOT_INTERVAL (F02-T03 AC4) and the nightly eval run at
+NIGHTLY_EVAL_SCHEDULE (F03-T05 AC3)."""
 
 import configparser
 import shlex
@@ -62,6 +63,31 @@ def test_the_snapshot_service_fails_without_a_compose_file() -> None:
     """Without a drop-in naming the production compose file, the pull would write into the local one's
     database."""
     service = parse(UNITS / "zorzo-snapshots.service")["Service"]
+
+    assert "COMPOSE_FILE" not in service.get("Environment", "")
+    check = shlex.split(service["ExecStartPre"])
+    assert check[:2] == ["/bin/sh", "-c"]
+    assert check[2] == COMPOSE_FILE_CHECK
+
+
+def test_the_nightly_eval_timer_runs_the_nightly_mode_at_nightly_eval_schedule() -> None:
+    service = parse(UNITS / "zorzo-nightly-eval.service")["Service"]
+    timer = parse(UNITS / "zorzo-nightly-eval.timer")["Timer"]
+
+    assert service["Type"] == "oneshot"
+    command = shlex.split(service["ExecStart"])
+    # The `evals` service's entrypoint is the eval command: the arguments follow the service name.
+    assert command[1:7] == ["compose", "run", "--rm", "--no-deps", "-T", "evals"]
+    assert command[7:] == ["--nightly", "--pause", "30"]  # NIGHTLY_EVAL_PAUSE (LLD 9)
+    assert service["TimeoutStartSec"] == "90min"  # about four times the estimated run
+    assert timer["OnCalendar"] == "*-*-* 04:00:00 UTC"  # NIGHTLY_EVAL_SCHEDULE (LLD 9), after retention
+    assert timer["Persistent"] == "true"  # a run missed while the VPS was off runs at boot
+    assert timer["Unit"] == "zorzo-nightly-eval.service"
+
+
+def test_the_nightly_eval_service_fails_without_a_compose_file() -> None:
+    """Without a drop-in naming the production compose file, the run would measure the local stack."""
+    service = parse(UNITS / "zorzo-nightly-eval.service")["Service"]
 
     assert "COMPOSE_FILE" not in service.get("Environment", "")
     check = shlex.split(service["ExecStartPre"])
