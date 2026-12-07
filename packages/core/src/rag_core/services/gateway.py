@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Final, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 import structlog
 from langchain_core.utils.json import parse_json_markdown
@@ -184,10 +184,9 @@ class _Outcome:
 
     completion: Completion | None = None
     failed: bool = False
-    reason: Why = Why.FAILED  # why this entry didn't answer, when it didn't
-    # Why the paid entry didn't answer (`_stream_paid`): None when it wasn't called (no paid entry, no time,
-    # or its reservation didn't fit), so it gives the next entry no fallback reason.
-    why: Why | None = None
+    # Why this entry didn't answer, when it didn't: None for a paid entry that wasn't called (no paid entry,
+    # no time, or its reservation didn't fit), so it gives the next entry no fallback reason.
+    reason: Why | None = Why.FAILED
 
 
 @dataclass
@@ -258,7 +257,7 @@ class ModelGateway:
         await self._note_cooldowns()
         why: Why | None = None
         if self.paid_first:
-            paid = await self._complete_paid(stage, messages, schema, deadline_at, spend, call)
+            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
             if isinstance(paid, Completion):
                 return paid
             why = paid
@@ -289,7 +288,7 @@ class ModelGateway:
             else:  # the entry's attempts all ended in the model's miss: that is why the next entry is called
                 why = Why.FAILED
         if not self.paid_first:
-            paid = await self._complete_paid(stage, messages, schema, deadline_at, spend, call)
+            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
             if isinstance(paid, Completion):
                 return replace(paid, fallback_reason=why)
         raise ModelsUnavailableError(stage)
@@ -322,7 +321,7 @@ class ModelGateway:
             if outcome.completion is not None:
                 yield outcome.completion
                 return
-            why = outcome.why
+            why = outcome.reason
         for entry in chain.free:
             for _ in range(ATTEMPTS_PER_FREE_ENTRY):
                 if (skip := self._skip(stage, entry, deadline_at)) is not None:
@@ -554,16 +553,18 @@ class ModelGateway:
         stage: StageName,
         messages: list[dict[str, str]],
         schema: type[BaseModel] | None,
+        json_schema: dict[str, Any] | None,
         deadline_at: float,
         spend: RequestSpend,
         call: str,
     ) -> Completion | Why | None:
-        """The paid entry's answer (`complete`'s), or why it didn't answer: None when it wasn't called (no
-        paid entry, no time, or its reservation didn't fit), so it gives the next entry no fallback reason."""
+        """The paid entry's answer (`complete`'s; `json_schema`: `schema`'s), or why it didn't answer: None
+        when it wasn't called (no paid entry, no time, or its reservation didn't fit), so it gives the next
+        entry no fallback reason."""
         chain = self.config.stage(stage)
         reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
-        if reservation is None:
-            return self._paid_cooling(stage, deadline_at)
+        if not isinstance(reservation, _Reservation):
+            return reservation
         paid = await self._paid_call(
             reservation,
             call,
@@ -571,7 +572,7 @@ class ModelGateway:
                 entry_id(stage, reservation.entry),
                 messages,
                 max_tokens=chain.max_tokens,
-                schema=schema.model_json_schema() if schema is not None else None,
+                schema=json_schema,
                 timeout=self._time_for(stage, deadline_at),
             ),
             deadline_at,
@@ -593,10 +594,11 @@ class ModelGateway:
         outcome: _Outcome,
     ) -> AsyncIterator[str]:
         """Yields the paid entry's streamed text (`stream`'s) and records in `outcome` its completion, or why
-        it didn't answer (`_Outcome.why`). A failure after the first token raises `ModelsUnavailableError`."""
+        it didn't answer (`_Outcome.reason`; a model's miss keeps `FAILED`). A failure after the first token
+        raises `ModelsUnavailableError`."""
         reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
-        if reservation is None:
-            outcome.why = self._paid_cooling(stage, deadline_at)
+        if not isinstance(reservation, _Reservation):
+            outcome.reason = reservation
             return
         chunks = self.models.stream(
             entry_id(stage, reservation.entry),
@@ -611,24 +613,18 @@ class ModelGateway:
                 yield text
         finally:
             await self._note_cooldowns()
-        if outcome.completion is None:  # the provider's failure, or the model's miss
-            outcome.why = outcome.reason if outcome.failed else Why.FAILED
-
-    def _paid_cooling(self, stage: StageName, deadline_at: float) -> Why | None:
-        """`COOLING_DOWN` when the stage's paid entry wasn't called because it is cooling down, as a free
-        entry's skip reports it; None otherwise."""
-        paid = self.config.stage(stage).paid
-        if paid is None or self._skip(stage, paid, deadline_at) is not Why.COOLING_DOWN:
-            return None
-        return Why.COOLING_DOWN
 
     async def _paid_reservation(
         self, stage: StageName, messages: list[dict[str, str]], deadline_at: float, spend: RequestSpend
-    ) -> _Reservation | None:
-        """The paid entry's reservation, when the stage has one, time is left and it isn't cooling down."""
+    ) -> _Reservation | Why | None:
+        """The paid entry's reservation, when the stage has one, time is left and it isn't cooling down;
+        otherwise `COOLING_DOWN` when it is cooling down (as a free entry's skip reports it), else None
+        (no paid entry, no time, or its reservation didn't fit: not tried, so no fallback reason)."""
         paid = self.config.stage(stage).paid
-        if paid is None or self._skip(stage, paid, deadline_at) is not None:
+        if paid is None:
             return None
+        if (skip := self._skip(stage, paid, deadline_at)) is not None:
+            return skip if skip is Why.COOLING_DOWN else None
         return await self._reserve(stage, paid, _prompt_chars(messages), spend)
 
     async def _paid_call(

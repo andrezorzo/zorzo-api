@@ -66,7 +66,15 @@ def test_a_pause_below_zero_or_not_a_finite_number_is_refused(text: str) -> None
 @asynccontextmanager
 async def _open_run(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
     """The run's database, gateways and wiring, stubbed."""
-    yield SimpleNamespace(version=VERSION, gateway=None, judge_gateway=None, wiring=None, store=None, db=None)
+    yield SimpleNamespace(
+        version=VERSION,
+        gateway=SimpleNamespace(paid_first=False),
+        judge_gateway=None,
+        wiring=None,
+        store=None,
+        db=None,
+        budget=SimpleNamespace(spent=0.0),
+    )
 
 
 def _stub_command(

@@ -25,18 +25,18 @@ from pathlib import Path
 import psycopg
 import pytest
 from rag_core.domain import DomainError
-from rag_core.evals.agreement import load_judge_sample, read_judge_sample
+from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, load_eval_set, load_nightly
 from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
 from rag_core.models_config import STAGES, load_models
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import FakeOpenRouter
 
 REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
-EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
     "golden": 20,
@@ -298,7 +298,8 @@ MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 
 
 def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:
-    sample = read_judge_sample("zorzo", LANGUAGES)  # raises on an uncovered judgment or language
+    # Raises on an uncovered judgment or language; the labels are the owner's, checked below.
+    sample, _ = load_judge_sample("zorzo", LANGUAGES, require_labels=False)
     counts = Counter((item.judgment, item.lang) for item in sample.items)
     assert counts == {
         (j, lang): SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE for j in JUDGMENTS for lang in LANGUAGES

@@ -13,51 +13,45 @@ import hashlib
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
-from importlib.resources import files
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from rag_core.domain import DomainError
+from rag_core.evals.datasets import STRICT, VERSION_HEX_CHARS, evals_where, read_evals_file
 from rag_core.evals.judge import JUDGMENTS, Judge, JudgedClaim, JudgeError
 
 SAMPLE_FILE = "judge_sample.yaml"  # in the domain package's evals folder
-VERSION_HEX_CHARS = 12  # of the SHA-256 of the sample file, in its version
-
-_STRICT = ConfigDict(extra="forbid", frozen=True)
 Text = Annotated[str, Field(min_length=1)]
 # The owner's label: None in Claude's draft, until he labels it (the loader refuses a null label).
 Label = bool | None
 
 
-class BackedClaim(BaseModel):
-    """A faithfulness claim: backed by its passages or not."""
-
-    model_config = _STRICT
-    claim: Text
-    passages: tuple[Text, ...] = Field(min_length=1)
-    label: Label = None
-
-
 class AddressingClaim(BaseModel):
     """An answer relevancy claim: addresses the question or not."""
 
-    model_config = _STRICT
+    model_config = STRICT
     claim: Text
     label: Label = None
+
+
+class BackedClaim(AddressingClaim):
+    """A faithfulness claim: backed by its passages or not."""
+
+    passages: tuple[Text, ...] = Field(min_length=1)
 
 
 class LabeledPassage(BaseModel):
     """A context relevancy passage: relevant to the question or not."""
 
-    model_config = _STRICT
+    model_config = STRICT
     passage: Text
     label: Label = None
 
 
 class _Item(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
     id: Text
     lang: Text
 
@@ -95,34 +89,23 @@ SampleItem = Annotated[
 
 
 class JudgeSample(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
     labeled_by_owner: bool
     items: tuple[SampleItem, ...] = Field(min_length=1)
 
 
-def _where(domain: str) -> str:
-    return f"domain_{domain}/evals/{SAMPLE_FILE}"
-
-
-def _text(domain: str) -> str:
-    try:
-        return files(f"domain_{domain}").joinpath("evals", SAMPLE_FILE).read_text()
-    except (FileNotFoundError, NotADirectoryError) as exc:
-        raise DomainError(f"missing judge sample {_where(domain)}") from exc
-
-
-def sample_version(domain: str) -> str:
-    """The sample's version, as the agreement record names it: the first 12 hex of the file's SHA-256."""
-    return hashlib.sha256(_text(domain).encode()).hexdigest()[:VERSION_HEX_CHARS]
-
-
-def read_judge_sample(domain: str, languages: Collection[str]) -> JudgeSample:
-    """The domain's judge sample, its shape checked, labels or not (Claude's unlabeled draft reads): every
+def load_judge_sample(
+    domain: str, languages: Collection[str], *, require_labels: bool = True
+) -> tuple[JudgeSample, str]:
+    """The domain's judge sample and its version (the first 12 hex of the file's SHA-256), checked: every
     field known, no empty list, no repeated id, every language one of the domain's, and every judgment in
-    each of them. Raises `DomainError` naming the file, the item and the field."""
-    where = _where(domain)
+    each of them; with `require_labels` (the agreement check), the owner's labels too, every one set and
+    `labeled_by_owner` true, so nobody measures a draft's guesses as his labels. Without it, Claude's
+    unlabeled draft reads. Raises `DomainError` naming the file, the item and the field."""
+    where = evals_where(domain, SAMPLE_FILE)
+    text = read_evals_file(domain, SAMPLE_FILE, "judge sample")
     try:
-        sample = JudgeSample.model_validate(yaml.safe_load(_text(domain)))
+        sample = JudgeSample.model_validate(yaml.safe_load(text))
     except (ValidationError, yaml.YAMLError) as exc:
         raise DomainError(f"invalid judge sample {where}: {exc}") from exc
     repeated = sorted(item_id for item_id, n in Counter(i.id for i in sample.items).items() if n > 1)
@@ -138,33 +121,24 @@ def read_judge_sample(domain: str, languages: Collection[str]) -> JudgeSample:
         for lang in languages:
             if not any(i.judgment == judgment and i.lang == lang for i in sample.items):
                 raise DomainError(f"invalid judge sample {where}: no {judgment} item in {lang}")
-    return sample
-
-
-def load_judge_sample(domain: str, languages: Collection[str]) -> JudgeSample:
-    """The judge sample as the agreement check reads it: `read_judge_sample`'s checks, and the owner's
-    labels, every one set and `labeled_by_owner` true, so nobody measures a draft's guesses as his labels.
-    Raises `DomainError`."""
-    sample = read_judge_sample(domain, languages)
-    where = _where(domain)
-    if sample.labeled_by_owner is not True:
-        raise DomainError(f"invalid judge sample {where}: labeled_by_owner is not true")
-    for item in sample.items:
-        missing = next((path for path, label in _labels(item) if label is None), None)
-        if missing is not None:
-            raise DomainError(f"invalid judge sample {where}: item {item.id!r}: {missing} has no label")
-    return sample
+    if require_labels:
+        if sample.labeled_by_owner is not True:
+            raise DomainError(f"invalid judge sample {where}: labeled_by_owner is not true")
+        for item in sample.items:
+            missing = next((path for path, label in _labels(item) if label is None), None)
+            if missing is not None:
+                raise DomainError(f"invalid judge sample {where}: item {item.id!r}: {missing} has no label")
+    return sample, hashlib.sha256(text.encode()).hexdigest()[:VERSION_HEX_CHARS]
 
 
 def _labels(item: SampleItem) -> list[tuple[str, Label]]:
     """Each of the item's labels, with where it sits (`claims[0].label`)."""
-    if isinstance(item, FaithfulnessItem):
-        return [(f"claims[{n}].label", claim.label) for n, claim in enumerate(item.claims)]
-    if isinstance(item, AnswerRelevancyItem):
-        return [(f"claims[{n}].label", claim.label) for n, claim in enumerate(item.claims)]
     if isinstance(item, ContextRelevancyItem):
         return [(f"passages[{n}].label", passage.label) for n, passage in enumerate(item.passages)]
-    return [("label", item.label)]
+    if isinstance(item, CorrectnessItem):
+        return [("label", item.label)]
+    claims: Sequence[AddressingClaim] = item.claims  # a faithfulness item's are labeled the same way
+    return [(f"claims[{n}].label", claim.label) for n, claim in enumerate(claims)]
 
 
 @dataclass(frozen=True)
@@ -231,9 +205,7 @@ async def _verdicts(judge: Judge, item: SampleItem) -> list[bool]:
     return [await judge.correctness(item.question, item.expected, item.claims)]
 
 
-async def measure(
-    judge: Judge, sample: JudgeSample, *, stopped: Callable[[], str | None] = lambda: None
-) -> AgreementResult:
+async def measure(judge: Judge, sample: JudgeSample, stopped: Callable[[], str | None]) -> AgreementResult:
     """One judge call per item, in the sample's order, each verdict compared with the owner's label. A call
     that fails or doesn't validate fails its item; `stopped` (the budget's reason, once a reservation didn't
     fit) ends the check after the current item."""

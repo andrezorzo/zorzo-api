@@ -15,21 +15,20 @@ import sys
 from collections.abc import Sequence
 
 import structlog
-from rag_core.adapters.factory import build_run_gateway
-from rag_core.adapters.run_budget import RunBudget
 from rag_core.domain import DomainError
-from rag_core.evals.agreement import (
-    AgreementResult,
-    JudgeSample,
-    Share,
-    load_judge_sample,
-    measure,
-    sample_version,
-)
+from rag_core.evals.agreement import AgreementResult, JudgeSample, Share, load_judge_sample, measure
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.runner import SPENT_DECIMALS
 
-from rag_evals.wiring import RunConfig, Started, finish, refuse, start
+from rag_evals.wiring import (
+    RunConfig,
+    Started,
+    build_judge_gateway,
+    finish,
+    refuse,
+    run_budget,
+    start,
+)
 
 log = structlog.get_logger()
 
@@ -58,23 +57,27 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
         lines.append(f"  {item.id} {item.lang} {item.judgment}: {outcome}")
     for name, share in [*result.by_judgment().items(), *result.by_language(languages).items()]:
         lines.append(f"  {name}: {_percent(share)} (n={share.n})")
-    overall = result.overall
-    lines.append(f"overall: {_percent(overall)} (n={overall.n})")
-    if result.stopped is not None:
-        lines.append(f"agreement: stopped: {result.stopped}")
-    elif result.failed:
-        lines.append(f"agreement: FAILED ({len(result.failed)} items failed: {', '.join(result.failed)})")
-    elif overall.value is not None and overall.value >= minimum:
-        lines.append("agreement: passed")
-    else:
-        lines.append(f"agreement: FAILED ({_percent(overall)} < {minimum:.0%})")
+    lines.append(f"overall: {_percent(result.overall)} (n={result.overall.n})")
+    why = _why_not_passed(result, minimum)
+    lines.append("agreement: passed" if why is None else f"agreement: {why}")
     return lines
 
 
+def _why_not_passed(result: AgreementResult, minimum: float) -> str | None:
+    """Why the check didn't pass (the budget stopped it, an item failed, or the overall agreement is below
+    `minimum`); None when every item was judged and the agreement is at least `minimum`."""
+    overall = result.overall
+    if result.stopped is not None:
+        return f"stopped: {result.stopped}"
+    if result.failed:
+        return f"FAILED ({len(result.failed)} items failed: {', '.join(result.failed)})"
+    if overall.value is None or overall.value < minimum:
+        return f"FAILED ({_percent(overall)} < {minimum:.0%})"
+    return None
+
+
 def passed(result: AgreementResult, minimum: float) -> bool:
-    """Every item judged, and the overall agreement at least `minimum`."""
-    value = result.overall.value
-    return result.stopped is None and not result.failed and value is not None and value >= minimum
+    return _why_not_passed(result, minimum) is None
 
 
 def summary(result: AgreementResult, config: RunConfig, version: str, spent: float) -> dict[str, object]:
@@ -97,11 +100,11 @@ def summary(result: AgreementResult, config: RunConfig, version: str, spent: flo
 async def _main(started: Started, sample: JudgeSample, version: str) -> int:
     config = started.config
     evals = config.evals
-    budget = RunBudget(evals.run_budget_usd, "EVAL_RUN_BUDGET_USD")
-    gateway = build_run_gateway(config.judge_models, started.keys, config.limits, budget)
+    budget = run_budget(config)  # a pre-release run's: `EVAL_RUN_BUDGET_USD`
+    gateway = build_judge_gateway(config, started.keys, budget)
     try:
         judge = EvalJudge(gateway, config.eval_set.judge_prompts, config.limits)
-        result = await measure(judge, sample, stopped=lambda: budget.reached)
+        result = await measure(judge, sample, lambda: budget.reached)
     finally:
         await gateway.close()
     for line in report_lines(result, tuple(config.domain.languages), evals.judge_agreement_min):
@@ -113,10 +116,8 @@ async def _main(started: Started, sample: JudgeSample, version: str) -> int:
 def main(argv: Sequence[str] | None = None) -> None:
     argparse.ArgumentParser(prog="rag_evals.agreement", description=__doc__.splitlines()[0]).parse_args(argv)
     started = start(PROG, None, None)
-    domain = started.settings.domain
     try:  # the sample's refusals, before any model call
-        sample = load_judge_sample(domain, started.config.domain.languages)
-        version = sample_version(domain)
+        sample, version = load_judge_sample(started.settings.domain, started.config.domain.languages)
     except DomainError as exc:
         refuse(PROG, "start", exc)
     finish(PROG, _main(started, sample, version))

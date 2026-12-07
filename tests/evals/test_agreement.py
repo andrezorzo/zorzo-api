@@ -14,11 +14,10 @@ from typing import Any
 import psycopg
 import pytest
 
-from tests.evals.conftest import Ran, StageDomain, run_command
+from tests.evals.conftest import EVAL_JUDGE, Ran, StageDomain, run_command
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 MODULE = "rag_evals.agreement"
-EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 NO = "(no)"  # the sample's marker on every text the owner labels false
 FIRST_ITEM = "faith-en"
 PAID_JUDGE = {

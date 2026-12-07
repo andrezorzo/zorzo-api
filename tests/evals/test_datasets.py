@@ -25,7 +25,7 @@ from typing import Any, get_args
 import pytest
 import yaml
 from rag_core.domain import DomainError
-from rag_core.evals.agreement import load_judge_sample, read_judge_sample
+from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set, load_nightly
 from rag_core.events import GuardLayer
 
@@ -563,7 +563,8 @@ def _sample_domain(make_domain: DomainFactory, name: str, sample: dict[str, Any]
 
 
 def test_a_labeled_judge_sample_loads(make_domain: DomainFactory) -> None:
-    sample = load_judge_sample(_sample_domain(make_domain, "sample_ok", _sample()), LANGUAGES)
+    sample, version = load_judge_sample(_sample_domain(make_domain, "sample_ok", _sample()), LANGUAGES)
+    assert re.fullmatch(r"[0-9a-f]{12}", version)
     assert [(i.id, i.lang, i.judgment) for i in sample.items] == [
         (f"{j}-{lang}", lang, j) for j in JUDGE_PROMPTS for lang in LANGUAGES
     ]
@@ -610,7 +611,8 @@ def test_an_unlabeled_draft_reads_but_doesnt_load(make_domain: DomainFactory) ->
     nobody can measure the drafter's guesses as the owner's labels."""
     draft = _sample(labeled_by_owner=False, items=_without_label(_items()))
     name = _sample_domain(make_domain, "sample_draft", draft)
-    assert len(read_judge_sample(name, LANGUAGES).items) == len(JUDGE_PROMPTS) * len(LANGUAGES)
+    sample, _ = load_judge_sample(name, LANGUAGES, require_labels=False)
+    assert len(sample.items) == len(JUDGE_PROMPTS) * len(LANGUAGES)
     with pytest.raises(DomainError, match="labeled_by_owner"):
         load_judge_sample(name, LANGUAGES)
 

@@ -47,6 +47,7 @@ from tests.conftest import (
     ingest_fixture_corpus,
     run_evals,
 )
+from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
@@ -55,7 +56,6 @@ ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 TRACE_HOOK = ROOT / "tests" / "fakes" / "record_traces.py"  # records each in-memory trace's question
 HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
-EVAL_JUDGE = "test/eval-judge"
 CLAIM_TEXT = {
     "en": "André has spent many years building backend platforms for companies in the United States.",
     "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",

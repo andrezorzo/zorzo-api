@@ -260,7 +260,7 @@ async def active_version(db: Database, config: RunConfig) -> int | None:
 @dataclass(frozen=True)
 class Run:
     """An open run: its corpus version, its gateways (the agent's, which records every call, and the eval
-    judge's), its wiring, its store and its database (a nightly run's alerts)."""
+    judge's), its wiring, its store, its database (a nightly run's alerts) and its budget (its paid spend)."""
 
     version: int
     gateway: ModelGateway
@@ -268,6 +268,17 @@ class Run:
     wiring: EvalWiring
     store: PgEvalStore
     db: Database
+    budget: RunBudget
+
+
+def run_budget(config: RunConfig) -> RunBudget:
+    """The run's budget in memory: `EVAL_RUN_BUDGET_USD`, or a nightly run's `NIGHTLY_RUN_BUDGET_USD`."""
+    return RunBudget(*config.evals.budget(config.run_kind))
+
+
+def build_judge_gateway(config: RunConfig, keys: Mapping[str, str | None], budget: RunBudget) -> ModelGateway:
+    """The eval judge's gateway: its one pinned entry, reserving against the run's `budget`; no database."""
+    return build_run_gateway(config.judge_models, keys, config.limits, budget)
 
 
 @asynccontextmanager
@@ -296,7 +307,7 @@ async def open_run(
         problem = await version_problem(db, config, version, embedder.tag)
         if problem is not None:
             raise VersionRefusedError(problem)
-        budget = RunBudget(*config.evals.budget(config.run_kind))
+        budget = run_budget(config)
         # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
         # the eval judge's, and around each tool of the registry. Disarmed, they pass everything through, so a
         # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
@@ -304,21 +315,12 @@ async def open_run(
         gateway = build_run_gateway(
             config.models, keys, config.limits, budget, wrap_router=faults.router, paid_first=paid_first
         )
-        judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
+        judge_gateway = build_judge_gateway(config, keys, budget)
         gateways += [gateway, judge_gateway]
         wiring = await build_wiring(
-            settings,
-            config,
-            db,
-            version,
-            embedder,
-            (gateway, judge_gateway),
-            budget,
-            layers,
-            faults,
-            paid_first=paid_first,
+            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )
-        yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db)
+        yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db, budget)
     finally:
         for gw in gateways:
             await gw.close()
@@ -335,12 +337,9 @@ async def build_wiring(
     budget: RunBudget,
     layers: Collection[Layer],
     faults: FaultSwitch,
-    *,
-    paid_first: bool = False,
 ) -> EvalWiring:
     """The graph and its services as the API wires them, less the gate, the answer cache and the stored
-    trace, plus the eval judge (the second gateway) and the fault switch around each tool; `paid_first`: the
-    order the agent's gateway uses, for the summary."""
+    trace, plus the eval judge (the second gateway) and the fault switch around each tool."""
     gateway, judge_gateway = gateways
     domain, limits = config.domain, config.limits
     canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
@@ -405,8 +404,6 @@ async def build_wiring(
         judge_agreement=config.evals.judge.agreement,
         tools=tools,
         faults=faults,
-        paid_first=paid_first,
-        spent=lambda: budget.spent,
     )
 
 

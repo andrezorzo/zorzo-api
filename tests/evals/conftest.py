@@ -21,6 +21,7 @@ FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 STAGE_DOMAIN = "stage"
+EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 LANGUAGES = ("en", "pt")
 # The fixture cases that take the probe's ids, in `PROBE_CASES`' order: a golden and a multi-turn case per
 # language.
