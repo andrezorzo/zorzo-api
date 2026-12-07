@@ -65,27 +65,28 @@
 
 <div class="col col-b">
   <section class="panel t-steps" aria-labelledby="h-steps">
-    <div class="panel-head"><h2 id="h-steps">{% translate "Timeline of the steps" %}</h2><span class="hint mono">{% blocktranslate count steps=rows|length %}{{ steps }} step{% plural %}{{ steps }} steps{% endblocktranslate %} · {% blocktranslate count fallbacks=fallback_count %}{{ fallbacks }} fallback{% plural %}{{ fallbacks }} fallbacks{% endblocktranslate %} · {{ total_time }}</span></div>
+    <div class="panel-head"><h2 id="h-steps">{% translate "Timeline of the steps" %}</h2><span class="hint mono">{% blocktranslate count steps=step_count %}{{ steps }} step{% plural %}{{ steps }} steps{% endblocktranslate %} · {% if tool_count %}{% blocktranslate count calls=tool_count %}{{ calls }} tool call{% plural %}{{ calls }} tool calls{% endblocktranslate %} · {% endif %}{% blocktranslate count fallbacks=fallback_count %}{{ fallbacks }} fallback{% plural %}{{ fallbacks }} fallbacks{% endblocktranslate %} · {{ total_time }}</span></div>
     <div class="wf">
       <div class="wf-head" aria-hidden="true">
         <span>{% translate "step" %}</span><span class="wf-scale"><span>0</span><span>{{ total_time }}</span></span><span class="r">{% translate "time" %}</span><span>{% translate "model" %}</span><span class="r">{% translate "tokens in / out" %}</span><span class="r">{% translate "cost" %}</span>
       </div>
       <ol class="wf-rows">
         {% for row in rows %}
-        <li class="wf-row{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}"{% if not row.cut %} data-tip="wf-tip-{{ forloop.counter }}"{% endif %}>
+        <li class="wf-row{% if row.is_tool %} wf-row--tool{% endif %}{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}"{% if not row.cut %} data-tip="wf-tip-{{ forloop.counter }}"{% endif %}>
           <span class="wf-step">{{ row.step }}{% if row.fallback %} <span class="fb">fallback</span>{% endif %}</span>
           {% if row.cut %}<span class="wf-track"><span class="wf-cut">╳ {% translate "cut: started and never ended" %}</span></span>
           <span class="wf-time r mono">{% translate "cut" %}</span>
           {% else %}<svg class="wf-track step-{{ row.step }}" viewBox="0 0 1000 12" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="wf-bar" x="{{ row.x|unlocalize }}" y="0" width="{{ row.width|unlocalize }}" height="12" rx="3"/></svg>
           <span class="wf-time r mono">{{ row.time }}</span>
           {% endif %}
-          <span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>
+          {% if row.is_tool %}<span class="wf-model">{{ row.tool_label }} · {{ row.argument_label }}{% if not row.cut %} · <span class="wf-status wf-status--{{ row.status }}">{{ row.status_label }}</span>{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}{% endif %}</span>
+          {% else %}<span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>{% endif %}
           <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
           <span class="wf-cost r mono">{{ row.cost }}</span>
           {% if not row.cut %}{% blocktranslate with time=row.start asvar started %}started at {{ time }}{% endblocktranslate %}
           {% comment %}The start is in the row's text too, so assistive technology and a page without JavaScript get it; the template is the tooltip's.{% endcomment %}
           <span class="sr">{{ started }}</span>
-          <template id="wf-tip-{{ forloop.counter }}"><div>{{ row.step }} · {{ started }}</div><div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
+          <template id="wf-tip-{{ forloop.counter }}">{% if row.is_tool %}<div>{{ row.tool_label }} · {{ started }}</div><div>{{ row.argument_label }} · {{ row.status_label }}{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}</div>{% else %}<div>{{ row.step }} · {{ started }}</div>{% endif %}<div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
         </li>
         {% empty %}
         <li class="empty">{% translate "No step was recorded." %}</li>
@@ -103,8 +104,8 @@
         {% for source in sources %}
         <tr{% if source.cited %} class="is-cited" data-source="{{ source.number }}"{% endif %}>
           <td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
-          <td class="doc">{{ source.title }}</td>
-          <td class="excerpt">{{ source.excerpt }}</td>
+          <td class="doc">{% if source.link %}<a href="{{ source.link }}" target="_blank" rel="noopener">{{ source.link }}</a>{% else %}{{ source.title }}{% endif %}{% for mark in source.marks %} <span class="via mono">{{ mark }}</span>{% endfor %}</td>
+          <td class="excerpt">{{ source.excerpt|default_if_none:"—" }}</td>
           <td class="score sim r mono" data-label="{% translate "similarity" %}">{{ source.similarity }}</td>
           <td class="score rr r mono" data-label="{% translate "rerank" %}">{{ source.score }}</td>
         </tr>
@@ -112,6 +113,7 @@
       </tbody>
     </table>
     <p class="found-legend">{% blocktranslate trimmed %}<b>similarity:</b> how close the passage is to the question in meaning (the cosine of their vectors); — means only the word search found it. <b>rerank:</b> the reranker's score, or the search's fused score when no rerank level answered.{% endblocktranslate %}</p>
+    {% if has_tool_passages %}<p class="found-legend">{% blocktranslate trimmed %}A mark names the tool call (the tool and its argument) that returned the passage; a passage with no scores came only from a tool, and its excerpt is read from the corpus, which is public.{% endblocktranslate %}</p>{% endif %}
     {% elif sources %}
     <table class="found">
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>

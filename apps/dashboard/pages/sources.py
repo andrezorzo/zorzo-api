@@ -6,17 +6,16 @@ and only when that URL is `http` or `https`.
 """
 
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 from data.models import Document
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
 
+from pages.format import web_link
 from pages.http import public_page
 from pages.language import page_language
 
-WEB_SCHEMES = ("http", "https")
 NO_DATE = "—"
 
 
@@ -47,15 +46,8 @@ def _source(document: Document) -> _Source:
     return _Source(
         doc_key=document.doc_key,
         title=document.title,
-        url=_web_link(document.source_url),
+        url=web_link(document.source_url),
         kind=document.kind,
         lang=document.lang,
         updated=document.updated.isoformat() if document.updated is not None else NO_DATE,
     )
-
-
-def _web_link(url: str | None) -> str | None:
-    """The stored URL when it is a web link; any other scheme (`javascript:`, `data:`) gets no link."""
-    if url is None:
-        return None
-    return url if urlsplit(url).scheme in WEB_SCHEMES else None
