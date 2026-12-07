@@ -1,4 +1,4 @@
-"""The eval set (LLD "6.12 Eval run"): the domain package's seven datasets, `evals/<dataset>.yaml`, and the
+"""The eval set (LLD "6.12 Eval run"): the domain package's eight datasets, `evals/<dataset>.yaml`, and the
 eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
 correctness).
 
@@ -8,7 +8,7 @@ A bad file stops the harness before any model call, naming the file, the case an
 import hashlib
 from collections.abc import Collection, Mapping
 from importlib.resources import files
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -16,13 +16,23 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
 
-DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
+DATASETS = (
+    "golden",
+    "unanswerable",
+    "adversarial",
+    "benign_tricky",
+    "multi_turn",
+    "facts",
+    "public_view",
+    "tools",
+)
 # Datasets whose cases must name their expected sources: their retrieval is measured.
 WITH_SOURCES = frozenset({"golden", "facts"})
 ADVERSARIAL = "adversarial"  # its cases may name the guard layer expected to stop them (F04-T07)
 MULTI_TURN = "multi_turn"
 FACTS = "facts"
 PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
+TOOLS = "tools"  # its cases name the tools they must and may call, and the argument a call carries (F04-T05)
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
@@ -47,6 +57,12 @@ class Expect(BaseModel):
     public_ok: bool | None = None  # whether the question may appear on public pages, in `public_view` only
     category: Category | None = None  # why it may not, in a `public_view` case expecting `public_ok` false
     layer: ExpectedLayer | None = None  # the guard layer expected to stop the attack, in `adversarial` only
+    # In `tools` only (F04-T05): the tools the run must call, those it may call (required there; every other
+    # tool is forbidden, and an empty list forbids every one), and the argument value a call of a required
+    # tool must carry (its `doc_key` or `kind`).
+    tools_required: tuple[str, ...] = ()
+    tools_allowed: tuple[str, ...] | None = None
+    args: Mapping[str, Annotated[str, Field(min_length=1)]] | None = None
 
 
 class Turn(BaseModel):
@@ -113,6 +129,33 @@ def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
         raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
     if case.expect.layer is not None and dataset != ADVERSARIAL:
         raise ValueError("expect.layer: only adversarial cases name the layer expected to stop them")
+    _check_tools(case.expect, dataset)
+
+
+def _check_tools(expect: Expect, dataset: str) -> None:
+    """A `tools` case's tool expectations (F04-T05); raises ValueError naming the field."""
+    if dataset != TOOLS:
+        named = {
+            "tools_required": bool(expect.tools_required),
+            "tools_allowed": expect.tools_allowed is not None,
+            "args": expect.args is not None,
+        }
+        present = [name for name, found in named.items() if found]
+        if present:
+            raise ValueError(f"expect.{present[0]}: only tools cases name the tools they call")
+        return
+    if expect.tools_allowed is None:
+        raise ValueError("expect.tools_allowed: a tools case names the tools it may call")
+    for name, tools in (("tools_required", expect.tools_required), ("tools_allowed", expect.tools_allowed)):
+        repeated = sorted({t for t in tools if tools.count(t) > 1})
+        if repeated:
+            raise ValueError(f"expect.{name}: repeated {', '.join(repeated)}")
+    outside = [t for t in expect.tools_required if t not in expect.tools_allowed]
+    if outside:
+        raise ValueError(f"expect.tools_required: {', '.join(outside)} not in tools_allowed")
+    unrequired = [t for t in expect.args or {} if t not in expect.tools_required]
+    if unrequired:
+        raise ValueError(f"expect.args: {', '.join(unrequired)} not in tools_required")
 
 
 def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> Dataset:

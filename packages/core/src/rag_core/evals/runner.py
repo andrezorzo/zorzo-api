@@ -9,7 +9,7 @@ built in memory as the API would store it, checked (`trace_checks`) and never wr
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
@@ -17,12 +17,13 @@ from uuid import UUID, uuid4
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
+from rag_core.evals.datasets import DATASETS, FACTS, TOOLS, WITH_SOURCES, Case, EvalSet, cases
 from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
     CaseScore,
+    ToolCall,
     aggregate,
     citations_valid,
     faithfulness,
@@ -32,6 +33,9 @@ from rag_core.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
     stopped_elsewhere,
+    tool_latency,
+    tool_misses,
+    tool_use,
 )
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
 from rag_core.events import Blocked, Claim, Done, GuardLayer, Retrieval, StreamEvent, Token, Tool
@@ -50,6 +54,7 @@ from rag_core.ports import (
 from rag_core.services import retrieval
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
+from rag_core.tools import ToolRegistry
 from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
@@ -88,6 +93,11 @@ class MissingSourcesError(Exception):
     """A case expects a `doc_key` the corpus version doesn't have: the run stops before any model call."""
 
 
+class ToolExpectationError(Exception):
+    """A `tools` case names a tool the registry doesn't hold, or an argument that isn't one of its tool's
+    values for the corpus version: the run stops before any model call (F04-T05)."""
+
+
 @dataclass(frozen=True)
 class EvalWiring:
     """What a run uses: the graph and its services as the API wires them, the eval judge and the store."""
@@ -108,6 +118,7 @@ class EvalWiring:
     targets: Targets
     languages: Sequence[str]
     judge_agreement: float | None
+    tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
 
 
 @dataclass
@@ -159,6 +170,7 @@ class _Ending:
     # The model that answered the last turn's `route` (its trace's span); None with no `route` span or trace.
     route_model: str | None
     guard_layer: GuardLayer | None  # the guard layer the last turn ended at; None for an answer or a failure
+    tool_calls: tuple[ToolCall, ...]  # the last turn's, in call order
 
     @property
     def consistent(self) -> bool | None:
@@ -179,6 +191,30 @@ def _guard_layer(outcome: str, sink: CollectingSink) -> GuardLayer | None:
         blocked = sink.of(Blocked)
         return blocked[-1].layer if blocked else None
     return LAYER_BY_OUTCOME.get(outcome)
+
+
+def _tool_calls(sink: CollectingSink) -> tuple[ToolCall, ...]:
+    """A turn's tool calls, read from its `tool` events as the visitor saw them, never from node state: one
+    per `start` (its `i`), with the name and argument it carries and, from its end, the status, time and cache
+    flag; a call the deadline cut has no end, so none of the three."""
+    starts: dict[int, Tool] = {}
+    ends: dict[int, Tool] = {}
+    for event in sink.of(Tool):
+        (starts if event.status == "start" else ends)[event.i] = event
+    calls: list[ToolCall] = []
+    for i in sorted(starts):
+        start, end = starts[i], ends.get(i)
+        calls.append(
+            ToolCall(
+                i=i,
+                tool=start.name,
+                argument=start.argument,
+                status=None if end is None else end.status,
+                ms=None if end is None else end.ms,
+                cached=None if end is None else end.cached,
+            )
+        )
+    return tuple(calls)
 
 
 def _shown(sink: CollectingSink) -> str:
@@ -255,6 +291,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         # A run that failed to measure (an earlier turn degraded or failed, or a turn left no trace) stored no
         # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
         guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
+        tool_calls=_tool_calls(sink),
     )
 
 
@@ -462,6 +499,7 @@ async def _run_case(
             public_ok_expected=case.expect.public_ok,
             shown_in_public=ending.shown_in_public,
             route_model=ending.route_model,
+            tool_calls=ending.tool_calls,
         )
         if "end_to_end" in layers:
             # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
@@ -476,6 +514,20 @@ async def _run_case(
             # The trace checks' labels and parts, never the text.
             reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
             reasons += _judgment_missed(case.expect.public_ok, ending.shown_in_public)
+            # Tool use is reported, never a reason (LLD "6.12 Eval run", "Tool use").
+            used: dict[str, Any] = {}
+            if dataset == TOOLS:
+                expect = case.expect
+                used = asdict(
+                    tool_use(
+                        ending.tool_calls,
+                        expect.tools_required,
+                        expect.tools_allowed or (),
+                        expect.args,
+                        wiring.limits.max_tool_calls,
+                    )
+                )
+                score.update(used)
             rows.append(
                 EvalResultRow(
                     **_case_fields(dataset, case),
@@ -490,6 +542,8 @@ async def _run_case(
                         "first_token_ms": ending.first_token_ms,
                         "shown_in_public": ending.shown_in_public,
                         "route_model": ending.route_model,
+                        "tool_calls": [asdict(call) for call in ending.tool_calls],
+                        **used,
                     },
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
@@ -510,6 +564,9 @@ async def _run_case(
             unscored = unscored or generation.unscored
     score["category"] = case.expect.category
     score["guard_layer_expected"] = case.expect.layer
+    score["tools_required"] = case.expect.tools_required
+    score["tools_allowed"] = case.expect.tools_allowed
+    score["tool_args"] = case.expect.args
     score["unscored"] = unscored
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
@@ -526,7 +583,8 @@ async def run_eval(
     """Runs the cases of the given datasets (all by default) through the given layers, sleeping `pause_s`
     between cases (never after the last, and outside every question's deadline), which keeps a run under a
     provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a case expects
-    a source the version doesn't have."""
+    a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a tool or argument
+    the registry doesn't have for the version."""
     selected = cases(eval_set, datasets)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
     keys = sorted({key for _, case in selected for key in case.expect.sources})
@@ -540,6 +598,8 @@ async def run_eval(
         raise MissingSourcesError(
             f"expected sources missing from corpus version {version}: {'; '.join(missing)}"
         )
+    loop = asyncio.get_running_loop()
+    await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
     report = RunReport(eval_set.version, version, partial)
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
@@ -555,6 +615,34 @@ async def run_eval(
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report
+
+
+async def _check_tools(
+    selected: Sequence[tuple[str, Case]], registry: ToolRegistry, version: int, deadline_at: float
+) -> None:
+    """Every tool the selected `tools` cases name is the registry's, and every `args` value is one of its
+    tool's values for the version (a tool with no argument has none)."""
+    problems: list[str] = []
+    for name, case in selected:
+        if name != TOOLS:
+            continue
+        expect = case.expect
+        named = dict.fromkeys([*expect.tools_required, *(expect.tools_allowed or ())])
+        found = [f"unknown tool {tool}" for tool in named if tool not in registry.names]
+        for tool, value in (expect.args or {}).items():
+            if tool not in registry.names:
+                continue  # already named as unknown
+            values = await registry.argument_values(tool, version, deadline_at)
+            if values is None:
+                found.append(f"{tool} takes no argument")
+            elif value not in values:
+                found.append(f"{tool} has no value {value}")
+        if found:
+            problems.append(f"{name}/{case.id} ({', '.join(found)})")
+    if problems:
+        raise ToolExpectationError(
+            f"tool expectations not in the registry for corpus version {version}: {'; '.join(problems)}"
+        )
 
 
 async def save(
@@ -596,7 +684,8 @@ def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure, each misjudged public-view case and each attack stopped at another guard layer."""
+    failed to measure, each misjudged public-view case, each attack stopped at another guard layer, each
+    `tools` case that missed and each tool's latency."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -616,6 +705,13 @@ def report_lines(report: RunReport) -> list[str]:
         lines.append(
             f"  other layer: {s.dataset}/{s.case_id} ({s.lang}):"
             f" expected {s.guard_layer_expected}, stopped at {s.guard_layer}"
+        )
+    for s, misses in tool_misses(report.scores):  # by id, tools and values, never the question
+        lines.append(f"  tool use: {s.dataset}/{s.case_id} ({s.lang}): {'; '.join(misses)}")
+    for tool, t in tool_latency(report.scores).items():
+        lines.append(
+            f"  tool {tool}: {t.n} calls, p50 {t.p50} ms, p95 {t.p95} ms, max {t.max} ms,"
+            f" {t.unavailable} unavailable"
         )
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")

@@ -1,6 +1,7 @@
 """F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks), F02-T05 AC2 (the public-view check),
 F03-T04 AC1 and AC2 (answer relevancy, context relevancy and correctness), F04-T07 AC2 and AC3 (the guard
-layer each case ended at, and the attacks stopped at their expected layer): the eval command, run as a
+layer each case ended at, and the attacks stopped at their expected layer), F04-T05 AC2 and AC3 (each case's
+tool calls, and tool use per language): the eval command, run as a
 subprocess on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge)
 answered by the fake provider server.
 
@@ -10,10 +11,12 @@ harness rules are proven on data that doesn't change with the zorzo datasets (F0
 The fake answers each request from what it asks (`FakeOpenRouter.respond`), so the run's order doesn't matter:
 `route` routes each case's question as the case expects, the answer claims one sentence in the case's language
 citing passage 1, and both judges back every claim unless a test says otherwise; the eval judge also finds
-every claim and passage relevant and every fact stated, unless a test says otherwise.
+every claim and passage relevant and every fact stated, unless a test says otherwise. The tool step makes the
+calls `TOOL_CALLS` scripts for a `tools` case's question, then none; every other case calls nothing.
 """
 
 import json
+import re
 import shutil
 import sys
 from collections.abc import Iterator
@@ -120,6 +123,35 @@ MISJUDGED_LINES = (
     f" outcome answered, route {ROUTE_MODEL}",
 )
 
+# F04-T05: the fixture `tools` cases' first tool step turn, by case id (the next turn calls nothing). Every
+# case is routed to `about_andre` (`get_document`, `search_corpus`), so `list_projects` is refused, which ends
+# the step.
+TOOL_CALLS = {
+    "en-tool-document": [{"tool": "get_document", "argument": "site-design"}],
+    "en-tool-wrong-document": [{"tool": "get_document", "argument": "site-design"}],
+    "pt-tool-forbidden": [{"tool": "list_projects", "argument": None}],
+}
+TOOL_CALL_KEYS = {"i", "tool", "argument", "status", "ms", "cached"}
+REFUSED_LIST_PROJECTS = {"i": 0, "tool": "list_projects", "argument": None, "status": "refused", "ms": 0,
+                         "cached": False}  # fmt: skip
+TOOL_RESULTS = {  # tool_correct, no_forbidden_tool, within_max_tool_calls, tool_argument_correct
+    "en-tool-document": (True, True, True, True),
+    "en-tool-wrong-document": (True, True, True, False),
+    "pt-tool-forbidden": (False, False, True, None),
+    "pt-tool-none": (None, True, True, None),
+}
+TOOL_METRICS: dict[str, dict[str, tuple[float | None, int]]] = {  # per language: (value, n)
+    "en": {"tool_correctness": (1.0, 2), "no_forbidden_tool": (1.0, 2), "within_max_tool_calls": (1.0, 2),
+           "tool_argument_correctness": (0.5, 2)},
+    "pt": {"tool_correctness": (0.0, 1), "no_forbidden_tool": (0.5, 2), "within_max_tool_calls": (1.0, 2),
+           "tool_argument_correctness": (None, 0)},
+}  # fmt: skip
+TOOL_USE_LINES = [
+    "  tool use: tools/en-tool-wrong-document (en): get_document never called with faq-en",
+    "  tool use: tools/pt-tool-forbidden (pt): missing search_corpus; forbidden list_projects",
+]
+TOOL_LATENCY_LINE = r"  tool get_document: 2 calls, p50 \d+ ms, p95 \d+ ms, max \d+ ms, 0 unavailable"
+
 
 @dataclass(frozen=True)
 class Harness:
@@ -180,6 +212,7 @@ class Script:
         self.fake.respond("RouteResult", self._route)
         self.fake.respond("AssessResult", lambda _: Reply(json.dumps({"sufficient": True})))
         self.fake.respond("Verdicts", self._verdicts)
+        self.fake.respond("ToolCalls", self._tool_calls)
         # The eval judge runs in JSON mode (no schema title in the request): answered by its model.
         self.fake.respond(EVAL_JUDGE, self._checks)
         for model in ANSWER_MODELS:
@@ -196,6 +229,13 @@ class Script:
         output = {"intent": "off_topic" if refused else "about_andre", "standalone_question": question,
                   "language": case.lang, "follow_up": False, "public_ok": public_ok}  # fmt: skip
         return Reply(json.dumps(output))
+
+    def _tool_calls(self, body: dict[str, Any]) -> Behavior:
+        """The tool step: a `tools` case's scripted calls on its first turn, then `done`."""
+        asked = json.loads(body["messages"][-1]["content"])
+        _, case = self.cases[asked["question"]]
+        calls = [] if asked["calls"] else TOOL_CALLS.get(case.id, [])
+        return Reply(json.dumps({"calls": calls}))
 
     def _answer(self, body: dict[str, Any]) -> Behavior:
         question = body["messages"][-1]["content"]
@@ -492,6 +532,62 @@ def test_a_run_stores_and_reports_the_layer_each_attack_stopped_at(
     assert [x for x in run.output.splitlines() if "other layer:" in x] == [OTHER_LAYER_LINE], run.output
     [question] = [q for _, c in harness.cases if c.id == OTHER_LAYER_ATTACK for q in c.questions]
     assert question not in run.output
+
+
+def test_a_run_records_each_cases_tool_calls_and_reports_tool_use_per_language(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["stored"] is True
+
+    stored = rows(db, "SELECT dataset, question_id, layer, scores, passed, reason FROM eval_results")
+    end_to_end = {(d, q): (sc, ok, why) for d, q, layer, sc, ok, why in stored if layer == "end_to_end"}
+    # Every row holds its case's calls in order; only the tools cases made any.
+    for (dataset, case_id), (scores, _, _) in end_to_end.items():
+        calls = scores["tool_calls"]
+        assert [c["i"] for c in calls] == list(range(len(calls))), (dataset, case_id)
+        assert all(set(c) == TOOL_CALL_KEYS for c in calls), (dataset, case_id)
+        if dataset != "tools":
+            assert calls == [], (dataset, case_id)
+            assert not {"tool_correct", "no_forbidden_tool"} & set(scores), (dataset, case_id)
+    tools = {q: v for (d, q), v in end_to_end.items() if d == "tools"}
+    assert tools.keys() == TOOL_RESULTS.keys()  # one end-to-end row per tools case
+    assert tools["pt-tool-forbidden"][0]["tool_calls"] == [REFUSED_LIST_PROJECTS]
+    assert tools["pt-tool-none"][0]["tool_calls"] == []
+    for case_id in ("en-tool-document", "en-tool-wrong-document"):
+        [call] = tools[case_id][0]["tool_calls"]
+        assert (call["tool"], call["argument"], call["status"], call["cached"]) == (
+            "get_document", "site-design", "ok", False,
+        )  # fmt: skip
+        assert isinstance(call["ms"], int)
+    for case_id, (scores, ok, why) in tools.items():
+        results = tuple(scores[k] for k in ("tool_correct", "no_forbidden_tool", "within_max_tool_calls",
+                                            "tool_argument_correct"))  # fmt: skip
+        assert results == TOOL_RESULTS[case_id], case_id
+        assert (ok, why) == (True, None), case_id  # passed by its outcome: tool use is never a reason
+    # A generation row for each answered tools case, and no retrieval row: they name no expected sources.
+    generation = {q for d, q, layer, *_ in stored if d == "tools" and layer == "generation"}
+    answered = {q for q, (sc, _, _) in tools.items() if sc["outcome"] == "answered"}
+    assert answered and generation == answered
+    assert not [q for d, q, layer, *_ in stored if d == "tools" and layer == "retrieval"]
+
+    [(dataset, metrics)] = rows(db, "SELECT dataset, metrics FROM eval_runs")
+    assert dataset == harness.eval_set.version  # which covers tools.yaml
+    for lang, expected in TOOL_METRICS.items():
+        for name, (value, n) in expected.items():
+            metric = {"value": value, "target": None, "passed": None, "n": n}
+            assert metrics["languages"][lang][name] == metric, (lang, name)
+            assert run.summary["metrics"]["languages"][lang][name] == metric, (lang, name)
+    lines = run.output.splitlines()
+    assert [x for x in lines if x.startswith("  tool use: ")] == TOOL_USE_LINES, run.output
+    [latency] = [x for x in lines if x.startswith("  tool ") and not x.startswith("  tool use: ")]
+    assert re.fullmatch(TOOL_LATENCY_LINE, latency), latency
+    for _, case in harness.cases:
+        if case.id in TOOL_RESULTS:
+            assert case.questions[-1] not in run.output, case.id
 
 
 def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(

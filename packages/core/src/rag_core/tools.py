@@ -213,6 +213,14 @@ class ToolRegistry:
                 items[name] = item
         return Menu(items, scope)
 
+    async def argument_values(
+        self, name: str, corpus_version: int, deadline_at: float
+    ) -> tuple[str, ...] | None:
+        """The values of tool `name`'s argument for the version; None for a tool with no argument. Raises
+        `KeyError` for a name the registry doesn't hold."""
+        item = await self._item(self._tools[name], corpus_version, deadline_at)
+        return None if item.tool.argument is None else tuple(c.value for c in item.choices)
+
     async def warm(self, corpus_version: int, deadline_at: float) -> None:
         """Read every tool's values for the version, at startup; raises on the first failure."""
         for tool in self._tools.values():

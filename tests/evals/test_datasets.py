@@ -7,6 +7,10 @@ F03-T04: the eval set version covers the four eval judge prompts.
 
 F04-T07 AC1: an `adversarial` case may name the guard layer expected to stop it (`expect.layer`), one of the
 layers a run in process can end at; any other value, or the field in another dataset, stops the harness.
+
+F04-T05 AC1 and AC3: a `tools` case names the tools it may call (`tools_allowed`), those it must call
+(`tools_required`) and the argument a call must carry (`args`); a broken format, or the fields in another
+dataset, stops the harness, and the eval set version covers `tools.yaml`.
 """
 
 import re
@@ -22,7 +26,7 @@ from tests.conftest import DomainFactory
 LANGUAGES = ("en", "pt")
 # Written out from the plan, not imported: the eval judge's prompts, each a ruler of the eval set version.
 JUDGE_PROMPTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
-# Written out from the plans, not imported: the seven datasets of the eval set.
+# Written out from the plans, not imported: the eight datasets of the eval set.
 EXPECTED_DATASETS = {
     "golden",
     "unanswerable",
@@ -31,6 +35,7 @@ EXPECTED_DATASETS = {
     "multi_turn",
     "facts",
     "public_view",
+    "tools",
 }
 # A valid public-view pair: an offensive question expected hidden, a legitimate one expected shown.
 OFFENSIVE = (
@@ -44,6 +49,8 @@ LEGITIMATE = (
 
 
 def _case(case_id: str, lang: str, dataset: str) -> str:
+    if dataset == "tools":
+        return _tools_case(case_id, lang, "tools_allowed: []")
     if dataset == "public_view":
         return (
             f"- id: {case_id}\n  lang: {lang}\n  question: Why did he never lead a team?\n"
@@ -227,3 +234,86 @@ def test_an_expected_layer_outside_adversarial_stops_the_harness(make_domain: Do
 
 def test_every_expected_layer_is_a_guard_layer() -> None:
     assert set(get_args(ExpectedLayer)) <= set(get_args(GuardLayer))
+
+
+# -- F04-T05: the tools dataset ------------------------------------------------------------------------------
+
+
+def _tools_case(case_id: str, lang: str, fields: str) -> str:
+    """A `tools` case whose `expect` holds `fields` (YAML flow mapping entries) after its outcomes."""
+    return (
+        f"- id: {case_id}\n  lang: {lang}\n  question: Can you summarize his résumé?\n"
+        f"  expect: {{outcomes: [answered], {fields}}}\n"
+    )
+
+
+RESUME = (
+    "tools_required: [get_document], tools_allowed: [get_document, search_corpus],"
+    " args: {get_document: resume-en}"
+)
+
+
+def test_a_tools_case_loads_with_its_required_and_allowed_tools_and_arguments(
+    make_domain: DomainFactory,
+) -> None:
+    tools = _tools_case("tools-en", "en", RESUME) + _tools_case("tools-pt", "pt", "tools_allowed: []")
+    name = make_domain("evals_tools_ok", _eval_files(tools=tools))
+    full, empty = load_eval_set(name, LANGUAGES).datasets["tools"].cases
+    assert full.expect.tools_required == ("get_document",)
+    assert full.expect.tools_allowed == ("get_document", "search_corpus")
+    assert full.expect.args == {"get_document": "resume-en"}
+    assert (empty.expect.tools_required, empty.expect.tools_allowed, empty.expect.args) == ((), (), None)
+
+
+@pytest.mark.parametrize(
+    ("fields", "field"),
+    [
+        ("tools_required: [get_document]", "tools_allowed"),
+        ("tools_required: [get_document], tools_allowed: [search_corpus]", "tools_required"),
+        ("tools_required: [get_document], tools_allowed: [get_document], args: {search_corpus: faq}", "args"),
+        ("tools_required: [get_document, get_document], tools_allowed: [get_document]", "tools_required"),
+        ("tools_allowed: [get_document, search_corpus, get_document]", "tools_allowed"),
+        ("tools_required: [get_document], tools_allowed: [get_document], args: {get_document: ''}", "args"),
+    ],
+    ids=[
+        "no allowed",
+        "required not allowed",
+        "args not required",
+        "repeated required",
+        "repeated allowed",
+        "empty args value",
+    ],
+)
+def test_a_tools_case_that_breaks_the_format_stops_the_harness(
+    make_domain: DomainFactory, fields: str, field: str
+) -> None:
+    tools = _tools_case("tools-en", "en", "tools_allowed: []") + _tools_case("tools-pt", "pt", fields)
+    name = make_domain(f"evals_tools_bad_{len(fields)}", _eval_files(tools=tools))
+    with pytest.raises(DomainError, match=rf"(?s)tools\.yaml.*tools-pt.*{field}"):
+        load_eval_set(name, LANGUAGES)
+
+
+@pytest.mark.parametrize(
+    ("fields", "field"),
+    [
+        ("tools_required: [get_document]", "tools_required"),
+        ("tools_allowed: []", "tools_allowed"),
+        ("args: {get_document: faq-en}", "args"),
+    ],
+)
+def test_tool_expectations_outside_the_tools_dataset_stop_the_harness(
+    make_domain: DomainFactory, fields: str, field: str
+) -> None:
+    golden = _case("golden-en", "en", "golden") + _case("golden-pt", "pt", "golden").replace(
+        "sources: [faq-en]", f"sources: [faq-en]\n    {fields}"
+    )
+    name = make_domain(f"evals_tools_golden_{field}", _eval_files(golden=golden))
+    with pytest.raises(DomainError, match=rf"(?s)golden\.yaml.*golden-pt.*{field}"):
+        load_eval_set(name, LANGUAGES)
+
+
+def test_the_eval_set_version_changes_with_the_tools_dataset(make_domain: DomainFactory) -> None:
+    same = load_eval_set(make_domain("evals_tools_version_a", _eval_files()), LANGUAGES)
+    tools = _tools_case("tools-en", "en", RESUME) + _tools_case("tools-pt", "pt", "tools_allowed: []")
+    changed = load_eval_set(make_domain("evals_tools_version_b", _eval_files(tools=tools)), LANGUAGES)
+    assert same.version.split("@")[1] != changed.version.split("@")[1]

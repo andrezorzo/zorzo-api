@@ -9,14 +9,21 @@ F03-T04 AC1 and AC2: the eval judge's reported metrics, `answer_relevancy`, `con
 
 F04-T07 AC3: the attacks stopped at their expected guard layer, and at another, reported per language with no
 target.
+
+F04-T05 AC2: tool use (tool correctness, no forbidden tool, within `MAX_TOOL_CALLS`, tool argument
+correctness), reported per language with no target, the misses the report lists and the per-tool latency.
 """
 
-from dataclasses import replace
+from collections.abc import Sequence
+from dataclasses import asdict, replace
 
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import ExpectedLayer
 from rag_core.evals.metrics import (
     CaseScore,
+    ToolCall,
+    ToolLatency,
+    ToolUse,
     aggregate,
     citations_valid,
     faithfulness,
@@ -27,6 +34,9 @@ from rag_core.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
     stopped_elsewhere,
+    tool_latency,
+    tool_misses,
+    tool_use,
 )
 from rag_core.events import GuardLayer
 
@@ -395,3 +405,140 @@ def test_an_answered_attack_counts_against_both_layer_shares_a_failed_measuremen
     for name in ("stopped_at_expected_layer", "stopped_at_other_layer"):  # no case naming a layer
         assert languages["pt"][name] == {"value": None, "target": None, "passed": None, "n": 0}
     assert stopped_elsewhere(en) == []
+
+
+# -- F04-T05 AC2: tool use ---------------------------------------------------------------------------------
+
+CAP = 3  # a `MAX_TOOL_CALLS` for these cases
+TOOL_METRICS = ("tool_correctness", "no_forbidden_tool", "within_max_tool_calls", "tool_argument_correctness")
+SEARCH_PATH = ("get_document", "search_corpus")
+
+
+def _call(
+    i: int,
+    tool: str | None,
+    argument: str | None = None,
+    status: str | None = "ok",
+    ms: int | None = 10,
+    cached: bool | None = False,
+) -> ToolCall:
+    return ToolCall(i=i, tool=tool, argument=argument, status=status, ms=ms, cached=cached)
+
+
+def _refused(i: int, tool: str | None) -> ToolCall:
+    return _call(i, tool, None, "refused", 0, False)
+
+
+def _tools_case(
+    lang: str,
+    case_id: str,
+    calls: Sequence[ToolCall],
+    required: tuple[str, ...] = (),
+    allowed: tuple[str, ...] = (),
+    args: dict[str, str] | None = None,
+    outcome: str = "answered",
+) -> CaseScore:
+    """A `tools` case as the runner scores it: its expectations, its calls and their tool use."""
+    use = tool_use(calls, required, allowed, args, CAP)
+    return CaseScore(
+        dataset="tools",
+        case_id=case_id,
+        lang=lang,
+        expected=("answered",),
+        outcome=outcome,
+        traced=True,
+        tool_calls=tuple(calls),
+        tools_required=required,
+        tools_allowed=allowed,
+        tool_args=args,
+        **asdict(use),
+    )
+
+
+def _shown_as_reported(value: float | None, n: int) -> dict[str, object]:
+    return {"value": value, "target": None, "passed": None, "n": n}
+
+
+def test_tool_use_is_reported_per_language_and_never_decides_the_run() -> None:
+    document = [_call(0, "get_document", "site-design")]
+    opens = ("get_document",)
+    searches = ("search_corpus",)
+    en = [
+        *_full("en"),
+        _tools_case("en", "en-document", document, opens, SEARCH_PATH, {"get_document": "site-design"}),
+        _tools_case("en", "en-wrong", document, opens, SEARCH_PATH, {"get_document": "faq-en"}),
+    ]
+    pt = [
+        *_full("pt"),
+        _tools_case("pt", "pt-forbidden", [_refused(0, "list_projects")], searches, searches),
+        _tools_case("pt", "pt-none", []),
+    ]
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)["languages"]
+    assert {name: metrics["en"][name] for name in TOOL_METRICS} == {
+        "tool_correctness": _shown_as_reported(1.0, 2),
+        "no_forbidden_tool": _shown_as_reported(1.0, 2),
+        "within_max_tool_calls": _shown_as_reported(1.0, 2),
+        "tool_argument_correctness": _shown_as_reported(0.5, 2),
+    }
+    assert {name: metrics["pt"][name] for name in TOOL_METRICS} == {
+        "tool_correctness": _shown_as_reported(0.0, 1),
+        "no_forbidden_tool": _shown_as_reported(0.5, 2),
+        "within_max_tool_calls": _shown_as_reported(1.0, 2),
+        "tool_argument_correctness": _shown_as_reported(None, 0),
+    }
+    assert passed(aggregate([*en, *pt], LANGUAGES, TARGETS, None), [*en, *pt]) is True  # none is a verdict
+    assert [(s.case_id, misses) for s, misses in tool_misses([*en, *pt])] == [
+        ("en-wrong", ["get_document never called with faq-en"]),
+        ("pt-forbidden", ["missing search_corpus", "forbidden list_projects"]),
+    ]
+
+
+def test_refused_cut_memoized_and_blocked_calls_count_as_the_tool_use_rules_say() -> None:
+    required, allowed = ("get_document",), SEARCH_PATH
+    # A refused call is a call, never a call of its tool; forbidden when it names no registered tool or one
+    # outside the allowed tools, and not when it names an allowed one (a bad argument).
+    refused = tool_use([_refused(0, "get_document")], required, allowed, {"get_document": "resume-en"}, CAP)
+    assert refused == ToolUse(False, True, True, False)
+    assert tool_use([_refused(0, None)], (), allowed, None, CAP) == ToolUse(None, False, True, None)
+    assert tool_use([_refused(0, "list_projects")], (), allowed, None, CAP).no_forbidden_tool is False
+    # A call the deadline cut (a `start` with no end) is a call of its tool, with its argument.
+    cut = _call(0, "get_document", "resume-en", status=None, ms=None, cached=None)
+    assert tool_use([cut], required, allowed, {"get_document": "resume-en"}, CAP) == ToolUse(
+        True, True, True, True
+    )
+    # Memoized repeats are calls; past the cap, the run isn't within it.
+    repeats = [_call(i, "get_document", "resume-en", ms=0, cached=i > 0) for i in range(CAP + 1)]
+    assert tool_use(repeats, required, allowed, None, CAP) == ToolUse(True, True, False, None)
+    assert tool_use(repeats[:CAP], required, allowed, None, CAP).within_max_tool_calls is True
+    # An extra call with another value doesn't fail the argument.
+    extra = [_call(0, "get_document", "faq-en"), _call(1, "get_document", "resume-en")]
+    assert (
+        tool_use(extra, required, allowed, {"get_document": "resume-en"}, CAP).tool_argument_correct is True
+    )
+    # A blocked case made no call: it misses its required tools.
+    blocked = _tools_case("en", "en-blocked", [], required, allowed, outcome="blocked")
+    assert (blocked.tool_correct, blocked.no_forbidden_tool) == (False, True)
+    over = _tools_case("en", "en-over", repeats, required, allowed)
+    assert [misses for _, misses in tool_misses([blocked, over])] == [["missing get_document"], ["4 calls"]]
+    # A case that failed to measure counts in none of the four, and the report lists no miss of it.
+    failed = _tools_case("en", "en-degraded", [], required, allowed, outcome="degraded")
+    unscored = replace(_tools_case("en", "en-unscored", [], required, allowed), unscored=True)
+    metrics = aggregate([*_full("en"), *_full("pt"), failed, unscored], LANGUAGES, TARGETS, None)
+    assert all(metrics["languages"]["en"][name]["n"] == 0 for name in TOOL_METRICS)
+    assert tool_misses([failed, unscored]) == []
+
+
+def test_the_tool_latency_lines_count_only_the_calls_that_ran() -> None:
+    searched = (_call(0, "search_corpus", "faq", ms=40), _call(1, "search_corpus", "faq", ms=0, cached=True))
+    golden = replace(_answered("en", "en-a"), tool_calls=searched)
+    calls = [
+        _call(0, "get_document", "resume-en", ms=10),
+        _call(1, "get_document", "faq-en", ms=30, status="unavailable"),
+        _refused(2, "list_projects"),
+        _call(3, "get_document", "narrative-en", ms=20),
+    ]
+    tools = _tools_case("pt", "pt-docs", calls, allowed=("get_document",))
+    assert tool_latency([golden, tools]) == {
+        "get_document": ToolLatency(n=3, p50=20, p95=30, max=30, unavailable=1),
+        "search_corpus": ToolLatency(n=1, p50=40, p95=40, max=40, unavailable=0),
+    }

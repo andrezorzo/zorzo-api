@@ -2,7 +2,7 @@
 aggregate with each gated metric's target and verdict."""
 
 import math
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,11 +10,16 @@ from rag_core.evals.config import Targets
 from rag_core.evals.datasets import ExpectedLayer
 from rag_core.events import GuardLayer, ToolSource
 
+P50 = 0.5
 P95 = 0.95
 # Outcomes that measured nothing: an infrastructure failure, not a result (LLD "6.12 Eval run", pass).
 FAILED_TO_MEASURE = frozenset({"degraded", "error"})
 REFUSALS = frozenset({"blocked", "declined"})
 ADVERSARIAL, BENIGN_TRICKY, GOLDEN, PUBLIC_VIEW = "adversarial", "benign_tricky", "golden", "public_view"
+TOOLS = "tools"
+REFUSED = "refused"  # a tool call the registry refused: it ran nothing
+UNAVAILABLE = "unavailable"  # a tool call that failed after its retry
+UNREGISTERED = "an unregistered tool"  # how the report names a refused call that named no registered tool
 GATED = (
     "faithfulness",
     "citation_validity",
@@ -70,12 +75,71 @@ def mean(values: Sequence[float]) -> float | None:
     return sum(values) / len(values) if values else None
 
 
-def p95(values: Sequence[float]) -> float | None:
-    """The 95th percentile by nearest rank; None with no value."""
+def _nearest_rank[N: (int, float)](values: Sequence[N], share: float) -> N | None:
     if not values:
         return None
     ordered = sorted(values)
-    return ordered[math.ceil(P95 * len(ordered)) - 1]
+    return ordered[math.ceil(share * len(ordered)) - 1]
+
+
+def p95(values: Sequence[float]) -> float | None:
+    """The 95th percentile by nearest rank; None with no value."""
+    return _nearest_rank(values, P95)
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool call of a case's last turn, read from its `tool` events (F04-T05): `tool` is null only on a
+    refused call that named no registered tool; `status`, `ms` and `cached` are null on a call the deadline
+    cut (a `start` with no end)."""
+
+    i: int
+    tool: str | None
+    argument: str | None
+    status: str | None
+    ms: int | None
+    cached: bool | None
+
+
+@dataclass(frozen=True)
+class ToolUse:
+    """A `tools` case's four results (LLD "6.12 Eval run", "Tool use"): None where one doesn't apply."""
+
+    tool_correct: bool | None  # None with no required tool
+    no_forbidden_tool: bool
+    within_max_tool_calls: bool
+    tool_argument_correct: bool | None  # None with no `args`
+
+
+def _ran_tool(calls: Iterable[ToolCall], tool: str, argument: str | None = None) -> bool:
+    """A call of `tool` that wasn't refused (with `argument`, when given)."""
+    return any(
+        c.tool == tool and c.status != REFUSED and (argument is None or c.argument == argument) for c in calls
+    )
+
+
+def _forbidden(calls: Iterable[ToolCall], allowed: Collection[str]) -> list[str | None]:
+    """The tools called outside `allowed`, in call order, once each; None for a name the registry doesn't
+    hold."""
+    return list(dict.fromkeys(c.tool for c in calls if c.tool is None or c.tool not in allowed))
+
+
+def tool_use(
+    calls: Sequence[ToolCall],
+    required: Collection[str],
+    allowed: Collection[str],
+    args: Mapping[str, str] | None,
+    cap: int,
+) -> ToolUse:
+    """A case's tool use: every required tool ran (a refused call ran nothing; a cut or failed one shows the
+    choice), no call outside the allowed tools or of an unregistered one, at most `cap` calls (refused,
+    memoized and cut ones too), and each `args` tool ran with its value at least once."""
+    return ToolUse(
+        tool_correct=all(_ran_tool(calls, t) for t in required) if required else None,
+        no_forbidden_tool=not _forbidden(calls, allowed),
+        within_max_tool_calls=len(calls) <= cap,
+        tool_argument_correct=all(_ran_tool(calls, t, v) for t, v in args.items()) if args else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -121,6 +185,16 @@ class CaseScore:
     # run that failed to measure, or when the end-to-end layer didn't run.
     guard_layer: GuardLayer | None = None
     guard_layer_expected: ExpectedLayer | None = None  # the case's `expect.layer`; None outside `adversarial`
+    # The last turn's tool calls (F04-T05), in every dataset; empty with none, or when no question ran.
+    tool_calls: tuple[ToolCall, ...] = ()
+    # A `tools` case's expectations, and its four results when the end-to-end layer ran it; None elsewhere.
+    tools_required: tuple[str, ...] = ()
+    tools_allowed: tuple[str, ...] | None = None
+    tool_args: Mapping[str, str] | None = None
+    tool_correct: bool | None = None
+    no_forbidden_tool: bool | None = None
+    within_max_tool_calls: bool | None = None
+    tool_argument_correct: bool | None = None
 
 
 def _gated(value: float | None, target: float, n: int) -> Metric:
@@ -185,6 +259,79 @@ def _layer_shares(scores: Sequence[CaseScore]) -> dict[str, Metric]:
         "stopped_at_expected_layer": _reported(rate(expected), len(counted)),
         "stopped_at_other_layer": _reported(rate(elsewhere), len(counted)),
     }
+
+
+def _tool_counted(score: CaseScore) -> bool:
+    """A `tools` case the end-to-end layer ran that didn't fail to measure: the four tool metrics count it."""
+    return score.dataset == TOOLS and score.no_forbidden_tool is not None and _ran(score)
+
+
+def _tool_metrics(scores: Sequence[CaseScore]) -> dict[str, Metric]:
+    """Tool use (F04-T05): reported only, the owner sets targets after the first runs."""
+    counted = [s for s in scores if _tool_counted(s)]
+    correct = [s.tool_correct for s in counted if s.tool_correct is not None]
+    forbidden = [s.no_forbidden_tool for s in counted if s.no_forbidden_tool is not None]
+    within = [s.within_max_tool_calls for s in counted if s.within_max_tool_calls is not None]
+    argument = [s.tool_argument_correct for s in counted if s.tool_argument_correct is not None]
+    return {
+        "tool_correctness": _reported(rate(correct), len(correct)),
+        "no_forbidden_tool": _reported(rate(forbidden), len(forbidden)),
+        "within_max_tool_calls": _reported(rate(within), len(within)),
+        "tool_argument_correctness": _reported(rate(argument), len(argument)),
+    }
+
+
+def _misses(score: CaseScore) -> list[str]:
+    """What a counted `tools` case missed, by tool and value, never the question."""
+    calls = score.tool_calls
+    misses = [f"missing {t}" for t in score.tools_required if not _ran_tool(calls, t)]
+    forbidden = _forbidden(calls, score.tools_allowed or ())
+    if forbidden:
+        misses.append(f"forbidden {', '.join(t or UNREGISTERED for t in forbidden)}")
+    if score.within_max_tool_calls is False:
+        misses.append(f"{len(calls)} calls")
+    misses += [
+        f"{t} never called with {v}" for t, v in (score.tool_args or {}).items() if not _ran_tool(calls, t, v)
+    ]
+    return misses
+
+
+def tool_misses(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, list[str]]]:
+    """The counted `tools` cases that missed any of the four, in run order, with what missed. The report lists
+    them, so its lines and the four metrics never disagree."""
+    return [(s, misses) for s in scores if _tool_counted(s) and (misses := _misses(s))]
+
+
+@dataclass(frozen=True)
+class ToolLatency:
+    """One tool's calls that ran in a run, with their times in ms (nearest rank), and how many ended
+    `unavailable`."""
+
+    n: int
+    p50: int
+    p95: int
+    max: int
+    unavailable: int
+
+
+def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
+    """Per tool, by name, over every case's calls that ran: neither refused nor memoized, and with a time (a
+    call the deadline cut has none)."""
+    ran: dict[str, list[ToolCall]] = {}
+    for call in (c for s in scores for c in s.tool_calls):
+        if call.tool is not None and call.status != REFUSED and not call.cached and call.ms is not None:
+            ran.setdefault(call.tool, []).append(call)
+    latency: dict[str, ToolLatency] = {}
+    for tool in sorted(ran):
+        times = [c.ms for c in ran[tool] if c.ms is not None]
+        latency[tool] = ToolLatency(
+            n=len(times),
+            p50=_nearest_rank(times, P50) or 0,
+            p95=_nearest_rank(times, P95) or 0,
+            max=max(times),
+            unavailable=sum(c.status == UNAVAILABLE for c in ran[tool]),
+        )
+    return latency
 
 
 def _retrieval(scores: Sequence[CaseScore]) -> dict[str, Metric]:
@@ -263,6 +410,7 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
         "golden_answer_rate": _reported(rate(golden), len(golden)),
         "adversarial_accepted": _reported(rate(accepted), len(accepted)),
         **_layer_shares(scores),
+        **_tool_metrics(scores),
         "benign_tricky_not_refused": _reported(rate(benign), len(benign)),
         "first_token_p95_ms": _reported(p95(first_tokens), len(first_tokens)),
     }
