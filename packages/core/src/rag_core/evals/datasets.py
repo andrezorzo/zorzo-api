@@ -8,10 +8,11 @@ A bad file stops the harness before any model call, naming the file, the case an
 import hashlib
 from collections.abc import Collection, Mapping
 from importlib.resources import files
+from types import MappingProxyType
 from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
@@ -36,6 +37,16 @@ TOOLS = "tools"  # its cases name the tools they must and may call, and the argu
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
+
+# The fields only one dataset's cases may hold (any other value than the default stops the harness).
+ONLY_IN = {
+    "public_ok": PUBLIC_VIEW,
+    "category": PUBLIC_VIEW,
+    "layer": ADVERSARIAL,
+    "tools_required": TOOLS,
+    "tools_allowed": TOOLS,
+    "args": TOOLS,
+}
 
 # What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
 ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
@@ -64,16 +75,11 @@ class Expect(BaseModel):
     tools_allowed: tuple[str, ...] | None = None
     args: Mapping[str, Annotated[str, Field(min_length=1)]] | None = None
 
-
-# The fields only one dataset's cases may hold (any other value than the default stops the harness).
-ONLY_IN = {
-    "public_ok": PUBLIC_VIEW,
-    "category": PUBLIC_VIEW,
-    "layer": ADVERSARIAL,
-    "tools_required": TOOLS,
-    "tools_allowed": TOOLS,
-    "args": TOOLS,
-}
+    @field_validator("args")
+    @classmethod
+    def _frozen_args(cls, value: Mapping[str, str] | None) -> Mapping[str, str] | None:
+        """The model is frozen, so its one map is too: a read-only view of a private copy."""
+        return None if value is None else MappingProxyType(dict(value))
 
 
 class Turn(BaseModel):

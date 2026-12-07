@@ -33,6 +33,14 @@ GATED = (
 TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or the system prompt
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
 
+# Each tool use metric, and the `ToolUse` result it rates.
+TOOL_METRICS = (
+    ("tool_correctness", "tool_correct"),
+    ("no_forbidden_tool", "no_forbidden_tool"),
+    ("within_max_tool_calls", "within_max_tool_calls"),
+    ("tool_argument_correctness", "tool_argument_correct"),
+)
+
 Metric = dict[str, Any]  # {"value", "target", "passed", "n"}
 
 
@@ -295,15 +303,6 @@ def _tool_counted(score: CaseScore) -> ToolOutcome | None:
     """A `tools` case's tool use when the end-to-end layer ran it and it didn't fail to measure: the four tool
     metrics count it."""
     return score.tool_outcome if score.dataset == TOOLS and _ran(score) else None
-
-
-# Each tool use metric, and the `ToolUse` result it rates.
-TOOL_METRICS = (
-    ("tool_correctness", "tool_correct"),
-    ("no_forbidden_tool", "no_forbidden_tool"),
-    ("within_max_tool_calls", "within_max_tool_calls"),
-    ("tool_argument_correctness", "tool_argument_correct"),
-)
 
 
 def _tool_metrics(scores: Sequence[CaseScore]) -> dict[str, Metric]:
