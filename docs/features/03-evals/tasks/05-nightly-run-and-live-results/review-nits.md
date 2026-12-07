@@ -18,3 +18,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `tests/evals/test_harness.py` nightly tests: each ingests the fixture corpus into its own database; ingest once
   per session into a template database and clone it per test (`CREATE DATABASE … TEMPLATE`), as
   `create_migrated_database()` does for the migrated template.
+- `packages/core/src/rag_core/evals/datasets.py` `load_nightly` and `runner.py` `nightly_alert` (kept where the frozen
+  plan names them): the coverage check needs a function-local import of `NIGHTLY_COVERAGE` (metrics imports
+  datasets), and the runner depends on `Alerts`. A `rag_core/evals/nightly.py` holding the coverage check and
+  `nightly_alert` would remove both.
