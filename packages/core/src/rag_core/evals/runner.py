@@ -289,9 +289,8 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         wiring.faults.follow(sink.open_stage)
         recorder = TraceRecorder(datetime.now(UTC))
         trace_id = uuid4()
-        context = wiring.context(
-            FanOutSink([sink, recorder]), trace_id, loop.time() + wiring.limits.request_deadline
-        )
+        stream = FanOutSink([sink, recorder, wiring.faults])  # the switch watches for its step's start
+        context = wiring.context(stream, trace_id, loop.time() + wiring.limits.request_deadline)
         result = await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
         done_at = sink.first_at(Done)
         finished = time.perf_counter() if done_at is None else done_at
@@ -566,8 +565,9 @@ async def _run_case(
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             fault_results: dict[str, Any] = {}
             if case.fault is not None:  # its recovery's reasons hold the outcome's (F04-T06)
-                fired = wiring.faults.fired  # the switch keeps it from the case's arming until the next
-                recovery = fault_outcome(case.fault, fired, ending, case.expect.outcomes, wiring.limits)
+                # The switch keeps both from the case's arming until the next.
+                fired, reached = wiring.faults.fired, wiring.faults.reached
+                recovery = fault_outcome(case.fault, reached, ending, case.expect.outcomes, wiring.limits)
                 score["fault_outcome"] = recovery
                 fault_results = {
                     "fault": case.fault.model_dump(),

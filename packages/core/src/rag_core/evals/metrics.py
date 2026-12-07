@@ -220,9 +220,10 @@ class FaultRun(Protocol):
 
 
 def fault_outcome(
-    fault: Fault, fired: int, run: FaultRun, expected: Collection[str], limits: Limits
+    fault: Fault, reached: bool, run: FaultRun, expected: Collection[str], limits: Limits
 ) -> FaultOutcome:
-    """A `faults` case recovered when its fault fired and its run ended in an outcome it accepts (`degraded`
+    """A `faults` case recovered when its fault was reached (`FaultSwitch.reached`: a call failed, or a model
+    error's step opened while armed) and its run ended in an outcome it accepts (`degraded`
     only by `models_unavailable`), within `REQUEST_DEADLINE`, with at most `MAX_TOOL_CALLS` tool calls
     (refused, memoized and cut ones too) and `MAX_LOOP_MODEL_CALLS` tool step model calls."""
     misses: list[str] = []
@@ -230,7 +231,7 @@ def fault_outcome(
         misses.append(f"outcome {run.outcome}")
     elif run.outcome == DEGRADED and run.degraded_reason != FAULT_DEGRADED_REASON:
         misses.append(f"degraded by {run.degraded_reason or 'no reason'}")
-    if not fired:
+    if not reached:
         misses.append("fault not reached")
     if run.elapsed_ms > limits.request_deadline * MS_PER_S:
         misses.append(f"took {run.elapsed_ms} ms, past REQUEST_DEADLINE")

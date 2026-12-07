@@ -7,6 +7,10 @@ retry); with `empty_result`, it finds nothing. Armed with `model_error`, every `
 made while the case's stream has the fault's step open fails as a refusal, before any request, so the gateway
 walks its whole chain as for a real outage and no entry of the LiteLLM Router cools down. Disarmed, everything
 passes through.
+
+A fault is reached when it met the case's run: a tool fault, when a wrapped tool ran; a model error, when its
+step opened while armed (the switch also records the case's stream), since every model call there fails,
+even when the gateway skips every entry of the step (all cooling down from an earlier 429) and calls none.
 """
 
 import asyncio
@@ -14,6 +18,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from rag_core.evals.datasets import MODEL_ERROR, Fault, FaultKind
+from rag_core.events import Stage, StreamEvent
 from rag_core.ports import ChatResult, Cooldown, ModelRouter, ProviderError
 from rag_core.tools import Choice, Tool, ToolResult, ToolScope
 
@@ -25,16 +30,36 @@ EMPTY_RESULT = "empty_result"
 class FaultSwitch:
     """The fault of the case running now, shared by the wrappers; cases run one at a time, so one switch is
     safe. `fired` counts the calls it failed since it was armed: tool runs, or model calls of the step (one
-    per chain entry tried); disarming keeps it, so it can be read once the case ends."""
+    per chain entry tried); `reached` says whether the fault met the run (see the module). Disarming keeps
+    both, so they can be read once the case ends. As a trace sink it watches the case's stream for the
+    faulted step's start."""
 
     def __init__(self) -> None:
         self._fault: Fault | None = None
         self._step: Callable[[], str | None] | None = None
+        self._step_opened = False
         self.fired = 0
 
     def arm(self, fault: Fault, step: Callable[[], str | None] | None = None) -> None:
         """Inject `fault` until `disarm`; `step` returns the step open in the case's stream (see `follow`)."""
-        self._fault, self._step, self.fired = fault, step, 0
+        self._fault, self._step, self._step_opened, self.fired = fault, step, False, 0
+
+    @property
+    def reached(self) -> bool:
+        """Whether the fault met the run since it was armed: a call failed, or a model error's step opened."""
+        return self.fired > 0 or self._step_opened
+
+    def record(self, event: StreamEvent) -> None:
+        """Note the faulted step's start in the case's stream (the TraceSink port); ignored while disarmed."""
+        fault = self._fault
+        if (
+            fault is not None
+            and fault.kind == MODEL_ERROR
+            and isinstance(event, Stage)
+            and event.status == "start"
+            and event.name == fault.stage
+        ):
+            self._step_opened = True
 
     def follow(self, step: Callable[[], str | None]) -> None:
         """Read the open step from `step` from now on (each turn's stream); ignored while disarmed."""

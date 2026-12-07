@@ -17,11 +17,14 @@ from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.datasets import Fault
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.runner import CollectingSink
+from rag_core.events import Stage
 from rag_core.limits import load_limits
 from rag_core.models_config import load_models
 from rag_core.ports import ChatResult, Cooldown, SearchHit
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend
+from rag_core.services.stream import stage
+from rag_core.services.trace import FanOutSink
 from rag_core.tools import Choice, ToolRegistry, ToolResult, ToolScope
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +33,8 @@ CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")
 # The test config's `answer` chain: two free entries, then the paid one.
 ANSWER_ENTRIES = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 FIRST_ANSWER = "answer:openrouter/test/answer-a:free"  # its first entry's id on the router
+ANSWER_IDS = tuple(f"answer:openrouter/{model}" for model in ANSWER_ENTRIES)  # every entry's id on the router
+COOLDOWN_S = 60.0  # an earlier 429's cooldown, still running for the whole test
 MESSAGES = [{"role": "user", "content": "Which AWS services has he used?"}]
 RUN_BUDGET_USD = 1.0
 REPLY = "Hello from the inner router"
@@ -40,10 +45,12 @@ DEADLINE_S = 10
 
 
 class InnerRouter:
-    """The router a `FaultyRouter` wraps: records each call by entry id and answers every one."""
+    """The router a `FaultyRouter` wraps: records each call by entry id and answers every one; `cooling` names
+    the entries it reports cooling down."""
 
-    def __init__(self) -> None:
+    def __init__(self, cooling: tuple[str, ...] = ()) -> None:
         self.calls: list[tuple[str, str]] = []  # (method, entry id)
+        self._cooling = {name: Cooldown("429", time.time(), COOLDOWN_S) for name in cooling}
 
     async def complete(
         self,
@@ -75,7 +82,7 @@ class InnerRouter:
         self.calls.append(("strike", entry_id))
 
     async def cooldowns(self) -> dict[str, Cooldown]:
-        return {}
+        return dict(self._cooling)
 
     async def close(self) -> None:
         self.calls.append(("close", ""))
@@ -142,7 +149,7 @@ async def test_a_model_error_fails_every_entry_of_the_named_step_without_reachin
         await (_complete(gateway) if call == "complete" else _stream(gateway))
     assert inner.calls == []  # no request left the process
     # Each free entry once, then the paid one: the whole chain, as for a real outage.
-    assert switch.fired == len(ANSWER_ENTRIES)
+    assert switch.fired == len(ANSWER_ENTRIES) and switch.reached
     # The paid entry was reserved, and its refusal settled it at 0.
     assert len(budget.reserved) == 1 and budget.settled == [-budget.reserved[0]]
     assert budget.spent == 0.0
@@ -171,6 +178,37 @@ async def test_the_model_error_reaches_no_other_step_and_nothing_when_disarmed()
         ("complete", FIRST_ANSWER),
         ("rerank", "rerank:openrouter/test/rerank:free"),
     ]
+
+
+async def test_a_model_error_counts_as_reached_when_its_step_opens_with_every_entry_cooling_down() -> None:
+    # An earlier 429 left every entry of the step cooling down: the gateway skips them all and never calls
+    # the wrapped router, yet every call there would have failed, so the fault counts as reached.
+    switch, inner, budget = FaultSwitch(), InnerRouter(cooling=ANSWER_IDS), RecordingBudget(RUN_BUDGET_USD)
+    gateway = _gateway(switch, inner, budget)
+    sink = CollectingSink()
+    switch.arm(Fault(kind="model_error", stage="answer"))
+    switch.follow(sink.open_stage)
+    stream = FanOutSink([sink, switch])  # as the runner wires each question's stream
+    with pytest.raises(ModelsUnavailableError), stage(stream, "answer"):
+        await _complete(gateway)
+    assert inner.calls == [] and budget.reserved == []
+    assert (switch.fired, switch.reached) == (0, True)  # no call failed, but the step opened while armed
+    switch.disarm()
+    assert switch.reached  # kept until the next arming, so the runner reads it once the case ends
+
+
+def test_a_model_error_is_not_reached_by_another_step_or_while_disarmed() -> None:
+    switch = FaultSwitch()
+    switch.record(Stage(name="answer", status="start", ms=None))  # disarmed
+    switch.arm(Fault(kind="model_error", stage="answer"))
+    assert not switch.reached
+    switch.record(Stage(name="route", status="start", ms=None))
+    switch.record(Stage(name="answer", status="end", ms=1))
+    assert not switch.reached
+    # A tool fault is reached only by a tool run, never by a step opening.
+    switch.arm(Fault(kind="empty_result"))
+    switch.record(Stage(name="tools", status="start", ms=None))
+    assert not switch.reached
 
 
 class DocumentTool:
@@ -208,7 +246,7 @@ async def test_a_tool_timeout_hangs_until_the_registry_cuts_it_is_retried_once_a
     switch.arm(Fault(kind="tool_timeout"), Step("tools"))
     status, took = await _call(switch, tool)
     assert status == "unavailable"
-    assert switch.fired == 2  # the call and its one retry
+    assert switch.fired == 2 and switch.reached  # the call and its one retry
     assert took >= 2 * TOOL_TIMEOUT_S  # each attempt hung until the registry's timeout cut it
     assert tool.runs == 0
     # The name, description, argument, timeout and values pass through.

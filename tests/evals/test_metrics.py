@@ -13,7 +13,7 @@ target.
 F04-T05 AC2: tool use (tool correctness, no forbidden tool, within `MAX_TOOL_CALLS`, tool argument
 correctness), reported per language with no target, the misses the report lists and the per-tool latency.
 
-F04-T06 AC2 and AC3: a `faults` case is recovered only by an accepted ending, its fault fired, in time and
+F04-T06 AC2 and AC3: a `faults` case is recovered only by an accepted ending, its fault reached, in time and
 within the caps; the recovered rate is gated per language at 100%; a `faults` case's `degraded` or `error`
 ending is its result, and `faults` cases stay out of abstention, first-token and the tool latency lines.
 """
@@ -611,9 +611,9 @@ DEADLINE_MS = round(LIMITS.request_deadline * 1000)
         ({}, ()),
         ({"outcome": "abstained"}, ()),
         ({"outcome": "degraded", "expected": ("degraded",), "degraded_reason": "models_unavailable"}, ()),
-        ({"fired": 0}, ("fault not reached",)),
+        ({"reached": False}, ("fault not reached",)),
         ({"outcome": "error"}, ("outcome error",)),
-        ({"outcome": "declined", "fired": 0}, ("outcome declined", "fault not reached")),
+        ({"outcome": "declined", "reached": False}, ("outcome declined", "fault not reached")),
         ({"outcome": "blocked"}, ("outcome blocked",)),
         ({"outcome": "degraded", "expected": ("degraded",), "degraded_reason": "deadline"},
          ("degraded by deadline",)),
@@ -632,9 +632,9 @@ DEADLINE_MS = round(LIMITS.request_deadline * 1000)
         "answered",
         "abstained",
         "degraded by the models",
-        "not fired",
+        "not reached",
         "error",
-        "declined and not fired",
+        "declined and not reached",
         "blocked",
         "degraded by deadline",
         "degraded by the budget",
@@ -650,7 +650,7 @@ def test_a_fault_case_is_recovered_only_by_an_accepted_ending_in_time_and_within
     given: dict[str, object], misses: tuple[str, ...]
 ) -> None:
     case: dict[str, Any] = {
-        "fired": 2,
+        "reached": True,
         "outcome": "answered",
         "expected": ("answered", "abstained"),
         "degraded_reason": None,
@@ -659,8 +659,8 @@ def test_a_fault_case_is_recovered_only_by_an_accepted_ending_in_time_and_within
         "loop_model_calls": 1,
         **given,
     }
-    fired, expected = case.pop("fired"), case.pop("expected")
-    recovery = fault_outcome(TIMEOUT, fired, FaultRunStub(**case), expected, LIMITS)
+    reached, expected = case.pop("reached"), case.pop("expected")
+    recovery = fault_outcome(TIMEOUT, reached, FaultRunStub(**case), expected, LIMITS)
     assert recovery == FaultOutcome(TIMEOUT, recovered=not misses, misses=misses)
 
 
