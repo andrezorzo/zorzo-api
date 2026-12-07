@@ -1,4 +1,4 @@
-"""The eval set (LLD "6.12 Eval run"): the domain package's eight datasets, `evals/<dataset>.yaml`, and the
+"""The eval set (LLD "6.12 Eval run"): the domain package's nine datasets, `evals/<dataset>.yaml`, and the
 eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
 correctness).
 
@@ -34,6 +34,7 @@ DATASETS = (
     "facts",
     "public_view",
     "tools",
+    "faults",
 )
 # Datasets whose cases must name their expected sources: their retrieval is measured.
 WITH_SOURCES = frozenset({"golden", "facts"})
@@ -42,6 +43,7 @@ MULTI_TURN = "multi_turn"
 FACTS = "facts"
 PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
 TOOLS = "tools"  # its cases name the tools they must and may call, and the argument a call carries (F04-T05)
+FAULTS = "faults"  # each of its cases names the fault the harness injects while it runs (F04-T06)
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
@@ -56,8 +58,17 @@ ONLY_IN = {
     "args": TOOLS,
 }
 
-# What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
-ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
+# What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected,
+# but in `faults`, where search-only is the fault's own effect (F04-T06).
+ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked", "degraded"]
+FAULT_OUTCOMES = frozenset({"answered", "abstained", "degraded"})  # the only outcomes a `faults` case expects
+DEGRADED = "degraded"
+# The faults the harness injects in its own process (LLD "6.12 Eval run", "Faults"): a tool that hangs until
+# the registry's timeout cuts it, a tool that finds nothing, or every model call of one step failing.
+FaultKind = Literal["tool_timeout", "empty_result", "model_error"]
+MODEL_ERROR = "model_error"
+# The graph's steps that call a model, by their `stage` name in the stream: a `model_error`'s step.
+FaultStage = Literal["route", "tools", "assess", "reformulate", "answer", "verify", "repair"]
 # The guard layers a run in process can end at (LLD "6.12 Eval run", "Expected layer"): with no gate, `L0`,
 # `L1` and `L3` never end one, so a case can't expect them.
 ExpectedLayer = Literal["L2", "L4", "L5", "L6"]
@@ -95,6 +106,22 @@ class Expect(BaseModel):
         return None if value is None else dict(value)
 
 
+class Fault(BaseModel):
+    """The one fault a `faults` case injects: a step only with `model_error`, which names the step whose
+    model calls fail."""
+
+    model_config = _STRICT
+
+    kind: FaultKind
+    stage: FaultStage | None = None
+
+    @model_validator(mode="after")
+    def _stage_with_model_error(self) -> Self:
+        if (self.kind == MODEL_ERROR) != (self.stage is not None):
+            raise ValueError("a model_error names its stage, and a tool fault names none")
+        return self
+
+
 class Turn(BaseModel):
     model_config = _STRICT
 
@@ -108,6 +135,7 @@ class Case(BaseModel):
     lang: str
     question: str | None = Field(default=None, min_length=1)
     turns: tuple[Turn, ...] = ()  # in `multi_turn` only, in place of `question`
+    fault: Fault | None = None  # in `faults` only, and required there (F04-T06)
     expect: Expect
 
     @model_validator(mode="after")
@@ -163,6 +191,14 @@ def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
         raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
     if dataset == TOOLS:
         _check_tools(expect)
+    if (dataset == FAULTS) != (case.fault is not None):
+        raise ValueError("fault: faults cases name one fault, and only they")
+    if dataset == FAULTS:
+        outside = [o for o in expect.outcomes if o not in FAULT_OUTCOMES]
+        if outside:
+            raise ValueError(f"expect.outcomes: a faults case can't expect {', '.join(outside)}")
+    elif DEGRADED in expect.outcomes:
+        raise ValueError("expect.outcomes: only faults cases may expect degraded")
 
 
 def _check_tools(expect: Expect) -> None:
