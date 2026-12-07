@@ -23,7 +23,6 @@ from uuid import uuid4
 
 import structlog
 from rag_core.agent.graph import run_steps
-from rag_core.agent.nodes import AssessResult, ReformulateResult
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import Case, Dataset, EvalSet
 from rag_core.evals.runner import (
@@ -45,9 +44,7 @@ from rag_core.evals.stage import (
     parse_candidate,
 )
 from rag_core.models_config import entry_id
-from rag_core.services.gateway import OK, STREAM_CALL, CallRecord, CallStats, ModelGateway
-from rag_core.services.route import RouteResult
-from rag_core.services.verification import AnswerContract, Verdicts
+from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway
 
 from rag_evals.wiring import RunConfig, Started, VersionRefusedError, finish, open_run, start
 
@@ -78,15 +75,6 @@ PROBE_FORCE_ATTEMPTS = 3
 PROBE_COOLDOWN_WAIT_MAX_S = 120
 COOLDOWN_MARGIN_S = 1.0  # past the cooldown's end, so the Router's own expiry (set a moment later) has passed
 PROG = "rag-evals probe"  # how its refusals start
-# The calls' names in the probe's lines and the results file, by the gateway's call record name.
-CALL_NAMES = {
-    RouteResult.__name__: "route",
-    AssessResult.__name__: "assess",
-    ReformulateResult.__name__: "reformulate",
-    STREAM_CALL: "answer",
-    AnswerContract.__name__: "answer_contract",
-    Verdicts.__name__: "verify",
-}
 ANSWERED = frozenset({OK, "schema_miss"})  # the model wrote text, valid or not
 # Every call of each stage's schema, which the probe asks in every language (LLD "Configuration").
 STAGE_CALLS: dict[CandidateStage, tuple[str, ...]] = {
@@ -216,7 +204,7 @@ async def run_probe(
 
 def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
     return ProbeCall(
-        call=CALL_NAMES.get(record.call, record.call),
+        call=record.call,
         lang=lang,
         answered=record.outcome in ANSWERED,
         valid=record.outcome == OK,

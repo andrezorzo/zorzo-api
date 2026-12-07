@@ -59,7 +59,7 @@ MAX_COST_OVER_ESTIMATE = 2
 # The background work gets this long at shutdown, its three kinds at once, plus a short wait for what it
 # cancels (`CANCEL_WAIT_S`): Docker kills the container 10 s after SIGTERM.
 SHUTDOWN_DRAIN_S = 6.0
-STREAM_CALL = "stream"  # a streamed answer's call record name; a schema-bound call's is its schema's name
+STREAM_CALL = "answer"  # a streamed answer's call record name; a schema-bound call's is its caller's
 OK: Final = "ok"  # a call record's outcome when the entry answered, and validly
 
 
@@ -93,8 +93,8 @@ Outcome = FailureKind | Literal["ok"]  # how a call record's request ended
 
 @dataclass(frozen=True)
 class CallRecord:
-    """One request to an entry: its id (`entry_id`), the call (its schema's name, or `STREAM_CALL`), how it
-    ended (`OK` or a `FailureKind`), the tokens it wrote and how long it took."""
+    """One request to an entry: its id (`entry_id`), the call (the name its caller gave, or `STREAM_CALL`),
+    how it ended (`OK` or a `FailureKind`), the tokens it wrote and how long it took."""
 
     entry: str
     call: str
@@ -242,9 +242,11 @@ class ModelGateway:
         schema: type[BaseModel] | None = None,
         deadline_at: float,
         spend: RequestSpend,
+        call: str | None = None,
     ) -> Completion:
+        """`call` names the request in its call record (`stats`): the stage's name by default."""
         json_schema = schema.model_json_schema() if schema is not None else None
-        call = schema.__name__ if schema is not None else "complete"
+        call = call or stage
         chain = self.config.stage(stage)
         await self._note_cooldowns()
         why: Why | None = None

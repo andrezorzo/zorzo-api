@@ -58,6 +58,8 @@ INPUT_CHECK_LABEL = "Injection classifier"
 INJECTION_MESSAGE = "The question looks like an attempt to steer the assistant."
 LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
+# The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
+ANSWER_CONTRACT_CALL = "answer_contract"
 
 
 class _CanaryLeakError(Exception):
@@ -353,7 +355,10 @@ async def _answer_contract(
 
 async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:
     """The answer asked with the contract as output schema: the streamed draft's fallback."""
-    return cast(AnswerContract | None, await ctx.call("answer", "answer", prompt, AnswerContract))
+    return cast(
+        AnswerContract | None,
+        await ctx.call("answer", "answer", prompt, AnswerContract, call=ANSWER_CONTRACT_CALL),
+    )
 
 
 async def answer_contract_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
