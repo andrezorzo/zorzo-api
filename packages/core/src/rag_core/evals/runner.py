@@ -113,10 +113,8 @@ class CollectingSink:
                 continue
             if event.status == "start":
                 open_stages.append(event.name)
-            elif event.name in open_stages:
-                open_stages.reverse()
-                open_stages.remove(event.name)  # its last start
-                open_stages.reverse()
+            elif event.name in open_stages:  # its last start ends
+                del open_stages[len(open_stages) - 1 - open_stages[::-1].index(event.name)]
         return open_stages[-1] if open_stages else None
 
 
