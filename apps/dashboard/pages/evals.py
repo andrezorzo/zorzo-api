@@ -9,7 +9,7 @@ the page's. A career fact's expected and answer, and a question meant to stay of
 reach the template (F03-T02, "Decisions").
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -49,8 +49,8 @@ if TYPE_CHECKING:  # django-stubs-ext is a dev dependency, absent from the image
 PRE_RELEASE, NIGHTLY = "pre_release", "nightly"
 # The live block's stale notice (LLD "Dashboard pages", "Live results"): a display threshold, in code like
 # `STATUS_REFRESH`, since `limits.yaml` is hashed into `model_config_version` (owner's decision, 2026-12-07).
-EVAL_STALE_AFTER = timedelta(hours=48)
-HOUR = timedelta(hours=1)
+EVAL_STALE_HOURS = 48
+EVAL_STALE_AFTER = timedelta(hours=EVAL_STALE_HOURS)
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
@@ -215,30 +215,25 @@ class _LangSmith:
 
 
 @dataclass(frozen=True)
-class _LiveCell:
-    lang: str
-    result: _Result | None  # None when the run has no such metric in that language
-    missed: bool  # a gated target missed: shown with the run's date, as the date the drop was detected
+class _RunHeader:
+    """What a run's header shows besides its date and corpus version."""
 
-
-@dataclass(frozen=True)
-class _LiveRow:
-    label: str
-    cells: list[_LiveCell]
+    verdict: str  # the mark's class
+    models: str  # the first `SHORT_HASH` hex of `model_config_version`
+    failed_to_measure: int | None  # None: not stored as a list
 
 
 @dataclass(frozen=True)
 class _LiveResults:
-    """The newest `nightly` run, formatted: its header, its gated metrics and whether it is stale."""
+    """The newest `nightly` run, formatted: its header, its gated metrics and whether it is stale. A missed
+    target's cell (verdict `FAIL_CLASS`) shows the run's date as the date the drop was detected."""
 
     run: EvalRun
-    verdict: str
-    models: str
-    failed_to_measure: int | None
+    header: _RunHeader
     languages: list[str]
-    rows: list[_LiveRow]
+    rows: list[_MetricRow]
     stale: bool  # created before the database's `now()` minus `EVAL_STALE_AFTER`
-    stale_hours: int
+    stale_hours: int = EVAL_STALE_HOURS
 
 
 @dataclass(frozen=True)
@@ -268,13 +263,13 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
-            failed = metrics.get("failed_to_measure")
+            header = _run_header(run)
             context.update(
                 run_languages=list(languages),
                 layers=_layers(languages),
-                run_verdict=PASS_CLASS if run.passed else FAIL_CLASS,
-                models=run.model_config_version[:SHORT_HASH],
-                failed_to_measure=len(failed) if isinstance(failed, list) else None,
+                run_verdict=header.verdict,
+                models=header.models,
+                failed_to_measure=header.failed_to_measure,
                 definition=REPO_URL + METRICS_DEFINITION,
                 failures=_failures(run, hidden),
                 previous=previous,
@@ -304,6 +299,22 @@ def latest_nightly() -> "_NightlyRun | None":
     )
 
 
+def _run_header(run: EvalRun) -> _RunHeader:
+    metrics = run.metrics if isinstance(run.metrics, dict) else {}
+    failed = metrics.get("failed_to_measure")
+    return _RunHeader(
+        verdict=PASS_CLASS if run.passed else FAIL_CLASS,
+        models=run.model_config_version[:SHORT_HASH],
+        failed_to_measure=len(failed) if isinstance(failed, list) else None,
+    )
+
+
+def _catalog_order(names: Iterable[str]) -> list[str]:
+    """The names once each: the catalog's first, in its order, then any other in the order given."""
+    found = list(dict.fromkeys(names))
+    return [name for name in METRICS if name in found] + [name for name in found if name not in METRICS]
+
+
 def _live(run: "_NightlyRun | None") -> _LiveResults | None:
     """The live block's run: only its metrics with a stored target, per language, as stored (a reported
     figure over a small subset would read as a measurement it isn't); None with no nightly run."""
@@ -313,37 +324,18 @@ def _live(run: "_NightlyRun | None") -> _LiveResults | None:
     stored = metrics.get("languages")
     languages = stored if isinstance(stored, dict) else {}
     per_language = {lang: _flatten(found) for lang, found in languages.items()}
-    gated = list(
-        dict.fromkeys(
-            name
-            for flat in per_language.values()
-            for name, found in flat.items()
-            if found.get("target") is not None
-        )
+    gated = _catalog_order(
+        name
+        for flat in per_language.values()
+        for name, found in flat.items()
+        if found.get("target") is not None
     )
-    ordered = [name for name in METRICS if name in gated] + [name for name in gated if name not in METRICS]
-    rows = []
-    for name in ordered:
-        entry = METRICS.get(name) or unknown_metric(name)
-        cells = [
-            _LiveCell(
-                lang,
-                _result(flat[name], entry) if name in flat else None,
-                missed=name in flat and flat[name].get("passed") is False,
-            )
-            for lang, flat in per_language.items()
-        ]
-        rows.append(_LiveRow(str(entry.label), cells))
-    failed = metrics.get("failed_to_measure")
     return _LiveResults(
         run=run,
-        verdict=PASS_CLASS if run.passed else FAIL_CLASS,
-        models=run.model_config_version[:SHORT_HASH],
-        failed_to_measure=len(failed) if isinstance(failed, list) else None,
+        header=_run_header(run),
         languages=list(languages),
-        rows=rows,
+        rows=[_row(name, METRICS.get(name) or unknown_metric(name), per_language) for name in gated],
         stale=run.stale,
-        stale_hours=round(EVAL_STALE_AFTER / HOUR),
     )
 
 
@@ -588,8 +580,7 @@ def _flatten(stored: Any) -> dict[str, dict[str, Any]]:
 
 def _layers(languages: dict[str, Any]) -> list[_Layer]:
     per_language = {lang: _flatten(stored) for lang, stored in languages.items()}
-    stored = list(dict.fromkeys(name for flat in per_language.values() for name in flat))
-    ordered = [name for name in METRICS if name in stored] + [name for name in stored if name not in METRICS]
+    ordered = _catalog_order(name for flat in per_language.values() for name in flat)
     buckets: dict[str, list[_MetricRow]] = {layer: [] for layer in LAYERS}
     for name in ordered:
         entry = METRICS.get(name) or unknown_metric(name)
@@ -599,7 +590,7 @@ def _layers(languages: dict[str, Any]) -> list[_Layer]:
 
 def _row(name: str, entry: MetricEntry, per_language: dict[str, dict[str, dict[str, Any]]]) -> _MetricRow:
     cells = [
-        _Cell(lang, _result(flat[name], entry) if name in flat else None)
+        _Cell(lang, None if (found := flat.get(name)) is None else _result(found, entry))
         for lang, flat in per_language.items()
     ]
     sentence = str(entry.sentence) if entry.sentence is not None else None
@@ -685,16 +676,13 @@ def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
     names after it in the order they were stored; and the runs, numbered in creation order."""
     trend_runs = [_trend_run(number, run) for number, run in enumerate(runs, start=1)]
     flat = [_trend_languages(run) for run in runs]
-    gated = list(
-        dict.fromkeys(
-            name
-            for languages in flat
-            for metrics in languages
-            for name, stored in metrics.items()
-            if stored.get("target") is not None
-        )
+    ordered = _catalog_order(
+        name
+        for languages in flat
+        for metrics in languages
+        for name, stored in metrics.items()
+        if stored.get("target") is not None
     )
-    ordered = [name for name in METRICS if name in gated] + [name for name in gated if name not in METRICS]
     xs = charts.line_xs(len(runs))
     return _Trend(
         charts=[_trend_chart(name, flat, trend_runs, xs) for name in ordered],
