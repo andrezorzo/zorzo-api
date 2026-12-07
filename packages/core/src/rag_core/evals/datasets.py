@@ -308,7 +308,8 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
         unknown = next((case_id for case_id in ids if case_id not in known), None)
         if unknown is not None:
             raise DomainError(f"invalid nightly subset {where}: {name}: no case {unknown!r}")
-        repeated = sorted(str(case_id) for case_id, n in Counter(ids).items() if n > 1)
+        counts: Counter[str] = Counter(ids)
+        repeated = sorted(case_id for case_id, n in counts.items() if n > 1)
         if repeated:
             raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
         subset[name] = frozenset(ids)
