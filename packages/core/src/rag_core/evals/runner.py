@@ -643,6 +643,26 @@ async def _run_case(
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
 
+async def check_sources(
+    eval_set: EvalSet, version: int, store: EvalStore, datasets: Collection[str] | None = None
+) -> dict[str, str]:
+    """The `lang` of each document the given datasets' cases (all by default) expect, in the version. Raises
+    `MissingSourcesError`, naming each case and source, when the version lacks one: before any model call."""
+    selected = cases(eval_set, datasets)
+    keys = sorted({key for _, case in selected for key in case.expect.sources})
+    langs = await store.document_langs(version, keys)
+    missing = [
+        f"{name}/{case.id} ({', '.join(k for k in case.expect.sources if k not in langs)})"
+        for name, case in selected
+        if any(k not in langs for k in case.expect.sources)
+    ]
+    if missing:
+        raise MissingSourcesError(
+            f"expected sources missing from corpus version {version}: {'; '.join(missing)}"
+        )
+    return langs
+
+
 async def run_eval(
     eval_set: EvalSet,
     version: int,
@@ -659,17 +679,7 @@ async def run_eval(
     the registry doesn't have for the version."""
     selected = cases(eval_set, datasets)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
-    keys = sorted({key for _, case in selected for key in case.expect.sources})
-    langs = await wiring.store.document_langs(version, keys)
-    missing = [
-        f"{name}/{case.id} ({', '.join(k for k in case.expect.sources if k not in langs)})"
-        for name, case in selected
-        if any(k not in langs for k in case.expect.sources)
-    ]
-    if missing:
-        raise MissingSourcesError(
-            f"expected sources missing from corpus version {version}: {'; '.join(missing)}"
-        )
+    langs = await check_sources(eval_set, version, wiring.store, datasets)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
     report = RunReport(eval_set.version, version, partial)

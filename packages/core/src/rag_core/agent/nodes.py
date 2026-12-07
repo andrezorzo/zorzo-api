@@ -58,6 +58,8 @@ INPUT_CHECK_LABEL = "Injection classifier"
 INJECTION_MESSAGE = "The question looks like an attempt to steer the assistant."
 LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
+# The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
+ANSWER_CONTRACT_CALL = "answer_contract"
 
 
 class _CanaryLeakError(Exception):
@@ -86,7 +88,9 @@ def _scope(state: AgentState, ctx: AgentContext) -> ToolScope:
     return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds, ctx.vectors)
 
 
-def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
+def answer_prompt(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
+    """The answer's messages for the state's query and passages, in the answer's language: the `answer`
+    step's, and the probe's for the contract fallback on its own (F02-T14)."""
     return answer_messages(
         ctx.prompts.answer,
         state["query"],
@@ -320,7 +324,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     ctx = runtime.context
     if ctx.seconds_left() < ctx.limits.answer_reserve:
         return {"degraded": "deadline"}
-    prompt = _answer_messages(state, ctx)
+    prompt = answer_prompt(state, ctx)
     with stage(ctx.sink, "answer"):
         try:
             answer = await _answer_contract(prompt, ctx)
@@ -345,8 +349,16 @@ async def _answer_contract(
     except _CanaryLeakError:
         return LEAKED
     if answer is None:
-        answer = cast(AnswerContract | None, await ctx.call("answer", "answer", prompt, AnswerContract))
+        answer = await _ask_contract(prompt, ctx)
     return answer
+
+
+async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:
+    """The answer asked with the contract as output schema: the streamed draft's fallback."""
+    return cast(
+        AnswerContract | None,
+        await ctx.call("answer", "answer", prompt, AnswerContract, call=ANSWER_CONTRACT_CALL),
+    )
 
 
 async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Completion:
@@ -356,7 +368,7 @@ async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Comp
     text, sent, parsed_at = "", "", 0
     # aclosing: a leak stops reading the stream, which the gateway settles as for a visitor who left.
     async with aclosing(
-        ctx.gateway.stream("answer", prompt, deadline_at=ctx.deadline_at, spend=ctx.spend)
+        ctx.gateway.stream("answer", prompt, deadline_at=ctx.deadline_at, spend=ctx.spend, valid=_is_contract)
     ) as parts:
         async for part in parts:
             if isinstance(part, Completion):
@@ -369,6 +381,11 @@ async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Comp
                 parsed_at = len(text)
                 sent = _release(text, sent, scan, ctx, final=False)
     raise ModelsUnavailableError("answer")  # the gateway always ends with its completion or raises
+
+
+def _is_contract(text: str) -> bool:
+    """Whether a streamed answer is the contract: its call record's verdict (F02-T14)."""
+    return read_answer(text) is not None
 
 
 def _release(text: str, sent: str, scan: CanaryScan, ctx: AgentContext, *, final: bool) -> str:

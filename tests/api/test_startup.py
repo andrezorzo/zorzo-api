@@ -152,7 +152,11 @@ def test_refuses_the_published_salt_seed_in_production(database_url: str) -> Non
 
 @pytest.mark.parametrize(
     ("setting", "variable"),
-    [("openrouter_api_key", "OPENROUTER_API_KEY"), ("google_ai_api_key", "GOOGLE_AI_API_KEY")],
+    [
+        ("openrouter_api_key", "OPENROUTER_API_KEY"),
+        ("google_ai_api_key", "GOOGLE_AI_API_KEY"),
+        ("groq_api_key", "GROQ_API_KEY"),
+    ],
 )
 def test_refuses_a_provider_without_its_key_in_production(
     database_url: str, setting: str, variable: str

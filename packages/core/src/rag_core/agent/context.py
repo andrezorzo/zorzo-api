@@ -123,9 +123,11 @@ class AgentContext:
         messages: list[dict[str, str]],
         schema: type[BaseModel],
         deadline_at: float | None = None,
+        call: str | None = None,
     ) -> BaseModel | None:
         """One schema-bound model call under the request's spend and the given deadline (the request's by
-        default); None when the chain can't answer."""
+        default); None when the chain can't answer. `call` names it in the gateway's call record: the step's
+        name by default."""
         try:
             completion = await self.gateway.complete(
                 stage,
@@ -133,6 +135,7 @@ class AgentContext:
                 schema=schema,
                 deadline_at=deadline_at if deadline_at is not None else self.deadline_at,
                 spend=self.spend,
+                call=call or step,
             )
         except ModelsUnavailableError:
             return None

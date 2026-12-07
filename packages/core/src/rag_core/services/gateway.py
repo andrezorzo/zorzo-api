@@ -10,10 +10,14 @@ call runs under the caller's deadline; an exhausted chain raises `ModelsUnavaila
 import asyncio
 import contextlib
 import math
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+import time
+from collections import Counter
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
+from types import MappingProxyType
+from typing import Final, Literal, get_args
 
 import structlog
 from langchain_core.utils.json import parse_json_markdown
@@ -55,6 +59,8 @@ MAX_COST_OVER_ESTIMATE = 2
 # The background work gets this long at shutdown, its three kinds at once, plus a short wait for what it
 # cancels (`CANCEL_WAIT_S`): Docker kills the container 10 s after SIGTERM.
 SHUTDOWN_DRAIN_S = 6.0
+STREAM_CALL = "answer"  # a streamed answer's call record name; a schema-bound call's is its caller's
+OK: Final = "ok"  # a call record's outcome when the entry answered, and validly
 
 
 class Why(StrEnum):
@@ -77,6 +83,57 @@ def _reason(exc: BaseException) -> Why:
     if isinstance(exc, RateLimitedError):
         return Why.RATE_LIMITED
     return Why.TIMEOUT if isinstance(exc, TimeoutError) else Why.FAILED
+
+
+# Why a call to an entry didn't answer validly, as the per-call stats count it (LLD "6.12 Eval run").
+FailureKind = Literal["rate_limited", "timeout", "empty", "schema_miss", "other"]
+FAILURE_KINDS: tuple[FailureKind, ...] = get_args(FailureKind)
+Outcome = FailureKind | Literal["ok"]  # how a call record's request ended
+
+
+@dataclass(frozen=True)
+class CallRecord:
+    """One request to an entry: its id (`entry_id`), the call (the name its caller gave, or `STREAM_CALL`),
+    how it ended (`OK` or a `FailureKind`), the tokens it wrote and how long it took."""
+
+    entry: str
+    call: str
+    outcome: Outcome
+    tokens_out: int
+    seconds: float
+
+
+@dataclass(frozen=True)
+class EntryStats:
+    requests: int
+    successes: int
+    failures: Mapping[FailureKind, int]  # every kind, 0 included
+    latencies_s: tuple[float, ...]  # of every request, in call order
+
+
+@dataclass(frozen=True)
+class CallStats:
+    """A snapshot of the gateway's call records, in call order (`ModelGateway.stats`)."""
+
+    calls: tuple[CallRecord, ...]
+
+    def entry(self, entry: str) -> EntryStats:
+        """The entry's requests, successes, failures by kind and latencies."""
+        mine = [c for c in self.calls if c.entry == entry]
+        failed = Counter(c.outcome for c in mine if c.outcome != OK)
+        return EntryStats(
+            requests=len(mine),
+            successes=sum(c.outcome == OK for c in mine),
+            failures=MappingProxyType({kind: failed[kind] for kind in FAILURE_KINDS}),
+            latencies_s=tuple(c.seconds for c in mine),
+        )
+
+
+_FAILURE_KIND_BY_WHY: Mapping[Why, FailureKind] = {Why.RATE_LIMITED: "rate_limited", Why.TIMEOUT: "timeout"}
+
+
+def _failure_kind(exc: BaseException) -> FailureKind:
+    return _FAILURE_KIND_BY_WHY.get(_reason(exc), "other")
 
 
 class ModelsUnavailableError(Exception):
@@ -150,7 +207,10 @@ class ModelGateway:
         event_log: EventLog,
         limits: Limits,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        record_calls: bool = False,
     ) -> None:
+        """`record_calls` keeps a record of every request to an entry, in memory, for `stats`: an eval run's
+        gateway sets it; the API's doesn't, so its memory stays bounded."""
         self.config = config
         self.models = models
         self.budget = budget
@@ -169,6 +229,7 @@ class ModelGateway:
         # it wakes the gateway state's writer (F02-T07, LLD "6.6 Circuit breaker").
         self.cooldowns_changed = asyncio.Event()
         self._background = BackgroundTasks()
+        self._calls: list[CallRecord] | None = [] if record_calls else None
 
     # -- operations ---------------------------------------------------------------------------------------
 
@@ -180,8 +241,11 @@ class ModelGateway:
         schema: type[BaseModel] | None = None,
         deadline_at: float,
         spend: RequestSpend,
+        call: str | None = None,
     ) -> Completion:
+        """`call` names the request in its call record (`stats`): the stage's name by default."""
         json_schema = schema.model_json_schema() if schema is not None else None
+        call = call or stage
         chain = self.config.stage(stage)
         await self._note_cooldowns()
         why: Why | None = None
@@ -190,6 +254,7 @@ class ModelGateway:
                 if (skip := self._skip(stage, entry, deadline_at)) is not None:
                     why = skip if skip is Why.COOLING_DOWN else why
                     break
+                started = time.perf_counter()
                 try:
                     async with asyncio.timeout_at(deadline_at):
                         result = await self.models.complete(
@@ -200,20 +265,21 @@ class ModelGateway:
                             timeout=self._time_for(stage, deadline_at),
                         )
                 except (ProviderError, TimeoutError) as exc:
-                    self._failed(stage, exc)
+                    self._failed(stage, exc, entry=entry, call=call, started=started)
                     why = _reason(exc)
                     break
                 finally:
                     await self._note_cooldowns()
-                completion = self._completion(stage, entry, result, schema, cost=0.0)
+                completion = self._answered(stage, entry, call, result, schema, 0.0, started)
                 if completion is not None:
                     return replace(completion, fallback_reason=why)
             else:  # the entry's attempts all ended in the model's miss: that is why the next entry is called
                 why = Why.FAILED
         reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
         if reservation is not None:
-            paid_result = await self._paid_call(
+            paid = await self._paid_call(
                 reservation,
+                call,
                 self.models.complete(
                     entry_id(stage, reservation.entry),
                     messages,
@@ -223,17 +289,27 @@ class ModelGateway:
                 ),
                 deadline_at,
             )
-            if paid_result is not None:
-                cost = await self._settle_success(reservation, paid_result)
-                completion = self._completion(stage, reservation.entry, paid_result, schema, cost)
+            if paid is not None:
+                result, started = paid
+                cost = await self._settle_success(reservation, result)
+                completion = self._answered(stage, reservation.entry, call, result, schema, cost, started)
                 if completion is not None:
                     return replace(completion, fallback_reason=why)
         raise ModelsUnavailableError(stage)
 
     async def stream(
-        self, stage: StageName, messages: list[dict[str, str]], *, deadline_at: float, spend: RequestSpend
+        self,
+        stage: StageName,
+        messages: list[dict[str, str]],
+        *,
+        deadline_at: float,
+        spend: RequestSpend,
+        valid: Callable[[str], bool] | None = None,
     ) -> AsyncGenerator[str | Completion]:
         """Yields the answer's text as it comes, then its `Completion`.
+
+        `valid` tells whether a whole answer is what the caller asked for (a stream has no schema): one it
+        rejects is still yielded, and its call record (`stats`) says it was a schema miss.
 
         The answer starts with the model's first real text (leading whitespace is held back until then). A
         failure, or a stream that ends with no text, before it falls to the next entry; a failure after it
@@ -256,7 +332,7 @@ class ModelGateway:
                 outcome = _Outcome()
                 try:
                     async for text in self._relay(
-                        stage, entry, chunks, deadline_at, outcome, reservation=None
+                        stage, entry, chunks, deadline_at, outcome, reservation=None, valid=valid
                     ):
                         yield text
                 finally:
@@ -280,7 +356,7 @@ class ModelGateway:
             outcome = _Outcome()
             try:
                 async for text in self._relay(
-                    stage, reservation.entry, chunks, deadline_at, outcome, reservation
+                    stage, reservation.entry, chunks, deadline_at, outcome, reservation, valid
                 ):
                     yield text
             finally:
@@ -377,7 +453,8 @@ class ModelGateway:
         active = []
         for stage in STAGES:
             for entry in self.config.stage(stage).chain:
-                cooldown = self._cooling.get(entry_id(stage, entry))
+                key = entry_id(stage, entry)
+                cooldown = self._cooling.get(key)
                 if cooldown is None:
                     continue
                 started_at = datetime.fromtimestamp(cooldown.started_at, UTC)
@@ -389,6 +466,7 @@ class ModelGateway:
                         status=cooldown.status,
                         started_at=started_at,
                         until=started_at + timedelta(seconds=cooldown.length_s),
+                        entry=key,
                     )
                 )
         return active
@@ -428,8 +506,9 @@ class ModelGateway:
         deadline_at: float,
         outcome: _Outcome,
         reservation: _Reservation | None,
+        valid: Callable[[str], bool] | None,
     ) -> AsyncIterator[str]:
-        """Yields one stream's text and records in `outcome` how it ended.
+        """Yields one stream's text and records in `outcome` how it ended (`valid`: `stream`'s).
 
         A failure before the text falls through (`outcome.failed`); after it, raises `ModelsUnavailableError`.
         Each read is bounded by the deadline on its own, never across a `yield`.
@@ -437,6 +516,7 @@ class ModelGateway:
         held: list[str] = []  # leading whitespace, held back until real text arrives
         wrote = False
         result = ChatResult("", 0, 0, billable_counts=False)
+        started = time.perf_counter()  # the stream's request goes out on its first read
         try:
             while True:
                 async with asyncio.timeout_at(deadline_at):
@@ -457,7 +537,7 @@ class ModelGateway:
             if reservation is not None:
                 await self._settle_failure(reservation, exc)
             if isinstance(exc, ProviderError | TimeoutError):
-                self._failed(stage, exc)
+                self._failed(stage, exc, entry=entry, call=STREAM_CALL, started=started)
                 if wrote:
                     raise ModelsUnavailableError(f"{stage} failed after the first token") from exc
                 outcome.failed = True
@@ -469,7 +549,10 @@ class ModelGateway:
             # The stream ended with no text (a content filter, the tokens spent on reasoning): the model's
             # miss, which falls through like a schema miss.
             log.warning("model_empty_answer", stage=stage, model=entry.model)
+            self._record(stage, entry, STREAM_CALL, "empty", result.tokens_out, started)
             return
+        answered: Outcome = OK if valid is None or valid(result.text) else "schema_miss"
+        self._record(stage, entry, STREAM_CALL, answered, result.tokens_out, started)
         usage = Usage(result.tokens_in, result.tokens_out)
         outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
 
@@ -483,21 +566,42 @@ class ModelGateway:
         return await self._reserve(stage, paid, _prompt_chars(messages), spend)
 
     async def _paid_call(
-        self, reservation: _Reservation, call: Awaitable[ChatResult], deadline_at: float
-    ) -> ChatResult | None:
-        """Await the paid call; settle it on failure (None) and leave the success to the caller."""
+        self, reservation: _Reservation, name: str, call: Awaitable[ChatResult], deadline_at: float
+    ) -> tuple[ChatResult, float] | None:
+        """Await the paid call (`name`: its call record's); settle and record it on failure (None) and leave
+        the success to the caller, with when the call started (`time.perf_counter`), for its record."""
+        started = time.perf_counter()
         try:
             async with asyncio.timeout_at(deadline_at):
                 result = await call
         except BaseException as exc:
             await self._settle_failure(reservation, exc)
             if isinstance(exc, ProviderError | TimeoutError):
-                self._failed(reservation.stage, exc)
+                self._failed(reservation.stage, exc, entry=reservation.entry, call=name, started=started)
                 return None
             raise
         finally:
             await self._note_cooldowns()
-        return result
+        return result, started
+
+    def _answered(
+        self,
+        stage: StageName,
+        entry: Entry,
+        call: str,
+        result: ChatResult,
+        schema: type[BaseModel] | None,
+        cost: float,
+        started: float,
+    ) -> Completion | None:
+        """`_completion`, with the request's record: answered, or the model's miss it found."""
+        completion = self._completion(stage, entry, result, schema, cost)
+        if completion is not None:
+            outcome: Outcome = OK
+        else:
+            outcome = "empty" if not result.text.strip() else "schema_miss"
+        self._record(stage, entry, call, outcome, result.tokens_out, started)
+        return completion
 
     def _completion(
         self, stage: StageName, entry: Entry, result: ChatResult, schema: type[BaseModel] | None, cost: float
@@ -515,11 +619,45 @@ class ModelGateway:
         usage = Usage(result.tokens_in, result.tokens_out)
         return Completion(result.text, parsed, usage, cost, entry.provider, entry.model)
 
-    def _failed(self, stage: StageName, exc: BaseException) -> None:
+    def stats(self, since: int = 0) -> CallStats:
+        """The call records after the first `since` (none unless the gateway records calls): a snapshot."""
+        return CallStats(tuple((self._calls or [])[since:]))
+
+    def call_count(self) -> int:
+        """How many call records the gateway holds: a `since` for a later `stats`."""
+        return len(self._calls or ())
+
+    def _record(
+        self,
+        stage: StageName,
+        entry: Entry,
+        call: str,
+        outcome: Outcome,
+        tokens_out: int,
+        started: float,
+    ) -> None:
+        """Records a request, when the gateway records calls."""
+        if self._calls is not None:
+            seconds = time.perf_counter() - started
+            self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
+
+    def _failed(
+        self,
+        stage: StageName,
+        exc: BaseException,
+        *,
+        entry: Entry | None = None,
+        call: str = "",
+        started: float = 0.0,
+    ) -> None:
+        """Logs a failed call and, given its `entry`, `call` and start (`time.perf_counter`), records it; an
+        entry the Router refused as cooling down was never asked, so that isn't a request."""
         if isinstance(exc, ContextTooLongError):
             log.error("context_too_long", stage=stage)
         else:
             log.warning("model_call_failed", stage=stage, error=_failure_label(exc))
+        if self._calls is not None and entry is not None and not isinstance(exc, CoolingDownError):
+            self._record(stage, entry, call, _failure_kind(exc), 0, started)
 
     def _time_for(self, stage: StageName, deadline_at: float) -> float:
         """The call's own timeout: `TIMEOUT_<STAGE>` when it ends before the deadline; otherwise past the

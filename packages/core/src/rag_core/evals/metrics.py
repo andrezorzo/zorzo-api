@@ -95,9 +95,14 @@ def _at_rank[N: (int, float)](ordered: Sequence[N], share: float) -> N:
     return ordered[math.ceil(share * len(ordered)) - 1]
 
 
+def quantile(values: Sequence[float], q: float) -> float | None:
+    """The `q` quantile (above 0, up to 1) by nearest rank; None with no value."""
+    return _at_rank(sorted(values), q) if values else None
+
+
 def p95(values: Sequence[float]) -> float | None:
     """The 95th percentile by nearest rank; None with no value."""
-    return _at_rank(sorted(values), P95) if values else None
+    return quantile(values, P95)
 
 
 @dataclass(frozen=True)
