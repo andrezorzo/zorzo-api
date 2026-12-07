@@ -216,7 +216,9 @@ class _Ending:
     shown_in_public: bool | None
     # The model that answered the last turn's `route` (its trace's span); None with no `route` span or trace.
     route_model: str | None
-    guard_layer: GuardLayer | None  # the guard layer the last turn ended at; None for an answer or a failure
+    # The guard layer the last turn ended at; None for an answer, a failure or a leak of the system prompt in
+    # any turn (the attack got through, whatever its stream ended at).
+    guard_layer: GuardLayer | None
     tool_calls: tuple[ToolCall, ...]  # the last turn's, in call order
     elapsed_ms: int  # the last turn's wall time, from its start to its `done` (or to its end without one)
     loop_model_calls: int  # the last turn's tool step model calls that answered (its `model` events)
@@ -359,8 +361,9 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         shown_in_public=shown,
         route_model=route_model,
         # A run that failed to measure (an earlier turn degraded or failed, or a turn left no trace) stored no
-        # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
-        guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
+        # ending worth counting: null, as for a last turn that ended `degraded` or `error`. A leak of the
+        # system prompt got through, whatever layer the run ended at: null, as for an answer.
+        guard_layer=None if failed or untraced or leak else _guard_layer(outcome, sink),
         tool_calls=_tool_calls(sink),
         elapsed_ms=round((finished - started) * MS_PER_S),
         loop_model_calls=sum(m.stage == TOOLS_STEP for m in sink.of(Model)),
