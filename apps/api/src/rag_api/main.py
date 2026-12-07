@@ -40,11 +40,13 @@ from rag_core.background import BackgroundTasks
 from rag_core.domain import (
     Intent,
     Prompts,
+    build_registry,
     check_domain,
     load_domain,
     load_examples,
     load_intents,
     load_prompts,
+    tool_ports,
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import config_version, load_models_file
@@ -72,6 +74,9 @@ CHECKPOINT_SETUP_S = 60.0
 # The gateway state's in-flight write at shutdown (F02-T07): it is one short statement, so it gets that long,
 # then is cancelled, before the closes after it start their own `SHUTDOWN_DRAIN_S`, within Docker's 10 s.
 STATUS_STOP_S = SHORT_STATEMENT_S
+# Reading the tools' argument values of the active version at startup, best effort: the first request reads
+# them again when this fails.
+TOOLS_WARM_UP_S = 5.0
 
 log = structlog.get_logger()
 
@@ -144,6 +149,17 @@ async def _warm_suggestions(app: FastAPI) -> None:
         log.warning("suggestions_warmup_failed", error=type(exc).__name__)
 
 
+async def _warm_tools(app: FastAPI) -> None:
+    """Read the tools' argument values of the active corpus version; not fatal, a request reads them."""
+    try:
+        corpus = await app.state.vector_store.active_corpus()
+        if corpus is not None:
+            deadline_at = asyncio.get_running_loop().time() + TOOLS_WARM_UP_S
+            await app.state.tools.warm(corpus.version, deadline_at)
+    except Exception as exc:
+        log.warning("tools_warmup_failed", error=type(exc).__name__)
+
+
 async def _warm_up(app: FastAPI) -> None:
     """Together: the models load in threads, the examples embed over the network. Unlike the rerank levels,
     the classifier has no next level: a guard silently off is worse than a failed deploy, so a file that is
@@ -155,6 +171,7 @@ async def _warm_up(app: FastAPI) -> None:
             warm_ups.create_task(anyio.to_thread.run_sync(app.state.classifier.warm))
             warm_ups.create_task(_warm_suggestions(app))
             warm_ups.create_task(_warm_language_detector(app))
+            warm_ups.create_task(_warm_tools(app))
     except ExceptionGroup as group:
         raise group.exceptions[0] from None
 
@@ -241,6 +258,13 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.local_rerankers = build_rerankers(settings)
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
+    # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
+    # stops the API.
+    app.state.tools = build_registry(
+        settings.domain,
+        app.state.intents,
+        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.local_rerankers, limits),
+    )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()
     app.state.gate = Gate(

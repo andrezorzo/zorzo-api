@@ -3,8 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from rag_core.events import Done, Stage
-from rag_core.ports import TraceFacts
+from rag_core.events import Done, Stage, Tool
+from rag_core.ports import SpanRow, TraceFacts
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import TraceRecorder
 
@@ -19,3 +19,20 @@ def test_a_step_cut_twice_is_named_once() -> None:
     trace = recorder.build(facts, Redactor())
     assert trace is not None
     assert trace.payload["cut"] == ["route", "retrieve"]
+
+
+def test_a_tool_calls_end_becomes_its_span_and_a_cut_call_none() -> None:
+    """F04-T01 AC5: a tool span with the call's name, argument, status and cache hit, no model and no cost."""
+    started = datetime.now(UTC)
+    recorder = TraceRecorder(started, clock=lambda: started)
+    recorder.record(Stage(name="tools", status="start", ms=None))
+    for i, status in ((0, "start"), (0, "ok"), (1, "start")):  # call 1 never ends: the deadline cut it
+        ms, cached = (None, None) if status == "start" else (12, True)
+        recorder.record(Tool(i=i, name="t", argument="a", status=status, ms=ms, cached=cached, chunks=[]))  # type: ignore[arg-type]
+    recorder.record(Done(trace_id=uuid4(), outcome="abstained", cached=False, suggestion=None))
+    trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
+    assert trace is not None
+    assert trace.spans == [
+        SpanRow("tool", started, 12, None, None, None, None, None, 0.0, "t", "a", "ok", True, None)
+    ]
+    assert [e["status"] for e in trace.payload["events"]] == ["start", "ok", "start"]

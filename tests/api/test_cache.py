@@ -26,6 +26,7 @@ from tests.api.test_answer import (
 )
 from tests.api.test_ask import CLOUD_PT, CONTACT_LABELS, QUESTION, ask
 from tests.api.test_conversation import FOLLOW_UP, follow_up, route_inputs
+from tests.api.test_tools import DONE, SITE_URL, script_projects, tool_calls
 from tests.conftest import (
     QUESTION_PT,
     TEST_CANARY,
@@ -233,6 +234,18 @@ def test_a_hit_replays_the_verified_claims_with_no_token(client: TestClient, fak
     # Only `route` ran: no `assess`, `answer` or judge call, and no remote rerank.
     new_calls = fake.requests[before:]
     assert [r.path for r in new_calls] == ["/chat/completions"] and new_calls[0].model == ROUTE_MODEL
+
+
+def test_a_cached_answer_replays_its_tool_sources(client: TestClient, fake: FakeOpenRouter) -> None:
+    """F04-T02 AC1: a claim citing a tool passage is stored and replayed with its tool source."""
+    script_projects(fake, tool_calls(("list_projects", None)), DONE)
+    first = ask_and_wait(client)
+    source = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": SITE_URL}
+    assert [c["tool_sources"] for c in claims(first)] == [[source]]
+    script_projects(fake)
+    hit = ask_and_wait(client)
+    assert hit.only("done")[0].data["cached"] is True
+    assert claims(hit) == claims(first)
 
 
 def test_a_hit_still_counts_against_the_rate_limit(corpus_database: str, fake: FakeOpenRouter) -> None:

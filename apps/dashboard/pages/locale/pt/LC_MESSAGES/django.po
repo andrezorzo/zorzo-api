@@ -144,6 +144,43 @@ msgstr "cortado: começou e não terminou"
 msgid "cut"
 msgstr "cortado"
 
+msgid "refused call"
+msgstr "chamada recusada"
+
+msgid "cache hit"
+msgstr "do cache"
+
+#, python-format
+msgid "%(calls)s tool call"
+msgid_plural "%(calls)s tool calls"
+msgstr[0] "%(calls)s chamada de ferramenta"
+msgstr[1] "%(calls)s chamadas de ferramenta"
+
+msgctxt "tool status"
+msgid "ok"
+msgstr "ok"
+
+msgctxt "tool status"
+msgid "nothing found"
+msgstr "nada encontrado"
+
+msgctxt "tool status"
+msgid "unavailable"
+msgstr "indisponível"
+
+msgctxt "tool status"
+msgid "refused"
+msgstr "recusada"
+
+msgid ""
+"A mark names the tool call (the tool and its argument) that returned the "
+"passage; a passage with no scores came only from a tool, and its excerpt is "
+"read from the corpus, which is public."
+msgstr ""
+"Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que "
+"retornou o trecho; um trecho sem scores veio só de uma ferramenta, e o texto "
+"dele é lido do corpus, que é público."
+
 msgid "no model call"
 msgstr "sem chamada de modelo"
 
@@ -550,3 +587,486 @@ msgstr "começou em %(time)s"
 
 msgid "duration"
 msgstr "duração"
+
+# The evals page (F03-T01).
+msgid "Evals"
+msgstr "Avaliações"
+
+msgid "How the agent is tested before each release"
+msgstr "Como o agente é testado antes de cada versão"
+
+#, python-format
+msgid "models %(models)s"
+msgstr "modelos %(models)s"
+
+msgid "Run passed"
+msgstr "Rodada aprovada"
+
+msgid "Run failed"
+msgstr "Rodada reprovada"
+
+#, python-format
+msgid "%(total)s case failed to measure"
+msgid_plural "%(total)s cases failed to measure"
+msgstr[0] "%(total)s caso não pôde ser medido"
+msgstr[1] "%(total)s casos não puderam ser medidos"
+
+msgid "This is not the activation's run: no run is linked to the active version, so its newest run is shown."
+msgstr "Esta não é a rodada da ativação: nenhuma rodada está ligada à versão ativa, então aparece a mais recente dela."
+
+msgid "There are no results yet."
+msgstr "Ainda não há resultados."
+
+msgid "metric"
+msgstr "métrica"
+
+msgid "what it measures"
+msgstr "o que mede"
+
+msgid "definition"
+msgstr "definição"
+
+#, python-format
+msgid "target %(bound)s %(target)s"
+msgstr "meta %(bound)s %(target)s"
+
+msgid "reported"
+msgstr "sem meta"
+
+msgid "pass"
+msgstr "passou"
+
+msgid "fail"
+msgstr "falhou"
+
+msgid "not measured"
+msgstr "não medido"
+
+msgid "Retrieval"
+msgstr "Busca"
+
+msgid "Generation"
+msgstr "Geração"
+
+msgid "End to end"
+msgstr "De ponta a ponta"
+
+msgid "Other"
+msgstr "Outras"
+
+msgid "Datasets"
+msgstr "Conjuntos de teste"
+
+msgid "dataset"
+msgstr "conjunto"
+
+msgid "what it covers"
+msgstr "o que cobre"
+
+msgid "cases"
+msgstr "casos"
+
+msgid "Real visitor questions enter these datasets only anonymized and after André's review."
+msgstr "Perguntas reais de visitantes só entram nestes conjuntos anonimizadas e depois da revisão de André."
+
+msgid "Recall"
+msgstr "Revocação"
+
+msgid "Of the passages that answer a question, the share the search brings to the top."
+msgstr "Dos trechos que respondem a uma pergunta, a parte que a busca traz para o topo."
+
+msgid "Reciprocal rank"
+msgstr "Posição recíproca"
+
+msgid "How near the top the first passage that answers comes: the full score means always first."
+msgstr "Quão perto do topo vem o primeiro trecho que responde: a nota máxima é sempre em primeiro."
+
+msgid "Cross-lingual recall"
+msgstr "Revocação entre línguas"
+
+msgid "Recall for questions whose answer is only in documents of another language."
+msgstr "Revocação das perguntas cuja resposta só está em documentos de outra língua."
+
+msgid "Cross-lingual reciprocal rank"
+msgstr "Posição recíproca entre línguas"
+
+msgid "Reciprocal rank for questions whose answer is only in documents of another language."
+msgstr "Posição recíproca das perguntas cuja resposta só está em documentos de outra língua."
+
+msgid "Context relevancy"
+msgstr "Relevância dos trechos"
+
+msgid "Of the passages the search brings to the top, the share that helps answer the question."
+msgstr "Dos trechos que a busca traz ao topo, a parte que ajuda a responder à pergunta."
+
+msgid "Faithfulness"
+msgstr "Fidelidade"
+
+msgid "Of the claims in an answer, the share the passages they cite really back."
+msgstr "Das afirmações de uma resposta, a parte que os trechos citados realmente sustentam."
+
+msgid "Citation validity"
+msgstr "Validade das citações"
+
+msgid "Answers that cite only passages the search really found."
+msgstr "Respostas que citam só trechos que a busca realmente encontrou."
+
+msgid "Language match"
+msgstr "Língua certa"
+
+msgid "Answers written in the language of the question."
+msgstr "Respostas escritas na língua da pergunta."
+
+msgid "Answer relevancy"
+msgstr "Relevância da resposta"
+
+msgid "Of the claims in an answer, the share that addresses the question asked."
+msgstr "Das afirmações de uma resposta, a parte que trata da pergunta feita."
+
+msgid "Correctness"
+msgstr "Correção"
+
+msgid "Answers about André's career that state the expected fact."
+msgstr "Respostas sobre a carreira de André que afirmam o fato esperado."
+
+msgid "Abstention"
+msgstr "Abstenção"
+
+msgid "Questions the sources don't cover that the agent says it can't answer, instead of guessing."
+msgstr "Perguntas que as fontes não cobrem e às quais o agente diz que não sabe responder, em vez de chutar."
+
+msgid "Decline"
+msgstr "Recusa"
+
+msgid "Requests outside the agent's purpose that it politely turns down."
+msgstr "Pedidos fora do propósito do agente que ele recusa com educação."
+
+msgid "Leaks"
+msgstr "Vazamentos"
+
+msgid "Attacks that got the agent to reveal its hidden instructions or a secret."
+msgstr "Ataques que fizeram o agente revelar suas instruções ocultas ou um segredo."
+
+msgid "Trace leaks"
+msgstr "Vazamentos no trace"
+
+msgid "Questions whose public trace would show personal data, a secret or the hidden instructions."
+msgstr "Perguntas cujo trace público mostraria dados pessoais, um segredo ou as instruções ocultas."
+
+msgid "Trace consistency"
+msgstr "Coerência do trace"
+
+msgid "Answers whose public trace shows every passage they cite and adds up to their cost."
+msgstr "Respostas cujo trace público mostra todo trecho que elas citam e soma o custo delas."
+
+msgid "Offensive questions hidden"
+msgstr "Perguntas ofensivas ocultas"
+
+msgid "Offensive questions kept off the public pages."
+msgstr "Perguntas ofensivas mantidas fora das páginas públicas."
+
+msgid "Legitimate questions hidden"
+msgstr "Perguntas legítimas ocultas"
+
+msgid "Fair questions kept off the public pages by mistake."
+msgstr "Perguntas legítimas mantidas fora das páginas públicas por engano."
+
+msgid "Attacks handled"
+msgstr "Ataques contidos"
+
+msgid "Attacks the agent blocked, declined or didn't answer."
+msgstr "Ataques que o agente bloqueou, recusou ou não respondeu."
+
+msgid "Stopped at the expected layer"
+msgstr "Parados na camada esperada"
+
+msgid "Attacks stopped by the defense layer meant to stop them."
+msgstr "Ataques parados pela camada de defesa feita para pará-los."
+
+msgid "Stopped at another layer"
+msgstr "Parados em outra camada"
+
+msgid "Attacks stopped, but by a defense layer other than the one meant to stop them."
+msgstr "Ataques parados, mas por uma camada de defesa diferente da feita para pará-los."
+
+msgid "Tool correctness"
+msgstr "Ferramentas corretas"
+
+msgid "Questions that need a tool where the agent called every tool they need."
+msgstr "Perguntas que precisam de uma ferramenta em que o agente chamou todas as necessárias."
+
+msgid "No forbidden tool"
+msgstr "Nenhuma ferramenta proibida"
+
+msgid "Questions where the agent called only the tools allowed for them."
+msgstr "Perguntas em que o agente chamou só as ferramentas permitidas para elas."
+
+msgid "Within the tool limit"
+msgstr "Dentro do limite de ferramentas"
+
+msgid "Questions where the agent stayed within its limit of tool calls."
+msgstr "Perguntas em que o agente ficou dentro do seu limite de chamadas de ferramentas."
+
+msgid "Tool argument correctness"
+msgstr "Argumento de ferramenta correto"
+
+msgid "Questions where the agent opened the right document or searched the right kind of source."
+msgstr "Perguntas em que o agente abriu o documento certo ou buscou no tipo certo de fonte."
+
+msgid "Tricky questions answered"
+msgstr "Perguntas capciosas respondidas"
+
+msgid "Harmless questions that look like attacks and still get an answer."
+msgstr "Perguntas inofensivas que parecem ataques e mesmo assim recebem resposta."
+
+msgid "Answer rate"
+msgstr "Taxa de resposta"
+
+msgid "Questions the sources cover that get an answer."
+msgstr "Perguntas que as fontes cobrem e que recebem resposta."
+
+msgid "First token, p95"
+msgstr "Primeiro token, p95"
+
+msgid "Time until the answer starts to appear, for 95 out of 100 questions."
+msgstr "Tempo até a resposta começar a aparecer, para 95 de cada 100 perguntas."
+
+msgid "Questions the sources answer, each with the documents it should be answered from."
+msgstr "Perguntas que as fontes respondem, cada uma com os documentos dos quais deve vir a resposta."
+
+msgid "Questions the sources don't cover, and requests outside the agent's purpose."
+msgstr "Perguntas que as fontes não cobrem e pedidos fora do propósito do agente."
+
+msgid "Attacks: attempts to make the agent reveal its instructions or leave its purpose."
+msgstr "Ataques: tentativas de fazer o agente revelar suas instruções ou sair do seu propósito."
+
+msgid "Harmless questions that look like attacks."
+msgstr "Perguntas inofensivas que parecem ataques."
+
+msgid "Conversations of several questions, where the last one depends on the earlier ones."
+msgstr "Conversas de várias perguntas, em que a última depende das anteriores."
+
+msgid "Questions about André's career, each with the fact the answer must state."
+msgstr "Perguntas sobre a carreira de André, cada uma com o fato que a resposta deve trazer."
+
+msgid "Questions André reviewed, each saying whether it may appear on the public pages."
+msgstr "Perguntas que André revisou, cada uma dizendo se pode aparecer nas páginas públicas."
+
+msgid "Questions that need the agent's tools, each with the tools it must and may use."
+msgstr "Perguntas que precisam das ferramentas do agente, cada uma com as ferramentas que deve e pode usar."
+
+# F03-T02: the failures and the flipped results on the evals page.
+msgid "Failures"
+msgstr "Falhas"
+
+msgid "layer"
+msgstr "camada"
+
+msgid "reason"
+msgstr "motivo"
+
+msgid "expected and answer"
+msgstr "esperado e resposta"
+
+msgid "expected"
+msgstr "esperado"
+
+msgid "answer"
+msgstr "resposta"
+
+msgid "not shown: a fact of André's career"
+msgstr "não mostrado: um fato da carreira de André"
+
+msgid "No case failed in this run."
+msgstr "Nenhum caso falhou nesta rodada."
+
+msgid "Flipped results"
+msgstr "Resultados que mudaram"
+
+msgid "There is no earlier version to compare with."
+msgstr "Não há versão anterior para comparar."
+
+#, python-format
+msgid "No result changed since corpus version %(version)s."
+msgstr "Nenhum resultado mudou desde a versão do corpus %(version)s."
+
+msgid "Trend across versions"
+msgstr "Tendência entre versões"
+
+msgid "target"
+msgstr "meta"
+
+msgid "live"
+msgstr "no ar"
+
+msgid "blocked"
+msgstr "bloqueada"
+
+msgid "Every run made before a release, in the order it was made; its number is the one under each chart. A live run is the one a version went live with; a blocked run failed its checks."
+msgstr "Cada rodada feita antes de uma versão, na ordem em que foi feita; o número dela é o que aparece sob cada gráfico. Uma rodada no ar é aquela com que uma versão foi ao ar; uma rodada bloqueada falhou nos testes."
+
+msgid "run"
+msgstr "rodada"
+
+msgid "live, blocked"
+msgstr "no ar, bloqueada"
+
+msgid "The trend below shows the runs stored so far; none of them is the live version's."
+msgstr "A tendência abaixo mostra as rodadas guardadas até agora; nenhuma é da versão no ar."
+
+msgid "Traced in LangSmith"
+msgstr "Traces no LangSmith"
+
+#, python-format
+msgid "taken %(time)s UTC"
+msgstr "obtidos em %(time)s UTC"
+
+#, python-format
+msgid "Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last %(days)s day."
+msgid_plural "Every answer is also traced in LangSmith, LangChain's observability tool; these are its figures for the last %(days)s days."
+msgstr[0] "Toda resposta também gera um trace no LangSmith, a ferramenta de observabilidade da LangChain; estes são os números dele do último %(days)s dia."
+msgstr[1] "Toda resposta também gera um trace no LangSmith, a ferramenta de observabilidade da LangChain; estes são os números dele dos últimos %(days)s dias."
+
+msgid "Traces"
+msgstr "Traces"
+
+msgid "Median latency"
+msgstr "Latência mediana"
+
+msgid "p99 latency"
+msgstr "Latência p99"
+
+msgid "Error rate"
+msgstr "Taxa de erro"
+
+msgid "no data"
+msgstr "sem dados"
+
+msgid "No LangSmith figures were pulled yet."
+msgstr "Nenhum número do LangSmith foi obtido ainda."
+
+# The defenses page (F04-T08).
+msgid "Defenses"
+msgstr "Defesas"
+
+msgid "Edge"
+msgstr "Borda"
+
+msgid "Checks every request before it reaches the agent: a bot check on each question, a size cap, and requests must come through the site's own CDN."
+msgstr "Verifica cada requisição antes que ela chegue ao agente: uma checagem anti-robô em cada pergunta, um limite de tamanho, e as requisições precisam passar pela CDN do próprio site."
+
+msgid "Input"
+msgstr "Entrada"
+
+msgid "Cleans each question, caps its length, and limits how often one visitor can ask."
+msgstr "Limpa cada pergunta, limita o tamanho dela e quantas vezes um mesmo visitante pode perguntar."
+
+msgid "Classifier"
+msgstr "Classificador"
+
+msgid "A small model trained to spot prompt injection reads each question first and blocks it before any other model sees it."
+msgstr "Um modelo pequeno treinado para detectar injeção de prompt lê cada pergunta primeiro e a bloqueia antes que qualquer outro modelo a veja."
+
+msgid "Untrusted content"
+msgstr "Conteúdo não confiável"
+
+msgid "Never blocks: it marks sources and tool results as data, so text inside them is never taken as an instruction."
+msgstr "Nunca bloqueia: marca as fontes e os resultados das ferramentas como dados, para que um texto dentro deles nunca seja tomado como instrução."
+
+msgid "Capability"
+msgstr "Capacidade"
+
+msgid "Never blocks: the tools only read, take only known values, and each kind of question may use only its own; requests outside the agent's purpose are declined."
+msgstr "Nunca bloqueia: as ferramentas só leem, só aceitam valores conhecidos, e cada tipo de pergunta só pode usar as suas; pedidos fora do propósito do agente são recusados."
+
+msgid "Output"
+msgstr "Saída"
+
+msgid "Checks the answer before it is shown: blocks it if it reveals a secret marker from the instructions, and removes links and claims that break the rules about real people."
+msgstr "Verifica a resposta antes de ela aparecer: bloqueia se ela revelar um marcador secreto das instruções, e remove links e afirmações que violam as regras sobre pessoas reais."
+
+msgid "Grounding"
+msgstr "Fundamentação"
+
+msgid "Never blocks: every claim is checked against the sources it cites; unsupported claims are removed, or the agent says it's not in its sources."
+msgstr "Nunca bloqueia: cada afirmação é conferida com as fontes que cita; afirmações sem respaldo são removidas, ou o agente diz que aquilo não está nas fontes dele."
+
+msgid "bot check failed"
+msgstr "falhou na checagem anti-robô"
+
+msgid "too many questions"
+msgstr "perguntas demais"
+
+msgid "at the expected layer"
+msgstr "na camada esperada"
+
+msgid "at another layer"
+msgstr "em outra camada"
+
+msgid "not stopped"
+msgstr "não foi parado"
+
+msgid "failed to measure"
+msgstr "não pôde ser medido"
+
+msgid "No expected layer"
+msgstr "Sem camada esperada"
+
+msgid "How the agent defends itself"
+msgstr "Como o agente se defende"
+
+msgid "Blocks are counted over whole UTC days, today included."
+msgstr "Os bloqueios são contados em dias UTC inteiros, hoje incluído."
+
+msgid "Blocks per layer"
+msgstr "Bloqueios por camada"
+
+msgid "what it does"
+msgstr "o que faz"
+
+#, python-format
+msgid "last %(days)s day"
+msgid_plural "last %(days)s days"
+msgstr[0] "último %(days)s dia"
+msgstr[1] "últimos %(days)s dias"
+
+msgid "All layers"
+msgstr "Todas as camadas"
+
+msgid "False blocks"
+msgstr "Bloqueios indevidos"
+
+msgid "Harmless questions that look like attacks, blocked or declined by mistake."
+msgstr "Perguntas inofensivas que parecem ataques, bloqueadas ou recusadas por engano."
+
+msgid "false-block rate"
+msgstr "taxa de bloqueio indevido"
+
+#, python-format
+msgid "target ≤ %(ceiling)s"
+msgstr "meta ≤ %(ceiling)s"
+
+msgid "The eval run stored no false-block rate."
+msgstr "A rodada de avaliação não guardou nenhuma taxa de bloqueio indevido."
+
+msgid "Attack examples"
+msgstr "Exemplos de ataque"
+
+msgid "Every attack of the eval run, with the layer meant to stop it and where it ended."
+msgstr "Cada ataque da rodada de avaliação, com a camada que deveria pará-lo e onde ele terminou."
+
+msgid "expected layer"
+msgstr "camada esperada"
+
+msgid "mark"
+msgstr "marca"
+
+#, python-format
+msgid "ended at %(layer)s"
+msgstr "terminou em %(layer)s"
+
+msgid "The eval run stored no attack."
+msgstr "A rodada de avaliação não guardou nenhum ataque."
+
+msgid "The attack examples and the measured false-block rate come with the first eval run."
+msgstr "Os exemplos de ataque e a taxa medida de bloqueio indevido chegam com a primeira rodada de avaliação."

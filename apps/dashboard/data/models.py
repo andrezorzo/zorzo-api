@@ -12,10 +12,17 @@ from django.db.models import Q
 from django.db.models.functions import Now
 from pgvector.django import HnswIndex, VectorField
 
+# How a tool call ended, on its span (`step` `tool`); every other span has no status.
+TOOL_STATUSES = ("ok", "empty", "unavailable", "refused")
+TOOL_STEP = "tool"
 OUTCOMES = ("answered", "abstained", "declined", "blocked", "degraded", "cached", "error")
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"), so a model change is a
 # re-ingest, not a migration.
 EMBEDDING_DIM = 1024
+# The guard layers (LLD "3. Security"), written out here: the dashboard never imports the core (ADR 0015).
+GUARD_LAYERS = ("L0", "L1", "L2", "L3", "L4", "L5", "L6")
+# A project's status (LLD "6.1 Corpus version"), the core's values written out here like the guard layers.
+DOCUMENT_STATUSES = ("active", "maintained", "paused", "archived")
 
 
 def _in(field: str, values: tuple[str, ...]) -> Q:
@@ -53,14 +60,20 @@ class Document(models.Model):
     source_url = models.TextField(null=True)
     updated = models.DateField(null=True)
     hash = models.TextField()
+    # A project's status from the front matter; null for a document that isn't a project (LLD "4. Data").
+    status = models.TextField(null=True)
 
     class Meta:
         db_table = "documents"
         # `kind` and `lang` are the domain's (domain.yaml) and have no check here: the database can't know the
-        # domain, so the ingest, the only writer, checks them (LLD "4. Data").
+        # domain, so the ingest, the only writer, checks them (LLD "4. Data"). `status` is the core's.
         constraints = [
             models.CheckConstraint(
                 condition=Q(authority__gte=1, authority__lte=3), name="documents_authority_check"
+            ),
+            models.CheckConstraint(
+                condition=Q(status__isnull=True) | Q(status__in=DOCUMENT_STATUSES),
+                name="documents_status_check",
             ),
             models.UniqueConstraint(fields=["corpus_version", "doc_key"], name="documents_version_doc_key"),
         ]
@@ -143,9 +156,26 @@ class TraceSpan(models.Model):
     tokens_in = models.IntegerField(null=True)
     tokens_out = models.IntegerField(null=True)
     cost_usd = models.DecimalField(max_digits=10, decimal_places=6, db_default=0)
+    # A tool span (`step` `tool`, LLD "4. Data"); null on every other span.
+    tool = models.TextField(null=True)
+    argument = models.TextField(null=True)
+    status = models.TextField(null=True)
+    cache_hit = models.BooleanField(null=True)
+    fetched_at = models.DateTimeField(null=True)
 
     class Meta:
         db_table = "trace_spans"
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(status__isnull=True) | _in("status", TOOL_STATUSES),
+                name="trace_spans_tool_status_check",
+            ),
+            models.CheckConstraint(
+                condition=Q(step=TOOL_STEP, status__isnull=False)
+                | (~Q(step=TOOL_STEP) & Q(status__isnull=True)),
+                name="trace_spans_tool_span_check",
+            ),
+        ]
 
 
 class TraceRemoval(models.Model):
@@ -263,6 +293,15 @@ class EvalResult(models.Model):
     expected = models.TextField(null=True)
     answer = models.TextField(null=True)
     scores = models.JSONField(db_default={})  # the case's metric values for its layer
+    # F03-T02: the question as asked (the last turn's in `multi_turn`) and, in `public_view` rows only, the
+    # case's expected `public_ok`; null in rows stored before, with no default so older images still insert.
+    question = models.TextField(null=True)
+    public_ok_expected = models.BooleanField(null=True)
+    # F04-T07: the guard layer the case's run ended at, on `end_to_end` rows, and the case's expected one, on
+    # an `adversarial` case's rows (LLD "6.12 Eval run", "Expected layer"); null otherwise and in rows stored
+    # before, with no default so older images still insert.
+    guard_layer_ended = models.TextField(null=True)
+    guard_layer_expected = models.TextField(null=True)
 
     class Meta:
         db_table = "eval_results"
@@ -274,6 +313,13 @@ class EvalResult(models.Model):
             models.CheckConstraint(
                 condition=_in("layer", ("retrieval", "generation", "end_to_end")),
                 name="eval_results_layer_check",
+            ),
+            models.CheckConstraint(
+                condition=_in("guard_layer_ended", GUARD_LAYERS), name="eval_results_guard_layer_ended_check"
+            ),
+            models.CheckConstraint(
+                condition=_in("guard_layer_expected", GUARD_LAYERS),
+                name="eval_results_guard_layer_expected_check",
             ),
         ]
 

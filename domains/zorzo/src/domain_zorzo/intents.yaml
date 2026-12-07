@@ -1,19 +1,25 @@
 # The intents `route` classifies a question into (LLD "6.3 Agent run"). `description`: what the route prompt
 # is told the intent covers (its `$intents` slot). `kinds`: the document kinds the intent's retrieval reads
 # (all when absent). `action`: `answer` (default, the RAG path), `decline` (no answer call) or `contact`
-# (no answer call: the reply is the domain's contact options).
+# (no answer call: the reply is the contact options its one tool returns). `tools`: the tools the intent's tool
+# step may call (none when absent; LLD "6.3 Agent run", "Tool step"); for `contact`, the one tool, with no
+# argument, that returns the options.
 career_fact:
   description: salary or rates, availability, visa or work authorization, time zone or working hours
   kinds: [faq]
 about_andre:
   description: his career, experience, skills, employers, education
+  tools: [get_document, search_corpus]
 about_system:
   description: how this site or its AI agent works, its design, code or decisions
+  tools: [get_document, search_corpus]
 projects_live:
   description: what he is working on now, or a specific project of his
+  tools: [list_projects, get_document, search_corpus]
 contact:
   description: how to reach or hire him
   action: contact
+  tools: [contact_options]
 off_topic:
   description: >-
     anything else (general-purpose requests, other people, his personal life, opinions about former

@@ -39,15 +39,17 @@ from rag_core.domain import (
     DomainError,
     Intent,
     Prompts,
+    build_registry,
     check_domain,
     load_domain,
     load_examples,
     load_intents,
     load_prompts,
+    tool_ports,
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import EvalSet, load_eval_set
-from rag_core.evals.judge import JudgedClaim, judge_claims
+from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.runner import EvalWiring, Layer
 from rag_core.evals.stage import (
@@ -61,7 +63,7 @@ from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
 from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
-from rag_core.services.gateway import ModelGateway, RequestSpend
+from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
@@ -278,6 +280,10 @@ async def build_wiring(
     suggestions = Suggestions(load_examples(settings.domain, domain.languages), embedder)
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
     defenses = LogDefenseLog()
+    # The run's version is what the tools offer and read (LLD "6.5 Tools").
+    tools = build_registry(
+        settings.domain, config.intents, tool_ports(domain, vectors, embedder, local, limits)
+    )
 
     services = AgentServices(
         gateway=gateway,
@@ -294,22 +300,13 @@ async def build_wiring(
         cache=cache,
         canary=watch,
         redactor=redactor,
+        tools=tools,
         contact=domain.contact,
         link_hosts=domain.link_hosts,
     )
 
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:
         return services.context(sink, version, deadline_at, trace_id, now=time.time())
-
-    async def judge(claims: Sequence[JudgedClaim]) -> list[bool]:
-        loop = asyncio.get_running_loop()
-        return await judge_claims(
-            judge_gateway,
-            config.eval_set.judge_prompt,
-            claims,
-            deadline_at=loop.time() + limits.request_deadline,
-            spend=RequestSpend(limits.request_cost_cap_usd),
-        )
 
     return EvalWiring(
         agent=build_graph(memory.in_memory()),
@@ -319,7 +316,7 @@ async def build_wiring(
         rerankers=rerankers,
         limits=limits,
         store=PgEvalStore(db),
-        judge=judge,
+        judge=EvalJudge(judge_gateway, config.eval_set.judge_prompts, limits),
         detector=detector,
         leaks=LeakCheck(watch, prompts),
         redactor=redactor,
@@ -327,6 +324,7 @@ async def build_wiring(
         targets=config.evals.targets,
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
+        tools=tools,
     )
 
 

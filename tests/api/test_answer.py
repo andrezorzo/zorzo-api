@@ -28,8 +28,8 @@ STEPS_DEADLINE_S, STEPS_RESERVE_S = 2, 1.9
 CLAIMS = [("André used Lambda and Kinesis on AWS.", [1]), ("He built serverless pipelines.", [1, 2])]
 
 
-def routed(intent: str = "about_andre", standalone: str = STANDALONE) -> Reply:
-    output = {"intent": intent, "standalone_question": standalone, "language": "en", "follow_up": False,
+def routed(intent: str = "about_andre", standalone: str = STANDALONE, language: str = "en") -> Reply:
+    output = {"intent": intent, "standalone_question": standalone, "language": language, "follow_up": False,
               "public_ok": True}  # fmt: skip
     return Reply(json.dumps(output))
 
@@ -100,12 +100,18 @@ def test_the_draft_streams_before_the_checked_claims(client: TestClient, fake: F
     assert draft == "André used Lambda and Kinesis on AWS. He built serverless pipelines."
     ids = passage_ids(stream)
     assert claims(stream) == [
-        {"i": 0, "text": CLAIMS[0][0], "sources": [ids[0]], "verdict": "supported"},
-        {"i": 1, "text": CLAIMS[1][0], "sources": [ids[0], ids[1]], "verdict": "supported"},
+        {"i": 0, "text": CLAIMS[0][0], "sources": [ids[0]], "verdict": "supported", "tool_sources": []},
+        {
+            "i": 1,
+            "text": CLAIMS[1][0],
+            "sources": [ids[0], ids[1]],
+            "verdict": "supported",
+            "tool_sources": [],
+        },
     ]
-    assert [e.data["stage"] for e in stream.only("model")] == ["route", "assess", "answer", "verify"]
+    assert [e.data["stage"] for e in stream.only("model")] == ["route", "tools", "assess", "answer", "verify"]
     usage = stream.only("usage")[0].data
-    assert (usage["tokens_in"], usage["tokens_out"], usage["cost_usd"]) == (400, 80, 0.0)
+    assert (usage["tokens_in"], usage["tokens_out"], usage["cost_usd"]) == (500, 100, 0.0)
     assert outcome(stream) == "answered"
 
 
@@ -131,7 +137,10 @@ def test_verification_out_of_time_abstains_after_the_draft(
 def test_a_covered_question_runs_the_bounded_steps_in_order(client: TestClient, fake: FakeOpenRouter) -> None:
     script(fake)
     stream = ask(client)
-    assert stages(stream) == ["guard", "route", "cache", "retrieve", "rerank", "assess", "answer", "verify"]
+    # `about_andre` declares a tool: its step runs after `rerank` (F04-T01), here with no call.
+    assert stages(stream) == [
+        "guard", "route", "cache", "retrieve", "rerank", "tools", "assess", "answer", "verify",
+    ]  # fmt: skip
     starts = [(e.data["name"], e.data["status"]) for e in stream.only("stage")]
     assert all((name, "end") in starts for name in stages(stream))
 
@@ -141,8 +150,8 @@ def test_weak_evidence_gets_one_reformulate(client: TestClient, fake: FakeOpenRo
     fake.script_schema("ReformulateResult", Reply(json.dumps({"query": "AWS Lambda Kinesis serverless"})))
     stream = ask(client)
     assert stages(stream) == [
-        "guard", "route", "cache", "retrieve", "rerank", "assess", "reformulate", "retrieve", "rerank",
-        "answer", "verify",
+        "guard", "route", "cache", "retrieve", "rerank", "tools", "assess", "reformulate", "retrieve",
+        "rerank", "answer", "verify",
     ]  # fmt: skip
     searched = [r.body for r in fake.requests if r.path == "/rerank"]
     assert searched[-1]["query"] == "AWS Lambda Kinesis serverless"
@@ -261,7 +270,7 @@ def test_a_partly_covered_question_names_the_missing_part(client: TestClient, fa
     gap = "His certifications are not in my sources."
     script(fake, draft=answer(CLAIMS, gap=gap))
     stream = ask(client)
-    assert claims(stream)[-1] == {"i": 2, "text": gap, "sources": [], "verdict": "gap"}
+    assert claims(stream)[-1] == {"i": 2, "text": gap, "sources": [], "verdict": "gap", "tool_sources": []}
     assert outcome(stream) == "answered"
 
 

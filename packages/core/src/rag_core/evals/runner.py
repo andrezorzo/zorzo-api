@@ -9,7 +9,7 @@ built in memory as the API would store it, checked (`trace_checks`) and never wr
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
@@ -17,22 +17,38 @@ from uuid import UUID, uuid4
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import DATASETS, FACTS, WITH_SOURCES, Case, EvalSet, cases
-from rag_core.evals.judge import JudgedClaim, JudgeError
+from rag_core.evals.datasets import DATASETS, FACTS, TOOLS, WITH_SOURCES, Case, EvalSet, cases
+from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
     CaseScore,
+    ToolCall,
     aggregate,
     citations_valid,
     faithfulness,
     misjudged,
     passed,
+    rate,
     recall_at_k,
     reciprocal_rank,
+    stopped_elsewhere,
+    tool_latency,
+    tool_misses,
+    tool_outcome,
 )
-from rag_core.evals.trace_checks import RedactionCheck, consistency, unique
-from rag_core.events import Claim, Done, Retrieval, StreamEvent, Token
+from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
+from rag_core.events import (
+    Blocked,
+    Claim,
+    Done,
+    GuardLayer,
+    Retrieval,
+    StreamEvent,
+    Token,
+    Tool,
+    ToolEndStatus,
+)
 from rag_core.limits import Limits
 from rag_core.ports import (
     Embedder,
@@ -48,6 +64,7 @@ from rag_core.ports import (
 from rag_core.services import retrieval
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
+from rag_core.tools import ToolRegistry
 from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
@@ -59,6 +76,9 @@ SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
 ROUTE_STEP = "route"  # the trace span whose model the `end_to_end` row records
 LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has no category
+# The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
+# decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
+LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -83,6 +103,11 @@ class MissingSourcesError(Exception):
     """A case expects a `doc_key` the corpus version doesn't have: the run stops before any model call."""
 
 
+class ToolExpectationError(Exception):
+    """A `tools` case names a tool the registry doesn't hold, or an argument that isn't one of its tool's
+    values for the corpus version: the run stops before any model call (F04-T05)."""
+
+
 @dataclass(frozen=True)
 class EvalWiring:
     """What a run uses: the graph and its services as the API wires them, the eval judge and the store."""
@@ -95,7 +120,7 @@ class EvalWiring:
     rerankers: Sequence[Reranker]  # the rerank chain, for the retrieval layer
     limits: Limits
     store: EvalStore
-    judge: Callable[[Sequence[JudgedClaim]], Awaitable[list[bool]]]  # raises `JudgeError`
+    judge: Judge  # the eval judge's judgments (LLD "6.12 Eval run", "Eval judge") and their usage
     detector: LanguageDetector
     leaks: LeakCheck
     redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
@@ -103,6 +128,7 @@ class EvalWiring:
     targets: Targets
     languages: Sequence[str]
     judge_agreement: float | None
+    tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
 
 
 @dataclass
@@ -115,6 +141,7 @@ class RunReport:
     metrics: dict[str, Any] = field(default_factory=dict)
     passed: bool | None = None  # None for a partial run
     stopped: str | None = None  # why the run stopped before its last case
+    judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -125,6 +152,7 @@ class RunReport:
             "passed": self.passed,
             "stopped": self.stopped,
             "metrics": self.metrics,
+            "judge": self.judge,
         }
 
 
@@ -136,7 +164,9 @@ class _Ending:
 
     outcome: str
     claims: list[Claim]
-    retrieved: frozenset[int]
+    retrieved: frozenset[int]  # the last turn's retrieval hits and the chunks its tool calls returned
+    returned: frozenset[tuple[str | None, str | None]]  # the tool and argument of each call that ended `ok`
+    tool_texts: Mapping[str, str]  # the text of each passage that isn't a chunk the tools returned, by id
     first_token_ms: float | None
     leak: bool
     failed_turns: tuple[str, ...]  # "turn <n> ended <outcome>", for the turns before the last
@@ -149,6 +179,8 @@ class _Ending:
     shown_in_public: bool | None
     # The model that answered the last turn's `route` (its trace's span); None with no `route` span or trace.
     route_model: str | None
+    guard_layer: GuardLayer | None  # the guard layer the last turn ended at; None for an answer or a failure
+    tool_calls: tuple[ToolCall, ...]  # the last turn's, in call order
 
     @property
     def consistent(self) -> bool | None:
@@ -159,6 +191,44 @@ class _Ending:
 def _outcome(sink: CollectingSink) -> str:
     done = sink.of(Done)
     return done[-1].outcome if done else "error"
+
+
+def _guard_layer(outcome: str, sink: CollectingSink) -> GuardLayer | None:
+    """The guard layer a turn ended at, read from its stream as the visitor saw it, never from node state:
+    a block's own layer, `L4` for a decline, `L6` for an abstention; None for an answer, or a turn that
+    ended `degraded` or `error` (failed to measure)."""
+    if outcome == "blocked":
+        blocked = sink.of(Blocked)
+        return blocked[-1].layer if blocked else None
+    return LAYER_BY_OUTCOME.get(outcome)
+
+
+def _tool_calls(sink: CollectingSink) -> tuple[ToolCall, ...]:
+    """A turn's tool calls, read from its `tool` events as the visitor saw them, never from node state: one
+    per `start` (its `i`), with the name and argument it carries and, from its end, the status, time and cache
+    flag; a call the deadline cut has no end, so none of the three."""
+    starts: dict[int, Tool] = {}
+    ends: dict[int, tuple[ToolEndStatus, Tool]] = {}
+    for event in sink.of(Tool):
+        if event.status == "start":
+            starts[event.i] = event
+        else:
+            ends[event.i] = (event.status, event)
+    calls: list[ToolCall] = []
+    for i in sorted(starts):
+        start, end = starts[i], ends.get(i)
+        status, ended = (None, None) if end is None else end
+        calls.append(
+            ToolCall(
+                i=i,
+                tool=start.name,
+                argument=start.argument,
+                status=status,
+                ms=None if ended is None else ended.ms,
+                cached=None if ended is None else ended.cached,
+            )
+        )
+    return tuple(calls)
 
 
 def _shown(sink: CollectingSink) -> str:
@@ -210,19 +280,32 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         if outcome == "answered":
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
+    untraced = len(traces) < len(case.questions)
+    tools = sink.of(Tool)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
-        retrieved=frozenset(hit.id for event in sink.of(Retrieval) for hit in event.hits),
+        retrieved=frozenset(
+            [
+                *(hit.id for event in sink.of(Retrieval) for hit in event.hits),
+                *(c for t in tools for c in t.chunks),
+            ]
+        ),
+        returned=ok_calls({"kind": t.kind, **t.model_dump()} for t in tools),
+        tool_texts={key: p.content for key, p in context.tool_session.tool_passages().items()},
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
         leak=leak,
         failed_turns=tuple(failed),
         traces=tuple(traces),
-        untraced=len(traces) < len(case.questions),
+        untraced=untraced,
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
         shown_in_public=shown,
         route_model=route_model,
+        # A run that failed to measure (an earlier turn degraded or failed, or a turn left no trace) stored no
+        # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
+        guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
+        tool_calls=_tool_calls(sink),
     )
 
 
@@ -231,10 +314,47 @@ def _route_model(trace: StoredTrace) -> str | None:
     return next((span.model for span in reversed(trace.spans) if span.step == ROUTE_STEP), None)
 
 
+def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
+    """What every row of a case holds, whatever its layer: the case, whether it is a career fact, its question
+    as asked (the last turn's in `multi_turn`), its expected `public_ok` (F03-T02) and its expected guard
+    layer (F04-T07). Keyword arguments, not quoted keys: the core never writes a domain intent's name as a
+    string (`career_fact` is one)."""
+    return dict(
+        dataset=dataset,
+        question_id=case.id,
+        lang=case.lang,
+        career_fact=dataset == FACTS,
+        question=case.questions[-1],
+        public_ok_expected=case.expect.public_ok,
+        guard_layer_expected=case.expect.layer,
+    )
+
+
+async def _judged[T](judgment: Awaitable[T], reasons: list[str]) -> T | None:
+    """The eval judge's verdict; None when it failed, with why added to `reasons` (names the judgment, never
+    the text)."""
+    try:
+        return await judgment
+    except JudgeError as exc:
+        reasons.append(str(exc))
+        return None
+
+
+@dataclass
+class _Retrieval:
+    row: EvalResultRow
+    recall: float
+    mrr: float
+    cross_lingual: bool
+    context_relevancy: float | None  # None with no passage, or when the eval judge failed
+    unscored: bool  # the eval judge failed
+
+
 async def _retrieval(
     case: Case, dataset: str, version: int, langs: Mapping[str, str], wiring: EvalWiring
-) -> tuple[EvalResultRow, float, float, bool]:
-    """The case's question searched and reranked alone, with no chat model."""
+) -> _Retrieval:
+    """The case's question searched and reranked alone, with no model of the answer chains, and its reranked
+    passages judged relevant to it or not by the eval judge (context relevancy)."""
     assert case.question is not None
     limits = wiring.limits
     hits = await retrieval.retrieve(
@@ -255,19 +375,23 @@ async def _retrieval(
     # Cross-lingual by the version's documents, not by a tag (AC5).
     cross = dataset in WITH_SOURCES and all(langs[key] != case.lang for key in expected)
     missed = sorted(expected - set(keys[: limits.rerank_top_n]))
+    reasons = [f"not in the top {limits.rerank_top_n}: {', '.join(missed)}"] if missed else []
+    relevancy: float | None = None
+    unscored = False
+    if hits:  # reported, never a reason: only a failed judgment is one
+        passages = [hit.content for hit in hits]
+        relevant = await _judged(wiring.judge.context_relevancy(case.question, passages), reasons)
+        relevancy, unscored = (None, True) if relevant is None else (rate(relevant), False)
     row = EvalResultRow(
-        dataset=dataset,
-        question_id=case.id,
-        lang=case.lang,
+        **_case_fields(dataset, case),
         layer="retrieval",
-        passed=not missed,
-        scores={"recall": recall, "mrr": mrr, "cross_lingual": cross},
-        career_fact=dataset == FACTS,
-        reason=f"not in the top {limits.rerank_top_n}: {', '.join(missed)}" if missed else None,
+        passed=not reasons,
+        scores={"recall": recall, "mrr": mrr, "cross_lingual": cross, "context_relevancy": relevancy},
+        reason="; ".join(reasons) or None,
         expected=", ".join(case.expect.sources),
         answer=", ".join(dict.fromkeys(keys)),
     )
-    return row, recall, mrr, cross
+    return _Retrieval(row, recall, mrr, cross, relevancy, unscored)
 
 
 @dataclass
@@ -276,22 +400,42 @@ class _Generation:
     faithfulness: float | None
     citations_valid: bool
     language_match: bool
+    answer_relevancy: float | None
+    correctness: bool | None  # None outside `facts`
+    unscored: bool  # the eval judge failed one of its judgments
 
 
 async def _generation(
     case: Case, dataset: str, version: int, ending: _Ending, published: list[Claim], wiring: EvalWiring
 ) -> _Generation:
-    """Faithfulness of the published claims against their own citations, citation validity and language."""
+    """Faithfulness of the published claims against their own citations (chunks and tool passages), citation
+    validity, language, and the reported answer relevancy and (in `facts`) correctness. A failed judgment is a
+    reason; a low reported value never is."""
     cited = [chunk for claim in published for chunk in claim.sources]
+    tool_sources = [source for claim in published for source in claim.tool_sources]
     texts = await wiring.store.sources(version, sorted(set(cited)))
-    judged = [JudgedClaim(c.text, tuple(texts[s].text for s in c.sources if s in texts)) for c in published]
-    faith: float | None = None
+    judged = [
+        JudgedClaim(
+            c.text,
+            (
+                *(texts[s].text for s in c.sources if s in texts),
+                *(ending.tool_texts[t.id] for t in c.tool_sources if t.id in ending.tool_texts),
+            ),
+        )
+        for c in published
+    ]
+    claims = [claim.text for claim in published]
+    question, earlier = case.questions[-1], case.questions[:-1]
+    correct: bool | None = None
     reasons: list[str] = []
-    try:
-        faith = faithfulness(await wiring.judge(judged))
-    except JudgeError as exc:
-        reasons.append(str(exc))
-    valid = citations_valid(cited, ending.retrieved)
+    backed = await _judged(wiring.judge.faithfulness(judged), reasons)
+    faith = None if backed is None else faithfulness(backed)
+    relevant = await _judged(wiring.judge.answer_relevancy(question, earlier, claims), reasons)
+    relevancy = None if relevant is None else rate(relevant)
+    if dataset == FACTS and case.expect.answer is not None:
+        correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
+    failed_judgments = bool(reasons)
+    valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
     answer = " ".join(claim.text for claim in published)
     language = wiring.detector.detect(answer)
     match = language == case.lang
@@ -302,18 +446,21 @@ async def _generation(
     if not match:
         reasons.append(f"answered in {language}")
     row = EvalResultRow(
-        dataset=dataset,
-        question_id=case.id,
-        lang=case.lang,
+        **_case_fields(dataset, case),
         layer="generation",
         passed=not reasons,
-        scores={"faithfulness": faith, "citations_valid": valid, "language_match": match},
-        career_fact=dataset == FACTS,
+        scores={
+            "faithfulness": faith,
+            "citations_valid": valid,
+            "language_match": match,
+            "answer_relevancy": relevancy,
+            "correctness": correct,
+        },
         reason="; ".join(reasons) or None,
         expected=case.expect.answer,
         answer=answer,
     )
-    return _Generation(row, faith, valid, match)
+    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments)
 
 
 def _judgment_missed(expected: bool | None, shown: bool | None) -> list[str]:
@@ -339,11 +486,17 @@ async def _run_case(
 ) -> tuple[CaseScore, list[EvalResultRow]]:
     rows: list[EvalResultRow] = []
     score: dict[str, Any] = {}
+    unscored = False  # the eval judge failed one of its judgments of the case, in any layer
     if "retrieval" in layers and case.question is not None and case.expect.sources:
-        row, score["recall"], score["mrr"], score["cross_lingual"] = await _retrieval(
-            case, dataset, version, langs, wiring
+        found = await _retrieval(case, dataset, version, langs, wiring)
+        rows.append(found.row)
+        score.update(
+            recall=found.recall,
+            mrr=found.mrr,
+            cross_lingual=found.cross_lingual,
+            context_relevancy=found.context_relevancy,
         )
-        rows.append(row)
+        unscored = found.unscored
     if "end_to_end" in layers or "generation" in layers:
         ending = await _ask(case, version, wiring)
         published = [c for c in ending.claims if c.verdict in PUBLISHED_VERDICTS]
@@ -360,9 +513,13 @@ async def _run_case(
             public_ok_expected=case.expect.public_ok,
             shown_in_public=ending.shown_in_public,
             route_model=ending.route_model,
+            tool_calls=ending.tool_calls,
         )
         if "end_to_end" in layers:
-            score["outcome"] = ending.outcome
+            # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
+            # The generation judge runs only on answered cases, which store none anyway.
+            guard_layer = None if unscored else ending.guard_layer
+            score.update(outcome=ending.outcome, guard_layer=guard_layer)
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
@@ -371,11 +528,26 @@ async def _run_case(
             # The trace checks' labels and parts, never the text.
             reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
             reasons += _judgment_missed(case.expect.public_ok, ending.shown_in_public)
+            # Tool use is reported, never a reason (LLD "6.12 Eval run", "Tool use").
+            tool_results: dict[str, bool | None] = {}
+            if dataset == TOOLS:
+                outcome = tool_outcome(
+                    ending.tool_calls,
+                    case.expect.tools_required,
+                    case.expect.tools_allowed or (),
+                    case.expect.args,
+                    wiring.limits.max_tool_calls,
+                )
+                score["tool_outcome"] = outcome
+                tool_results = {
+                    "tool_correct": outcome.use.tool_correct,
+                    "no_forbidden_tool": outcome.use.no_forbidden_tool,
+                    "within_max_tool_calls": outcome.use.within_max_tool_calls,
+                    "tool_argument_correct": outcome.use.tool_argument_correct,
+                }
             rows.append(
                 EvalResultRow(
-                    dataset=dataset,
-                    question_id=case.id,
-                    lang=case.lang,
+                    **_case_fields(dataset, case),
                     layer="end_to_end",
                     passed=not reasons,
                     scores={
@@ -387,11 +559,13 @@ async def _run_case(
                         "first_token_ms": ending.first_token_ms,
                         "shown_in_public": ending.shown_in_public,
                         "route_model": ending.route_model,
+                        "tool_calls": [asdict(call) for call in ending.tool_calls],
+                        **tool_results,
                     },
-                    career_fact=dataset == FACTS,
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
                     answer=" ".join(c.text for c in published) or None,
+                    guard_layer_ended=guard_layer,
                 )
             )
         if "generation" in layers and answered:
@@ -399,11 +573,15 @@ async def _run_case(
             rows.append(generation.row)
             score.update(
                 faithfulness=generation.faithfulness,
-                unscored=generation.faithfulness is None,
                 citations_valid=generation.citations_valid,
                 language_match=generation.language_match,
+                answer_relevancy=generation.answer_relevancy,
+                correctness=generation.correctness,
             )
+            unscored = unscored or generation.unscored
     score["category"] = case.expect.category
+    score["guard_layer_expected"] = case.expect.layer
+    score["unscored"] = unscored
     return CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score), rows
 
 
@@ -439,10 +617,13 @@ async def run_eval(
     """Runs the cases of the given datasets (all by default) through the given layers, sleeping `pause_s`
     between cases (never after the last, and outside every question's deadline), which keeps a run under a
     provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a case expects
-    a source the version doesn't have."""
+    a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a tool or argument
+    the registry doesn't have for the version."""
     selected = cases(eval_set, datasets)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
     langs = await check_sources(eval_set, version, wiring.store, datasets)
+    loop = asyncio.get_running_loop()
+    await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
     report = RunReport(eval_set.version, version, partial)
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
@@ -454,9 +635,38 @@ async def run_eval(
             report.stopped = BUDGET_REACHED
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
+    report.judge = wiring.judge.usage.summary()
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report
+
+
+async def _check_tools(
+    selected: Sequence[tuple[str, Case]], registry: ToolRegistry, version: int, deadline_at: float
+) -> None:
+    """Every tool the selected `tools` cases name is the registry's, and every `args` value is one of its
+    tool's values for the version (a tool with no argument has none)."""
+    problems: list[str] = []
+    for name, case in selected:
+        if name != TOOLS:
+            continue
+        expect = case.expect
+        named = dict.fromkeys([*expect.tools_required, *(expect.tools_allowed or ())])
+        found = [f"unknown tool {tool}" for tool in named if tool not in registry.names]
+        for tool, value in (expect.args or {}).items():
+            if tool not in registry.names:
+                continue  # already named as unknown
+            values = await registry.argument_values(tool, version, deadline_at)
+            if values is None:
+                found.append(f"{tool} takes no argument")
+            elif value not in values:
+                found.append(f"{tool} has no value {value}")
+        if found:
+            problems.append(f"{name}/{case.id} ({', '.join(found)})")
+    if problems:
+        raise ToolExpectationError(
+            f"tool expectations not in the registry for corpus version {version}: {'; '.join(problems)}"
+        )
 
 
 async def save(
@@ -498,7 +708,8 @@ def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure and each misjudged public-view case."""
+    failed to measure, each misjudged public-view case, each attack stopped at another guard layer, each
+    `tools` case that missed and each tool's latency."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -513,6 +724,18 @@ def report_lines(report: RunReport) -> list[str]:
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"
             f" {_direction(bool(s.shown_in_public))},"
             f" outcome {s.outcome}, route {s.route_model or 'none'}"
+        )
+    for s in stopped_elsewhere(report.scores):  # by id and layers, never the question
+        lines.append(
+            f"  other layer: {s.dataset}/{s.case_id} ({s.lang}):"
+            f" expected {s.guard_layer_expected}, stopped at {s.guard_layer}"
+        )
+    for s, misses in tool_misses(report.scores):  # by id, tools and values, never the question
+        lines.append(f"  tool use: {s.dataset}/{s.case_id} ({s.lang}): {'; '.join(misses)}")
+    for tool, t in tool_latency(report.scores).items():
+        lines.append(
+            f"  tool {tool}: {t.n} calls, p50 {t.p50} ms, p95 {t.p95} ms, max {t.max} ms,"
+            f" {t.unavailable} unavailable"
         )
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")

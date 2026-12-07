@@ -24,6 +24,7 @@ from uuid import uuid4
 import structlog
 from rag_core.agent.graph import run_steps
 from rag_core.agent.nodes import AssessResult, ReformulateResult
+from rag_core.domain import DomainError
 from rag_core.evals.datasets import Case, Dataset, EvalSet
 from rag_core.evals.runner import (
     BUDGET_REACHED,
@@ -307,7 +308,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 args.stage,
                 repeat=args.repeat or default_repeat(args.entry),
             )
-    except (VersionRefusedError, MissingSourcesError) as exc:
+    except (VersionRefusedError, MissingSourcesError, DomainError) as exc:
         log.error("probe_refused", reason=str(exc))
         return 1
     except Exception as exc:

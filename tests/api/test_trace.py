@@ -132,6 +132,33 @@ def test_the_stored_trace_comes_from_the_streams_events(
     assert json.dumps(trace["payload"])  # JSON all the way
 
 
+def test_each_tool_call_is_stored_as_a_tool_span(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    """F04-T01 AC5: one span per tool call, after the `tools` step's start, and its events in the payload."""
+    script(fake)
+    calls = {"calls": [{"tool": "get_document", "argument": "site-design"}]}
+    fake.script_schema("ToolCalls", Reply(json.dumps(calls)), Reply(json.dumps({"calls": []})))
+    stream = ask(client)
+    trace = trace_of(corpus_database, stream)
+
+    [end] = [e.data for e in stream.only("tool") if e.data["status"] != "start"]
+    [tools] = [s for s in trace["spans"] if s["step"] == "tools"]
+    [span] = [s for s in trace["spans"] if s["step"] == "tool"]
+    assert (span["tool"], span["argument"], span["status"], span["cache_hit"]) == (
+        "get_document",
+        "site-design",
+        "ok",
+        False,
+    )
+    assert span["latency_ms"] == end["ms"] and span["started_at"] >= tools["started_at"]
+    assert (span["model"], span["tokens_in"], span["cost_usd"], span["fetched_at"]) == (None, None, 0, None)
+    assert {s["status"] for s in trace["spans"] if s["step"] != "tool"} == {None}
+    stored = [e for e in trace["payload"]["events"] if e["kind"] == "tool"]
+    assert stored == [{"kind": "tool", **e.data} for e in stream.only("tool")]
+    assert stored[-1]["chunks"] and stored[-1]["chunks"] == end["chunks"]
+
+
 def test_a_normal_request_logs_no_sink_failure(client: TestClient, fake: FakeOpenRouter) -> None:
     script(fake)
     with capture_logs() as logs:
@@ -316,6 +343,7 @@ def test_a_fallback_is_recorded_in_the_model_event_and_the_span(
 # -- AC1 and AC3: LangSmith gets the same steps, redacted ----------------------------------------------------
 
 LS_KEY = "lsv2_pt_" + "0123456789abcdef0123456789abcdef_0123456789"
+LS_PROJECT = "zorzo-dev-br-test"
 SALT = "test-seed-" * 4  # `api_settings`' salt seed: one of the API's own secret values
 OWNER_EMAIL = "andre_zorzo@yahoo.com"  # in the zorzo domain's `pii_allowlist`
 EMAIL, PHONE, CPF = "maria.silva@example.com", "+55 11 98765-4321", "529.982.247-25"
@@ -331,7 +359,11 @@ def traced_client(
     url: str, fake: FakeOpenRouter, langsmith: FakeLangSmith, canary: str = TEST_CANARY
 ) -> TestClient:
     settings = api_settings(
-        url, langsmith_api_key=LS_KEY, langsmith_endpoint=langsmith.serve(), canary=canary
+        url,
+        langsmith_api_key=LS_KEY,
+        langsmith_project=LS_PROJECT,
+        langsmith_endpoint=langsmith.serve(),
+        canary=canary,
     )
     return TestClient(build_app(settings, openrouter=fake))
 

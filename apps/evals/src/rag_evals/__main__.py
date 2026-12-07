@@ -23,6 +23,7 @@ from pathlib import Path
 
 import structlog
 from rag_core.adapters.factory import ConfigError
+from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS
 from rag_core.evals.runner import (
     BUDGET_REACHED,
@@ -30,6 +31,7 @@ from rag_core.evals.runner import (
     Layer,
     MissingSourcesError,
     RunReport,
+    ToolExpectationError,
     check_sources,
     report_lines,
     run_eval,
@@ -93,7 +95,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 judge_model=config.evals.judge.name,
                 app_env=settings.app_env,
             )
-    except (VersionRefusedError, MissingSourcesError) as exc:
+    except (VersionRefusedError, MissingSourcesError, ToolExpectationError, DomainError) as exc:
         log.error("eval_refused", reason=str(exc))
         return 1
     except ConfigError:

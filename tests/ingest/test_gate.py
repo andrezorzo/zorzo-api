@@ -1,5 +1,5 @@
 """F01-T02 AC1: the gate's PII pass, front matter parsing and secret scan, each in isolation; F01-T14 AC1 and
-AC3: the kinds and languages a document may declare come from the domain."""
+AC3: the kinds and languages a document may declare come from the domain; F04-T02 AC1: a project's status."""
 
 import time
 from pathlib import Path
@@ -148,6 +148,22 @@ def test_leaves_plain_numbers_alone(text: str) -> None:
 def test_an_impossible_date_is_a_front_matter_problem() -> None:
     with pytest.raises(FrontMatterError):
         parse("---\n" + VALID + "updated: 2024-13-45\n---\nbody\n")
+
+
+def test_a_project_declares_its_status_and_link() -> None:
+    meta, _ = parse("---\n" + VALID + "status: paused\nsource_url: https://example.org/p\n---\nbody\n")
+    assert (meta.status, str(meta.source_url)) == ("paused", "https://example.org/p")
+    assert parse("---\n" + VALID + "---\nbody\n")[0].status is None
+
+
+def test_a_status_outside_the_four_is_refused() -> None:
+    with pytest.raises(FrontMatterError, match=r"\(status\)"):
+        parse("---\n" + VALID + "status: dormant\nsource_url: https://example.org/p\n---\nbody\n")
+
+
+def test_a_status_without_a_source_url_is_refused() -> None:
+    with pytest.raises(FrontMatterError, match=r"\(source_url\)"):
+        parse("---\n" + VALID + "status: active\n---\nbody\n")
 
 
 def test_an_unknown_key_is_reported_without_its_name() -> None:

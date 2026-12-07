@@ -34,7 +34,12 @@ retention_defense_events: 7776000  # seconds (90 days); covers the 30-day view o
 answer_reserve: 12  # seconds left before `answer` starts, or the run goes search-only
 max_reformulate: 1
 max_repair: 1
-recursion_limit: 12  # LangGraph backstop; reaching it is a bug
+recursion_limit: 13  # LangGraph backstop: the longest path (a tool intent's) plus one; reaching it is a bug
+max_tool_calls: 3  # tool calls of the tool step per run (LLD "6.3 Agent run", "Tool step")
+max_loop_model_calls: 2  # model calls of the tool step per run
+timeout_get_document: 1.5  # seconds per get_document call
+timeout_search_corpus: 1.5  # seconds per search_corpus call
+timeout_list_projects: 1.5  # seconds per list_projects call
 context_max_tokens: 2500  # passages in a prompt
 answer_words_default: 150  # the length an answer aims at
 answer_words_max: 400  # when the visitor asks for more detail

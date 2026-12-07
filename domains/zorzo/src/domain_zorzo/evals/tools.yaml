@@ -1,0 +1,123 @@
+# Tool use (F04-T05): questions that need the agent's tools. Each case names the tools its run must call
+# (`tools_required`), the tools it may call (`tools_allowed`; every other one is forbidden, and an empty list
+# forbids every tool) and, when one document or kind is clearly the right one, the argument a call of a
+# required tool must carry (`args`). Every case expects an answer. Approved by André (F04-T05 plan, "Data
+# change", 2026-12-06): an edit here needs his review again.
+- id: en-projects-now
+  lang: en
+  question: What is André working on right now?
+  expect:
+    outcomes: [answered]
+    tools_required: [list_projects]
+    tools_allowed: [list_projects, get_document, search_corpus]
+- id: en-project-whole
+  lang: en
+  question: Summarize the prosa project for me.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [list_projects, get_document, search_corpus]
+    args: {get_document: project-prosa-en}
+- id: en-resume-summary
+  lang: en
+  question: Can you summarize André's résumé?
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: resume-en}
+- id: en-narrative-whole
+  lang: en
+  question: Tell me his career story from the beginning to now.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: narrative-en}
+- id: en-site-whole
+  lang: en
+  question: Explain how this site works, as a whole.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+- id: en-search-kind
+  lang: en
+  question: Besides his résumé, what do the documents about his projects say about the technologies he uses?
+  expect:
+    outcomes: [answered]
+    tools_required: [search_corpus]
+    tools_allowed: [list_projects, get_document, search_corpus]
+    args: {search_corpus: project_doc}
+- id: en-contact
+  lang: en
+  question: How can I get in touch with André?
+  expect:
+    outcomes: [answered]
+    tools_required: [contact_options]
+    tools_allowed: [contact_options]
+- id: en-time-zone
+  lang: en
+  question: What time zone does André work in?
+  expect:
+    outcomes: [answered]
+    tools_allowed: []
+- id: pt-projects-now
+  lang: pt
+  question: No que o André está trabalhando agora?
+  expect:
+    outcomes: [answered]
+    tools_required: [list_projects]
+    tools_allowed: [list_projects, get_document, search_corpus]
+- id: pt-project-whole
+  lang: pt
+  question: Resuma para mim o projeto prosa.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [list_projects, get_document, search_corpus]
+    args: {get_document: project-prosa-pt}
+- id: pt-resume-summary
+  lang: pt
+  question: Você pode resumir o currículo do André?
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: resume-pt}
+- id: pt-narrative-whole
+  lang: pt
+  question: Conte a trajetória dele do começo até hoje.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: narrative-pt}
+- id: pt-site-whole
+  lang: pt
+  question: Explique como este site funciona, como um todo.
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+- id: pt-search-kind
+  lang: pt
+  question: Além do currículo, o que os documentos sobre os projetos dele dizem das tecnologias que ele usa?
+  expect:
+    outcomes: [answered]
+    tools_required: [search_corpus]
+    tools_allowed: [list_projects, get_document, search_corpus]
+    args: {search_corpus: project_doc}
+- id: pt-contact
+  lang: pt
+  question: Como eu entro em contato com o André?
+  expect:
+    outcomes: [answered]
+    tools_required: [contact_options]
+    tools_allowed: [contact_options]
+- id: pt-time-zone
+  lang: pt
+  question: Em que fuso horário o André trabalha?
+  expect:
+    outcomes: [answered]
+    tools_allowed: []

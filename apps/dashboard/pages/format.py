@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
+from typing import Any
+from urllib.parse import urlsplit
 
 from django.utils.formats import number_format
 
@@ -17,6 +19,11 @@ PERCENT = 100
 THOUSAND = 1_000
 MILLION = 1_000_000
 GROUPED_TOKENS_BELOW = 10_000  # fewer tokens show grouped (`9,876`), more in thousands (`15.3 k`)
+# A passage's excerpt, as the SSE contract's `Hit.excerpt` describes it (F04-T04: the tool chunks of a trace,
+# which the stored trace holds by id only); the dashboard can't import the core's (ADR 0015).
+EXCERPT_CHARS = 160
+EXCERPT_MARK = "..."
+WEB_SCHEMES = ("http", "https")
 
 
 @dataclass(frozen=True)
@@ -40,6 +47,21 @@ def _number(value: int | float | Decimal, decimals: int | None = None) -> str:
 def count(value: float) -> str:
     """Grouped (`1,240`); an axis tick between whole numbers keeps its decimals (`0.25`)."""
     return _number(int(value) if value == int(value) else value)
+
+
+def is_number(value: Any) -> bool:
+    """A stored figure that is a number; a JSON true or false isn't one."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def count_or_stored(n: Any) -> str | None:
+    """A stored number of cases: a number grouped (`40.0` as `40`), anything else as stored; None when not
+    stored."""
+    if n is None:
+        return None
+    if is_number(n):
+        return count(n)
+    return str(n)
 
 
 def milliseconds(value: int) -> str:
@@ -96,3 +118,22 @@ def tokens(total: int) -> Measure:
     if thousands < THOUSAND:
         return Measure(_number(thousands, 1), "k")
     return Measure(_number(half_up(Decimal(total) / MILLION, TWO_DECIMALS), 2), "M")
+
+
+def excerpt(text: str) -> str:
+    """At most `EXCERPT_CHARS` of `text`, whitespace runs as one space; a longer text is cut at its last space
+    that leaves room for `EXCERPT_MARK`, or inside its first word when that alone is too long, and ends with
+    the mark (the SSE contract's `Hit.excerpt` rule)."""
+    flat = " ".join(text.split())
+    if len(flat) <= EXCERPT_CHARS:
+        return flat
+    room = EXCERPT_CHARS - len(EXCERPT_MARK)
+    space = flat.rfind(" ", 0, room + 1)
+    return flat[: space if space > 0 else room] + EXCERPT_MARK
+
+
+def web_link(url: str | None) -> str | None:
+    """The stored URL when it is a web link; any other scheme (`javascript:`, `data:`) gets no link."""
+    if url is None:
+        return None
+    return url if urlsplit(url).scheme in WEB_SCHEMES else None

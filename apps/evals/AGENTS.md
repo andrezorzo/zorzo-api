@@ -21,9 +21,9 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
-`{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, stored, run_id, linked). It
-exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget stopped, an
-expected source missing from the version (before any model call) or any other failure.
+`{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, judge, stored, run_id,
+linked). It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
+stopped, an expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
 `probe: passed`, `probe: FAILED: <reasons>` (`<call> never answered valid in <lang>`, or `<n> of <m> calls
@@ -54,7 +54,8 @@ entry must be an entry of it, free or paid (a paid one is probed as paid, with i
   calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
   production keys needs his go-ahead.
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
-  model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker only).
+  model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker, plus
+  the eval judge for context relevancy: Groq's free tier with `config/evals.yaml`).
 - Tests use the fake provider server and the fake embedder, reranker and classifier: no real call.
 
 ## Practices

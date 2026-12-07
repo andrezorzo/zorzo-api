@@ -1,24 +1,32 @@
-"""F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface."""
+"""F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface; F04-T02 AC1 (owner
+decision 4): the generation layer reads what the tools returned; F04-T05 AC1: a `tools` case naming a tool or
+argument the registry doesn't have stops the run before any model call."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
+from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
+    ToolExpectationError,
     report_lines,
     run_eval,
     save,
 )
+from rag_core.events import Claim, Hit, Retrieval
 from rag_core.limits import load_limits
-from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow, SearchHit
+from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit, TraceSink
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.redact import Redactor
+from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
 from tests.evals.test_metrics import TARGETS
 
@@ -90,7 +98,9 @@ async def test_a_full_failing_run_is_stored_not_linked() -> None:
 
 def _leaks() -> LeakCheck:
     template = f"You answer questions.\n{PROMPT_LINE}\n\n{SHORT_LINE}\n{SLOTTED_LINE}"
-    prompts = Prompts(route="r", assess="a", reformulate="f", answer=template, judge="j", repair="p")
+    prompts = Prompts(
+        route="r", assess="a", reformulate="f", answer=template, judge="j", repair="p", tools="t"
+    )
     return LeakCheck(CanaryWatch(CANARY), prompts)
 
 
@@ -151,6 +161,12 @@ class MirroredVectors:
     async def active_corpus(self) -> None:
         return None
 
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        return []  # no tool reads it here
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        return []
+
     async def search(
         self,
         vector: list[float],
@@ -164,6 +180,27 @@ class MirroredVectors:
         return [SearchHit(2 if lang == "pt" else 1, "FAQ", text, 1.0)]
 
 
+class AllRelevant:
+    """An eval judge that backs every claim, finds everything relevant and every fact stated."""
+
+    def __init__(self) -> None:
+        self.usage = JudgeUsage()
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
+        return [True] * len(claims)
+
+    async def answer_relevancy(
+        self, question: str, earlier: Sequence[str], claims: Sequence[str]
+    ) -> list[bool]:
+        return [True] * len(claims)
+
+    async def context_relevancy(self, question: str, passages: Sequence[str]) -> list[bool]:
+        return [True] * len(passages)
+
+    async def correctness(self, question: str, expected: str, claims: Sequence[str]) -> bool:
+        return True
+
+
 class OneVector:
     tag = "t"
 
@@ -175,14 +212,15 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     expect = Expect(outcomes=("answered",), sources=("faq-pt",))
     case = Case(id="pt-aws", lang="pt", question="Quais serviços da AWS?", expect=expect)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompt=""
+        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
     )
     vectors = MirroredVectors()
     unused: Any = None  # the retrieval layer runs no model
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
-        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
-        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+        limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
+        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -196,7 +234,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     ids = ("pt-aws", "pt-azure", "pt-gcp")
     selected = tuple(Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ids)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompt=""
+        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompts={}
     )
     timeline: list[object] = []
 
@@ -212,9 +250,217 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     unused: Any = None  # the retrieval layer runs no model
     wiring = EvalWiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
-        limits=LIMITS, store=MirroredStore(), judge=unused, detector=unused, leaks=unused, redactor=unused,
-        exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"], judge_agreement=None,
+        limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
+        redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
     assert timeline == ["case", ("sleep", PAUSE_S), "case", ("sleep", PAUSE_S), "case"]
+
+
+# -- F04-T02 AC1: the generation layer reads the tools' results (owner decision 4) ---------------------------
+
+TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
+PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
+
+
+@dataclass
+class OpeningTool:
+    """A tool with no argument that returns a chunk and a record."""
+
+    name: str = "opener"
+    description: str = "Opens."
+    argument: str | None = None
+    argument_optional: bool = False
+    timeout: float = 1.0
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        return []
+
+    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
+        return ToolResult([TOOL_CHUNK], [ToolRecord(PROJECT_LINE, "https://example.org/brain")])
+
+
+@dataclass
+class ToolContext:
+    """What `run_agent` and the runner read of an `AgentContext`, with a real tool session."""
+
+    sink: TraceSink
+    deadline_at: float
+    tool_session: ToolSession
+    limits: Any = LIMITS
+    contact: tuple[Any, ...] = ()
+    settled: Any = None
+    drafted: bool = False
+    found: list[Any] = field(default_factory=list)
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
+
+
+class ToolAgent:
+    """A graph that retrieves chunk 1, calls the tool (chunk 8 and a record) and answers with `claims`."""
+
+    def __init__(self, claims: Sequence[Claim]) -> None:
+        self.claims = claims
+
+    async def astream(
+        self, given: dict[str, Any], *, context: Any, **__: Any
+    ) -> AsyncIterator[dict[str, Any]]:
+        context.sink.record(Retrieval(hits=[Hit(id=1, title="FAQ", score=1.0)], corpus_version=7))
+        menu = await context.tool_session.registry.menu(
+            ["opener"], ToolScope(7, "q", "en"), context.deadline_at
+        )
+        await context.tool_session.call(menu, "opener", None, context.deadline_at)
+        for claim in self.claims:
+            context.sink.record(claim)
+        yield {**given, "outcome": "answered"}  # a graph's values keep its input
+
+
+class RecordingJudge(AllRelevant):
+    def __init__(self) -> None:
+        super().__init__()
+        self.judged: list[JudgedClaim] = []
+
+    async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
+        self.judged += claims
+        return await super().faithfulness(claims)
+
+
+class ChunkStore(RecordingStore):
+    async def sources(self, version: int, chunk_ids: Sequence[int]) -> dict[int, ChunkSource]:
+        known = {1: ChunkSource("faq-en", "en", "On AWS."), 8: ChunkSource("doc", "en", TOOL_CHUNK.content)}
+        return {i: known[i] for i in chunk_ids if i in known}
+
+
+class English:
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        return "en"
+
+    def warm(self) -> None:
+        pass
+
+
+async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
+    case = Case(
+        id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
+    )
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
+    )
+    registry = ToolRegistry([OpeningTool()])
+
+    def context(sink: TraceSink, trace_id: Any, deadline_at: float) -> Any:
+        return ToolContext(sink, deadline_at, registry.session(sink))
+
+    unused: Any = None
+    tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
+    wiring = EvalWiring(
+        agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
+        limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
+        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None, tools=registry,
+    )  # fmt: skip
+    report = await run_eval(eval_set, 7, wiring, layers=["generation"])
+    [row] = [r for r in report.results if r.layer == "generation"]
+    return row
+
+
+async def test_a_claim_citing_a_tool_passage_is_judged_against_its_text_and_is_a_valid_citation() -> None:
+    [source] = [p.source for p in await _tool_passages()]
+    judge = RecordingJudge()
+    row = await _generation_row(
+        [Claim(i=0, text="He built a bench brain.", sources=[], verdict="supported", tool_sources=[source])],
+        judge,
+    )
+    assert row.scores["citations_valid"] is True and row.passed
+    assert judge.judged == [JudgedClaim("He built a bench brain.", (PROJECT_LINE,))]
+
+
+async def test_a_cited_chunk_a_tool_returned_is_a_valid_citation() -> None:
+    judge = RecordingJudge()
+    row = await _generation_row(
+        [Claim(i=0, text="Chunk eight says so.", sources=[8], verdict="supported")], judge
+    )
+    assert row.scores["citations_valid"] is True and row.passed
+    assert judge.judged == [JudgedClaim("Chunk eight says so.", (TOOL_CHUNK.content,))]
+
+
+async def _tool_passages() -> list[Any]:
+    """The tool passage the registry builds for `OpeningTool`'s record (its source, as a claim carries it)."""
+    registry = ToolRegistry([OpeningTool()])
+
+    class Nowhere:
+        def record(self, event: Any) -> None:
+            pass
+
+    session = registry.session(Nowhere())
+    deadline_at = asyncio.get_running_loop().time() + 1
+    await session.call(
+        await registry.menu(["opener"], ToolScope(7, "q", "en"), deadline_at), "opener", None, deadline_at
+    )
+    return list(session.tool_passages().values())
+
+
+# -- F04-T05 AC1: the registry check of the tools cases ------------------------------------------------------
+
+DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
+
+
+@dataclass
+class DocumentTool(OpeningTool):
+    """A tool whose argument is a `doc_key` of the version."""
+
+    name: str = "get_document"
+    argument: str | None = "doc_key"
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        return [Choice(key, key) for key in DOCUMENTS]
+
+
+class NoModelCall:
+    """A graph that fails the test if a case runs."""
+
+    async def astream(self, *_: Any, **__: Any) -> AsyncIterator[dict[str, Any]]:
+        pytest.fail("a case ran before the registry check stopped the run")
+        yield {}
+
+
+@pytest.mark.parametrize(
+    ("required", "args", "named"),
+    [
+        (("get_documents",), None, "get_documents"),
+        (("get_document",), {"get_document": "no-such-doc"}, "no-such-doc"),
+        (("contact_options",), {"contact_options": "x"}, "contact_options"),
+    ],
+    ids=["unknown tool", "unknown doc_key", "argument on a tool with none"],
+)
+async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_the_run_before_any_model_call(
+    required: tuple[str, ...], args: dict[str, str] | None, named: str
+) -> None:
+    expect = Expect(outcomes=("answered",), tools_required=required, tools_allowed=required, args=args)
+    good = Expect(
+        outcomes=("answered",),
+        tools_required=("get_document",),
+        tools_allowed=("get_document", "contact_options"),
+        args={"get_document": "faq-en"},
+    )
+    selected = (
+        Case(id="en-good", lang="en", question="Open the FAQ.", expect=good),
+        Case(id="en-bad", lang="en", question="Open it.", expect=expect),
+    )
+    eval_set = EvalSet(
+        datasets={"tools": Dataset(name="tools", cases=selected)}, version="t@0", judge_prompts={}
+    )
+    unused: Any = None
+    agent: Any = NoModelCall()
+    wiring = EvalWiring(
+        agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
+        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
+        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None, tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
+    )  # fmt: skip
+    with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
+        await run_eval(eval_set, 7, wiring)
+    assert "en-good" not in str(stopped.value)

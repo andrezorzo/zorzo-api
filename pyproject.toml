@@ -95,6 +95,12 @@ source_modules = ["rag_core"]
 forbidden_modules = ["rag_api", "rag_ingest", "rag_evals", "domain_zorzo"]
 
 [[tool.importlinter.contracts]]
+name = "the domain never imports core adapters"
+type = "forbidden"
+source_modules = ["domain_zorzo"]
+forbidden_modules = ["rag_core.adapters"]
+
+[[tool.importlinter.contracts]]
 name = "dashboard never imports core (ADR 0015)"
 type = "forbidden"
 source_modules = ["rag_dashboard", "data", "pages"]

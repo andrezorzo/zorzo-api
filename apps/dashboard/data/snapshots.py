@@ -1,12 +1,13 @@
 """The snapshot pull (LLD "7. Background processes"): each source's figures into `external_snapshots`.
 
-Each source is a function that returns the rows to add, `None` when its key is missing, or raises. The sources
-run on their own: a failure of one never stops another. F03 adds the LangSmith source to `SOURCES`.
+Each source's puller returns the rows to add, `None` when its key is missing, or raises. The sources run on
+their own: a failure of one never stops another.
 """
 
+import math
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -23,20 +24,33 @@ UPTIME_MIN, UPTIME_MAX = 0, 100  # percent
 HTTP_OK = 200
 ERROR_CODE = re.compile(r"\d{3}-\d{3}")  # UptimeRobot's error codes; anything else is not logged
 MONITOR_ID = re.compile(r"[0-9]+")  # UptimeRobot's monitor ids are numbers; nothing else reaches the URL
+LANGSMITH = "langsmith"
+PROJECT_STATS_KIND = "project_stats"
+# The window of the LangSmith project stats: LangSmith keeps traces 14 days on its free plan (LLD "9. Values
+# and configuration").
+LANGSMITH_STATS_WINDOW = timedelta(days=14)
+ERROR_RATE_MIN, ERROR_RATE_MAX = 0, 1  # a share
+LATENCY_MIN_S, LATENCY_MAX_S = 0, math.inf  # seconds
+RUNS_MIN = 0  # a count of root runs
+STATS_KEYS = ("run_count", "latency_p50", "latency_p99", "error_rate")  # LangSmith's names
 
 
 # The name is the plan's: it is the `error` a failure row records (F02-T03 plan, "Contract").
 class InvalidResponse(Exception):  # noqa: N818
-    """An answer that isn't a good uptime figure; nothing is written, so the last snapshot stays."""
+    """An answer that isn't good figures; nothing is written, so the last snapshot stays."""
 
     def __init__(self, response: httpx.Response) -> None:
         super().__init__(f"invalid answer (HTTP {response.status_code})")
         self.response = response
 
 
+class ProjectNotFound(InvalidResponse):
+    """LangSmith knows no project of that name (it creates one at its first trace); nothing is written."""
+
+
 class ConfigError(Exception):
-    """A key without a valid monitor id: the pull is wanted, so a half configuration fails instead of
-    skipping."""
+    """A key without the rest of its source's configuration (UptimeRobot's monitor id, LangSmith's project):
+    the pull is wanted, so a half configuration fails instead of skipping."""
 
 
 @dataclass(frozen=True)
@@ -47,6 +61,7 @@ class Row:
 
 
 Puller = Callable[[httpx.Client], list[Row] | None]
+ErrorCodeReader = Callable[[httpx.Response], str | None]  # a source's own error code, from a failed answer
 
 
 def _iso(moment: datetime) -> str:
@@ -68,22 +83,77 @@ def pull_uptimerobot(client: httpx.Client) -> list[Row] | None:
         params={"from": _iso(to - UPTIME_WINDOW), "to": _iso(to)},
         headers={"Authorization": f"Bearer {key}"},
     )
-    response.raise_for_status()
-    body = _json(response)
+    body = _answer(response)
     stats = body if isinstance(body, dict) else {}
     uptime, start, end = stats.get("uptime"), stats.get("from"), stats.get("to")
     window = _window(start, end)
-    if response.status_code != HTTP_OK or not _is_uptime(uptime) or window is None:
+    if not _in_range(uptime, UPTIME_MIN, UPTIME_MAX) or window is None:
         raise InvalidResponse(response)
     return [Row(UPTIMEROBOT, UPTIME_KIND, {"uptime_percent": uptime, "from": window[0], "to": window[1]})]
 
 
-def _is_uptime(value: object) -> bool:
-    """A number from 0 to 100; the range check also rejects NaN and infinity. `bool` is an `int`, but a
-    true/false figure is not an uptime."""
-    return (
-        isinstance(value, int | float) and not isinstance(value, bool) and UPTIME_MIN <= value <= UPTIME_MAX
+def pull_langsmith(client: httpx.Client) -> list[Row] | None:
+    """The project's root runs (one per question) over the last `LANGSMITH_STATS_WINDOW`: their count, median
+    and p99 latency and error rate; `None` without a key."""
+    key = settings.LANGSMITH_API_KEY
+    if key is None:
+        return None
+    project = settings.LANGSMITH_PROJECT
+    if project is None:
+        raise ConfigError("LANGSMITH_PROJECT must be set when LANGSMITH_API_KEY is set")
+    endpoint, headers = settings.LANGSMITH_ENDPOINT.rstrip("/"), {"x-api-key": key}
+    lookup = client.get(f"{endpoint}/sessions", params={"name": project, "limit": 1}, headers=headers)
+    found = _answer(lookup)
+    if not isinstance(found, list):
+        raise InvalidResponse(lookup)
+    if not found:
+        raise ProjectNotFound(lookup)
+    project_id = found[0].get("id") if isinstance(found[0], dict) else None
+    if not isinstance(project_id, str) or not project_id:
+        raise InvalidResponse(lookup)
+    to = datetime.now(UTC).replace(microsecond=0)
+    start = to - LANGSMITH_STATS_WINDOW
+    response = client.post(
+        f"{endpoint}/runs/stats",
+        json={"session": [project_id], "is_root": True, "start_time": _iso(start)},
+        headers=headers,
     )
+    body = _answer(response)
+    figures = _project_stats(body if isinstance(body, dict) else {})
+    if figures is None:
+        raise InvalidResponse(response)
+    return [Row(LANGSMITH, PROJECT_STATS_KIND, {**figures, "from": _iso(start), "to": _iso(to)})]
+
+
+def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
+    """The four figures, or `None` unless the count is a non-negative integer, each latency a non-negative
+    number of seconds and the error rate a share. Each latency and the error rate may be null with any count:
+    LangSmith answers null when the window has no root runs, or only pending ones. A missing key is
+    invalid."""
+    if not all(name in stats for name in STATS_KEYS):
+        return None
+    runs, p50, p99, error_rate = (stats[name] for name in STATS_KEYS)
+    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
+        return None
+    latencies_ok = all(_null_or_in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) for value in (p50, p99))
+    if not latencies_ok or not _null_or_in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX):
+        return None
+    return {"runs": runs, "latency_p50_s": p50, "latency_p99_s": p99, "error_rate": error_rate}
+
+
+def _null_or_in_range(value: object, low: float, high: float) -> bool:
+    return value is None or _in_range(value, low, high)
+
+
+def _in_range(value: object, low: float, high: float) -> bool:
+    """A finite number from `low` to `high`. `bool` is an `int`, but a true/false figure is not a number, and
+    nor is an integer past what a float holds."""
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and low <= value <= high
+    except OverflowError:
+        return False
 
 
 def _window(start: object, end: object) -> tuple[str, str] | None:
@@ -105,6 +175,15 @@ def _utc(moment: datetime) -> datetime:
     return aware.replace(microsecond=0)
 
 
+def _answer(response: httpx.Response) -> object:
+    """A good answer's JSON body (`None` when it isn't JSON); an error status raises `HTTPStatusError`, and
+    any other status but 200 `InvalidResponse`."""
+    response.raise_for_status()
+    if response.status_code != HTTP_OK:
+        raise InvalidResponse(response)
+    return _json(response)
+
+
 def _json(response: httpx.Response) -> object:
     try:
         return response.json()
@@ -112,7 +191,23 @@ def _json(response: httpx.Response) -> object:
         return None
 
 
-SOURCES: tuple[tuple[str, Puller], ...] = ((UPTIMEROBOT, pull_uptimerobot),)
+def _uptimerobot_error_code(response: httpx.Response) -> str | None:
+    body = _json(response)
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if isinstance(code, str) and ERROR_CODE.fullmatch(code) else None
+
+
+@dataclass(frozen=True)
+class Source:
+    name: str
+    pull: Puller
+    error_code: ErrorCodeReader | None = None  # None: the source has no error code to log
+
+
+SOURCES = (
+    Source(UPTIMEROBOT, pull_uptimerobot, _uptimerobot_error_code),
+    Source(LANGSMITH, pull_langsmith),  # LangSmith has no error code like UptimeRobot's
+)
 
 
 @dataclass(frozen=True)
@@ -121,38 +216,41 @@ class PullResult:
     added: int
     skipped: bool
     error: Exception | None = None
+    error_code: ErrorCodeReader | None = field(default=None, compare=False)  # the source's
 
 
 def run() -> list[PullResult]:
     """Run every source with one HTTP client; each writes its own rows."""
     # No redirects (httpx's default) and no retries: the next run is the retry.
     with httpx.Client(timeout=httpx.Timeout(SNAPSHOT_TIMEOUT), follow_redirects=False) as client:
-        return [_pull_one(name, pull, client) for name, pull in SOURCES]
+        return [_pull_one(source, client) for source in SOURCES]
 
 
-def _pull_one(name: str, pull: Puller, client: httpx.Client) -> PullResult:
+def _pull_one(source: Source, client: httpx.Client) -> PullResult:
     try:
-        rows = pull(client)
+        rows = source.pull(client)
         if rows is None:
-            return PullResult(name, 0, skipped=True)
+            return PullResult(source.name, 0, skipped=True)
         with transaction.atomic():  # a failure mid-source leaves none of its rows
             for row in rows:
                 ExternalSnapshot.objects.create(source=row.source, kind=row.kind, payload=row.payload)
     except Exception as exc:  # any failure of one source; the others still run
-        return PullResult(name, 0, skipped=False, error=exc)
-    return PullResult(name, len(rows), skipped=False)
+        return PullResult(source.name, 0, skipped=False, error=exc, error_code=source.error_code)
+    return PullResult(source.name, len(rows), skipped=False)
 
 
 def record_failures(results: Iterable[PullResult]) -> None:
-    """One `snapshot_failed` row per failed source: the error's class, the HTTP status and UptimeRobot's
-    code, never a message, a body or a URL, which could quote the request (LLD "7. Background processes")."""
+    """One `snapshot_failed` row per failed source: the error's class, the HTTP status and the source's own
+    error code (null for a source without one, like LangSmith), never a message, a body or a URL, which could
+    quote the request (LLD "7. Background processes")."""
     for result in results:
         if result.error is None:
             continue
         error = result.error
         status, code = None, None
         if isinstance(error, httpx.HTTPStatusError | InvalidResponse):
-            status, code = error.response.status_code, _error_code(error.response)
+            status = error.response.status_code
+            code = result.error_code(error.response) if result.error_code is not None else None
         LogEvent.objects.create(
             level="warning",
             source="app",
@@ -165,9 +263,3 @@ def record_failures(results: Iterable[PullResult]) -> None:
                 "code": code,
             },
         )
-
-
-def _error_code(response: httpx.Response) -> str | None:
-    body = _json(response)
-    code = body.get("code") if isinstance(body, dict) else None
-    return code if isinstance(code, str) and ERROR_CODE.fullmatch(code) else None

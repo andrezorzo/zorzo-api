@@ -41,7 +41,14 @@ SITE = "https://zorzo.dev.br/"
 FIXTURE_SOURCES = [
     ("faq-en", "FAQ", "faq", "en", "2026-11-20", "https://zorzo.dev.br/dash/sources#faq-en"),
     ("narrativa-pt", "Narrativa de carreira", "narrative", "pt", NO_DATE, None),
-    ("site-design", "How this site works", "site_doc", "en", NO_DATE, None),
+    (
+        "site-design",
+        "How this site works",
+        "site_doc",
+        "en",
+        NO_DATE,
+        "https://github.com/andrezorzo/zorzo-api",
+    ),
 ]
 SECTION_LINKS = {
     "faq-en": f"{SITE}?lang=en#faq",
@@ -251,7 +258,8 @@ def test_a_source_without_a_web_link_shows_no_link(client: Any, fresh_database: 
     html = open_sources(client, fresh_database).content.decode()
 
     links = {row["id"]: row["href"] for row in source_rows(html)}
-    assert links == {key: url for key, *_, url in FIXTURE_SOURCES}  # faq-en links; the other two don't
+    # faq-en links; narrativa-pt has no link, and site-design's is no longer a web link
+    assert links == {**{key: url for key, *_, url in FIXTURE_SOURCES}, "site-design": None}
     assert "javascript:" not in html
 
 

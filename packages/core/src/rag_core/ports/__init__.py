@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from rag_core.events import StreamEvent
+from rag_core.events import StreamEvent, ToolSource
 
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"); the dashboard's models
 # declare the same size for the `vector` columns.
@@ -137,6 +137,39 @@ class SearchHit:
 
 
 @dataclass(frozen=True)
+class ToolPassage:
+    """A passage a tool returned that isn't a chunk (LLD "6.5 Tools"): the registry builds its id and source
+    from the call, so no tool can forge either."""
+
+    id: str  # `tool:<name>:<argument>`, plus `:<n>` when the call returned several
+    title: str  # the tool's name
+    content: str
+    authority: int
+    source: ToolSource
+
+
+# What the merged set of a request holds: retrieved or tool-returned chunks, and the tools' other passages.
+Passage = SearchHit | ToolPassage
+
+
+def chunks_of(passages: Sequence[Passage]) -> list[SearchHit]:
+    """The passages that are chunks, in order."""
+    return [p for p in passages if isinstance(p, SearchHit)]
+
+
+@dataclass(frozen=True)
+class DocumentInfo:
+    """One document of a corpus version, as a tool lists it (LLD "6.5 Tools")."""
+
+    doc_key: str
+    title: str
+    kind: str
+    lang: str
+    status: str | None = None  # a project's status from the front matter; None for a document that isn't one
+    source_url: str | None = None
+
+
+@dataclass(frozen=True)
 class ActiveCorpus:
     version: int
     embed_model_tag: str
@@ -161,6 +194,14 @@ class VectorStore(Protocol):
         own document's language) the fused hits keep one document: the one in the question's language `lang`
         when it has a hit, otherwise the one with the best hit; a document with no twin is untouched (LLD "6.3
         Agent run", "Mirrored documents")."""
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        """The version's documents, by `doc_key`; a failing store raises `StoreUnavailableError`."""
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        """The document's chunks in the version, in order (chunk id), each with the document's title and
+        authority and a score of 0; none for a key not in the version. A failing store raises
+        `StoreUnavailableError`."""
 
 
 class Reranker(Protocol):
@@ -385,6 +426,7 @@ class DocumentRow:
     source_url: str | None
     updated: str | None
     hash: str
+    status: str | None = None  # a project's status (`active`, `maintained`, `paused`, `archived`)
 
 
 @dataclass(frozen=True)
@@ -496,6 +538,12 @@ class EvalResultRow:
     reason: str | None = None
     expected: str | None = None
     answer: str | None = None
+    question: str | None = None  # as asked; the last turn's in `multi_turn` (F03-T02)
+    public_ok_expected: bool | None = None  # the case's `expect.public_ok`, in `public_view` only
+    # F04-T07: the guard layer the case's run ended at, on `end_to_end` rows; the case's `expect.layer`, on an
+    # `adversarial` case's rows.
+    guard_layer_ended: str | None = None
+    guard_layer_expected: str | None = None
 
 
 class EvalStore(Protocol):
@@ -554,6 +602,14 @@ class SpanRow:
     tokens_in: int | None
     tokens_out: int | None
     cost_usd: float
+    # A tool span (`step` `tool`, LLD "4. Data"): the tool, its validated argument, how the call ended and
+    # whether its result was memoized or cached. None on other spans. `fetched_at` is reserved and always
+    # None: no tool fetches live data (LLD "6.5 Tools").
+    tool: str | None = None
+    argument: str | None = None
+    status: str | None = None
+    cache_hit: bool | None = None
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -626,6 +682,7 @@ __all__ = [
     "CoolingDownError",
     "CorpusStore",
     "DataPublisher",
+    "DocumentInfo",
     "DocumentRow",
     "Embedder",
     "EvalResultRow",
@@ -636,6 +693,7 @@ __all__ = [
     "HealthProbe",
     "LinkedRun",
     "ModelRouter",
+    "Passage",
     "ProviderError",
     "PublishedChunk",
     "RateLimitedError",
@@ -646,8 +704,10 @@ __all__ = [
     "SpanRow",
     "StoreUnavailableError",
     "StoredTrace",
+    "ToolPassage",
     "TraceFacts",
     "TraceSink",
     "TraceStore",
     "VectorStore",
+    "chunks_of",
 ]

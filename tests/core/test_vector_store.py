@@ -14,7 +14,7 @@ from rag_core.adapters.pgvector_store import (
 )
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain
-from rag_core.ports import EMBEDDING_DIM, ChunkRow, DocumentRow
+from rag_core.ports import EMBEDDING_DIM, ChunkRow, DocumentInfo, DocumentRow, StoreUnavailableError
 
 from tests.conftest import create_migrated_database, drop_database
 
@@ -81,6 +81,42 @@ async def test_searches_only_the_given_version(store: tuple[PgVectorStore, str])
     hits = await vs.search(unit((0, 1)), "serverless", k=20, version=new[0])
     assert [h.id for h in hits] == new[1:]
     assert old[1] not in [h.id for h in hits]
+
+
+async def test_lists_a_versions_documents_and_reads_one_in_order(store: tuple[PgVectorStore, str]) -> None:
+    """F04-T01: the reads `get_document` makes, over the given version only."""
+    vs, url = store
+    with psycopg.connect(url) as conn:
+        old = add_version(conn, [("old text", unit((0, 1)))], doc_key="b")
+        version, *ids = add_version(conn, [("first", unit((0, 1))), ("second", unit((1, 1)))], doc_key="b")
+        add_version(conn, [("other", unit((2, 1)))], doc_key="a", version=version)
+    with psycopg.connect(url) as conn:  # F04-T02: a project's status and link
+        conn.execute(
+            "UPDATE documents SET status = 'paused', source_url = 'https://example.org/a' "
+            "WHERE corpus_version = %s AND doc_key = 'a'",
+            (version,),
+        )
+    assert await vs.documents(version) == [
+        DocumentInfo("a", "Doc", "faq", "en", "paused", "https://example.org/a"),
+        DocumentInfo("b", "Doc", "faq", "en"),
+    ]
+    chunks = await vs.document_chunks(version, "b")
+    assert [(h.id, h.content, h.title, h.authority) for h in chunks] == [
+        (ids[0], "first", "Doc", 3),
+        (ids[1], "second", "Doc", 3),
+    ]
+    assert old[1] not in [h.id for h in chunks]
+    assert await vs.document_chunks(version, "missing") == []
+
+
+async def test_a_failing_document_read_is_a_store_error() -> None:
+    db = Database("postgresql://zorzo:zorzo@127.0.0.1:9/none")  # nothing listens there
+    vs = PgVectorStore(db, rrf_k=60, min_similarity=0.5, text_search=ZORZO_TEXT_SEARCH)
+    try:
+        with pytest.raises(StoreUnavailableError):
+            await vs.document_chunks(1, "b")
+    finally:
+        await db.close()
 
 
 async def test_a_hit_carries_its_documents_authority(store: tuple[PgVectorStore, str]) -> None:

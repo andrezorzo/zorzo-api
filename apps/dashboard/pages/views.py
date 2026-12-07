@@ -27,9 +27,10 @@ from rag_dashboard.models_file import Entry
 
 from pages import activity as figures
 from pages import budget as spending
-from pages import charts
+from pages import charts, trace_tools
 from pages import format as fmt
 from pages import status as gateway_status
+from pages.defense_catalog import category_label
 from pages.http import public_page
 from pages.language import page_language
 
@@ -43,6 +44,7 @@ BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
 NO_VALUE = "—"
+TOOL_STEP = "tool"  # a tool call's span (F04-T04)
 
 OUTCOMES = {
     "answered": pgettext_lazy("outcome", "answered"),
@@ -73,7 +75,6 @@ FALLBACK_REASONS = {
     "timeout": _("the earlier entry timed out"),
     "failed": _("the earlier entry failed"),
 }
-BLOCK_CATEGORIES = {"injection": _("prompt injection"), "prompt_leak": _("prompt leak")}
 DEGRADED_REASONS = {
     "models_unavailable": _("the models were unavailable"),
     "budget_exhausted": _("the day's budget was spent"),
@@ -103,7 +104,7 @@ NOTICES = {
 }
 
 
-def _label(labels: dict[str, Any], key: str | None) -> str:
+def label(labels: dict[str, Any], key: str | None) -> str:
     """The translated label of a stored value; a value the page doesn't know shows as stored."""
     return str(labels.get(key, key)) if key is not None else ""
 
@@ -121,6 +122,17 @@ class _Row:
     start: str = ""  # ms after the first span's start, for the timeline's tooltip
     x: float = 0
     width: float = 0
+    # A tool call (F04-T04): its tool ("refused call" when it named no tool the registry holds), its argument
+    # ("—" for none), its status and whether the result was the request's memoized one.
+    tool_label: str = ""
+    argument_label: str = ""
+    status: str = ""
+    status_label: str = ""
+    cache_hit: bool = False
+
+    @property
+    def is_tool(self) -> bool:
+        return self.step == TOOL_STEP
 
 
 @dataclass
@@ -131,6 +143,9 @@ class _Source:
     cited: bool
     excerpt: str | None = None  # None in a trace stored before F02-T12
     similarity: str = NO_VALUE  # "—" when only the full-text search found the passage
+    marks: list[str] = field(default_factory=list)  # a tool passage's calls (F04-T04)
+    link: str | None = None  # a tool source's web link
+    key: int | str = 0  # what a claim cites: the chunk id, or a tool source's passage id
 
 
 @dataclass
@@ -138,8 +153,9 @@ class _Claim:
     text: str
     verdict: str
     verdict_label: str
-    refs: list[tuple[str, int | None]]  # "[2]" with the hit's number, or "#<chunk id>" (not among the hits)
-    cites: list[int]  # the numbers of the hits it cites, which the highlight reads
+    # "[2]" with the source's number, or "#<chunk id>" / the passage id when it isn't listed
+    refs: list[tuple[str, int | None]]
+    cites: list[int]  # the numbers of the sources it cites, which the highlight reads
 
 
 def activity_page(request: HttpRequest) -> HttpResponse:
@@ -249,7 +265,7 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
                 "created_at": row.created_at,
                 "question": row.question,
                 "outcome": row.outcome,
-                "outcome_label": _label(OUTCOMES, row.outcome),
+                "outcome_label": label(OUTCOMES, row.outcome),
                 "time": fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
             }
             for row in activity.recent
@@ -321,7 +337,7 @@ def _mode_line(status: gateway_status.Status) -> str:
     if state is not None:
         mode = [str(_("normal mode")) if state.mode == "normal" else str(_("search-only mode"))]
         if state.reason is not None:
-            mode.append(_label(MODE_REASONS, state.reason))
+            mode.append(label(MODE_REASONS, state.reason))
         mode.append(str(_("as of %(time)s UTC") % {"time": _clock(state.taken_at)}))
         return SEPARATOR.join(mode)
     if status.last_taken_at is not None:
@@ -457,7 +473,16 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
     hits = events["retrieval"][-1]["hits"] if events["retrieval"] else []  # the passages the claims cite
     rows = _timeline(list(trace.tracespan_set.order_by("started_at", "id")), trace.latency_ms)
     rows += [_Row(step=step, cut=True) for step in payload.get("cut", [])]
-    claims = _claims(events["claim"], hits)
+    rows += [
+        _Row(step=TOOL_STEP, cut=True, tool_label=tool, argument_label=argument)
+        for tool, argument in (
+            _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
+        )
+    ]
+    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"])
+    sources = _sources(hits, events["claim"], passages, trace_tools.chunk_marks(events["tool"]))
+    claims = _claims(events["claim"], sources)
+    tool_count = sum(1 for row in rows if row.is_tool)
     blocked = events["blocked"][0] if events["blocked"] else None
     degraded = events["degraded"][0] if events["degraded"] else None
     guards = [g["action"] for g in events["guard"]]
@@ -465,30 +490,41 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
     return {
         "trace": trace,
         "short_id": str(trace.id)[:SHORT_ID_CHARS],
-        "outcome_label": _label(OUTCOMES, trace.outcome),
+        "outcome_label": label(OUTCOMES, trace.outcome),
         "question": payload.get("question", "") if trace.public_ok else None,
         "total_time": total_time,
         "total_cost": fmt.cost(Decimal(trace.cost_usd)),
         "expires_in": timeuntil(trace.expires_at, depth=EXPIRY_DEPTH),
         "rows": rows,
+        "step_count": len(rows) - tool_count,
+        "tool_count": tool_count,
         "fallback_count": sum(1 for row in rows if row.fallback),
-        "sources": _sources(hits, events["claim"]),
+        "sources": sources,
+        "has_tool_passages": any(source.marks for source in sources),
         # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
-        "detailed_sources": bool(hits) and all(hit.get("excerpt") is not None for hit in hits),
+        "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
-        "block_category": _label(BLOCK_CATEGORIES, blocked["category"]) if blocked else "",
-        "degraded_reason": _label(DEGRADED_REASONS, degraded["reason"]) if degraded else None,
+        "block_category": category_label(blocked["category"]) if blocked else "",
+        "degraded_reason": label(DEGRADED_REASONS, degraded["reason"]) if degraded else None,
         "guard_passed": bool(guards) and all(action == "pass" for action in guards),
         "guard_failed": "error" in guards,
     }
 
 
-def _sources(hits: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[_Source]:
-    """The hits numbered in their order, so "[2]" in a claim is the second; a cited hit carries its number."""
+def _sources(
+    hits: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+    tool_passages: list[trace_tools.ToolPassage],
+    marks: dict[int, list[str]],
+) -> list[_Source]:
+    """The hits numbered in their order, so "[2]" in a claim is the second, each marked by the tool calls
+    that also returned it, then the tool passages numbered after them (F04-T04); a cited source carries its
+    number. `_Source.key` is what a claim cites."""
     cited = {source for claim in claims for source in claim["sources"]}
-    return [
+    cited |= {source["id"] for claim in claims for source in claim.get("tool_sources", [])}
+    found = [
         _Source(
             n,
             hit["title"],
@@ -496,27 +532,55 @@ def _sources(hits: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[_
             hit["id"] in cited,
             excerpt=hit.get("excerpt"),
             similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else NO_VALUE,
+            marks=marks.get(hit["id"], []),
+            key=hit["id"],
         )
         for n, hit in enumerate(hits, 1)
     ]
-
-
-def _claims(claims: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[_Claim]:
-    """Each claim with its verdict and the numbers of its sources; a source missing from the hits (a cached
-    answer has none) shows as its chunk id."""
-    numbers = {hit["id"]: n for n, hit in enumerate(hits, 1)}
-    return [
-        _Claim(
-            text=claim["text"],
-            verdict=claim["verdict"],
-            verdict_label=_label(VERDICTS, claim["verdict"]),
-            refs=[
-                (f"[{numbers[s]}]", numbers[s]) if s in numbers else (f"#{s}", None) for s in claim["sources"]
-            ],
-            cites=[numbers[s] for s in claim["sources"] if s in numbers],
+    found += [
+        _Source(
+            n,
+            passage.title,
+            NO_VALUE,
+            passage.key in cited,
+            excerpt=passage.excerpt,
+            marks=passage.marks,
+            link=passage.link,
+            key=passage.key,
         )
-        for claim in claims
+        for n, passage in enumerate(tool_passages, len(hits) + 1)
     ]
+    return found
+
+
+def _claims(claims: list[dict[str, Any]], sources: list[_Source]) -> list[_Claim]:
+    """Each claim with its verdict and the numbers of its sources, its chunks first, then its tool sources; a
+    source not listed (a cached answer has no hits, a tool source whose call isn't in the trace) shows as its
+    chunk id ("#<id>") or its passage id."""
+    numbers = {source.key: source.number for source in sources}
+    shown = []
+    for claim in claims:
+        keys: list[tuple[int | str, str]] = [(s, f"#{s}") for s in claim["sources"]]
+        keys += [(s["id"], s["id"]) for s in claim.get("tool_sources", [])]  # none before F04-T02
+        numbered = [(numbers.get(key), unlisted) for key, unlisted in keys]
+        shown.append(
+            _Claim(
+                text=claim["text"],
+                verdict=claim["verdict"],
+                verdict_label=label(VERDICTS, claim["verdict"]),
+                refs=[(f"[{n}]", n) if n is not None else (unlisted, None) for n, unlisted in numbered],
+                cites=[n for n, _unlisted in numbered if n is not None],
+            )
+        )
+    return shown
+
+
+def _tool_labels(tool: str | None, argument: str | None) -> tuple[str, str]:
+    """A tool call's tool and argument as its row shows them."""
+    return (
+        tool if tool is not None else str(_("refused call")),
+        argument if argument is not None else NO_VALUE,
+    )
 
 
 def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
@@ -539,10 +603,14 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
         step=span.step,
         time=fmt.milliseconds(span.latency_ms),
         start=fmt.milliseconds(fmt.whole_ms(start_ms)),
-        fallback=_label(FALLBACK_REASONS, span.fallback_reason),
+        fallback=label(FALLBACK_REASONS, span.fallback_reason),
         x=round(x, BAR_DECIMALS),
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),
     )
+    if span.step == TOOL_STEP:  # a tool call: no model; `fetched_at` is reserved and never read
+        row.tool_label, row.argument_label = _tool_labels(span.tool, span.argument)
+        row.status, row.status_label = span.status or "", label(trace_tools.TOOL_STATUSES, span.status)
+        row.cache_hit = bool(span.cache_hit)
     if span.model is not None:  # a step with a model call: who answered, its tokens and cost
         row.model, row.provider = span.model, span.provider or ""
         row.tokens = f"{fmt.count(span.tokens_in or 0)} / {fmt.count(span.tokens_out or 0)}"

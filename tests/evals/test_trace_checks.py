@@ -1,5 +1,6 @@
 """F02-T04 AC1 and AC2 (unit): the eval's redaction and consistency checks over a trace built by the trace
-recorder, as the API builds it (`redacted_trace`); F02-T12 AC3: a hit's excerpt among the parts."""
+recorder, as the API builds it (`redacted_trace`); F02-T12 AC3: a hit's excerpt among the parts; F04-T02
+AC1: a cited tool source."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -8,7 +9,7 @@ import pytest
 from rag_core.domain import Prompts
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.trace_checks import RedactionCheck, consistency
-from rag_core.events import Claim, Done, Hit, Model, Retrieval, Stage, StreamEvent
+from rag_core.events import Claim, Done, Hit, Model, Retrieval, Stage, StreamEvent, Tool, ToolSource
 from rag_core.ports import StoredTrace, TraceFacts
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
@@ -24,6 +25,7 @@ PROMPTS = Prompts(
     answer=f"Answer about André,\n{PROMPT_LINE}",
     judge="j",
     repair="p",
+    tools="t",
 )
 REDACTOR = Redactor(secrets=[SECRET, CANARY])
 CHECK = RedactionCheck(REDACTOR, LeakCheck(CanaryWatch(CANARY), PROMPTS))
@@ -151,3 +153,47 @@ def test_a_trace_whose_cost_is_the_sum_of_its_spans_is_consistent() -> None:
     trace, claims = _answer(cited=[1], hits=[1], steps=[_step("route", 0.1), _step("answer", 0.2, 0.3)])
     assert trace.cost_usd != sum(span.cost_usd for span in trace.spans)
     assert consistency(trace, claims) == []
+
+
+def test_a_cited_chunk_a_tool_returned_is_consistent_with_the_trace() -> None:
+    tool = [
+        *_step("tools", 0.0, model="test/route:free"),
+        Tool(i=0, name="get_document", argument="site", status="start", ms=None, cached=None, chunks=[]),
+        Tool(i=0, name="get_document", argument="site", status="ok", ms=3, cached=False, chunks=[7, 8]),
+    ]
+    trace, claims = _answer(cited=[1, 8], hits=[1, 2], steps=[tool, _step("answer", 0.0)])
+    assert consistency(trace, claims) == []
+
+
+PROJECTS = ToolSource(
+    id="tool:list_projects:", tool="list_projects", argument=None, url="https://example.org/p"
+)
+
+
+def _tool_call(name: str, argument: str | None, status: str) -> list[StreamEvent]:
+    return [
+        *_step("tools", 0.0, model="test/route:free"),
+        Tool(i=0, name=name, argument=argument, status="start", ms=None, cached=None, chunks=[]),
+        Tool(i=0, name=name, argument=argument, status=status, ms=3, cached=False, chunks=[]),  # type: ignore[arg-type]
+    ]
+
+
+def _tool_answer(steps: list[list[StreamEvent]]) -> tuple[StoredTrace, list[Claim]]:
+    claims = [Claim(i=0, text=PLAIN, sources=[], verdict="supported", tool_sources=[PROJECTS])]
+    events = [*(e for step in steps for e in step), *claims, _done()]
+    return _trace(events), claims
+
+
+def test_a_cited_tool_source_is_consistent_when_a_tool_call_of_that_name_and_argument_ended_ok() -> None:
+    trace, claims = _tool_answer([_tool_call("list_projects", None, "ok"), _step("answer", 0.0)])
+    assert consistency(trace, claims) == []
+
+
+@pytest.mark.parametrize(
+    "call",
+    [("list_projects", None, "empty"), ("get_document", None, "ok"), ("list_projects", "x", "ok")],
+    ids=["not ok", "another tool", "another argument"],
+)
+def test_a_cited_tool_source_with_no_such_call_is_inconsistent(call: tuple[str, str | None, str]) -> None:
+    trace, claims = _tool_answer([_tool_call(*call), _step("answer", 0.0)])
+    assert consistency(trace, claims) == ["cited tool source list_projects not returned"]

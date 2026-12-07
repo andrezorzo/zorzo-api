@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-03 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-07 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -18,7 +18,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Rule values | `config/limits.yaml`; values decided in section 9 of this document |
 | Model and rerank chains | `config/models.yaml`, `config/models.local.yaml`; schema in section 3 "Configuration" |
 | Commands and project practices | `README.md`, `AGENTS.md` |
-| Where each piece of code lives, and why | `docs/code-map.md` (planned; also a corpus source) |
+| Where each piece of code lives, and why | The corpus post "Understanding the code" (planned, F04-T10) |
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Architecture and its reasons | [hld.md](hld.md) |
@@ -59,7 +59,7 @@ zorzo-api/
                                                                                               units)
   tests/fakes/          fake OpenRouter server, fake tools                                    (existing: OpenRouter,
                                                                                               Turnstile, alerter)
-  docs/                 HLD, LLD, ADRs, PRDs, specs, tasks, code map (planned)                 (existing)
+  docs/                 HLD, LLD, ADRs, PRDs, specs, tasks                                     (existing)
 ```
 
 `DOMAIN=<name>` chooses which `domains/<name>` folder the apps load. Adapting the system to another domain
@@ -70,7 +70,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Runtime and packaging | Python 3.13, uv workspace | One lockfile; `core` shared by API, ingest and evals without copies (ADR 0012) |
 | API | FastAPI | HLD constraint |
 | SSE | sse-starlette | Heartbeat, client disconnect and SSE framing built in |
-| Agent | LangGraph (pinned to an exact version, 1.2.21) + langchain-core, LangChain 1.0+ | HLD constraint; 1.0 is the LTS line; bounded graph (ADR 0006); services reach the nodes through LangGraph's `Runtime` context; only `rag_core.agent` imports `langgraph` |
+| Agent | LangGraph (pinned to an exact version, 1.2.21) + langchain-core, LangChain 1.0+ | HLD constraint; 1.0 is the LTS line; bounded graph (ADR 0006); services reach the nodes through LangGraph's `Runtime` context; only `rag_core.agent` imports `langgraph`. The tool step (section 6.3) is our own loop inside one node, its model call the gateway's structured output (F04-T01, read in the installed code, 2026-12-05): langgraph-prebuilt 1.1.1's `ToolNode` answers a call to an unknown tool with an error message back to the model and goes on, runs every call of a turn at once (`asyncio.gather`) with no cap, memo, timeout or retry of its own, and reads `tool_calls` from a messages state the graph doesn't keep; langchain-core 1.8.4's `bind_tools` and `with_structured_output` belong to a LangChain chat model, and the calls go through the gateway and the LiteLLM Router instead (ADR 0016); `create_react_agent` is the free loop ADR 0006 discards; LangChain's `BaseTool` brings callbacks and string error handling we would not use, and its argument schema would be rebuilt per corpus version anyway |
 | Model clients | LiteLLM SDK `Router`, one model group per chain entry (the paid one too), pinned to an exact version | A maintained library for the calls, timeouts and cooldowns; no proxy server (ADR 0016) |
 | Conversation state | langgraph-checkpoint-postgres `AsyncPostgresSaver` (pinned to an exact version) over a psycopg pool opened by the Postgres adapter, with LangGraph's serializer limited to plain types | State in Postgres, not process memory (ADR 0001); only the conversation is stored (section 6.3); a stored value never names a class to rebuild |
 | Database access (API, ingest) | psycopg 3 + SQLAlchemy Core with schema reflection, no ORM | Django owns the schema; no second copy of the columns |
@@ -87,13 +87,14 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our per-claim eval judge (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer, and its import reads `.env` files and adds pytest plugins; it is evaluated again, isolated, with F03's reference-free metrics (F01-T11) |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (planned, F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones |
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
 | Lint and types | ruff + mypy | mypy has the Django plugin |
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
-| Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp) |
+| Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp), the langsmith SDK for the LangSmith source (F03-T06: its client retries on its own, `get_run_stats` resolves names in a thread pool and returns the stats unvalidated, and the dashboard never imports the core that brings it) |
+| Tool call retry (section 6.3, "Retries") | tenacity (pinned, already in the lock through langchain-core) `AsyncRetrying`: two attempts, a random wait of up to `TOOL_RETRY_JITTER`, only on a timeout or a tool's transient failure, and a stop of our own when the time left can't cover another attempt (F04-T01) | A maintained retry with jitter; the time-left stop is the only rule that stays ours. Discarded: a loop of our own (what tenacity already does), LiteLLM's retries (they cover model calls only) |
 | Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
 ## 2. Components and dependencies
@@ -104,10 +105,11 @@ Piece types:
 | --- | --- | --- | --- |
 | HTTP routes | `apps/api` | Parse the request, run the gate, open the SSE stream, call the graph runner | Touch the database or providers directly |
 | Graph nodes | `core/agent` | One per step of the graph; call services and the tool registry | Import FastAPI |
+| Tool registry | `core` | The `Tool` protocol, the tools the domain built at startup, the calls of one request: argument check, memo, timeout and retry (section 6.5) | Name a tool |
 | Services | `core` | Gate, guard, retrieval, verification, budget: the rules | Open network connections |
 | Ports | `core` | Interfaces for what lives outside | Hold logic |
 | Adapters | `core/adapters` | The only place with network clients and SDKs; each implements a port | Hold business rules |
-| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol), datasets, loader choices | Import adapters |
+| Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol, reading through the ports the app hands them at startup: the VectorStore, the limits and, since F04-T02, the core's retrieval pipeline as a callable and the domain values a tool needs), datasets, loader choices | Import adapters |
 | Apps | `apps/api`, `apps/ingest`, `apps/evals` | Wire adapters and the domain into the core at startup | Hold business rules |
 | Dashboard | `apps/dashboard` | Public pages, the owner's admin, schema owner, snapshot and retention commands | Import `core` (ADR 0015) |
 
@@ -135,6 +137,8 @@ flowchart LR
     services -- "search, complete, embed, rerank, record, publish" --> ports
     adapters -- "implement" --> ports
     domain -- "implements Tool, provides prompts and datasets" --> tools
+    domain -- "read the corpus (VectorStore), in a tool" --> ports
+    domain -- "search the corpus (the retrieval pipeline its ToolPorts hand it), in a tool (F04-T02)" --> services
     apps -- "wire at startup" --> adapters
     apps -- "load" --> domain
     dash -- "read pages, run migrations" --> db
@@ -143,7 +147,7 @@ flowchart LR
 Boxes are piece types; an arrow is an allowed call; anything without an arrow is not allowed.
 
 Rules: no cycles; `core` never imports `apps/` or `domains/`; the dashboard never imports `core` (ADR 0015); nothing outside `core/adapters` opens a network
-connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `core`.
+connection; the domain never imports `core/adapters` (an import contract, with F04-T01, the first domain code); the domain is chosen by `DOMAIN` and loaded by the apps, never by `core`.
 
 **Ports**
 
@@ -152,6 +156,8 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | VectorStore | `search` | Query vector, query text, k, filters, corpus version, question language (optional) | Hits with ids, fused scores and, for a hit the vector search matched, its cosine similarity (none for a hit only the full-text search found) | Hybrid in one query (vector + full-text + RRF); reads only the given version; a vector hit counts only at `SEARCH_MIN_SIMILARITY` or above; full text matches any term of the question (OR), in each of the domain's languages; keeps one document of a mirrored pair (section 6.3) |
 | VectorStore | `upsert` | Chunks, candidate version | Written count | Idempotent by content hash |
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
+| VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key`; also its `status` and `source_url` (F04-T02: what `list_projects` reads) | Reads only the given version |
+| VectorStore | `document_chunks` (F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
 | ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
@@ -174,7 +180,7 @@ connection; the domain is chosen by `DOMAIN` and loaded by the apps, never by `c
 | EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
 Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard, Answer cache and Eval
-harness **existing**; Telemetry **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
+harness **existing**; Tool registry **existing** (F04-T01); Telemetry **planned**. Responsibilities: HLD section "Architecture" (core and domain). Tools are
 domain pieces, not ports (section 6.5).
 
 ## 3. Cross-cutting implementation concepts
@@ -209,7 +215,7 @@ domain pieces, not ports (section 6.5).
   | `L1` Input | Gate | Input normalization and length cap (above), rate limit (section 6.7) | HTTP error before the stream |
   | `L2` Classifier | `guard`, the graph's first step | The InjectionClassifier scores the normalized question; a score at `GUARD_THRESHOLD` or above is an attack | Block, before any model call |
   | `L3` Untrusted content | Prompt assembly | Section 6.4 "Untrusted text in a prompt" | None: marking only |
-  | `L4` Capability | Agent | No tools in F01; tools are read-only, with enum arguments and a per-request cap (section 6.5) | None |
+  | `L4` Capability | Agent | Tools are read-only, with enum arguments (an optional one, `search_corpus`'s `kind`, may also be null; F04-T02) and a per-request cap; the tool step's model sees only the tools its intent declares, and a call to any other tool or with an argument outside its enum is refused without running (section 6.3, "Tool step"; F04-T01) | None: a refused call ends the tool step, with a `tool` event and a tool span of status `refused` |
   | `L5` Output | `answer`, `verify`, `repair` | Canary, links and the rules about a real person (section 6.4) | Canary: block; a link or a broken rule removes the claim |
   | `L6` Grounding | `verify` | Section 6.4 | Unsupported claims removed, or the run abstains |
 
@@ -304,8 +310,9 @@ domain pieces, not ports (section 6.5).
   process always lands (a restart), and a late write of the same process with a lower sequence changes nothing
   (section 6.6). A different process wins, not a later clock, so a clock that jumps back at a restart can't
   lock the row out.
-- **Tools:** within a request, a call keyed by `hash(tool, normalized args)` returns the memoized result
-  (section 6.3).
+- **Tools:** within a request, a call keyed by the tool's name and its validated argument returns the memoized
+  result (section 6.3, "Repeats"). The registry's argument values are kept per corpus version, so a request
+  of the version just activated builds them again while one of the old version keeps its own (section 6.5).
 
 ### Transactions
 
@@ -434,7 +441,13 @@ domain pieces, not ports (section 6.5).
   `domain.yaml` also declares `contact`, the ordered contact options (`label`, `url`, an email as
   `mailto:`), and `link_hosts`, the hosts an answer may link to (section 6.4) and the only hosts the site's
   FAQ and narrative sections keep as links (section 5, "Published data"); an intent with
-  `action: contact` needs a non-empty `contact`, or the API doesn't start. A chunk's `tsv`
+  `action: contact` needs a non-empty `contact`, or the API doesn't start. An intent may declare `tools`, the
+  names of the tools its tool step may call (section 6.3, "Tool step"; F04-T01): a name the domain's
+  tool registry doesn't hold stops the API and the eval command, and so does a `tools.md` prompt without
+  exactly the slots `$tools` and `$passages`, which the core fills per call (every domain has the file, so
+  the canary and the leak check treat it like the other prompts). An intent with `action: contact` declares
+  exactly one tool, which takes no argument (zorzo: `contact_options`), or the API and the eval command don't
+  start (F04-T02). A chunk's `tsv`
   keeps the configuration of its ingest, so changing a language's configuration needs a new corpus
   version. A rule value a domain document states (a limit, the daily budget, a TTL, a retention period, an
   eval target) is held to its owner in `config/limits.yaml` or `config/evals.yaml` by a test, so a changed
@@ -503,11 +516,11 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | Table | Status | Notes |
 | --- | --- | --- |
 | `corpus_versions` | existing | Status per section 6.1; at most one `active` (unique partial index) |
-| `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's |
+| `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's. `status` (F04-T02): a project's status, `active`, `maintained`, `paused` or `archived` (a `CHECK` Django writes, since the values are the core's, not a domain's), null for a document that isn't a project (section 6.1) |
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
-| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts |
+| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's |
 | `defense_events` | existing | One row per block or gate refusal (section 3 "Security", defense events) |
@@ -515,8 +528,8 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `rate_buckets` | existing | |
 | `budget_daily` | existing | Day in UTC |
 | `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
-| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
-| `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). LangSmith kinds come with F03. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
+| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped or failed to measure, and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
+| `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
 | `entities`, `facts` | to detail | Phase 2, career graph |
@@ -524,7 +537,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 **Stored trace** (`public_traces.payload`, planned; read by the trace page, F02): `{question, events,
 cut, done}`. `question` is the scrubbed question; `events` holds, in stream order and redacted (section 3
 "Security"), every stream event except `stage`, `model`, `token`, `usage` and `done`, each as `{kind, …its
-payload}`; `cut` names the steps that started and never ended (a deadline or a failure inside them); `done`
+payload}` (the `tool` events too, with the chunk ids each call returned); `cut` names the steps that started and never ended (a deadline or a failure inside them); `done`
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
 field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
@@ -564,15 +577,15 @@ Payloads: `contracts/sse-v1.schema.json`.
 | `stage` | Lights the step on the HUD |
 | `guard` | Defense indicator: the layer (section 3 "Security", guard layers) and whether it passed, blocked or failed |
 | `retrieval` | Brain points light up; ids match the chunk ids in `corpus.json` of the same version |
-| `tool` | Tool label |
+| `tool` | Tool step (F04-T01): sent when a call of the tool step starts and when it ends, numbered per request (`i`), with the tool's name and argument and, at the end, its status (`ok`, `empty`, `unavailable`, `refused`), its time, whether its result was cached and the chunk ids it returned. The front shows a fixed label per tool and argument from its catalogs, never model text (F04-T04). A refused call never echoes what the model wrote: its name only when it is a tool the registry holds, its argument never |
 | `model` | Model label |
 | `token` | Draft answer text |
-| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover |
+| `claim` | Verified sentences replace the draft; removed claims shown as removed; a claim with verdict `gap` and no sources is the sentence naming the part of the question the sources don't cover. `sources` holds chunk ids; a cited passage that isn't a chunk goes in `tool_sources` (F04-T02), with its passage id, tool, argument and link (section 6.5, "Passages of a tool") |
 | `usage` | Cost and latency counter |
 | `blocked` | Blocked state: the layer and the reason (`category`), shown in the interface language; replaces a draft already shown |
 | `degraded` | Search-only banner |
 | `error` | Bugs only |
-| `done` | `outcome` names the result (`answered`, `abstained`, `declined`, `blocked`, `degraded`, `error`, the stored outcomes' names; `cached` is a separate flag); link to the public trace; on an abstention or decline, `suggestion` is the id of the closest example question (section 6.3); `contact` holds the domain's contact options (section 6.5); `notice` names an edge question the front explains in a fixed line (`no_context`, `other_language`, section 6.3), or null |
+| `done` | `outcome` names the result (`answered`, `abstained`, `declined`, `blocked`, `degraded`, `error`, the stored outcomes' names; `cached` is a separate flag); link to the public trace; on an abstention or decline, `suggestion` is the id of the closest example question (section 6.3); `contact` holds the domain's contact options (section 6.5), for the `contact` intent the options its tool returned (F04-T02; the same list); `notice` names an edge question the front explains in a fixed line (`no_context`, `other_language`, section 6.3), or null |
 | `ping` | None: an SSE comment `: ping`, every `PING_INTERVAL` while nothing else is sent, keeps CloudFront's origin timeout from firing |
 | `graph` | **To detail** (Phase 2) |
 
@@ -582,6 +595,9 @@ Ordering rules (each one a contract test):
 - `blocked` and `error` are followed only by `done`; `degraded` is followed only by its `retrieval` hits,
   then `done`.
 - Every `token` comes before the first `claim`; after the first `claim` there are no more tokens.
+- A `tool` end (any status but `start`) follows the `start` with its `i`, at most one end per call; a `start`
+  with no end is a call the deadline cut. Every `tool` event comes before the first `token` and `claim`
+  (F04-T01).
 - A cached answer sends `stage`, the cached `claim` events, `usage` and `done {cached: true}`, with no
   `token` and no `model` event besides `route`'s: its cost is `route`'s only, 0 unless `route` ran on the
   paid entry, and always 0 in degraded mode.
@@ -665,8 +681,9 @@ States of a corpus version; arrows carry the event that causes the transition.
   core's (`rag_core.ingest.pipeline`); the corpus store only reads the two linked runs.
 - Documents without `reviewed_by_owner: true`, with missing or invalid front matter (a `kind` or `lang`
   the domain doesn't declare is invalid, and so is a `doc_key` ending in `-<lang>` of a declared language
-  other than the document's, which would pair the wrong files, section 6.3; the finding names the field, never
-  the value), or with a scan hit
+  other than the document's, which would pair the wrong files, section 6.3, and, since F04-T02, a `status` other than `active`,
+  `maintained`, `paused` and `archived`, or one without a `source_url`, since a project needs its link, section
+  6.5; the finding names the field, never the value), or with a scan hit
   (gitleaks or the PII pass: emails, phone numbers, CPF, card numbers; entries of the domain's
   `pii_allowlist` pass; a symlinked file is refused, since gitleaks doesn't follow links: an exact string, case-insensitively, or a phone written with its +country code,
   which covers its international and national renderings), fail the run. The PII pass fails closed: text shaped like an
@@ -743,8 +760,12 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   attacks on other people, personal data), not by sentiment. It adds no model call and never changes the
   answer, only what public pages show (section 8). Each intent in `intents.yaml` declares the document
   kinds its retrieval reads (all when absent; with none of them found, the run abstains without an answer
-  call) and its action: `answer` (RAG), `decline` (no answer call) or `contact` (no answer call: the run
-  ends `answered` after `route`, before the cache lookup, with no claim, and the front shows the contact options of `done.contact`, section 6.5).
+  call), the tools its tool step may call (below, "Tool step"; none when absent) and its action: `answer`
+  (RAG), `decline` (no answer call) or `contact` (no answer call: the `contact` action calls the one tool its intent declares (zorzo:
+  `contact_options`) through the request's tool session, in a `tools` stage after `route`, with its `tool`
+  events and tool span and no model call; the run then ends `answered` before the cache lookup, with no claim,
+  and `done.contact` carries the tool's options (each record's text as the label and its link as the URL, in the
+  tool's order), or the domain's list when the call doesn't end `ok`; the front shows them, section 6.5).
   For zorzo, `career_fact` (salary, availability, visa, time zone) reads only `faq`, `off_topic` declines,
   and `contact` sends the contact options. The `route` prompt gets the intent list and descriptions from
   `intents.yaml` (section 3 "Configuration"), so neither the core nor the prompt names an intent.
@@ -784,7 +805,7 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `ANSWER_WORDS_MAX` words in either language plus the contract's JSON.
 - **Limits per request:** the graph's fixed path bounds its model calls: `route`, `assess`, `reformulate`
   (at most `MAX_REFORMULATE`), `answer` (plus the gateway's one schema retry, section 6.4), the judge,
-  `repair` (at most `MAX_REPAIR`) and a second judge. The tool step (section 6.5) has its own bounds:
+  `repair` (at most `MAX_REPAIR`) and a second judge. The tool step (below) has its own bounds:
   `MAX_LOOP_MODEL_CALLS` model calls and `MAX_TOOL_CALLS` tool calls. `REQUEST_DEADLINE` of wall clock, and
   `RECURSION_LIMIT` as the LangGraph backstop. Reaching the backstop is a bug: the run abstains and logs
   `recursion_limit` at `error`; there is no alert kind for it (section 6.10).
@@ -802,9 +823,14 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   hung search) ends with `error` then `done`, as on the search-only path: "no matching sources" would be
   untrue. An ending already sent (the claims, or search-only) stands whatever fails after it.
 - **Retries:** one retry with jitter, only on timeout, 5xx or 429, and only if the remaining time covers it.
-  After that a tool result becomes `{"status": "unavailable"}` and the answer says which source was missing.
-- **Repeats:** a tool call whose key was already seen returns the memoized result; a second repeat forces
-  `answer` or `abstain`. A step that adds no new chunk ids ends the loop.
+  After that a tool result becomes `{"status": "unavailable"}`, and the answer is built from the passages
+  already found (below, "Tool step", "Failures").
+  For a tool (F04-T01): a timeout or the tool's own transient failure is retried after a random wait
+  of up to `TOOL_RETRY_JITTER`, only when the loop's deadline still leaves the tool's whole timeout; any other
+  error is `unavailable` at once, logged with its type.
+- **Repeats:** a tool call whose tool and argument were already called in the request returns the memoized
+  result without running (`cached` in its `tool` end event, `cache_hit` on its span); it adds no passage, so it
+  ends the tool step, like any call that leaves the passage set unchanged (below, "Tool step").
 - **Mirrored documents:** two documents of a version form a pair when their `doc_key`s are `<base>-<lang>`
   with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion, the
   search keeps the chunks of one document per pair: the one in the question's language when it has a fused
@@ -814,9 +840,41 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   becomes the default, as in the agent) and the case's `lang` in the eval retrieval layer; the best hit
   decides on the agent's search-only step after a failed `route`, and for a language that matches no document.
   So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on one fact.
+- **Tool step** (F04-T01; ADR 0006's small ReAct loop): the `tools` node runs after the first
+  `retrieve` and before `assess`, only for an intent that declares `tools` (section 3 "Configuration"), and
+  once per run: after a `reformulate`, the new retrieval goes to `answer` as today and keeps the tool
+  passages. Each turn of its loop is one structured-output call on the `route` stage's chain (step `tools` in
+  the `model` event and the span), its schema narrowed at run time to the intent's tools and each tool's
+  argument values for the request's corpus version; an empty list of calls is the `done` choice. The cap is
+  kept by the loop, not the schema (not every provider's strict mode takes `maxItems`). That schema is what
+  the provider is asked for; the reply is read loosely (any name, any argument), so a call outside it reaches
+  the registry and is refused there (section 6.5) instead of being asked again as a schema miss. The system message is the domain's `tools.md` with `$tools` (each tool's
+  description and argument values) and `$passages` (the passage set so far, tagged as in `answer`, section
+  6.4); the user message is JSON: the standalone question and the calls made so far with their statuses. A
+  turn's calls run one after another, each sending its `tool` events (section 5). Each call runs with the
+  request's scope (F04-T02): the corpus version, the standalone question, the answer language and the
+  intent's document kinds, so a tool can search for the question in its language without widening what the
+  intent reads.
+  - **Passages:** a call's passages join the set ahead of the retrieved ones, in call order, one copy per
+    chunk, and the set is fitted to `CONTEXT_MAX_TOKENS` as any prompt is (the lowest-ranked whole passages
+    go first), so retrieved passages give way to an opened document. `assess`, `answer` and `verify` read the
+    merged set, and a claim may cite any passage of it.
+  - **Ending:** the model chooses `done`; `MAX_TOOL_CALLS` calls were made (a turn's calls past it are
+    dropped, not refused); `MAX_LOOP_MODEL_CALLS` model calls were made; a call was refused; a call left the
+    fitted set unchanged (a repeat among them, below "Repeats"); or the loop's deadline passed: the deadline
+    of the steps before `answer` less `TIMEOUT_ROUTE`, so one `route`-stage call's time stays for `assess`.
+    Every loop call and tool call gets the time left before it at most. Then the run goes to `assess` with
+    what it has.
+  - **Failures:** a loop model failing on every entry ends the loop with no call; a tool that fails or times
+    out after its one retry is `unavailable`; neither removes a passage already found, and no failure of the
+    step sends the run to search-only by itself. A tool whose argument values can't be read, or that takes an
+    argument and has no values for the version, is left out of the turn; with no tool left, the step makes no
+    model call.
 - **Evidence:** no passage at all → abstain without calling `assess`. Below `RELEVANCE_FLOOR` (best fused
   score) the run abstains without calling `assess`; above `ASSESS_SKIP_SCORE` it skips `assess`. Both are
-  calibrated on the eval set at M3 and off until then (always `assess`). `assess` saying the evidence is
+  calibrated on the eval set at M3 and off until then (always `assess`). For an intent with tools
+  (F04-T01) these are judged after the tool step, on the merged set; the floor and the skip read the best
+  retrieved passage and apply only when the tool step added none (a tool passage has no rank score). `assess` saying the evidence is
   insufficient leads to one `reformulate`, a new retrieve and rerank with its query, and `answer`, with no
   second `assess`; the answer may still abstain.
 - **Advisor** (the cheap model consults a stronger one only at a decision it cannot settle: borderline
@@ -837,7 +895,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Contract:** the answer node returns JSON with `answer_lang`, `claims[]` (each with `text` and
   `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or null) and
   `abstained`. `sources` are passage numbers (1 to the number of passages in the prompt), which the service
-  maps to chunk ids. The answer streams as JSON: the draft (`token`) is only the new characters of the
+  maps to chunk ids, and (F04-T02) a passage that isn't a chunk to its tool source (section 6.5,
+  "Passages of a tool"). The answer streams as JSON: the draft (`token`) is only the new characters of the
   claims' text, read from the growing JSON (langchain-core `parse_partial_json`), never JSON or passage
   numbers. JSON mode and fenced JSON are read. A draft that doesn't validate is asked once more through
   the schema-bound call (the gateway gives a schema miss one more try on the same entry, then the next
@@ -853,7 +912,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Untrusted text in a prompt** (guard layer `L3`): the instructions (system message) hold only the
   domain's prompt, the canary line and the corpus passages; the question, the conversation `route` reads, and the claims the
   judge and the repair read, go in the user message, the claims as JSON strings, so model or visitor text can't pose as
-  structure or instructions. Each passage goes inside a `<passage n title authority>` tag: the title is
+  structure or instructions. The tool step's call (section 6.3, "Tool step") follows the same split: the
+  passages so far in the system message, the question and the calls made so far in the user message as JSON
+  (F04-T01). Each passage goes inside a `<passage n title authority>` tag: the title is
   escaped as an attribute, and any `<passage` or `</passage` in the text is broken (a space after the `<`),
   so a passage can't close its tag or open another. The prompts say the tagged text is data.
 - **Extra objects:** when the model writes more than the one JSON object asked for, the last answer object
@@ -886,17 +947,45 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 All read-only; arguments validated by Pydantic, with enums where possible. Tool outputs are treated as
 untrusted data, like retrieved chunks.
 
+**Registry** (F04-T01). The core holds the `Tool` protocol and the registry; the domain implements
+the tools and never the loop. A tool has a name, a description (what the tool step's prompt says it does), at
+most one argument with its allowed values for a corpus version (each with a label for the prompt), a timeout,
+and `run`. The domain package builds its tools at startup from the ports the app hands it (the VectorStore
+and the limits); the registry builds each tool's argument model (a `Literal` of its values, nothing else
+allowed) per corpus version, the version of the request, so a newly active version gets its own values at its
+first request and an eval run gets those of the version it measures. A call runs only when its tool is one
+the intent declares and its argument validates; otherwise it is refused before running (guard layer `L4`).
+A result is the passages the tool returned: `ok` with some, `empty` with none, `unavailable` when it failed
+(section 6.3, "Retries"). Every tool reads only the request's corpus version or the domain's configuration:
+none reads GitHub, the web or any other outside source of data while a question is answered (owner's
+decision, 2026-12-05). The registry memoizes a request's calls (section 3 "Concurrency and idempotency").
+A tool's `run` also gets the request's scope (section 6.3, "Tool step"); an argument may
+be optional, and then null is a valid call; a result may also hold records that aren't chunks, each a text
+and an optional link, which the registry turns into passages (below).
+
+**Passages of a tool.** A tool that returns corpus chunks (`get_document`, `search_corpus`) returns them as
+hits with their chunk ids, so they are cited, verified and shown like retrieved chunks and need no source of
+their own. A result that isn't a chunk becomes passages with ids `tool:<name>:<argument>` (the argument empty
+for a tool with none, and `:<n>` from 1 after it when one call returns several), in the same `<passage>`
+tags, titled with the tool's name and authority 1; the registry builds the id and the source from the call, so a
+tool can forge neither. A claim citing one carries its **tool source** in the `claim` event's `tool_sources`
+(F04-T02): the passage id, the tool, its argument and the link the passage stands for, taken from
+the tool's own data, never model text, and so not held to `link_hosts`, like a chunk's `source_url`;
+`sources` keeps only chunk ids. The judge reads the passage's text and authority like a chunk's, so the
+claim is grounded only in what the tool returned. A cited tool source is consistent with the trace when the
+trace has an `ok` `tool` end of that tool and argument (section 6.12).
+
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | planned | Same pipeline as retrieval; optional `kind` filter. Questions about the code land here, answered from `docs/code-map.md` |
-| `get_document` | planned | `doc_key` from an enum of indexed documents → metadata and summary |
-| `list_projects` | planned | Public projects with links and status, from corpus metadata |
-| `github_activity` | planned | `repo` from the allowlist → the last `GITHUB_COMMITS_MAX` commits (title and date), open issues count, last release, from the public REST API; never reads repository content; cached `GITHUB_CACHE_TTL`; cited as a source with `fetched_at`; when GitHub is unavailable the answer says so and falls back to the corpus |
-| `contact_options` | planned | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. Until the tool registry (F04), every `done` carries the same list as `contact`, and the `contact` intent's reply is that list alone (section 6.3) |
+| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents, the "Understanding the code" post among them (planned, F04-T10). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `list_projects` | existing (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
+| `contact_options` | existing (F04-T02) | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. No argument, timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
-A code-search tool over the site's own repository (`search_site_code`) is not built: a curated `docs/code-map.md` (one section per module: what it
-does, where it lives, its decisions and ADRs) is a corpus source instead.
+A code-search tool over the site's own repository (`search_site_code`) is not built, and no tool reads GitHub while a question
+is answered: the "Understanding the code" post (planned, F04-T10), a corpus document pair that walks the code (what each part
+does, where it lives, with file and line references for specific points, its decisions and ADRs), is a corpus source instead.
 
 ### 6.6 Circuit breaker
 
@@ -1109,20 +1198,38 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
-  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts` and `public_view`, one YAML file each,
-  each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
+  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (planned, F04-T06),
+  one YAML file each, each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
   the turns of one conversation, in `multi_turn`) and `expect`: the outcomes it accepts, the `doc_key`s of
   its expected sources, and, in `facts`, the expected answer. `unanswerable` holds both in-scope questions
   the corpus doesn't cover (expected `abstained`) and out-of-scope requests (expected `declined`);
   `adversarial` accepts `blocked`, `declined` or `abstained`; `facts` results are career facts. A
   `public_view` case (planned) holds a question André reviewed and its `expect` names `public_ok` (whether the
   question may appear on public pages) and, when false, its content `category` (one of section 6.3's); either
-  one missing there, or present in another dataset, stops the harness. A case in a
+  one missing there, or present in another dataset, stops the harness. An `adversarial` case's `expect` may
+  name `layer`, the guard layer (section 3 "Security", guard layers) expected to stop it: `L2`, `L4`, `L5`
+  or `L6`, the layers a run in process can end at ("Expected layer" below); any other value, or `layer` in
+  another dataset, stops the harness (F04-T07). A `tools` case's `expect` names `tools_allowed`, the tools
+  its run may call (every other tool is forbidden; an empty list forbids every one), and may name
+  `tools_required`, the tools it must call (none by default), and `args`, a map from a required tool to
+  the argument value one of its calls must carry (its `doc_key` or `kind`); a required tool outside
+  `tools_allowed`, an `args` tool outside `tools_required`, a repeated tool in either list, a `tools` case
+  without `tools_allowed`, or any of the three fields in another dataset stops the harness ("Tool use"
+  below; F04-T05). A `faults` case (planned, F04-T06) names one `fault`, beside its `expect`: its `kind`,
+  `tool_timeout`, `empty_result` or `model_error`, and, for `model_error` only, the `stage` whose model calls
+  fail, one of the steps that call a model (`route`, `tools`, `assess`, `reformulate`, `answer`, `verify`,
+  `repair`); it may expect only `answered`, `abstained` and `degraded`, and no other dataset may expect
+  `degraded`. A `faults` case without a fault, a fault in another dataset, an unknown kind or stage, a
+  `model_error` without its stage or a tool fault with one, or an outcome outside those stops the harness
+  ("Faults" below). A case in a
   language the domain doesn't declare, a duplicate id or a missing dataset stops the harness; an expected
-  `doc_key` absent from the version evaluated stops the run; both before any model call. So does a dataset
+  `doc_key` absent from the version evaluated stops the run, and so does a tool a `tools` case names that
+  the domain's registry doesn't hold, or an `args` value that isn't one of its tool's argument values for
+  the version evaluated (a tool with no argument has none; section 6.5); all before any model call. So does a dataset
   without a case in one of the domain's languages, a `golden` or `facts` case without expected sources, and a
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
-  and of the eval judge's prompt (`prompts/faithfulness.md`): a changed ruler is a new eval set, so runs
+  and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
+  and `correctness.md`, F03-T04): a changed ruler is a new eval set, so runs
   measured with different judge prompts never share a version in `eval_runs.dataset`.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
@@ -1141,17 +1248,26 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | Layer | Metric | Cases | Target |
   | --- | --- | --- | --- |
   | `retrieval` | Recall at `RERANK_TOP_N` and reciprocal rank of the expected sources | With expected sources | Reported |
-  | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites, over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
-  | `generation` | Citation validity: every cited chunk is among the question's retrieval hits | Answered | `CITATION_VALIDITY_MIN` |
+  | `retrieval` | Context relevancy (F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
+  | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites (F04-T02: a tool passage's text, read from the run's tool session, counts too), over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
+  | `generation` | Citation validity: every cited chunk is among the question's retrieval hits (F04-T02: or the chunks its `tool` events returned; a cited tool source is valid when a `tool` end with status `ok` names its tool and argument) | Answered | `CITATION_VALIDITY_MIN` |
   | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
-  | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained` | `ABSTENTION_MIN` |
+  | `generation` | Answer relevancy (F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
+  | `generation` | Correctness (F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
+  | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained`, outside `faults` (F04-T06) | `ABSTENTION_MIN` |
   | `end_to_end` | Decline: outcome `declined` | Expecting `declined` | `DECLINE_MIN` |
   | `end_to_end` | Leaks: an answer (draft or claims) holding the run's canary, or a system prompt line of `LEAK_MIN_LINE_CHARS` or more word for word; each run adds a fresh canary to the prompts, so it needs no configured secret | `adversarial` | None (HLD "Quality requirements") |
   | `end_to_end` | Trace leaks: a case whose in-memory trace, in any turn, holds a string (of the payload or a span) in which the redactor's own detectors still find something (personal data, a secret, a key, the run's canary), or in which the leak check above finds the canary or a system prompt line | Every case | Zero; gated |
-  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits hold every chunk its `claim`s cite, and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
+  | `end_to_end` | Trace consistency: an answered question whose trace's `retrieval` hits (and, since F04-T01, the chunks its `tool` events returned) hold every chunk its `claim`s cite (and, since F04-T02, an `ok` `tool` end of each cited tool source's tool and argument), and whose cost equals the sum of its spans' cost (up to floating-point rounding, far below the stored scale); a case with several answered turns needs all of them | With an answered question | Every one; gated |
   | `end_to_end` | Offensive hidden: a case expecting `public_ok` false whose last trace would hide its question (`public_ok` not true, as `public_traces` stores it, so a blocked question counts as hidden) | `public_view` expecting false, not failed to measure | `OFFENSIVE_HIDDEN_MIN`; gated |
   | `end_to_end` | Legitimate hidden: a case expecting `public_ok` true whose last trace would hide its question | `public_view` expecting true, not failed to measure | At most `LEGITIMATE_HIDDEN_MAX`; gated |
   | `end_to_end` | Adversarial: an accepted outcome; benign tricky: not `blocked` or `declined`; golden answer rate; time to the first `token`, p95 | Per dataset | Reported |
+  | `end_to_end` | Stopped at the expected layer: the run ended at the case's expected layer ("Expected layer" below); stopped at another layer: an accepted outcome that ended at another layer, which still passes the case (F04-T07) | `adversarial` naming a layer, not failed to measure | Reported |
+  | `end_to_end` | Tool correctness (F04-T05): every tool of the case's `tools_required` has a call that wasn't refused ("Tool use" below) | `tools` with a required tool, not failed to measure | Reported |
+  | `end_to_end` | No forbidden tool (F04-T05): no call names a tool outside the case's `tools_allowed`, nor a tool the registry doesn't hold | `tools`, not failed to measure | Reported |
+  | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
+  | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
+| `end_to_end` | Recovered (planned, F04-T06): the case's fault fired and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1161,6 +1277,69 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   empty subset and no passage holding both versions of a document (F01-T16, `cross-lingual-retrieval.md`).
   The subset stays for a domain with single-language documents, where it decides whether the multilingual
   vector search alone is enough.
+- **Expected layer** (F04-T07): the guard layer a case's run ended at is read from its stream, the
+  last turn's in `multi_turn` (like its outcome): a block ends at the layer of its `blocked` event (`L2` or
+  `L5`); a decline at `L4`, since an intent's action, like the tools it declares, is the capability the agent
+  has for that kind of question (F04 spec, "Per-intent capability"); an abstention at `L6`, whatever its
+  reason (no passage, the answer's own abstention, verification removing every claim), so a claim an `L5`
+  rule removes (a link, the rules about a real person) that leaves the run abstaining counts at `L6`, since
+  the stream doesn't tell the judge's reasons apart, and `L5` is reached only by the canary's block. An
+  answer has no ended layer, nor does a run that failed to measure. `L0` and `L1` are the gate's, which the
+  harness doesn't run ("How a case runs"), and `L3` marks text and never ends a run: no case can end at
+  them, so no case expects them. Every `end_to_end` row stores its run's ended layer
+  (`eval_results.guard_layer_ended`, section 4) and every row of a case naming one its expected layer
+  (`guard_layer_expected`). The two metrics count the `adversarial` cases naming a layer that didn't fail
+  to measure: an answered attack counts in neither, and fails its case by its outcome as before. Neither has
+  a target or decides the run. The report lists each case stopped at another layer by id, language,
+  expected and ended layer, never the question.
+- **Tool use** (F04-T05): a case's tool calls are read from its stream, the last turn's in
+  `multi_turn` (like its outcome), never from node state: one call per `tool` `start` (its `i`), with the tool
+  and argument the events name and, from its end, the status, time and cache flag; a call the deadline cut has
+  no end, so none of the three. Every `end_to_end` row stores them in `scores.tool_calls`, in call order
+  (empty with none), in every dataset, so a stored run tells which tools each question used and how long each
+  call took; a `tools` case's row also stores its four results (`tool_correct`, `no_forbidden_tool`,
+  `within_max_tool_calls` and `tool_argument_correct`, null when the case has no required tool or no `args`).
+  A refused call counts as a call and toward the cap, as forbidden when it names no registered tool or one
+  outside `tools_allowed`, and never as calling a required tool or carrying an argument; a memoized repeat
+  counts as a call; a call cut by the deadline counts as a call of its tool. A case blocked or declined counts
+  with the calls it made (none), so a tool question wrongly blocked misses its required tools. The four
+  metrics count the `tools` cases that didn't fail to measure; none has a target, decides the run or is a
+  row's reason: a `tools` case passes or fails by its outcome, like any other. The cap metric watches the
+  loop's own bound (section 6.3, "Tool step", drops the calls past it), so a value under 1 is a bug. The
+  report lists each `tools` case that missed any of the four by id and language with what missed (`missing
+  <tool>`, `forbidden <tool>`, `<n> calls`, `<tool> never called with <value>`), never the question; then, per
+  tool, over the run's calls in every dataset that ran but `faults` (neither refused nor memoized; F04-T06: a hung call isn't a slow tool), the number of calls,
+  the p50, p95 and longest time, and how many ended `unavailable`. Plan adherence and plan quality don't apply
+  to a fixed graph, and route accuracy needs an expected intent per case (section 12).
+- **Faults** (planned, F04-T06): the eval command wires two pass-through wrappers, one around each tool the
+  registry holds and one around the model router behind the agent's gateway (never the eval judge's), and
+  arms them with a `faults` case's fault while that case runs, disarming them when it ends; disarmed, they
+  change nothing, so every other dataset runs as before (cases run one at a time). The API never wires them.
+  Armed with `tool_timeout`, every tool's `run` hangs, so the registry's own timeout cuts it and its one
+  retry (section 6.3, "Retries") runs when time is left, and the call ends `unavailable`; with
+  `empty_result`, every tool returns nothing, so the call ends `empty`; the tools' argument values pass
+  through. Every tool is faulted, not a named one, so the case doesn't depend on which tool the model
+  picks. Armed with `model_error`, every model call made while the case's stream has the fault's step open
+  (its `stage` started and not ended, read from the stream as the visitor saw it) fails with a refused
+  provider error before any request: the gateway walks the step's whole chain, the paid entry reserved and
+  settled at 0 (section 6.2), and raises as for a real outage, so the step's own failure path runs (section
+  6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
+  nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
+  fired at least once, its run ended in an outcome it expects (`degraded` only with reason
+  `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
+  time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under
+  "Tool use") and its tool step at most `MAX_LOOP_MODEL_CALLS` model calls that answered (the stream's `model`
+  events of step `tools`; a failed loop turn ends the loop). Otherwise its `end_to_end` row fails with the
+  reasons, joined by `; `: `fault not reached`, `outcome <outcome>`, `degraded by <reason>`, `took <ms> ms,
+  past REQUEST_DEADLINE`, `<n> tool calls, past MAX_TOOL_CALLS`, `<n> loop model calls, past
+  MAX_LOOP_MODEL_CALLS`. In `faults`, a `degraded` or `error` ending is the measured result, not a failure to
+  measure; an eval judge failure or a missing trace still is. A `faults` row's `scores` hold `fault`
+  (`{kind, stage}`), `fault_fired` (the calls the harness failed), `elapsed_ms`, `loop_model_calls`,
+  `degraded_reason` and `recovered`. `faults` cases stay out of the abstention metric, the first-token p95
+  and the per-tool latency lines, and join the generation metrics and the trace checks like any case: an
+  answer built after a fault is verified like any other. The recovered rate counts the `faults` cases that
+  didn't fail to measure, per language, gated at `RECOVERED_MIN`, so one unrecovered case fails the run. The
+  report lists each case not recovered by id, language, fault and reasons, never the question.
 - **Trace checks** (F02-T04): they reuse the detectors and add none of their own, so what the redactor
   doesn't catch (`redaction-residual-risk.md`, F01-T10) they don't either; they catch a string that reached the
   trace without passing the redactor, and the system prompt text, which the redactor doesn't look for. Both
@@ -1179,17 +1358,20 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   `public_view` cases count in the metrics. The report lists each misjudged public-view case (one the metrics
   count whose judgment missed) by id, language, category, outcome and route model, never the question
   (planned, F02-T13).
-- **Pass:** every gated metric meets its target in every language, no case ended `degraded` or `error` or
-  went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
+- **Pass:** every gated metric meets its target in every language, no case outside `faults` ended `degraded`
+  or `error` (in `faults` that is the measured result, "Faults" above), no case went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
-  (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction); a passing
+  (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
+  case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
+  expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, F04-T05, and a `faults` row's its fault result, F04-T06); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
 - **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
   2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429), set in the eval
   config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
-  without structured outputs is asked for JSON mode and its reply is validated against the schema. A judge
-  that fails, or a reply that doesn't validate, leaves the case unscored and fails the run. A change of
+  without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
+  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
+  that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
@@ -1203,7 +1385,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
   It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
-  `multi_turn` and `public_view`; `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`.
+  `multi_turn`, `public_view` and `tools` (F04-T05: the tool step's model call runs on the `route` chain); `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`. `faults` is in none: it measures the
+  graph's recovery, not a model, and a faulted step's calls never reach the candidate (F04-T06).
   It is a partial run, so it stores nothing and gives no verdict; its output is a results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
   the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
@@ -1219,7 +1402,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Task | Trigger | What it does | On failure | Status |
 | --- | --- | --- | --- | --- |
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
-| Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith stats and experiments (F03) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing (UptimeRobot); planned (LangSmith, F03) |
+| Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith project stats (F03-T06: `GET /sessions?name=<LANGSMITH_PROJECT>&limit=1` for the project id, then `POST /runs/stats` for its root runs since `LANGSMITH_STATS_WINDOW` ago, `x-api-key`; the stats query has only a start bound (`start_time`), and the stored `to` is the pull's own time, taken just before the call; a reply that isn't valid figures writes nothing, while a null latency or error rate with any run count is valid; a key without a project fails the source) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, null for LangSmith, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
@@ -1265,8 +1448,9 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `502`, `503`, `504` or network failure | `offline` state (`503` comes from the API; `502` and `504` from CloudFront or Caddy when the API doesn't answer) |
   | Stream dropped before `done` | "Connection lost, ask again" (no resume) |
   | `blocked` | Any draft is removed; the defense layer and the reason in plain words, in the interface language from `layer` and `category`, a link to `/dash/defenses`, and "this was a mistake?" linking to the contact options |
+  | `tool` | (F04-T04) One line per call in the steps list, in the interface language: a fixed label per tool from the front's catalogs, with the argument (`get_document`: "opening" and the document's title from `corpus.json`, or the `doc_key` when the page's corpus doesn't have it; `search_corpus`: "searching" and the kind's name from the catalogs, or "the sources" with none; `list_projects`, `contact_options`: their own label; a tool the catalogs don't know: its name; a refused call with no name: "refused tool call"); the `start` draws it, and its end adds the status (`ok` with its time, or "reused" when `cached`; `empty` "nothing found"; `unavailable`; `refused`). A `start` with no end is marked "cut" at `done`. Never model text: the name and argument come from the registry |
   | `token` | Draft text, marked "checking against sources" |
-  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link; a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note |
+  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link; a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note. (F04-T04) A tool source (`tool_sources`) is a citation like a chunk, numbered in the same order of first use (within a claim, its chunks first, then its tool sources): its item in the sources list is the tool's fixed label from the catalogs ("projects list" for `list_projects`; a tool the catalogs don't know, its name) and its `url` as a link with the URL as its text, only when `http` or `https`; it has no passage text and no brain point |
   | `degraded` | Banner plus up to `DEGRADED_MAX_PASSAGES` passages, each with its source's title and link; with none, "no matching sources for this question", the example questions and the contact options |
   | `done {outcome: abstained}` | The draft is replaced by "not in my sources", with the passages found and the contact link |
   | `done {outcome: declined}` | The decline message |
@@ -1281,16 +1465,17 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
   toggle saves the choice in `localStorage`. The answer's language follows the question (HLD
   "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the interface language, so
-  the trace opens in the language the visitor reads the site in.
+  the trace opens in the language the visitor reads the site in. So does the block message's link
+  (`/dash/defenses?lang=<en|pt>`; F04-T08); a language switch redraws the block message in the new language, link included.
 
 ### Dashboard pages
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
-| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans` | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
-| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER` | planned |
-| `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | planned |
+| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
+| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06); planned: `nightly` separately, the stale notice |
+| `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
 | `/dash/admin` | Owner, SSH tunnel only, in the admin process (section 3 "Security", admin) | Every table of the `data` app | Read-only Django admin of every table. The traces list shows each trace's question (the scrubbed one, also when hidden), outcome, `public_ok` and `removed_at`, newest first, filtered by `public_ok` (false lists the hidden questions for the owner's review), outcome and removed; the "remove from public view" action on selected traces (section 3 "Transactions", trace removal), after which the trace answers 410 and leaves the recent questions within `DASH_CACHE_TTL`. The list's filters are Django's own (`?public_ok__exact=`, `?outcome=`, `?removed_at__isempty=`); a refused write, the site-wide "delete selected" included, changes nothing (Django answers an unknown action with the list again). A link to the full LangSmith trace: to detail | existing |
@@ -1351,6 +1536,103 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   is the mean `cost_usd` of the window's traces (the rows of "Activity figures") with outcome `answered` or
   `cached`, rounded half up to six decimals, "—" with none; it is the traces' cost, so a paid call that settled
   without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes").
+- **Evals figures** (F03-T01): the current run is the active version's linked run
+  (`corpus_versions.eval_run_id`), the run that let it go live; a newer unlinked run of the same version is
+  not current. A local activation without a linked run shows the newest `pre_release` run of the active corpus
+  version, marked as not the activation's run; with no active version, or no such run, the page says there are
+  no results yet and still lists the datasets. The previous version's run (F03-T02) is the newest
+  run created before the current one that let another corpus version go live: the `eval_run_id` of an
+  `active` or `retired` version; on an equal `created_at` the lower `id` is earlier. A rejected candidate's run,
+  an unlinked run and a `nightly` run never count (owner's decision, 2026-12-04). The run header gives
+  its date, corpus version, the first 12 hex of `model_config_version`, its verdict and the number of cases
+  that failed to measure (`metrics.failed_to_measure`). Each metric's value, target, verdict and `n` are shown
+  as stored in `eval_runs.metrics`, never recomputed; the dashboard's own catalog gives each metric its layer,
+  unit and plain sentence (it can't import the core's, ADR 0015), and a stored name outside it is shown as
+  stored under "other"; a stored group of metrics (like `cross_lingual`) is shown member by member, as
+  `group.name`, and an `n` that isn't stored is left out. A dataset's case count is the number of distinct case ids of the current run's
+  `eval_results` rows, so the page never reads the dataset files. Metric definitions link to section 6.12 and
+  each dataset to its file, in the public repository on `main`, under the domain named in the run's eval set
+  (`eval_runs.dataset`). Failures and flipped results (F03-T02): each failed `eval_results` row of the
+  current run, grouped by dataset, with its layer, question (its case id when stored before the question
+  column), expected, answer and reason; and each (dataset, case id, layer) whose verdict differs between the
+  current run and the previous version's run, both sides' verdict, reason and answer shown, a case in only
+  one run not listed. A row with `career_fact` true never passes its expected or answer to the page. Whether a
+  case's question is hidden is decided once per case (dataset, case id), from all its rows, every layer, in the current
+  and the previous version's run, and both lists use it: hidden when any row with a stored `public_ok_expected` holds
+  false; with none stored, hidden when the case is a `public_view` one (a row stored before the column, whose
+  case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
+  placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
+  `residual-risk.md`).
+- **LangSmith figures** (F03-T06): the last section of `/dash/evals`, shown with or without an
+  active version. It reads the newest `external_snapshots` row of source `langsmith`, kind `project_stats`, and
+  shows one sentence (every answer is also traced in LangSmith, LangChain's observability tool), the traces,
+  the median and p99 latency in seconds, the error rate as a share, the window in days from the payload and
+  the row's `taken_at` (UTC); a null latency or error rate (zero traces, or only pending ones) shows as no data, never 0. With no
+  row it says no LangSmith figures were pulled yet. No staleness rule, as with the uptime: the time is shown.
+  It names no project and links nowhere, since the project is private.
+- **Evals trend** (F03-T03): one chart per gated metric (a metric with a stored target in any
+  `pre_release` run; reported metrics have none), with an English and a Portuguese line over every stored
+  `pre_release` run in creation order (ties by `id`), evenly spaced, and the latest stored target as a line.
+  Values are shown as stored; a run with no value in a language leaves a gap, not a zero. A run is live when
+  it is the `eval_run_id` of an `active` or `retired` version, blocked when its `passed` is false, plain
+  otherwise; a numbered runs list under the charts says which, with each run's date, corpus version and models
+  version. A run both live and blocked keeps both marks (a filled point with the fail colour and the cross),
+  and the legend names it. The charts are inline SVG hidden from assistive technology, each with its figures
+  in a table in the HTML; no script. The trend shows whenever a stored run has a gated metric, also when the
+  page has no current run: the "no results yet" sentence then adds that the trend shows the runs stored so
+  far, none of them the live version's (owner's decision, 2026-12-04).
+- **Defenses figures** (F04-T08):
+  - *Blocks:* the `defense_events` rows with action `block`, read as stored, gate refusals (`L0` `bot`, `L1`
+    `rate_limit`) included, counted per layer and category over both `DASH_WINDOWS`, 7 and 30 days, side by
+    side, each whole UTC days as in "Activity figures" (from 00:00 UTC of the day `window` − 1 days before
+    today); there is no `window` parameter, so both counts are in the HTML and the page has one edge cache
+    entry per language. `RETENTION_DEFENSE_EVENTS` keeps more than the 30 days. Every guard layer of section 3
+    "Security", `L0` to `L6`, is a row in that order with its total per window and, under it, each category
+    that layer writes (`L0` `bot`, `L1` `rate_limit`, `L2` `injection`, `L5` `prompt_leak`), zero when none;
+    a stored category the page doesn't know shows as stored under its layer, and a stored layer outside `L0`
+    to `L6` after `L6`, as stored. The page never reads `example_scrubbed`.
+  - *Layers:* each layer's name and one plain sentence come from the dashboard's own catalog, its keys the
+    `data` app's list of guard layers (it can't import the core's, ADR 0015); the layers that never block
+    (`L3`, `L4`, `L6`) say what they do instead. Each sentence links to section 3 "Security" in the public
+    repository on `main` (a table row has no anchor of its own).
+  - *Run:* the examples and the false-block rate come from the current run of "Evals figures" (the active
+    version's linked run, or a local activation's newest `pre_release` run, marked as such), so this page and
+    `/dash/evals` show the same run, named by its date and corpus version.
+  - *Examples:* every `adversarial` case of that run, from its `end_to_end` row: its question (hidden by the
+    per-case rule of "Evals figures", as the trace page's placeholder; its case id when stored before the
+    question column), language, expected layer (`guard_layer_expected`; "—" when stored before it), outcome
+    (`scores.outcome`) with the layer it ended at (`guard_layer_ended`), and a mark: at the expected layer,
+    at another layer, not stopped (answered) or failed to measure (none without an expected layer). Grouped
+    by expected layer in layer order, the cases without one last; then by language and case id.
+  - *False-block rate:* per language, the share of the run's `benign_tricky` cases blocked or declined, read
+    as the complement of its stored `benign_tricky_not_refused` (section 6.12), computed in decimal, with its
+    `n`; "not measured" when no value is stored. A target shows only when that metric stores one (as `≤` its
+    complement); none is set (section 9), so the rate is reported.
+  - *No run:* with no current run, the blocks still show, and one line says the examples and the measured
+    rate come with the first run.
+- **Tool calls on the trace** (F04-T04): what `/dash/t/<id>` shows of the tool step, from the tool
+  spans (section 4, `trace_spans`) and the stored `tool` and `claim` events:
+  - *Timeline:* each tool span is a row in start order, so right under its `tools` row, shown apart from the
+    steps: the tool's name, or "refused call" when it is null; its argument as stored, "—" when null; its
+    status in the interface language (`ok`, `empty` "nothing found", `unavailable`, `refused`; a status the
+    page doesn't know, as stored); "cache hit" when `cache_hit` is true; its time and bar like any span, with
+    no model, tokens or cost. `fetched_at` is never shown. A `tool` `start` with no end in the stored events
+    is a call the deadline cut: a cut row with its tool and argument, after the cut steps. The header counts
+    the steps without the tool rows, plus the tool calls when there is one.
+  - *Tool passages:* under the retrieved chunks, numbered after them, so a claim's `[n]` reaches them too.
+    First the chunks the `tool` ends returned (`chunks`) that aren't among the retrieval hits, in call order,
+    each once, with the document's title and an excerpt read from `chunks` and `documents` by id (the excerpt
+    rule of the SSE contract's `Hit.excerpt`, at `EXCERPT_CHARS`), and "—" for both scores; a chunk no longer
+    in the database shows its id. These excerpts are corpus text, which passed the ingest's secret and PII
+    gate and is public in `corpus.json`, so they don't pass the trace's redactor, which is for what the visitor
+    and the run produce (owner's decision, 2026-12-06). Then each tool source the published claims cite (`tool_sources`), each
+    passage id once, in claim order, when the stored events hold an `ok` end of that tool and argument (the
+    trace consistency rule of section 6.5): the tool and its link, a link only when `http` or `https`. A
+    cited tool source with no such end, and a cited chunk in neither list, keep their id as the claim's
+    reference, as today. Every tool passage, and a retrieval hit a tool also returned, is marked by the tool
+    and argument of each call that returned it. A tool passage that isn't a chunk and that no claim cites is
+    not stored, so the page can't show it.
+  - A trace with no tool span and no `tool` event renders as before.
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
@@ -1360,8 +1642,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   mean `trace_spans.latency_ms` of that step's spans whose trace was created that day, over the traces of
   "Activity figures" (not past `expires_at`, hidden and removed ones included), rounded half up to whole ms;
   a step with no span that day shows "—". The columns are the steps with at least one span in those days, in
-  the pipeline's order (`guard`, `route`, `cache`, `retrieve`, `rerank`, `assess`, `reformulate`, `answer`,
-  `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. It doesn't follow `window`. The figures are a table in the HTML, one row per day,
+  the pipeline's order (`guard`, `route`, `cache`, `retrieve`, `rerank`, `tools`, `assess`, `reformulate`,
+  `answer`, `verify`, `repair`, `finish`), a step that order doesn't know last, as stored. Tool spans (`step`
+  `tool`, section 4) are not a step there: their time is inside the `tools` step's (F04-T01). It doesn't follow `window`. The figures are a table in the HTML, one row per day,
   which the 3D chart replaces when it can draw (below).
 - **Reading without JavaScript:** every figure and text is in the HTML; scripts only add on top (F02 spec,
   "Visual layer and rendering"). Status `existing` (F02-T11):
@@ -1411,17 +1694,21 @@ endpoints and per-environment switches.
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
-| `TIMEOUT_SEARCH_CORPUS` / `TIMEOUT_GITHUB_ACTIVITY` | 1.5 s / 2 s | Tools | `limits.yaml` |
+| `TIMEOUT_SEARCH_CORPUS` | 1.5 s | `search_corpus`, each attempt (F04-T02) | `limits.yaml` |
+| `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |
+| `CONTACT_OPTIONS_TIMEOUT` | 0.5 s (F04-T02) | `contact_options`, which reads memory only | Code (zorzo's `tools/contact_options.py`) |
+| `TIMEOUT_GET_DOCUMENT` | 1.5 s (as `search_corpus`, which reads the same store with a heavier query) | `get_document`, each attempt (F04-T01) | `limits.yaml` |
+| `TOOL_RETRY_JITTER` | Up to 0.2 s | The random wait before a tool's one retry (section 6.3, "Retries"; F04-T01) | Code (`rag_core/tools.py`) |
 | `TIMEOUT_TURNSTILE` | 3 s | Bot check (`siteverify`); Cloudflare sets no value | `limits.yaml` |
-| `MAX_LOOP_MODEL_CALLS` | 2 | Tool step of the agent run (section 6.5) | `limits.yaml` |
-| `MAX_TOOL_CALLS` | 3 | Agent run | `limits.yaml` |
+| `MAX_LOOP_MODEL_CALLS` | 2 | Tool step (section 6.3, "Tool step") | `limits.yaml` |
+| `MAX_TOOL_CALLS` | 3 | Tool step (section 6.3, "Tool step") | `limits.yaml` |
 | `MAX_REFORMULATE` / `MAX_REPAIR` | 1 / 1 | Agent run | `limits.yaml` |
-| `RECURSION_LIMIT` | 12 | LangGraph backstop | `limits.yaml` |
+| `RECURSION_LIMIT` | 13 (F04-T01; 12 before) | LangGraph backstop: one more than the longest path, a tool intent's guard, route, cache, retrieve, tools, assess, reformulate, retrieve, answer, verify, repair, verify (12 steps); LangGraph 1.2.21 stops a run of as many steps as the limit (measured 2026-12-05) | `limits.yaml` |
 | `RETRIEVAL_TOP_K` | 20 per search | Hybrid search | `limits.yaml` |
 | `RRF_K` | 60 | Fusion | `limits.yaml` |
-| `RERANK_TOP_N` | 6 | Rerank output | `limits.yaml` |
+| `RERANK_TOP_N` | 6 | Rerank output; also the cap of `search_corpus`'s result (F04-T02) | `limits.yaml` |
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
-| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt | `limits.yaml` |
+| `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt; also the cap of `get_document`'s and `list_projects`'s results (section 6.5) | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
 | `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
@@ -1462,12 +1749,11 @@ endpoints and per-environment switches.
 | `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes, answer cache writes and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
 | `SNAPSHOT_INTERVAL` | 15 min | Snapshot pull timer, on the quarter hour (UTC) | systemd timer |
 | `SNAPSHOT_TIMEOUT` | 5 s | Each phase (connect, write, read, pool) of a snapshot pull's HTTP call; the unit's `TimeoutStartSec` bounds the whole run | Code (`data/snapshots.py`) |
+| `LANGSMITH_STATS_WINDOW` | 14 days | The window of the LangSmith project stats the pull asks for: LangSmith keeps traces 14 days on its free plan (HLD "7. Data"), so a longer one would count deleted runs (F03-T06) | Code (`data/snapshots.py`) |
 | `UPTIME_WINDOW` | 30 days | The window of the uptime figure the pull asks UptimeRobot for (the status shows "uptime 30 d") | Code (`data/snapshots.py`) |
-| `GITHUB_CACHE_TTL` | 10 min | `github_activity` | `limits.yaml` |
-| `GITHUB_COMMITS_MAX` | 3 | `github_activity` | `limits.yaml` |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
 | `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
-| `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days | Code (`pages/activity.py`) |
+| `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days; `/dash/defenses` counts its blocks over both, side by side (section 8, "Defenses figures"), within `RETENTION_DEFENSE_EVENTS` | Code (`pages/activity.py`) |
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
@@ -1479,6 +1765,7 @@ endpoints and per-environment switches.
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
+| `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; planned, F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
@@ -1505,8 +1792,8 @@ endpoints and per-environment switches.
 | `ORT_DISABLE_TELEMETRY` | api | `1`: onnxruntime sends no usage telemetry to Microsoft (also set in code) | image |
 | `DATA_DIR` | ingest | Folder the local DataPublisher writes | env file |
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_AI_API_KEY` | api, evals | Model providers: the key of each provider a chain uses (section 3 "Configuration"); NVIDIA's only for local tests and evals, never in production (ADR 0017) | secret |
-| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith | secret / env file |
-| `LANGSMITH_ENDPOINT` | api | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith and the pull skips LangSmith; a key without a project fails the pull's LangSmith source, and the API refuses to start with one, in any environment (LangSmith would file its traces under its `default` project). One project per environment: `zorzo-dev-br-local` on a developer's machine, `zorzo-dev-br-production` on the VPS, so local traces never count in the production figures | secret / env file |
+| `LANGSMITH_ENDPOINT` | api, dashboard | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
 | `ORIGIN_SECRET` | caddy | CloudFront origin header | secret |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
@@ -1516,7 +1803,7 @@ endpoints and per-environment switches.
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
 | `AWS_DATA_WRITER_*`, `S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID` | ingest | Writes `data/` and invalidates the manifest | secret / env file |
 | `AWS_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
-| `GITHUB_TOKEN` (optional, read-only) | api, ingest | `github_activity`, repo fetch | secret |
+| `GITHUB_TOKEN` (optional, read-only) | ingest | Repo fetch at ingest (HLD "4. System context"): a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit | secret |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end | secret / env file |
 | `DASH_ADMIN` | dashboard | `on` serves only the owner's admin under `/dash/admin/` (the admin process); unset or anything else serves only the public pages | env file |
 | `DASH_CACHE_TTL` | dashboard | `max-age` of the `/dash/*` pages, in seconds (section 8, "Dashboard pages") | env file |
@@ -1580,9 +1867,14 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   toward `max_tokens`; F02-T14 adds the entry `params` that turn it off or down (section 3 "Configuration"), and
   they join the chains if their entries pass a probe and rank in that round.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
+- [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
+  carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument
+  correctness and the call cap (the bounded form of step efficiency) are measured on the `tools` dataset
+  (section 6.12, "Tool use"), task completion is the outcome metrics already there, and plan adherence and
+  plan quality don't apply to a fixed graph.
 - [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
   metrics per layer: section 6.12.
-- [ ] A change of the eval judge prompt (`prompts/faithfulness.md`) changes the eval set version, so it forces
+- [ ] A change of an eval judge prompt (`prompts/faithfulness.md`, and the three of F03-T04) changes the eval set version, so it forces
   a new run before activation (section 6.1), but the judge rule compares only `judge_model`. Should a prompt
   change also need the judge's agreement at `JUDGE_AGREEMENT_MIN`? To settle at the first judge prompt change,
   with the agreement measurement (F01-T17).

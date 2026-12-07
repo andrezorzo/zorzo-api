@@ -77,3 +77,37 @@ def test_rejects_a_cached_answer_with_tokens_or_answer_models() -> None:
     check_ordering(_events("stage", "model", "claim", "usage", "done", done=cached, models=("route",)))
     # `route` on the paid entry: the request has a cost, and the answer is still a cached one.
     check_ordering(_events("model", "claim", "usage", "done", done=cached, cost=0.001, models=("route",)))
+
+
+def _tool(i: int, status: str) -> Event:
+    return Event("tool", {"i": i, "status": status})
+
+
+def _stream(*middle: Event) -> list[Event]:
+    return [Event("stage", {}), *middle, *_events("token", "claim", "usage", "done")]
+
+
+def test_accepts_a_stream_with_tool_calls() -> None:
+    # Two calls, a refused one, and a third the deadline cut (a start with no end).
+    check_ordering(
+        _stream(_tool(0, "start"), _tool(0, "ok"), _tool(1, "start"), _tool(1, "refused"), _tool(2, "start"))
+    )
+
+
+@pytest.mark.parametrize(
+    ("events", "rule"),
+    [
+        ([_tool(0, "ok")], "ended with no start"),
+        ([_tool(0, "start"), _tool(0, "ok"), _tool(0, "ok")], "ended twice"),
+    ],
+    ids=["end with no start", "two ends of one call"],
+)
+def test_rejects_a_broken_tool_call(events: list[Event], rule: str) -> None:
+    with pytest.raises(AssertionError, match=rule):
+        check_ordering(_stream(*events))
+
+
+def test_rejects_a_tool_event_after_a_token() -> None:
+    events = [Event("stage", {}), Event("token", {}), _tool(0, "start"), *_events("claim", "usage", "done")]
+    with pytest.raises(AssertionError, match="tool after a token"):
+        check_ordering(events)

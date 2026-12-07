@@ -20,6 +20,7 @@ StageName = Literal[
     "cache",
     "retrieve",
     "rerank",
+    "tools",
     "assess",
     "reformulate",
     "answer",
@@ -38,6 +39,9 @@ Outcome = Literal["answered", "abstained", "declined", "blocked", "degraded", "e
 # An edge question the front explains in a fixed line (LLD "6.3 Agent run", edge questions): a follow-up with
 # no history, or a question in a language the domain doesn't declare.
 Notice = Literal["no_context", "other_language"]
+# A tool call's `start`, then one of its endings (LLD "6.5 Tools").
+ToolEndStatus = Literal["ok", "empty", "unavailable", "refused"]
+ToolStatus = Literal["start", ToolEndStatus]
 # Outcomes whose stream sends no `usage`: a search-only run ends with its passages, a block with `done`.
 NO_USAGE_OUTCOMES: frozenset[Outcome] = frozenset({"degraded", "blocked"})
 
@@ -97,6 +101,29 @@ class Retrieval(StreamEvent):
     corpus_version: int
 
 
+class Tool(StreamEvent):
+    kind = "tool"
+    i: int = Field(description="The call's number in the request, from 0; a call's `start` and end share it")
+    name: str | None = Field(
+        description="The tool's name; null only on a refused call whose name is not a tool the registry holds"
+    )
+    argument: str | None = Field(
+        description="The validated argument; null for a tool with no argument and on every refused call"
+    )
+    status: ToolStatus = Field(description="`start` when the call starts; one of the others when it ends")
+    ms: int | None = Field(
+        description="On the end: the call's time (0 when refused or memoized); null on `start`"
+    )
+    cached: bool | None = Field(
+        description="On the end: the result was the request's memoized one, or a tool's own cache; null on "
+        "`start`"
+    )
+    chunks: list[int] = Field(
+        description="On the end: the chunk ids the call returned, in order; empty on `start` and when it "
+        "returned none"
+    )
+
+
 class Model(StreamEvent):
     kind = "model"
     stage: str
@@ -119,11 +146,34 @@ class Token(StreamEvent):
     text: str
 
 
+class ToolSource(BaseModel):
+    """A passage a claim cites that isn't a chunk: what a tool returned (LLD "6.5 Tools")."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    id: str = Field(
+        description="The passage's id: `tool:<name>:<argument>` (the argument empty for a call with none), "
+        "plus `:<n>` from 1 when one call returned several such passages"
+    )
+    tool: str = Field(description="The registry's name of the tool that returned it")
+    argument: str | None = Field(description="The call's validated argument; null for a call with none")
+    url: str | None = Field(
+        description="The link the passage stands for, from the tool's own data, never model text; null when "
+        "it has none"
+    )
+
+
 class Claim(StreamEvent):
     kind = "claim"
     i: int
     text: str
-    sources: list[int] = Field(description="Chunk ids; empty for the `gap` sentence")
+    sources: list[int] = Field(
+        description="Chunk ids; empty for the `gap` sentence and for a claim that cites only tool passages"
+    )
+    tool_sources: list[ToolSource] = Field(
+        default_factory=list,
+        description="The passages the claim cites that aren't chunks, in citation order, each once; empty "
+        "for most claims and for the `gap` sentence",
+    )
     verdict: Literal["supported", "partial", "unsupported", "gap"] = Field(
         description="`gap`: the sentence naming the part of the question the sources don't cover"
     )
@@ -190,6 +240,7 @@ EVENTS: tuple[type[StreamEvent], ...] = (
     Stage,
     Guard,
     Retrieval,
+    Tool,
     Model,
     Token,
     Claim,
@@ -205,9 +256,11 @@ ORDERING = (
     "Ordering: `done` is always last, sent exactly once unless the connection drops; `blocked` and `error` "
     "are followed only by `done` (an output check's `blocked` may come after `token`s); `degraded` is "
     "followed only by its `retrieval` hits, then `done`; every "
-    "`token` comes before the first `claim`; a cached answer sends `stage`, the cached `claim` events, "
-    "`usage` and `done {cached: true}`, with no `token` and no `model` event besides `route`'s. "
-    "v1 freezes at launch."
+    "`token` comes before the first `claim`; a `tool` end (any status but `start`) follows the `start` "
+    "with its `i`, at most one end per call (a `start` with no end is a call the deadline cut), and every "
+    "`tool` event comes before the first `token` and `claim`; a cached answer sends `stage`, the cached "
+    "`claim` events, `usage` and `done {cached: true}`, with no `token` and no `model` event besides "
+    "`route`'s. v1 freezes at launch."
 )
 
 

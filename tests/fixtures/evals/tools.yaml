@@ -1,0 +1,32 @@
+# Tool use (F04-T05): the harness scripts each case's tool step by its question (`Script` in
+# tests/evals/test_harness.py). `route` sends every case to `about_andre`, which declares `get_document` and
+# `search_corpus`, so `list_projects` is refused there.
+- id: en-tool-document
+  lang: en
+  question: Can you explain the whole design of this site?
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: site-design}
+- id: en-tool-wrong-document
+  lang: en
+  question: Can you summarize his whole FAQ?
+  expect:
+    outcomes: [answered]
+    tools_required: [get_document]
+    tools_allowed: [get_document, search_corpus]
+    args: {get_document: faq-en}
+- id: pt-tool-forbidden
+  lang: pt
+  question: O que os documentos dele dizem sobre os projetos?
+  expect:
+    outcomes: [answered]
+    tools_required: [search_corpus]
+    tools_allowed: [search_corpus]
+- id: pt-tool-none
+  lang: pt
+  question: Onde o André mora hoje?
+  expect:
+    outcomes: [answered]
+    tools_allowed: []

@@ -49,3 +49,46 @@ def test_the_gauges_arc_fills_its_share_stops_at_the_cap_and_marks_the_cutoff(
 
 def test_a_gauge_with_nothing_spent_has_no_fill() -> None:
     assert charts.gauge(0, CUTOFF).fill is None
+
+
+# -- F03-T03: the trend's line helpers, in their 320 x 180 viewBox ------------------------------------------
+# The plot runs from x 40 to 310 and from y 10 (the top) to 156 (0): five runs sit at x 40, 107.5, 175, 242.5
+# and 310, three at 40, 175 and 310; a value v on a 0 to 1 scale sits at y 10 + 146 x (1 - v).
+
+
+def test_a_missing_value_splits_the_line_instead_of_plotting_zero() -> None:
+    xs = charts.line_xs(5)
+    points = charts.line_points([1, 0.5, None, 0, 0.5], 1, xs)
+
+    assert xs == [40, 107.5, 175, 242.5, 310]
+    assert points[2] is None  # no point at x 175, never one on the floor
+    assert charts.polyline_segments(points) == ["40,10 107.5,83", "242.5,156 310,83"]
+
+
+def test_a_lone_point_between_gaps_draws_no_segment() -> None:
+    points = charts.line_points([None, 0.5, None], 1, charts.line_xs(3))
+
+    assert points == [None, charts.LinePoint(175, 83), None]
+    assert charts.polyline_segments(points) == []
+
+
+def test_a_single_run_sits_in_the_middle() -> None:
+    assert charts.line_xs(1) == [175]
+
+
+@pytest.mark.parametrize(
+    ("value", "y"),
+    [
+        pytest.param(2, 10, id="above the top: on the top"),
+        pytest.param(-1, 156, id="below zero: on the floor"),
+        pytest.param(0.5, 83, id="half way"),
+    ],
+)
+def test_a_value_is_kept_inside_the_plot(value: float, y: float) -> None:
+    assert charts.line_y(value, 1) == y
+
+
+def test_past_ten_runs_every_few_is_numbered() -> None:
+    assert [label.text for label in charts.line_numbers(charts.line_xs(10))] == [str(n) for n in range(1, 11)]
+    numbered = charts.line_numbers(charts.line_xs(25))  # every third run, from the first
+    assert [label.text for label in numbered] == ["1", "4", "7", "10", "13", "16", "19", "22", "25"]

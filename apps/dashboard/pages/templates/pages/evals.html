@@ -1,0 +1,105 @@
+{% extends "pages/base.html" %}{% load i18n %}
+{% block title %}{% translate "Evals" %}{% endblock %}
+{% block stage_class %}stage--evals{% endblock %}
+{% block content %}
+<section class="panel e-run" aria-labelledby="h-evals">
+  <div class="panel-head"><h1 id="h-evals">{% translate "How the agent is tested before each release" %}</h1></div>
+  {% if run %}
+  <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate %}models {{ models }}{% endblocktranslate %}</p>
+  <p class="e-verdict"><span class="verdict {{ run_verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if failed_to_measure is not None %} · {% blocktranslate count total=failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
+  {% if not linked %}<p class="e-note">{% translate "This is not the activation's run: no run is linked to the active version, so its newest run is shown." %}</p>{% endif %}
+  {% else %}
+  <p class="empty">{% translate "There are no results yet." %}{% if trend.charts %} {% translate "The trend below shows the runs stored so far; none of them is the live version's." %}{% endif %}</p>
+  {% endif %}
+</section>
+{% for layer in layers %}
+<section class="panel e-layer" aria-labelledby="h-layer-{{ layer.key }}">
+  <div class="panel-head"><h2 id="h-layer-{{ layer.key }}">{{ layer.title }}</h2></div>
+  <table class="e-table e-table--metrics">
+    <thead><tr><th>{% translate "metric" %}</th><th>{% translate "what it measures" %}</th>{% for code in run_languages %}<th class="e-lang">{{ code }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in layer.rows %}
+      <tr>
+        <th scope="row" class="e-name">{{ row.label }}</th>
+        <td class="e-sentence">{% if row.sentence %}{{ row.sentence }} <a href="{{ definition }}">{% translate "definition" %}</a>{% endif %}</td>
+        {% for cell in row.cells %}{% with result=cell.result %}
+        <td class="e-result" data-label="{{ cell.lang }}">{% if result %}
+          <span class="e-value mono">{{ result.value }}</span>
+          <span class="e-target">{% if result.target %}{% blocktranslate with bound=result.bound target=result.target %}target {{ bound }} {{ target }}{% endblocktranslate %}{% else %}{% translate "reported" %}{% endif %}</span>
+          <span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>
+          {% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
+        {% else %}—{% endif %}</td>{% endwith %}
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% if trend.charts %}{% include "pages/eval_trend.html" %}{% endif %}
+{% if run %}
+<section class="panel e-failures" aria-labelledby="h-failures">
+  <div class="panel-head"><h2 id="h-failures">{% translate "Failures" %}</h2></div>
+  {% for group in failures %}
+  <h3 class="e-group mono">{{ group.dataset }}</h3>
+  <table class="e-table e-table--failures">
+    <thead><tr><th class="e-col-question">{% translate "question" %}</th><th class="e-col-layer">{% translate "layer" %}</th><th class="e-col-reason">{% translate "reason" %}</th><th>{% translate "expected and answer" %}</th></tr></thead>
+    <tbody>
+      {% for row in group.rows %}
+      <tr>
+        <th scope="row" class="e-q">{% include "pages/eval_question.html" with shown=row.shown %}</th>
+        <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
+        <td class="e-reason" data-label="{% translate "reason" %}">{% if row.reason %}{{ row.reason }}{% else %}—{% endif %}</td>
+        <td class="e-answers">{% include "pages/eval_texts.html" with shown=row.shown %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% empty %}
+  <p class="empty">{% translate "No case failed in this run." %}</p>
+  {% endfor %}
+</section>
+<section class="panel e-flipped" aria-labelledby="h-flipped">
+  <div class="panel-head"><h2 id="h-flipped">{% translate "Flipped results" %}</h2></div>
+  {% if not previous %}
+  <p class="empty">{% translate "There is no earlier version to compare with." %}</p>
+  {% elif not flipped %}
+  <p class="empty">{% blocktranslate with version=previous.corpus_version %}No result changed since corpus version {{ version }}.{% endblocktranslate %}</p>
+  {% else %}
+  {% blocktranslate asvar before with version=previous.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
+  {% blocktranslate asvar after with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %}
+  <table class="e-table e-table--flipped">
+    <thead><tr><th class="e-col-dataset">{% translate "dataset" %}</th><th class="e-col-question">{% translate "question" %}</th><th class="e-col-layer">{% translate "layer" %}</th><th>{{ before }}</th><th>{{ after }}</th></tr></thead>
+    <tbody>
+      {% for row in flipped %}
+      <tr>
+        <th scope="row" class="e-set mono">{{ row.dataset }}</th>
+        <td class="e-q">{% include "pages/eval_question.html" with shown=row.shown %} {% include "pages/eval_texts.html" with shown=row.shown %}</td>
+        <td class="e-layer-name" data-label="{% translate "layer" %}">{{ row.layer }}</td>
+        {% include "pages/eval_side.html" with side=row.previous label=before side_class="e-before" %}
+        {% include "pages/eval_side.html" with side=row.current label=after side_class="e-after" %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endif %}
+<section class="panel e-datasets" aria-labelledby="h-datasets">
+  <div class="panel-head"><h2 id="h-datasets">{% translate "Datasets" %}</h2></div>
+  <table class="e-table e-table--sets">
+    <thead><tr><th>{% translate "dataset" %}</th><th>{% translate "what it covers" %}</th><th class="r">{% translate "cases" %}</th></tr></thead>
+    <tbody>
+      {% for dataset in datasets %}
+      <tr>
+        <th scope="row" class="e-set mono"><a href="{{ dataset.url }}">{{ dataset.name }}</a></th>
+        <td class="e-covers">{{ dataset.description }}</td>
+        <td class="e-cases mono r">{% if dataset.cases is not None %}{{ dataset.cases }}{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="e-reviewed">{% translate "Real visitor questions enter these datasets only anonymized and after André's review." %}</p>
+</section>
+{% include "pages/eval_langsmith.html" %}
+{% endblock %}

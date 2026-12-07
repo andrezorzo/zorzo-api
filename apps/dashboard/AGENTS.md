@@ -14,13 +14,15 @@ Run from the repository root, with Postgres up.
 | Apply migrations | `APP_ENV=local DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python apps/dashboard/manage.py migrate` |
 | Create a migration | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py makemigrations data -n <what_changes>` |
 | Run the retention job (LLD "6.11 Retention"; nightly on the VPS through `infra/systemd/`) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py retention` |
-| Serve the pages (http://127.0.0.1:8001/dash/, /dash/sources and /dash/t/<id>; in compose, the `dashboard` service) | `APP_ENV=local DATABASE_URL=… uv run gunicorn --chdir apps/dashboard --bind 127.0.0.1:8001 rag_dashboard.wsgi:application` |
+| Serve the pages (http://127.0.0.1:8001/dash/, /dash/evals, /dash/defenses, /dash/sources and /dash/t/<id>; in compose, the `dashboard` service) | `APP_ENV=local DATABASE_URL=… uv run gunicorn --chdir apps/dashboard --bind 127.0.0.1:8001 rag_dashboard.wsgi:application` |
 | Serve the owner's admin (http://127.0.0.1:8002/dash/admin/; in compose, the `dashboard-admin` service; on the VPS, reached only through the SSH tunnel) | `APP_ENV=local DATABASE_URL=… DASH_ADMIN=on uv run gunicorn --chdir apps/dashboard --bind 127.0.0.1:8002 rag_dashboard.wsgi:application` |
 | Make the owner's staff account (on the VPS; the password is typed at the prompt, never in an env file or the shell history) | `docker compose run --rm dashboard python apps/dashboard/manage.py createsuperuser` |
 | Change its password (the admin offers no password change) | `docker compose run --rm dashboard python apps/dashboard/manage.py changepassword <user name>` |
 | Compile the translations after editing `pages/locale/pt/LC_MESSAGES/django.po` (commit the `.po` and the `.mo`; the image has no `gettext`) | `cd apps/dashboard/pages && APP_ENV=local DATABASE_URL=… uv run python ../manage.py compilemessages` (needs GNU gettext); without it, `uvx --from babel==2.17.0 pybabel compile -i locale/pt/LC_MESSAGES/django.po -o locale/pt/LC_MESSAGES/django.mo` |
 | Page tests (Django's test client, in-process, against the database the real API or ingest writes) | `uv run pytest tests/dashboard/test_*_page.py -q` |
-| Pull the external snapshots (LLD "7. Background processes"; every `SNAPSHOT_INTERVAL` on the VPS through `infra/systemd/`; skipped without `UPTIMEROBOT_API_KEY`) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py pull_snapshots` |
+| Evals page tests (F03-T01: `corpus_versions`, `eval_runs` and `eval_results` rows seeded by SQL) | `uv run pytest tests/dashboard/test_evals_page.py -q` |
+| Defenses page tests (F04-T08: `defense_events`, `corpus_versions`, `eval_runs` and `eval_results` rows seeded by SQL) | `uv run pytest tests/dashboard/test_defenses_page.py -q` |
+| Pull the external snapshots (LLD "7. Background processes"; every `SNAPSHOT_INTERVAL` on the VPS through `infra/systemd/`; each source, UptimeRobot and LangSmith, is skipped without its own key (`UPTIMEROBOT_API_KEY`, `LANGSMITH_API_KEY`), and a LangSmith key without `LANGSMITH_PROJECT` fails that source) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py pull_snapshots` |
 | Admin tests (the login, the removal action, the read-only tables and the public 404) | `uv run pytest tests/dashboard/test_admin.py -q` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |

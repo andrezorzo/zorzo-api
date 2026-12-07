@@ -6,7 +6,7 @@ from pathlib import Path
 
 from rag_core.evals.runner import CollectingSink
 from rag_core.limits import load_limits
-from rag_core.ports import SearchHit
+from rag_core.ports import DocumentInfo, SearchHit
 from rag_core.services.retrieval import rerank, retrieve, search
 from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK, excerpt
 
@@ -30,6 +30,12 @@ class Store:
 
     async def active_corpus(self) -> None:
         return None
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        return []  # no tool reads it here
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        return []
 
     async def search(
         self,

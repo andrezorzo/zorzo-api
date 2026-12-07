@@ -365,6 +365,12 @@ wheels = [
 name = "domain-zorzo"
 version = "0.1.0"
 source = { editable = "domains/zorzo" }
+dependencies = [
+    { name = "rag-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "rag-core", editable = "packages/core" }]
 
 [[package]]
 name = "fast-langdetect"
@@ -1737,6 +1743,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "structlog" },
+    { name = "tenacity" },
 ]
 
 [package.metadata]
@@ -1763,6 +1770,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
     { name = "structlog", specifier = ">=24" },
+    { name = "tenacity", specifier = "==9.2.1" },
 ]
 
 [[package]]

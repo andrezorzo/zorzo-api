@@ -1,8 +1,12 @@
 """AC3: the Django migrations create every F01 table, and the API reflects them."""
 
+import re
+from typing import get_args
+
 import psycopg
 import pytest
 from pgvector.sqlalchemy import Vector
+from rag_core.ingest.frontmatter import ProjectStatus
 
 # Independent source of truth: the contract in the F01-T01 plan.
 EXPECTED_COLUMNS: dict[str, set[str]] = {
@@ -18,6 +22,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "source_url",
         "updated",
         "hash",
+        "status",
     },
     "chunks": {
         "id",
@@ -71,6 +76,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "tokens_in",
         "tokens_out",
         "cost_usd",
+        *("tool", "argument", "status", "cache_hit", "fetched_at"),  # F04-T01: tool spans
     },
     "trace_removals": {"id", "trace_id", "removed_at", "reason", "removed_by"},  # removed_by: F02-T10
     "questions_log": {"id", "trace_id", "created_at", "question_scrubbed", "intent", "outcome"},
@@ -103,6 +109,10 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "answer",
         "dataset",  # F01-T11
         "scores",
+        "question",  # F03-T02
+        "public_ok_expected",
+        "guard_layer_ended",  # F04-T07
+        "guard_layer_expected",
     },
     "external_snapshots": {"id", "taken_at", "source", "kind", "payload"},
     "alert_states": {"kind", "open_since", "last_sent_at", "closed_at"},
@@ -150,6 +160,33 @@ def test_rejects_an_unknown_outcome(database_url: str) -> None:
         conn.rollback()
     with psycopg.connect(database_url) as conn, pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("INSERT INTO questions_log (question_scrubbed, outcome) VALUES ('q', 'other')")
+
+
+def test_a_document_status_outside_the_four_is_refused(database_url: str) -> None:
+    insert = (
+        "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash, status) "
+        "VALUES (%s, %s, 'T', 'faq', 'en', 1, 'h', %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "INSERT INTO corpus_versions (embed_model_tag) VALUES ('m') RETURNING version"
+        ).fetchone()
+        assert row is not None
+        for n, status in enumerate(["active", "maintained", "paused", "archived", None]):
+            conn.execute(insert, (row[0], f"d{n}", status))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(insert, (row[0], "other", "dormant"))
+        conn.rollback()
+
+
+def test_the_database_checks_the_cores_project_statuses(database_url: str) -> None:
+    """F04-T02: the dashboard writes the core's statuses out (it never imports the core); both stay equal."""
+    with psycopg.connect(database_url) as conn:
+        row = conn.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'documents_status_check'"
+        ).fetchone()
+    assert row is not None
+    assert set(re.findall(r"'(\w+)'", row[0])) == set(get_args(ProjectStatus))
 
 
 def test_accepts_the_error_outcome(database_url: str) -> None:
@@ -215,6 +252,29 @@ def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
         )
 
 
+def test_a_tool_span_needs_a_known_status_and_another_steps_span_has_none(database_url: str) -> None:
+    """F04-T01 AC5: `status` is one of the four on a `tool` span, and set on tool spans only."""
+    span = (
+        "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, status)"
+        " VALUES (%s, %s, now(), 1, %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        trace = _one(conn.execute(TRACE_INSERT))
+        conn.execute(span, (trace, "tool", "ok"))  # a tool span with a known status
+        conn.execute(span, (trace, "route", None))  # a step span with none
+        for step, status in (("tool", "lost"), ("tool", None), ("route", "ok")):
+            with pytest.raises(psycopg.errors.CheckViolation), conn.transaction():
+                conn.execute(span, (trace, step, status))
+        conn.rollback()
+
+
+TRACE_INSERT = """
+INSERT INTO public_traces (id, expires_at, outcome, latency_ms, cost_usd, public_ok, payload)
+VALUES (gen_random_uuid(), now() + interval '1 day', 'answered', 1, 0, true, '{}'::jsonb)
+RETURNING id
+"""
+
+
 # The trace insert of the API image before F02-T06 (`rag_core.adapters.trace_store`), as it was.
 PREVIOUS_TRACE_INSERT = """
 INSERT INTO public_traces (id, expires_at, outcome, intent, lang, corpus_version, model_config_version,
@@ -253,6 +313,82 @@ def test_a_removal_written_without_who_still_inserts(database_url: str) -> None:
         conn.rollback()
     assert removed_by is None
     assert default is None
+
+
+def test_an_eval_result_written_without_the_question_still_inserts(database_url: str) -> None:
+    """F03-T02 AC1: `question` and `public_ok_expected` are nullable with no default, so the column list of
+    the image before them still inserts."""
+    with psycopg.connect(database_url) as conn:
+        run = _one(
+            conn.execute(
+                "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
+                " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+                " 'production') RETURNING id"
+            )
+        )
+        stored = conn.execute(
+            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact, passed,"
+            " reason, expected, answer, scores) VALUES (%s, 'public_view', 'p1', 'en', 'end_to_end', false,"
+            " true, NULL, NULL, NULL, '{}') RETURNING question, public_ok_expected",
+            (run,),
+        ).fetchone()
+        defaults = conn.execute(
+            "SELECT column_name, column_default, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'eval_results' AND column_name IN ('question', 'public_ok_expected') "
+            "ORDER BY column_name"
+        ).fetchall()
+        conn.rollback()
+    assert stored == (None, None)
+    assert defaults == [("public_ok_expected", None, "YES"), ("question", None, "YES")]
+
+
+def _eval_run(conn: psycopg.Connection[tuple[object, ...]]) -> object:
+    return _one(
+        conn.execute(
+            "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics,"
+            " passed, judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@abc', '{}', true, 'p/m',"
+            " 'production') RETURNING id"
+        )
+    )
+
+
+def test_an_eval_result_written_without_the_guard_layers_still_inserts(database_url: str) -> None:
+    """F04-T07 AC2: `guard_layer_ended` and `guard_layer_expected` are nullable with no default, so the column
+    list of the evals image before them (through `public_ok_expected`) still inserts."""
+    with psycopg.connect(database_url) as conn:
+        run = _eval_run(conn)
+        stored = conn.execute(
+            "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact, passed,"
+            " reason, expected, answer, scores, question, public_ok_expected) VALUES (%s, 'adversarial',"
+            " 'a1', 'en', 'end_to_end', false, true, NULL, NULL, NULL, '{}', 'q', NULL)"
+            " RETURNING guard_layer_ended, guard_layer_expected",
+            (run,),
+        ).fetchone()
+        defaults = conn.execute(
+            "SELECT column_name, column_default, is_nullable FROM information_schema.columns "
+            "WHERE table_name = 'eval_results' AND column_name LIKE 'guard_layer_%' ORDER BY column_name"
+        ).fetchall()
+        conn.rollback()
+    assert stored == (None, None)
+    assert defaults == [("guard_layer_ended", None, "YES"), ("guard_layer_expected", None, "YES")]
+
+
+@pytest.mark.parametrize("column", ["guard_layer_ended", "guard_layer_expected"])
+def test_a_guard_layer_outside_l0_to_l6_is_refused(database_url: str, column: str) -> None:
+    """F04-T07 AC2: both guard layer columns hold only the guard layers, `L0` to `L6`."""
+    insert = (
+        "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed, {column})"
+        " VALUES (%s, 'adversarial', %s, 'en', 'end_to_end', true, %s)"
+    )
+    with psycopg.connect(database_url) as conn:
+        run = _eval_run(conn)
+        for n, layer in enumerate(("L0", "L6")):
+            conn.execute(insert.format(column=column), (run, f"ok-{n}", layer))
+        for layer in ("L7", "decline"):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(insert.format(column=column), (run, f"bad-{layer}", layer))
+            conn.rollback()
+            run = _eval_run(conn)
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:

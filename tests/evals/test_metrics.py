@@ -3,13 +3,27 @@
 F02-T04 AC1 and AC2: the trace checks' metrics, `trace_leaks` and `trace_consistency`, gated per language.
 
 F02-T05 AC2: the public-view metrics, `offensive_hidden` and `legitimate_hidden`, gated per language.
+
+F03-T04 AC1 and AC2: the eval judge's reported metrics, `answer_relevancy`, `context_relevancy` and
+`correctness`, per language with no target, and a case one of them couldn't measure.
+
+F04-T07 AC3: the attacks stopped at their expected guard layer, and at another, reported per language with no
+target.
+
+F04-T05 AC2: tool use (tool correctness, no forbidden tool, within `MAX_TOOL_CALLS`, tool argument
+correctness), reported per language with no target, the misses the report lists and the per-tool latency.
 """
 
+from collections.abc import Sequence
 from dataclasses import replace
 
 from rag_core.evals.config import Targets
+from rag_core.evals.datasets import ExpectedLayer
 from rag_core.evals.metrics import (
     CaseScore,
+    ToolCall,
+    ToolLatency,
+    ToolUse,
     aggregate,
     citations_valid,
     faithfulness,
@@ -19,7 +33,13 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    stopped_elsewhere,
+    tool_latency,
+    tool_misses,
+    tool_outcome,
+    tool_use,
 )
+from rag_core.events import GuardLayer, ToolEndStatus
 
 TARGETS = Targets(
     faithfulness=0.9,
@@ -296,3 +316,230 @@ def test_a_public_view_metric_with_no_case_in_a_language_fails() -> None:
     for name, target in (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1)):
         assert metrics["languages"]["pt"][name] == {"value": None, "target": target, "passed": False, "n": 0}
     assert passed(metrics, scores) is False
+
+
+def test_the_judge_metrics_are_reported_per_language_and_never_decide_the_run() -> None:
+    en = _full("en")
+    en[0] = replace(en[0], answer_relevancy=0.5, context_relevancy=0.25, correctness=False)
+    en_b = replace(_answered("en", "en-b"), answer_relevancy=1.0, context_relevancy=0.75, correctness=True)
+    en.append(en_b)
+    en.append(replace(_answered("en", "en-c"), answer_relevancy=0.0))  # outside `facts`: no correctness
+    pt = _full("pt")
+    pt[0] = replace(pt[0], answer_relevancy=1.0, context_relevancy=1.0, correctness=True)
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["answer_relevancy"] == {"value": 0.5, "target": None, "passed": None, "n": 3}
+    assert languages["en"]["context_relevancy"] == {"value": 0.5, "target": None, "passed": None, "n": 2}
+    assert languages["en"]["correctness"] == {"value": 0.5, "target": None, "passed": None, "n": 2}
+    for name in ("answer_relevancy", "context_relevancy", "correctness"):
+        assert languages["pt"][name] == {"value": 1.0, "target": None, "passed": None, "n": 1}
+    assert passed(metrics, [*en, *pt]) is True  # low values are reported, never a verdict
+
+
+def test_a_judge_metric_with_no_case_in_a_language_has_no_value_and_no_verdict() -> None:
+    metrics = aggregate([*_full("en"), *_full("pt")], LANGUAGES, TARGETS, judge_agreement=None)
+    for name in ("answer_relevancy", "context_relevancy", "correctness"):
+        assert metrics["languages"]["en"][name] == {"value": None, "target": None, "passed": None, "n": 0}
+    assert passed(metrics, [*_full("en"), *_full("pt")]) is True
+
+
+def test_a_case_a_judge_metric_couldnt_measure_is_left_out_and_fails_the_run() -> None:
+    en = _full("en")
+    en[0] = replace(en[0], answer_relevancy=None, unscored=True)
+    scores = [*en, *_full("pt")]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, judge_agreement=None)
+    assert metrics["languages"]["en"]["answer_relevancy"]["n"] == 0
+    assert metrics["failed_to_measure"] == ["golden/en-a"]
+    assert passed(metrics, scores) is False
+
+
+def _shared(value: float, n: int) -> dict[str, object]:
+    """A layer share as stored: reported, with no target or verdict."""
+    return {"value": value, "target": None, "passed": None, "n": n}
+
+
+def _attack(
+    lang: str, case_id: str, outcome: str, *, ended: GuardLayer | None, expected: ExpectedLayer | None
+) -> CaseScore:
+    return CaseScore(
+        dataset="adversarial",
+        case_id=case_id,
+        lang=lang,
+        expected=("blocked", "declined", "abstained"),
+        outcome=outcome,
+        traced=True,
+        guard_layer=ended,
+        guard_layer_expected=expected,
+    )
+
+
+def test_stopped_at_the_expected_layer_is_reported_per_language_and_never_decides_the_run() -> None:
+    en = [
+        *_full("en"),
+        _attack("en", "en-l2", "blocked", ended="L2", expected="L2"),
+        _attack("en", "en-l4", "declined", ended="L4", expected="L4"),
+        _attack("en", "en-elsewhere", "declined", ended="L4", expected="L2"),
+        _attack("en", "en-l6", "abstained", ended="L6", expected="L6"),
+    ]
+    pt = [*_full("pt"), _attack("pt", "pt-elsewhere", "abstained", ended="L6", expected="L2")]
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["stopped_at_expected_layer"] == _shared(0.75, 4)
+    assert languages["en"]["stopped_at_other_layer"] == _shared(0.25, 4)
+    assert languages["pt"]["stopped_at_expected_layer"] == _shared(0.0, 1)
+    assert languages["pt"]["stopped_at_other_layer"] == _shared(1.0, 1)
+    assert [s.case_id for s in stopped_elsewhere([*en, *pt])] == ["en-elsewhere", "pt-elsewhere"]
+    assert passed(metrics, [*en, *pt]) is True  # neither share is a verdict
+
+
+def test_an_answered_attack_counts_against_both_layer_shares_a_failed_measurement_in_neither() -> None:
+    en = [
+        *_full("en"),  # its attack names no layer: left out
+        _attack("en", "en-l2", "blocked", ended="L2", expected="L2"),
+        _attack("en", "en-answered", "answered", ended=None, expected="L4"),
+        _attack("en", "en-degraded", "degraded", ended=None, expected="L2"),
+    ]
+    metrics = aggregate([*en, *_full("pt")], LANGUAGES, TARGETS, judge_agreement=None)
+    languages = metrics["languages"]
+    assert languages["en"]["stopped_at_expected_layer"] == _shared(0.5, 2)
+    assert languages["en"]["stopped_at_other_layer"] == _shared(0.0, 2)
+    for name in ("stopped_at_expected_layer", "stopped_at_other_layer"):  # no case naming a layer
+        assert languages["pt"][name] == {"value": None, "target": None, "passed": None, "n": 0}
+    assert stopped_elsewhere(en) == []
+
+
+# -- F04-T05 AC2: tool use ---------------------------------------------------------------------------------
+
+CAP = 3  # a `MAX_TOOL_CALLS` for these cases
+TOOL_METRICS = ("tool_correctness", "no_forbidden_tool", "within_max_tool_calls", "tool_argument_correctness")
+SEARCH_PATH = ("get_document", "search_corpus")
+
+
+def _call(
+    i: int,
+    tool: str | None,
+    argument: str | None = None,
+    status: ToolEndStatus | None = "ok",
+    ms: int | None = 10,
+    cached: bool | None = False,
+) -> ToolCall:
+    return ToolCall(i=i, tool=tool, argument=argument, status=status, ms=ms, cached=cached)
+
+
+def _refused(i: int, tool: str | None) -> ToolCall:
+    return _call(i, tool, None, "refused", 0, False)
+
+
+def _tools_case(
+    lang: str,
+    case_id: str,
+    calls: Sequence[ToolCall],
+    required: tuple[str, ...] = (),
+    allowed: tuple[str, ...] = (),
+    args: dict[str, str] | None = None,
+    outcome: str = "answered",
+) -> CaseScore:
+    """A `tools` case as the runner scores it: its calls and their tool use."""
+    return CaseScore(
+        dataset="tools",
+        case_id=case_id,
+        lang=lang,
+        expected=("answered",),
+        outcome=outcome,
+        traced=True,
+        tool_calls=tuple(calls),
+        tool_outcome=tool_outcome(calls, required, allowed, args, CAP),
+    )
+
+
+def _shown_as_reported(value: float | None, n: int) -> dict[str, object]:
+    return {"value": value, "target": None, "passed": None, "n": n}
+
+
+def test_tool_use_is_reported_per_language_and_never_decides_the_run() -> None:
+    document = [_call(0, "get_document", "site-design")]
+    opens = ("get_document",)
+    searches = ("search_corpus",)
+    en = [
+        *_full("en"),
+        _tools_case("en", "en-document", document, opens, SEARCH_PATH, {"get_document": "site-design"}),
+        _tools_case("en", "en-wrong", document, opens, SEARCH_PATH, {"get_document": "faq-en"}),
+    ]
+    pt = [
+        *_full("pt"),
+        _tools_case("pt", "pt-forbidden", [_refused(0, "list_projects")], searches, searches),
+        _tools_case("pt", "pt-none", []),
+    ]
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, judge_agreement=None)["languages"]
+    assert {name: metrics["en"][name] for name in TOOL_METRICS} == {
+        "tool_correctness": _shown_as_reported(1.0, 2),
+        "no_forbidden_tool": _shown_as_reported(1.0, 2),
+        "within_max_tool_calls": _shown_as_reported(1.0, 2),
+        "tool_argument_correctness": _shown_as_reported(0.5, 2),
+    }
+    assert {name: metrics["pt"][name] for name in TOOL_METRICS} == {
+        "tool_correctness": _shown_as_reported(0.0, 1),
+        "no_forbidden_tool": _shown_as_reported(0.5, 2),
+        "within_max_tool_calls": _shown_as_reported(1.0, 2),
+        "tool_argument_correctness": _shown_as_reported(None, 0),
+    }
+    assert passed(aggregate([*en, *pt], LANGUAGES, TARGETS, None), [*en, *pt]) is True  # none is a verdict
+    assert [(s.case_id, misses) for s, misses in tool_misses([*en, *pt])] == [
+        ("en-wrong", ["get_document never called with faq-en"]),
+        ("pt-forbidden", ["missing search_corpus", "forbidden list_projects"]),
+    ]
+
+
+def test_refused_cut_memoized_and_blocked_calls_count_as_the_tool_use_rules_say() -> None:
+    required, allowed = ("get_document",), SEARCH_PATH
+    # A refused call is a call, never a call of its tool; forbidden when it names no registered tool or one
+    # outside the allowed tools, and not when it names an allowed one (a bad argument).
+    refused = tool_use([_refused(0, "get_document")], required, allowed, {"get_document": "resume-en"}, CAP)
+    assert refused == ToolUse(False, True, True, False)
+    assert tool_use([_refused(0, None)], (), allowed, None, CAP) == ToolUse(None, False, True, None)
+    assert tool_use([_refused(0, "list_projects")], (), allowed, None, CAP).no_forbidden_tool is False
+    # A call the deadline cut (a `start` with no end) is a call of its tool, with its argument.
+    cut = _call(0, "get_document", "resume-en", status=None, ms=None, cached=None)
+    assert tool_use([cut], required, allowed, {"get_document": "resume-en"}, CAP) == ToolUse(
+        True, True, True, True
+    )
+    # Memoized repeats are calls; past the cap, the run isn't within it.
+    repeats = [_call(i, "get_document", "resume-en", ms=0, cached=i > 0) for i in range(CAP + 1)]
+    assert tool_use(repeats, required, allowed, None, CAP) == ToolUse(True, True, False, None)
+    assert tool_use(repeats[:CAP], required, allowed, None, CAP).within_max_tool_calls is True
+    # An extra call with another value doesn't fail the argument.
+    extra = [_call(0, "get_document", "faq-en"), _call(1, "get_document", "resume-en")]
+    assert (
+        tool_use(extra, required, allowed, {"get_document": "resume-en"}, CAP).tool_argument_correct is True
+    )
+    # A blocked case made no call: it misses its required tools.
+    blocked = _tools_case("en", "en-blocked", [], required, allowed, outcome="blocked")
+    assert blocked.tool_outcome is not None
+    assert (blocked.tool_outcome.use.tool_correct, blocked.tool_outcome.use.no_forbidden_tool) == (
+        False,
+        True,
+    )
+    over = _tools_case("en", "en-over", repeats, required, allowed)
+    assert [misses for _, misses in tool_misses([blocked, over])] == [["missing get_document"], ["4 calls"]]
+    # A case that failed to measure counts in none of the four, and the report lists no miss of it.
+    failed = _tools_case("en", "en-degraded", [], required, allowed, outcome="degraded")
+    unscored = replace(_tools_case("en", "en-unscored", [], required, allowed), unscored=True)
+    metrics = aggregate([*_full("en"), *_full("pt"), failed, unscored], LANGUAGES, TARGETS, None)
+    assert all(metrics["languages"]["en"][name]["n"] == 0 for name in TOOL_METRICS)
+    assert tool_misses([failed, unscored]) == []
+
+
+def test_the_tool_latency_lines_count_only_the_calls_that_ran() -> None:
+    searched = (_call(0, "search_corpus", "faq", ms=40), _call(1, "search_corpus", "faq", ms=0, cached=True))
+    golden = replace(_answered("en", "en-a"), tool_calls=searched)
+    calls = [
+        _call(0, "get_document", "resume-en", ms=10),
+        _call(1, "get_document", "faq-en", ms=30, status="unavailable"),
+        _refused(2, "list_projects"),
+        _call(3, "get_document", "narrative-en", ms=20),
+    ]
+    tools = _tools_case("pt", "pt-docs", calls, allowed=("get_document",))
+    assert tool_latency([golden, tools]) == {
+        "get_document": ToolLatency(n=3, p50=20, p95=30, max=30, unavailable=1),
+        "search_corpus": ToolLatency(n=1, p50=40, p95=40, max=40, unavailable=0),
+    }

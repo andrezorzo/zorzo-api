@@ -4,7 +4,7 @@ The core never imports a domain statically; the apps call `load_domain` at start
 """
 
 import importlib
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from importlib.resources import files
 from pathlib import Path
 from string import Template
@@ -14,9 +14,15 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.events import ContactOption
+from rag_core.limits import Limits
+from rag_core.ports import Embedder, Reranker, VectorStore
+from rag_core.services.retrieval import pipeline
+from rag_core.tools import Tool, ToolPorts, ToolRegistry
 
 # The slots `answer.md` must have: the core fills all four (LLD "6.3 Agent run", length).
 ANSWER_SLOTS = frozenset({"language", "passages", "words_default", "words_max"})
+# The slots `tools.md` must have, exactly: the core fills both per call (LLD "6.3 Agent run", "Tool step").
+TOOLS_SLOTS = frozenset({"tools", "passages"})
 
 
 class DomainError(RuntimeError):
@@ -95,6 +101,7 @@ class Intent(BaseModel):
     description: str = Field(min_length=1)  # what `route` is told the intent covers
     kinds: tuple[str, ...] = ()  # document kinds its retrieval reads; empty means every kind
     action: Literal["answer", "decline", "contact"] = "answer"
+    tools: tuple[str, ...] = ()  # the tools its tool step may call; none means no tool step
 
 
 def load_intents(name: str, kinds: Collection[str]) -> dict[str, Intent]:
@@ -123,6 +130,79 @@ def check_domain(domain: DomainConfig, intents: Mapping[str, Intent]) -> None:
         raise DomainError(f"domain {domain.name}: an intent with action contact needs contact options")
 
 
+def check_tools(name: str, intents: Mapping[str, Intent], registered: Collection[str]) -> None:
+    """Every tool an intent declares is one the domain's tool registry holds."""
+    unknown = sorted({tool for intent in intents.values() for tool in intent.tools} - set(registered))
+    if unknown:
+        raise DomainError(
+            f"invalid intents in {_package(name)}/intents.yaml: unknown tools {unknown}; the registry's: "
+            f"{sorted(registered)}"
+        )
+
+
+def check_contact(name: str, intents: Mapping[str, Intent], tools: Sequence[Tool]) -> None:
+    """An intent with action `contact` declares exactly one tool, one of the domain's with no argument: the
+    core calls it, without naming it, for the options the reply carries (LLD "6.3 Agent run", "Routing")."""
+    by_name = {tool.name: tool for tool in tools}
+    for key, intent in intents.items():
+        if intent.action != "contact":
+            continue
+        declared = [by_name.get(tool) for tool in intent.tools]
+        if len(declared) != 1 or declared[0] is None or declared[0].argument is not None:
+            raise DomainError(
+                f"invalid intents in {_package(name)}/intents.yaml: the contact intent {key!r} must declare "
+                f"one registered tool with no argument (declares {list(intent.tools)})"
+            )
+
+
+def load_tools(name: str, ports: ToolPorts) -> Sequence[Tool]:
+    """The tools the domain builds (`domain_<name>.tools.build_tools(ports)`); none when it has no `tools`
+    module. Imported by name: the core never imports a domain."""
+    module_name = f"{_package(name)}.tools"
+    try:
+        module = importlib.import_module(module_name)
+    except ModuleNotFoundError as exc:
+        if exc.name == module_name:
+            return []
+        raise DomainError(f"{module_name} failed to import: {exc}") from exc
+    try:
+        return list(module.build_tools(ports))
+    except Exception as exc:
+        raise DomainError(f"{module_name} failed to build its tools: {exc}") from exc
+
+
+def tool_ports(
+    domain: DomainConfig,
+    store: VectorStore,
+    embedder: Embedder,
+    local_rerankers: Sequence[Reranker],
+    limits: Limits,
+) -> ToolPorts:
+    """What the domain's tools read through: the store, the limits, the retrieval pipeline (with the local
+    rerank levels only, owner decision of 2026-12-05: a tool's timeout can't cover the remote level), the
+    domain's document kinds and its contact options."""
+    return ToolPorts(
+        store=store,
+        limits=limits,
+        search=pipeline(embedder, store, local_rerankers, limits),
+        document_kinds=domain.document_kinds,
+        contact=domain.contact,
+    )
+
+
+def build_registry(name: str, intents: Mapping[str, Intent], ports: ToolPorts) -> ToolRegistry:
+    """The registry of the domain's tools, checked against the tools its intents declare (and the `contact`
+    intent's one tool): what the API and the eval command wire at startup."""
+    tools = load_tools(name, ports)
+    try:
+        registry = ToolRegistry(tools)
+    except ValueError as exc:
+        raise DomainError(f"{_package(name)}.tools: {exc}") from exc
+    check_tools(name, intents, registry.names)
+    check_contact(name, intents, tools)
+    return registry
+
+
 class Prompts(BaseModel):
     """The agent's prompt templates (`prompts/<stage>.md`), with `$slot` placeholders the core fills."""
 
@@ -134,6 +214,7 @@ class Prompts(BaseModel):
     answer: str
     judge: str
     repair: str
+    tools: str
 
 
 def _intent_list(intents: Mapping[str, Intent]) -> str:
@@ -154,6 +235,11 @@ def load_prompts(name: str, intents: Mapping[str, Intent]) -> Prompts:
         missing = sorted(ANSWER_SLOTS - set(Template(texts["answer"]).get_identifiers()))
         if missing:
             raise ValueError(f"answer.md lacks the slots {missing}")
+        tool_slots = set(Template(texts["tools"]).get_identifiers())
+        if tool_slots != TOOLS_SLOTS:
+            raise ValueError(
+                f"tools.md must have exactly the slots $tools and $passages (has {sorted(tool_slots)})"
+            )
         return Prompts(**texts)
     except Exception as exc:
         raise DomainError(f"missing or invalid prompts in {_package(name)}/prompts: {exc}") from exc

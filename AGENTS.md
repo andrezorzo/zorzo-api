@@ -75,6 +75,9 @@ the other records are written during implementation and go in the task's PR.
 - The status of a task (to do → in progress → done) is a Status field at the top of its `task.md`. It
   becomes "in progress" in the plan commit and "done" in the PR that delivers it. A feature becomes "in
   progress" with the first plan commit of one of its tasks, and "done" with the PR of its last task.
+- A task the owner drops becomes "cancelled", with a `cancelled.md` in its folder giving the decision
+  and why; its plan, if committed, stays as the record. A cancelled task counts as closed for "Blocked
+  by" and for the feature's "done".
 
 ## Full verification
 
