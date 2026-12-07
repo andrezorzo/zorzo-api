@@ -113,7 +113,7 @@
       </tbody>
     </table>
     <p class="found-legend">{% blocktranslate trimmed %}<b>similarity:</b> how close the passage is to the question in meaning (the cosine of their vectors); — means only the word search found it. <b>rerank:</b> the reranker's score, or the search's fused score when no rerank level answered.{% endblocktranslate %}</p>
-    {% if has_tool_passages %}<p class="found-legend">{% blocktranslate trimmed %}Marked passages came from a tool call (the tool and its argument), not from the search; a document's excerpt is read from the corpus, which is public.{% endblocktranslate %}</p>{% endif %}
+    {% if has_tool_passages %}<p class="found-legend">{% blocktranslate trimmed %}A mark names the tool call (the tool and its argument) that returned the passage; a passage with no scores came only from a tool, and its excerpt is read from the corpus, which is public.{% endblocktranslate %}</p>{% endif %}
     {% elif sources %}
     <table class="found">
       <thead><tr><th>#</th><th>{% translate "document" %}</th><th>{% translate "score" %}</th></tr></thead>

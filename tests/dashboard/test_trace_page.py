@@ -838,15 +838,15 @@ TOOL_TEXT = {
         "cache_hit": "cache hit",
         "calls": "3 tool calls",
         "fallbacks": "0 fallbacks",
-        "legend": "Marked passages came from a tool call (the tool and its argument), not from the search;",
+        "legend": "A mark names the tool call (the tool and its argument) that returned the passage;",
     },
     "pt": {
         "steps": "passos",
         "cache_hit": "do cache",
         "calls": "3 chamadas de ferramenta",
         "fallbacks": "0 fallback",
-        "legend": "Os trechos marcados vieram de uma chamada de ferramenta (a ferramenta e seu argumento), "
-        "não da busca;",
+        "legend": "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o "
+        "trecho;",
     },
 }
 
@@ -1081,6 +1081,7 @@ def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_da
 
     assert "1 FAQ get_document · faq-en On AWS... 0.400 0.500" in found
     assert " 2 " not in found  # listed once, as the hit: not again as a tool passage
+    assert TOOL_TEXT["en"]["legend"] in found  # a mark on a hit alone still gets the legend
 
 
 def test_a_trace_with_no_tool_span_renders_as_before(
@@ -1095,5 +1096,5 @@ def test_a_trace_with_no_tool_span_renders_as_before(
 
     assert "tool call" not in text
     assert "wf-row--tool" not in html and 'class="via"' not in html
-    assert "Marked passages came from a tool call" not in text
+    assert TOOL_TEXT["en"]["legend"] not in text
     shows_the_trace(text, trace)

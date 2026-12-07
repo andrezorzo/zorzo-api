@@ -24,6 +24,17 @@
 - **zorzo-site `assets/styles.css`, `.src-link`:** the link under a source item is small at 390 px. This was
   already so before this task (seen in the AC4 screenshots). Fix: a larger size in the narrow-screen rules.
 
+## code-review high, round 2
+
+- **`apps/dashboard/pages/views.py`, `_Source.marks` comment, and `apps/dashboard/pages/trace_tools.py`, module
+  docstring:** both describe only a tool passage's marks; since `fc22846` a retrieval hit a tool also returned
+  carries marks too. Fix: say "a tool passage's or a hit's calls" in both.
+- **`apps/dashboard/pages/trace_tools.py` and `views.py`, `chunk_marks`:** computed twice per render, in
+  `tool_passages` and in `_trace_context`. Fix: compute it once in `_trace_context` and pass it to
+  `tool_passages`.
+- **`apps/dashboard/pages/trace_tools.py`, near `EXCERPT_READ_FACTOR`:** the reason "room for whitespace
+  runs" is written twice (the block comment and the constant's comment). Fix: keep one.
+
 ## simplify (skipped, recorded)
 
 - zorzo-site `assets/js/ui/ask.js`, `showClaims`: build `{key, render}` items instead of branching on the
