@@ -45,8 +45,9 @@ stages:
   judge:  # verify
     max_tokens: 300
     chain:
-      - {provider: groq, model: "openai/gpt-oss-20b", params: {reasoning_effort: low}}
       - {provider: groq, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}}
       - {provider: google, model: "gemini-3.1-flash-lite"}
+      - {provider: groq, model: "openai/gpt-oss-20b", params: {reasoning_effort: low}}
+      - {provider: groq, model: "qwen/qwen3.8-27b", params: {reasoning_effort: none, json_mode: true}}
       - {provider: openrouter, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}, paid: true,
          price: {input_per_mtok: 0.030, output_per_mtok: 0.187}}
