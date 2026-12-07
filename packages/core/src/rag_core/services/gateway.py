@@ -129,10 +129,11 @@ class CallStats:
         )
 
 
+_FAILURE_KIND_BY_WHY: Mapping[Why, FailureKind] = {Why.RATE_LIMITED: "rate_limited", Why.TIMEOUT: "timeout"}
+
+
 def _failure_kind(exc: BaseException) -> FailureKind:
-    if isinstance(exc, RateLimitedError):
-        return "rate_limited"
-    return "timeout" if isinstance(exc, TimeoutError) else "other"
+    return _FAILURE_KIND_BY_WHY.get(_reason(exc), "other")
 
 
 class ModelsUnavailableError(Exception):
@@ -264,8 +265,7 @@ class ModelGateway:
                             timeout=self._time_for(stage, deadline_at),
                         )
                 except (ProviderError, TimeoutError) as exc:
-                    self._failed(stage, exc)
-                    self._record_failure(stage, entry, call, exc, started)
+                    self._failed(stage, exc, entry=entry, call=call, started=started)
                     why = _reason(exc)
                     break
                 finally:
@@ -537,8 +537,7 @@ class ModelGateway:
             if reservation is not None:
                 await self._settle_failure(reservation, exc)
             if isinstance(exc, ProviderError | TimeoutError):
-                self._failed(stage, exc)
-                self._record_failure(stage, entry, STREAM_CALL, exc, started)
+                self._failed(stage, exc, entry=entry, call=STREAM_CALL, started=started)
                 if wrote:
                     raise ModelsUnavailableError(f"{stage} failed after the first token") from exc
                 outcome.failed = True
@@ -578,8 +577,7 @@ class ModelGateway:
         except BaseException as exc:
             await self._settle_failure(reservation, exc)
             if isinstance(exc, ProviderError | TimeoutError):
-                self._failed(reservation.stage, exc)
-                self._record_failure(reservation.stage, reservation.entry, name, exc, started)
+                self._failed(reservation.stage, exc, entry=reservation.entry, call=name, started=started)
                 return None
             raise
         finally:
@@ -643,18 +641,23 @@ class ModelGateway:
             seconds = time.perf_counter() - started
             self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
 
-    def _record_failure(
-        self, stage: StageName, entry: Entry, call: str, exc: BaseException, started: float
+    def _failed(
+        self,
+        stage: StageName,
+        exc: BaseException,
+        *,
+        entry: Entry | None = None,
+        call: str = "",
+        started: float = 0.0,
     ) -> None:
-        """A failed request; an entry the Router refused as cooling down was never asked, so it isn't one."""
-        if not isinstance(exc, CoolingDownError):
-            self._record(stage, entry, call, _failure_kind(exc), 0, started)
-
-    def _failed(self, stage: StageName, exc: BaseException) -> None:
+        """Logs a failed call and, given its `entry`, `call` and start (`time.perf_counter`), records it; an
+        entry the Router refused as cooling down was never asked, so that isn't a request."""
         if isinstance(exc, ContextTooLongError):
             log.error("context_too_long", stage=stage)
         else:
             log.warning("model_call_failed", stage=stage, error=_failure_label(exc))
+        if self._calls is not None and entry is not None and not isinstance(exc, CoolingDownError):
+            self._record(stage, entry, call, _failure_kind(exc), 0, started)
 
     def _time_for(self, stage: StageName, deadline_at: float) -> float:
         """The call's own timeout: `TIMEOUT_<STAGE>` when it ends before the deadline; otherwise past the
