@@ -421,8 +421,10 @@ domain pieces, not ports (section 6.5).
   the top two share a provider, the best entry of another provider moves to second, so one provider's rate
   limit never stops a stage. The round's record in the task folder shows the rule applied to the numbers, and
   the file's comment points to it. The first round's order (F02-T14's `eval-matrix.md`, owner's decision,
-  2026-12-07) departs from this rule where that record says: the 429s of a quota count apart from a model's own
-  failures, and the spread is met by a second provider in each chain rather than in second place (section 12).
+  2026-12-07) follows this rule in `judge` and departs from it in `route` and `answer` where that record says:
+  the 429s of a quota count apart from a model's own failures, the spread is met by a second provider in each
+  chain rather than in second place, and in `answer` the golden-answer rate outweighs a latency p95 tie-break
+  (section 12).
   The chains run Groq first (its free tier allows production use and doesn't train on inputs, ADR 0017), Google
   in each chain as its second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry.
   The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
@@ -1867,17 +1869,19 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   (owner's decision, 2026-12-07); section 3 "Configuration", production chains.
 - [x] Groq (ADR 0017): with the entry `params` (section 3 "Configuration"), its `gpt-oss-20b`, `gpt-oss-120b` and
   `qwen3.8-27b` passed the probe and lead the chains since F02-T14's first round.
-- [ ] The ranking rule (section 3 "Configuration", production chains): F02-T14's first round departs from it
-  (429s of a quota apart from a model's failures; the spread met by a second provider anywhere in the chain).
+- [ ] The ranking rule (section 3 "Configuration", production chains): F02-T14's first round departs from it in
+  `route` and `answer` (429s of a quota apart from a model's failures; the spread met by a second provider
+  anywhere in the chain; in `answer`, the golden-answer rate over a 74 ms latency p95 tie-break).
   Should the rule say so, or the next round follow it as written? Owner's call.
 - [ ] One Groq key for production and the eval judge: Groq's free limits are per model, and Qwen 3.8 is both the
-  eval judge and an entry of the `route` and `answer` chains, so a full eval run spends the quota visitors' route
-  and answer calls use, and a busy day leaves the eval judge silent (cases unscored). The eval judge's rule (a
+  eval judge and an entry of the `route`, `answer` and `judge` chains, so a full eval run spends the quota
+  visitors' calls use, and a busy day leaves the eval judge silent (cases unscored). The eval judge's rule (a
   provider the answer chains don't use, section 6.12) no longer holds: a separate key or another judge model, to
   settle before production.
 - [ ] The free-tier notice (section 8) and the privacy page (corpus `site-privacy-en.md`/`-pt.md`) name OpenRouter
   and Google as the free tiers; since F02-T14's order the free tiers are Groq's and Google's, and OpenRouter is
-  the paid fallback only. The corpus text is a new corpus version: to settle before production.
+  the paid fallback only. The corpus text is a new corpus version, so a task after F02-T14's full run updates
+  both (owner's decision, 2026-12-07): to settle before production.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
   carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument
