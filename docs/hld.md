@@ -469,7 +469,9 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 
 - CloudFront buffering of SSE: covered by the SSE test in production at M1.
 - The WAF: its rules live in Terraform, applied only in production.
-- Real provider quotas and latency: covered by the nightly eval on the free entries.
+- Real provider quotas and latency: covered by the stage-candidate rounds on the free entries and by the
+  visitors' own traffic; eval runs call the paid entry first, so they leave the free quotas to visitors (LLD
+  "6.12 Eval run", "Spend").
 
 **Delivery.** See flow 6.4.
 
@@ -495,7 +497,7 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 | Risk or debt | Impact | Mitigation or plan |
 | --- | --- | --- |
 | SSE may be buffered by CloudFront | No live steps; the answer arrives at once | Test with a fake slow stream at M1, heartbeat every 10 s; fallback: the same event contract over WebSocket through the same CloudFront behavior (to confirm on the Free plan, see open questions); last resort: an API subdomain straight to the VPS |
-| Free tiers change or are smaller than measured (per-model vs per-account limits unverified) | More time in degraded mode | Multi-provider chain, quota measured nightly, paid fallback within budget |
+| Free tiers change or are smaller than measured (Groq: per-model limits per organization, checked 2026-12-07) | More time in degraded mode | Multi-provider chain, quota measured in each stage-candidate round, paid fallback within budget |
 | Cost margin of about US$1.50/month after the VPS | Paid fallback barely usable | Degrade rather than spend; review after 90 days |
 | Shared-CPU VPS | p95 variance in embedding and rerank; 3 s target at risk | Measure for a week (study log); a dedicated core would break the budget |
 | Single VPS is a single point of failure (accepted, non-goal 2) | Downtime until rebuilt | VPS rebuildable from the repo; nightly backup with a monthly restore test |

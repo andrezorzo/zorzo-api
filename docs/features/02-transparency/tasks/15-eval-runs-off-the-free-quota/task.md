@@ -1,6 +1,6 @@
 # 15: Eval runs off the free quota
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A full eval run finishes with every case measured, without spending the free model quota the
 visitors' answers depend on. Task 14's closing run (`eval-run.md`, run 1, 2026-12-07) failed because Groq's free
