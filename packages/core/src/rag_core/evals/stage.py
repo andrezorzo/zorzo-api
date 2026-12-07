@@ -22,9 +22,11 @@ from rag_core.units import MS_PER_S
 CandidateStage = Literal["route", "answer", "judge"]  # rerank has no free remote candidate: it stays local
 CANDIDATE_STAGES: tuple[CandidateStage, ...] = get_args(CandidateStage)
 
-# The datasets whose cases exercise each stage (route also serves assess and reformulate; judge is verify).
+# The datasets whose cases exercise each stage (route also serves assess, reformulate and the tool step's
+# call, F04-T05; judge is verify). `faults` is in none: it measures the graph's recovery, not a model
+# (F04-T06).
 STAGE_DATASETS: Mapping[CandidateStage, tuple[str, ...]] = {
-    "route": ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "public_view"),
+    "route": ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "public_view", "tools"),
     "answer": ("golden", "facts", "multi_turn"),
     "judge": ("golden", "facts"),
 }
