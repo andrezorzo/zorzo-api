@@ -9,7 +9,6 @@ chunk (`claim.tool_sources`), listed only when its call is in the trace and ende
 `fetched_at` is never read: it is reserved and always null (LLD "4. Data").
 """
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -25,12 +24,13 @@ TOOL_STATUSES = {
     "unavailable": pgettext_lazy("tool status", "unavailable"),
     "refused": pgettext_lazy("tool status", "refused"),
 }
+# Only the start of a chunk is read: enough for its excerpt, with room for whitespace runs that flatten.
+EXCERPT_READ_CHARS = 4 * fmt.EXCERPT_CHARS
 TOOL_CHUNKS_SQL = """
-SELECT c.id, d.title, c.content
+SELECT c.id, d.title, left(c.content, %(read)s)
 FROM chunks c JOIN documents d ON d.id = c.document_id
-WHERE c.id = ANY(%s)
+WHERE c.id = ANY(%(ids)s)
 """
-WEB_LINK = re.compile(r"^https?://", re.IGNORECASE)  # only web links: never a javascript: URL from the data
 MARK_SEPARATOR = " · "
 
 
@@ -69,10 +69,15 @@ def cut_calls(events: Iterable[dict[str, Any]]) -> list[CutCall]:
 def tool_passages(
     events: list[dict[str, Any]], hits: list[dict[str, Any]], claims: list[dict[str, Any]]
 ) -> list[ToolPassage]:
-    """The tool chunks not among the hits, in the order the calls returned them, each with the marks of the
-    calls that returned it; then the cited tool sources whose call ended `ok`, in citation order."""
-    hit_ids = {hit["id"] for hit in hits}
+    """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`."""
     ends = [event for event in events if event["status"] != "start"]
+    return _chunk_passages(ends, hits) + _source_passages(ends, claims)
+
+
+def _chunk_passages(ends: list[dict[str, Any]], hits: list[dict[str, Any]]) -> list[ToolPassage]:
+    """The chunks the calls returned that aren't among the hits, in the order the calls returned them, each
+    with the marks of the calls that returned it."""
+    hit_ids = {hit["id"] for hit in hits}
     marks: dict[int, list[str]] = {}
     for end in ends:
         for chunk in end.get("chunks", []):
@@ -82,27 +87,26 @@ def tool_passages(
             if (call := mark(end.get("name"), end.get("argument"))) not in shown:
                 shown.append(call)
     rows = _chunk_rows(list(marks))
-    passages = [
+    return [
         ToolPassage(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
         if chunk in rows
         else ToolPassage(chunk, f"#{chunk}", None, shown)
         for chunk, shown in marks.items()
     ]
+
+
+def _source_passages(ends: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[ToolPassage]:
+    """The tool sources the claims cite, in citation order, each once, when their call ended `ok`."""
     ok = {(end.get("name"), end.get("argument")) for end in ends if end["status"] == "ok"}
-    listed: set[str] = set()
+    passages: dict[str, ToolPassage] = {}
     for claim in claims:
         for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
-            if source["id"] in listed or (source["tool"], source["argument"]) not in ok:
+            if source["id"] in passages or (source["tool"], source["argument"]) not in ok:
                 continue
-            listed.add(source["id"])
-            url = source.get("url")
-            link = url if isinstance(url, str) and WEB_LINK.match(url) else None
-            passages.append(
-                ToolPassage(
-                    source["id"], source["id"], None, [mark(source["tool"], source["argument"])], link
-                )
-            )
-    return passages
+            call = mark(source["tool"], source["argument"])
+            link = fmt.web_link(source.get("url"))
+            passages[source["id"]] = ToolPassage(source["id"], source["id"], None, [call], link)
+    return list(passages.values())
 
 
 def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str]]:
@@ -110,5 +114,5 @@ def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str]]:
     if not ids:
         return {}
     with connection.cursor() as cursor:
-        cursor.execute(TOOL_CHUNKS_SQL, [ids])
+        cursor.execute(TOOL_CHUNKS_SQL, {"read": EXCERPT_READ_CHARS, "ids": ids})
         return {chunk: (title, content) for chunk, title, content in cursor.fetchall()}

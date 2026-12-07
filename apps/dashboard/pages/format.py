@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any
+from urllib.parse import urlsplit
 
 from django.utils.formats import number_format
 
@@ -22,6 +23,7 @@ GROUPED_TOKENS_BELOW = 10_000  # fewer tokens show grouped (`9,876`), more in th
 # which the stored trace holds by id only); the dashboard can't import the core's (ADR 0015).
 EXCERPT_CHARS = 160
 EXCERPT_MARK = "..."
+WEB_SCHEMES = ("http", "https")
 
 
 @dataclass(frozen=True)
@@ -128,3 +130,10 @@ def excerpt(text: str) -> str:
     room = EXCERPT_CHARS - len(EXCERPT_MARK)
     space = flat.rfind(" ", 0, room + 1)
     return flat[: space if space > 0 else room] + EXCERPT_MARK
+
+
+def web_link(url: str | None) -> str | None:
+    """The stored URL when it is a web link; any other scheme (`javascript:`, `data:`) gets no link."""
+    if url is None:
+        return None
+    return url if urlsplit(url).scheme in WEB_SCHEMES else None

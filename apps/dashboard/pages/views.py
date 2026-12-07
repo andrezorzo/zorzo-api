@@ -122,14 +122,17 @@ class _Row:
     start: str = ""  # ms after the first span's start, for the timeline's tooltip
     x: float = 0
     width: float = 0
-    # A tool call (F04-T04): its tool (None on a refused call that named no tool the registry holds), its
-    # argument, its status and whether the result was the request's memoized one.
-    is_tool: bool = False
-    tool: str | None = None
-    argument: str | None = None
+    # A tool call (F04-T04): its tool ("refused call" when it named no tool the registry holds), its argument
+    # ("—" for none), its status and whether the result was the request's memoized one.
+    tool_label: str = ""
+    argument_label: str = ""
     status: str = ""
     status_label: str = ""
     cache_hit: bool = False
+
+    @property
+    def is_tool(self) -> bool:
+        return self.step == TOOL_STEP
 
 
 @dataclass
@@ -471,8 +474,10 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
     rows = _timeline(list(trace.tracespan_set.order_by("started_at", "id")), trace.latency_ms)
     rows += [_Row(step=step, cut=True) for step in payload.get("cut", [])]
     rows += [
-        _Row(step=TOOL_STEP, cut=True, is_tool=True, tool=call.tool, argument=call.argument)
-        for call in trace_tools.cut_calls(events["tool"])
+        _Row(step=TOOL_STEP, cut=True, tool_label=tool, argument_label=argument)
+        for tool, argument in (
+            _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
+        )
     ]
     passages = trace_tools.tool_passages(events["tool"], hits, events["claim"])
     sources = _sources(hits, events["claim"], passages)
@@ -552,19 +557,25 @@ def _claims(claims: list[dict[str, Any]], sources: list[_Source]) -> list[_Claim
     for claim in claims:
         keys: list[tuple[int | str, str]] = [(s, f"#{s}") for s in claim["sources"]]
         keys += [(s["id"], s["id"]) for s in claim.get("tool_sources", [])]  # none before F04-T02
+        numbered = [(numbers.get(key), unlisted) for key, unlisted in keys]
         shown.append(
             _Claim(
                 text=claim["text"],
                 verdict=claim["verdict"],
                 verdict_label=label(VERDICTS, claim["verdict"]),
-                refs=[
-                    (f"[{numbers[k]}]", numbers[k]) if k in numbers else (unlisted, None)
-                    for k, unlisted in keys
-                ],
-                cites=[numbers[k] for k, _unlisted in keys if k in numbers],
+                refs=[(f"[{n}]", n) if n is not None else (unlisted, None) for n, unlisted in numbered],
+                cites=[n for n, _unlisted in numbered if n is not None],
             )
         )
     return shown
+
+
+def _tool_labels(tool: str | None, argument: str | None) -> tuple[str, str]:
+    """A tool call's tool and argument as its row shows them."""
+    return (
+        tool if tool is not None else str(_("refused call")),
+        argument if argument is not None else NO_VALUE,
+    )
 
 
 def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
@@ -592,7 +603,7 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
         width=round(min(width, TIMELINE_WIDTH - x), BAR_DECIMALS),
     )
     if span.step == TOOL_STEP:  # a tool call: no model; `fetched_at` is reserved and never read
-        row.is_tool, row.tool, row.argument = True, span.tool, span.argument
+        row.tool_label, row.argument_label = _tool_labels(span.tool, span.argument)
         row.status, row.status_label = span.status or "", label(trace_tools.TOOL_STATUSES, span.status)
         row.cache_hit = bool(span.cache_hit)
     if span.model is not None:  # a step with a model call: who answered, its tokens and cost

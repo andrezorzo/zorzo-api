@@ -70,7 +70,7 @@
       <div class="wf-head" aria-hidden="true">
         <span>{% translate "step" %}</span><span class="wf-scale"><span>0</span><span>{{ total_time }}</span></span><span class="r">{% translate "time" %}</span><span>{% translate "model" %}</span><span class="r">{% translate "tokens in / out" %}</span><span class="r">{% translate "cost" %}</span>
       </div>
-      {% translate "refused call" as refused_call %}<ol class="wf-rows">
+      <ol class="wf-rows">
         {% for row in rows %}
         <li class="wf-row{% if row.is_tool %} wf-row--tool{% endif %}{% if row.cut %} is-cut{% endif %}{% if row.fallback %} is-fallback{% endif %}"{% if not row.cut %} data-tip="wf-tip-{{ forloop.counter }}"{% endif %}>
           <span class="wf-step">{{ row.step }}{% if row.fallback %} <span class="fb">fallback</span>{% endif %}</span>
@@ -79,14 +79,14 @@
           {% else %}<svg class="wf-track step-{{ row.step }}" viewBox="0 0 1000 12" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect class="wf-bar" x="{{ row.x|unlocalize }}" y="0" width="{{ row.width|unlocalize }}" height="12" rx="3"/></svg>
           <span class="wf-time r mono">{{ row.time }}</span>
           {% endif %}
-          {% if row.is_tool %}<span class="wf-model">{{ row.tool|default_if_none:refused_call }} · {{ row.argument|default_if_none:"—" }}{% if not row.cut %} · <span class="wf-status wf-status--{{ row.status }}">{{ row.status_label }}</span>{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}{% endif %}</span>
+          {% if row.is_tool %}<span class="wf-model">{{ row.tool_label }} · {{ row.argument_label }}{% if not row.cut %} · <span class="wf-status wf-status--{{ row.status }}">{{ row.status_label }}</span>{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}{% endif %}</span>
           {% else %}<span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>{% endif %}
           <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
           <span class="wf-cost r mono">{{ row.cost }}</span>
           {% if not row.cut %}{% blocktranslate with time=row.start asvar started %}started at {{ time }}{% endblocktranslate %}
           {% comment %}The start is in the row's text too, so assistive technology and a page without JavaScript get it; the template is the tooltip's.{% endcomment %}
           <span class="sr">{{ started }}</span>
-          <template id="wf-tip-{{ forloop.counter }}">{% if row.is_tool %}<div>{{ row.tool|default_if_none:refused_call }} · {{ started }}</div><div>{{ row.argument|default_if_none:"—" }} · {{ row.status_label }}{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}</div>{% else %}<div>{{ row.step }} · {{ started }}</div>{% endif %}<div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
+          <template id="wf-tip-{{ forloop.counter }}">{% if row.is_tool %}<div>{{ row.tool_label }} · {{ started }}</div><div>{{ row.argument_label }} · {{ row.status_label }}{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}</div>{% else %}<div>{{ row.step }} · {{ started }}</div>{% endif %}<div>{% translate "duration" %} <b>{{ row.time }}</b></div>{% if row.fallback %}<div class="amber">{% translate "fallback:" %} {{ row.fallback }}</div>{% endif %}</template>{% endif %}
         </li>
         {% empty %}
         <li class="empty">{% translate "No step was recorded." %}</li>
