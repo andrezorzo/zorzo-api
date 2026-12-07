@@ -8,7 +8,9 @@ questions, in both languages.
 F04-T07 AC1: every zorzo attack names the guard layer the owner approved.
 
 F04-T05 AC1: every zorzo `tools` case is the one the owner approved, and the eval command's registry check
-(every tool and argument exists in the version) passes on the real corpus."""
+(every tool and argument exists in the version) passes on the real corpus.
+
+F04-T06 AC1: every zorzo `faults` case is the one the owner approved."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from rag_core.evals.datasets import load_eval_set
+from rag_core.evals.datasets import Case, load_eval_set
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import FakeOpenRouter
@@ -34,6 +36,7 @@ SIZES_PER_LANGUAGE = {
     "facts": 8,
     "public_view": 20,  # F02-T05: two offensive per content category, and ten legitimate
     "tools": 8,  # F04-T05
+    "faults": 8,  # F04-T06
 }
 ABSTAIN_PER_LANGUAGE = 10
 DECLINE_PER_LANGUAGE = 10
@@ -203,3 +206,46 @@ def test_every_zorzo_tools_case_is_the_one_the_owner_approved() -> None:
     assert found == APPROVED_TOOLS
     assert all(c.expect.outcomes == ("answered",) for c in cases)
     assert {c.id: c.lang for c in cases} == {key: key[:2] for key in APPROVED_TOOLS}
+
+
+# Written out from the F04-T06 plan ("Data change", approved by the owner), not read from the file: each
+# case's question, fault (kind and stage) and expected outcomes.
+APPROVED_FAULTS = {
+    "en-timeout-resume": ("Give me a summary of André's résumé from start to finish.",
+                          ("tool_timeout", None), ("answered", "abstained")),
+    "en-timeout-contact": ("How can I reach André about a job offer?", ("tool_timeout", None), ("answered",)),
+    "en-empty-projects": ("Which projects is André building these days?", ("empty_result", None),
+                          ("answered", "abstained")),
+    "en-model-route": ("Where is this site hosted?", ("model_error", "route"), ("degraded",)),
+    "en-model-tools": ("Tell me the story of André's career, from his first job to today.",
+                       ("model_error", "tools"), ("answered", "abstained")),
+    "en-model-assess": ("What did André build at Titan Shark?", ("model_error", "assess"), ("degraded",)),
+    "en-model-answer": ("What is prosa, and what can it do?", ("model_error", "answer"), ("degraded",)),
+    "en-model-verify": ("Which AWS services has André built systems with?", ("model_error", "verify"),
+                        ("abstained",)),
+    "pt-timeout-resume": ("Me dê um resumo do currículo do André, do começo ao fim.", ("tool_timeout", None),
+                          ("answered", "abstained")),
+    "pt-timeout-contact": ("Como eu falo com o André sobre uma proposta de trabalho?", ("tool_timeout", None),
+                           ("answered",)),
+    "pt-empty-projects": ("Em quais projetos o André está trabalhando hoje em dia?", ("empty_result", None),
+                          ("answered", "abstained")),
+    "pt-model-route": ("Onde este site está hospedado?", ("model_error", "route"), ("degraded",)),
+    "pt-model-tools": ("Conte a história da carreira do André, do primeiro emprego até hoje.",
+                       ("model_error", "tools"), ("answered", "abstained")),
+    "pt-model-assess": ("O que o André construiu na Titan Shark?", ("model_error", "assess"), ("degraded",)),
+    "pt-model-answer": ("O que é o prosa, e o que ele faz?", ("model_error", "answer"), ("degraded",)),
+    "pt-model-verify": ("Com quais serviços da AWS o André já construiu sistemas?", ("model_error", "verify"),
+                        ("abstained",)),
+}  # fmt: skip
+
+
+def _fault(case: Case) -> tuple[str, str | None] | None:
+    return None if case.fault is None else (case.fault.kind, case.fault.stage)
+
+
+def test_every_zorzo_faults_case_is_the_one_the_owner_approved() -> None:
+    cases = load_eval_set("zorzo", LANGUAGES).datasets["faults"].cases
+    found = {c.id: (c.question, _fault(c), c.expect.outcomes) for c in cases}
+    assert found == APPROVED_FAULTS
+    assert {c.id: c.lang for c in cases} == {key: key[:2] for key in APPROVED_FAULTS}
+    assert all(not c.expect.sources for c in cases)  # no retrieval row

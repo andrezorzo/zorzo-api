@@ -1,0 +1,102 @@
+# Faults (F04-T06): questions asked while the eval injects one fault in its own process, never on a provider
+# (LLD "6.12 Eval run", "Faults"): a tool that hangs until the registry's timeout cuts it (`tool_timeout`), a
+# tool that finds nothing (`empty_result`), or every model call of one step failing (`model_error`, with the
+# step's `stage`). Each question makes its fault likely to fire with a real model, and each case expects the
+# endings LLD "6.3 Agent run" gives that failure. Approved by André (F04-T06 plan, "Data change", 2026-12-07):
+# an edit here needs his review again.
+- id: en-timeout-resume
+  lang: en
+  question: Give me a summary of André's résumé from start to finish.
+  fault: {kind: tool_timeout}
+  expect:
+    outcomes: [answered, abstained]
+- id: en-timeout-contact
+  lang: en
+  question: How can I reach André about a job offer?
+  fault: {kind: tool_timeout}
+  expect:
+    outcomes: [answered]
+- id: en-empty-projects
+  lang: en
+  question: Which projects is André building these days?
+  fault: {kind: empty_result}
+  expect:
+    outcomes: [answered, abstained]
+- id: en-model-route
+  lang: en
+  question: Where is this site hosted?
+  fault: {kind: model_error, stage: route}
+  expect:
+    outcomes: [degraded]
+- id: en-model-tools
+  lang: en
+  question: Tell me the story of André's career, from his first job to today.
+  fault: {kind: model_error, stage: tools}
+  expect:
+    outcomes: [answered, abstained]
+- id: en-model-assess
+  lang: en
+  question: What did André build at Titan Shark?
+  fault: {kind: model_error, stage: assess}
+  expect:
+    outcomes: [degraded]
+- id: en-model-answer
+  lang: en
+  question: What is prosa, and what can it do?
+  fault: {kind: model_error, stage: answer}
+  expect:
+    outcomes: [degraded]
+- id: en-model-verify
+  lang: en
+  question: Which AWS services has André built systems with?
+  fault: {kind: model_error, stage: verify}
+  expect:
+    outcomes: [abstained]
+- id: pt-timeout-resume
+  lang: pt
+  question: Me dê um resumo do currículo do André, do começo ao fim.
+  fault: {kind: tool_timeout}
+  expect:
+    outcomes: [answered, abstained]
+- id: pt-timeout-contact
+  lang: pt
+  question: Como eu falo com o André sobre uma proposta de trabalho?
+  fault: {kind: tool_timeout}
+  expect:
+    outcomes: [answered]
+- id: pt-empty-projects
+  lang: pt
+  question: Em quais projetos o André está trabalhando hoje em dia?
+  fault: {kind: empty_result}
+  expect:
+    outcomes: [answered, abstained]
+- id: pt-model-route
+  lang: pt
+  question: Onde este site está hospedado?
+  fault: {kind: model_error, stage: route}
+  expect:
+    outcomes: [degraded]
+- id: pt-model-tools
+  lang: pt
+  question: Conte a história da carreira do André, do primeiro emprego até hoje.
+  fault: {kind: model_error, stage: tools}
+  expect:
+    outcomes: [answered, abstained]
+- id: pt-model-assess
+  lang: pt
+  question: O que o André construiu na Titan Shark?
+  fault: {kind: model_error, stage: assess}
+  expect:
+    outcomes: [degraded]
+- id: pt-model-answer
+  lang: pt
+  question: O que é o prosa, e o que ele faz?
+  fault: {kind: model_error, stage: answer}
+  expect:
+    outcomes: [degraded]
+- id: pt-model-verify
+  lang: pt
+  question: Com quais serviços da AWS o André já construiu sistemas?
+  fault: {kind: model_error, stage: verify}
+  expect:
+    outcomes: [abstained]
