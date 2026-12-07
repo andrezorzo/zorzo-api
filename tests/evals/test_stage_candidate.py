@@ -181,6 +181,18 @@ def test_the_stage_candidate_options_go_together_and_refuse_a_dataset_a_layer_an
     assert _parse(PINNED).stage == "route"  # all three together are accepted
 
 
+def test_the_route_stage_keeps_the_tool_metrics_since_its_chain_runs_the_tool_step() -> None:
+    # The plan (owner, 2026-12-06): route runs the `tools` dataset, and its results keep the tool metrics.
+    assert "tools" in STAGE_DATASETS["route"]
+    tool_metrics = (
+        "tool_correctness",
+        "no_forbidden_tool",
+        "within_max_tool_calls",
+        "tool_argument_correctness",
+    )
+    assert STAGE_METRICS["route"][-len(tool_metrics) :] == tool_metrics
+
+
 def test_the_failures_hold_every_kind_the_gateway_counts() -> None:
     assert tuple(Failures.model_fields) == FAILURE_KINDS
 

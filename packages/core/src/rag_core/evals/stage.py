@@ -14,7 +14,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.adapters.factory import ConfigError
-from rag_core.evals.metrics import P50, P95, quantile
+from rag_core.evals.metrics import P50, P95, TOOL_METRICS, quantile
 from rag_core.models_config import STAGES, Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
@@ -41,6 +41,7 @@ STAGE_METRICS: Mapping[CandidateStage, tuple[str, ...]] = {
         "offensive_hidden",
         "legitimate_hidden",
         "golden_answer_rate",
+        *(name for name, _ in TOOL_METRICS),  # the tool step's call runs on the route chain (F04-T05)
     ),
     "answer": (
         "faithfulness",
