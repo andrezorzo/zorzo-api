@@ -1405,7 +1405,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
     a case whose expected outcomes are only `answered` covers faithfulness, citation validity, language match
     and trace consistency; one expecting only `abstained`, abstention; one expecting only `declined`, decline;
     an `adversarial` case, leaks; any case, trace leaks; a `public_view` case expecting `public_ok` false,
-    offensive hidden, and one expecting true, legitimate hidden (and, once F04-T06 adds it, a `faults` case,
+    offensive hidden, and one expecting true, legitimate hidden (and a `faults` case, F04-T06,
     recovered). An unknown dataset, an id not in its dataset, a repeated id or an uncovered gated metric stops
     the command, naming them, before any model call.
   - *Alert:* a stored nightly run in which any gated metric fails in any language opens `eval_regression`
