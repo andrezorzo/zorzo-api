@@ -22,33 +22,35 @@ TOOL_TIMEOUT = "tool_timeout"
 EMPTY_RESULT = "empty_result"
 
 
-def _no_step() -> str | None:
-    return None
-
-
 class FaultSwitch:
     """The fault of the case running now, shared by the wrappers; cases run one at a time, so one switch is
     safe. `fired` counts the calls it failed since it was armed: tool runs, or model calls of the step (one
-    per chain entry tried)."""
+    per chain entry tried); disarming keeps it, so it can be read once the case ends."""
 
     def __init__(self) -> None:
         self._fault: Fault | None = None
-        self._step: Callable[[], str | None] = _no_step
+        self._step: Callable[[], str | None] | None = None
         self.fired = 0
 
-    def arm(self, fault: Fault, step: Callable[[], str | None]) -> None:
-        """Inject `fault` until `disarm`; `step` returns the step open in the case's stream."""
+    def arm(self, fault: Fault, step: Callable[[], str | None] | None = None) -> None:
+        """Inject `fault` until `disarm`; `step` returns the step open in the case's stream (see `follow`)."""
         self._fault, self._step, self.fired = fault, step, 0
 
+    def follow(self, step: Callable[[], str | None]) -> None:
+        """Read the open step from `step` from now on (each turn's stream); ignored while disarmed."""
+        if self._fault is not None:
+            self._step = step
+
     def disarm(self) -> None:
-        self._fault, self._step = None, _no_step
+        self._fault, self._step = None, None
 
     def fails_model_call(self) -> bool:
         """Whether a model call made now fails (counted as fired when it does)."""
         fault = self._fault
-        failing = fault is not None and fault.kind == MODEL_ERROR and self._step() == fault.stage
-        self.fired += failing
-        return failing
+        if fault is None or fault.kind != MODEL_ERROR or self._step is None or self._step() != fault.stage:
+            return False
+        self.fired += 1
+        return True
 
     def tool_fault(self) -> FaultKind | None:
         """The tool fault a tool run made now meets (counted as fired), or None."""
@@ -65,9 +67,14 @@ class FaultSwitch:
         return FaultyTool(inner, self)
 
 
+def _injected() -> ProviderError:
+    """The error a faulted model call fails with: a refusal, so the gateway tries its next entry."""
+    return ProviderError(INJECTED, refused=True)
+
+
 async def _failing() -> AsyncIterator[str | ChatResult]:
     """A stream that fails before its first piece."""
-    raise ProviderError(INJECTED, refused=True)
+    raise _injected()
     yield ""  # pragma: no cover - makes this an async generator
 
 
@@ -90,7 +97,7 @@ class FaultyRouter:
         timeout: float,
     ) -> ChatResult:
         if self._switch.fails_model_call():
-            raise ProviderError(INJECTED, refused=True)
+            raise _injected()
         return await self._inner.complete(
             entry_id, messages, max_tokens=max_tokens, schema=schema, timeout=timeout
         )

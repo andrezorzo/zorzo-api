@@ -19,7 +19,7 @@ ending is its result, and `faults` cases stay out of abstention, first-token and
 """
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -563,7 +563,7 @@ def test_the_tool_latency_lines_count_only_the_calls_that_ran() -> None:
 
 IN_TIME_MS = 3_000  # a question well inside REQUEST_DEADLINE
 TIMEOUT = Fault(kind="tool_timeout")
-RECOVERED = FaultOutcome(recovered=True, misses=())
+RECOVERED = FaultOutcome(TIMEOUT, recovered=True, misses=())
 
 
 def _fault_case(
@@ -572,7 +572,6 @@ def _fault_case(
     outcome: str = "answered",
     expected: tuple[str, ...] = ("answered", "abstained"),
     recovered: FaultOutcome = RECOVERED,
-    fault: Fault = TIMEOUT,
     **changes: Any,
 ) -> CaseScore:
     """A `faults` case as the runner scores it: its fault and whether it recovered."""
@@ -583,10 +582,20 @@ def _fault_case(
         expected=expected,
         outcome=outcome,
         traced=True,
-        fault=fault,
         fault_outcome=recovered,
     )
     return replace(score, **changes)
+
+
+@dataclass(frozen=True)
+class FaultRunStub:
+    """A `faults` case's last turn, as `fault_outcome` reads it."""
+
+    outcome: str
+    degraded_reason: str | None
+    elapsed_ms: int
+    tool_calls: list[ToolCall]
+    loop_model_calls: int
 
 
 def _calls(n: int) -> list[ToolCall]:
@@ -640,7 +649,7 @@ DEADLINE_MS = round(LIMITS.request_deadline * 1000)
 def test_a_fault_case_is_recovered_only_by_an_accepted_ending_in_time_and_within_the_caps(
     given: dict[str, object], misses: tuple[str, ...]
 ) -> None:
-    case: dict[str, object] = {
+    case: dict[str, Any] = {
         "fired": 2,
         "outcome": "answered",
         "expected": ("answered", "abstained"),
@@ -650,20 +659,20 @@ def test_a_fault_case_is_recovered_only_by_an_accepted_ending_in_time_and_within
         "loop_model_calls": 1,
         **given,
     }
-    assert fault_outcome(**case, limits=LIMITS) == FaultOutcome(recovered=not misses, misses=misses)  # type: ignore[arg-type]
+    fired, expected = case.pop("fired"), case.pop("expected")
+    recovery = fault_outcome(TIMEOUT, fired, FaultRunStub(**case), expected, LIMITS)
+    assert recovery == FaultOutcome(TIMEOUT, recovered=not misses, misses=misses)
 
 
 def test_the_recovered_rate_is_gated_per_language_and_an_unrecovered_case_fails_the_run() -> None:
-    unreached = FaultOutcome(recovered=False, misses=("outcome declined", "fault not reached"))
+    unreached = FaultOutcome(TIMEOUT, recovered=False, misses=("outcome declined", "fault not reached"))
     en = [*_full("en"), _fault_case("en", "en-route", "degraded", ("degraded",))]
     pt = [*_full("pt"), _fault_case("pt", "pt-empty", "declined", recovered=unreached)]
     metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, None)
     assert metrics["languages"]["en"]["recovered"] == {"value": 1.0, "target": 1.0, "passed": True, "n": 2}
     assert metrics["languages"]["pt"]["recovered"] == {"value": 0.5, "target": 1.0, "passed": False, "n": 2}
     assert passed(metrics, [*en, *pt]) is False
-    assert [(s.case_id, m) for s, m in fault_misses([*en, *pt])] == [
-        ("pt-empty", ["outcome declined", "fault not reached"])
-    ]
+    assert [(s.case_id, o) for s, o in fault_misses([*en, *pt])] == [("pt-empty", unreached)]
     # A language with no counted faults case has no value, and fails.
     no_faults = [s for s in [*en, *pt] if not (s.lang == "pt" and s.dataset == "faults")]
     pt_metric = aggregate(no_faults, LANGUAGES, TARGETS, None)["languages"]["pt"]["recovered"]
@@ -672,7 +681,7 @@ def test_the_recovered_rate_is_gated_per_language_and_an_unrecovered_case_fails_
 
 
 def test_a_degraded_or_errored_fault_case_is_a_result_not_a_failure_to_measure() -> None:
-    errored = FaultOutcome(recovered=False, misses=("outcome error",))
+    errored = FaultOutcome(TIMEOUT, recovered=False, misses=("outcome error",))
     degraded = _fault_case("en", "en-answer", "degraded", ("degraded",))
     error = _fault_case("en", "en-hang", "error", recovered=errored)
     scores = [*_full("en"), *_full("pt"), degraded]
@@ -698,7 +707,7 @@ def test_fault_cases_stay_out_of_abstention_first_token_and_tool_latency() -> No
         "en-verify",
         "answered",
         ("abstained",),
-        fault=Fault(kind="model_error", stage="verify"),
+        recovered=FaultOutcome(Fault(kind="model_error", stage="verify"), recovered=True, misses=()),
         first_token_ms=9_000.0,
         tool_calls=tuple(_calls(2)),
     )
