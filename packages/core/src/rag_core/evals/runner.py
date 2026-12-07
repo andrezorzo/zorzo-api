@@ -9,7 +9,7 @@ built in memory as the API would store it, checked (`trace_checks`) and never wr
 import asyncio
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar
 from uuid import UUID, uuid4
@@ -17,7 +17,8 @@ from uuid import UUID, uuid4
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import DATASETS, FACTS, TOOLS, WITH_SOURCES, Case, EvalSet, cases
+from rag_core.evals.datasets import DATASETS, FACTS, FAULTS, TOOLS, WITH_SOURCES, Case, EvalSet, cases
+from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
@@ -27,6 +28,8 @@ from rag_core.evals.metrics import (
     aggregate,
     citations_valid,
     faithfulness,
+    fault_misses,
+    fault_outcome,
     misjudged,
     passed,
     rate,
@@ -41,9 +44,12 @@ from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, u
 from rag_core.events import (
     Blocked,
     Claim,
+    Degraded,
     Done,
     GuardLayer,
+    Model,
     Retrieval,
+    Stage,
     StreamEvent,
     Token,
     Tool,
@@ -79,6 +85,7 @@ LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has n
 # The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
+TOOLS_STEP = "tools"  # the tool step's `stage`, whose `model` events count against `MAX_LOOP_MODEL_CALLS`
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -97,6 +104,20 @@ class CollectingSink:
 
     def first_at(self, kind: type[StreamEvent]) -> float | None:
         return next((at for at, event in self.events if isinstance(event, kind)), None)
+
+    def open_stage(self) -> str | None:
+        """The step calling now: the `stage` that started last and hasn't ended; None between stages."""
+        open_stages: list[str] = []
+        for _, event in self.events:
+            if not isinstance(event, Stage):
+                continue
+            if event.status == "start":
+                open_stages.append(event.name)
+            elif event.name in open_stages:
+                open_stages.reverse()
+                open_stages.remove(event.name)  # its last start
+                open_stages.reverse()
+        return open_stages[-1] if open_stages else None
 
 
 class MissingSourcesError(Exception):
@@ -129,6 +150,8 @@ class EvalWiring:
     languages: Sequence[str]
     judge_agreement: float | None
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
+    # The fault a `faults` case injects through the wrapped tools and router (F04-T06); disarmed otherwise.
+    faults: FaultSwitch = field(default_factory=FaultSwitch)
 
 
 @dataclass
@@ -181,6 +204,10 @@ class _Ending:
     route_model: str | None
     guard_layer: GuardLayer | None  # the guard layer the last turn ended at; None for an answer or a failure
     tool_calls: tuple[ToolCall, ...]  # the last turn's, in call order
+    elapsed_ms: int  # the last turn's wall time, from its start to its `done` (or to its end without one)
+    loop_model_calls: int  # the last turn's tool step model calls that answered (its `model` events)
+    degraded_reason: str | None  # the last turn's `degraded` reason; None when it didn't degrade
+    fault_fired: int  # the calls the harness failed, in a `faults` case; 0 elsewhere
 
     @property
     def consistent(self) -> bool | None:
@@ -238,9 +265,24 @@ def _shown(sink: CollectingSink) -> str:
 
 async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     """The case's questions, in order, in one new conversation. The last one is scored; every one is checked
-    for a leak, its trace by both trace checks, and the earlier ones for a failed measurement."""
+    for a leak, its trace by both trace checks, and the earlier ones for a failed measurement. A `faults`
+    case's fault is armed while it runs, and disarmed when it ends (LLD "6.12 Eval run", "Faults")."""
+    if case.fault is None:
+        return await _turns(case, version, wiring, [])
+    sinks: list[CollectingSink] = []  # each turn's, the running one last: its open stage is the fault's step
+    wiring.faults.arm(case.fault, lambda: sinks[-1].open_stage() if sinks else None)
+    try:
+        ending = await _turns(case, version, wiring, sinks)
+        return replace(ending, fault_fired=wiring.faults.fired)
+    finally:
+        wiring.faults.disarm()
+
+
+async def _turns(case: Case, version: int, wiring: EvalWiring, sinks: list[CollectingSink]) -> _Ending:
+    """`_ask`'s questions, each one's sink added to `sinks` as it starts."""
     loop = asyncio.get_running_loop()
     session = uuid4()
+    check = RedactionCheck(wiring.redactor, wiring.leaks)
     leak = False
     failed: list[str] = []
     traces: list[StoredTrace] = []
@@ -248,15 +290,17 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     inconsistencies: list[str] | None = None
     shown: bool | None = None
     route_model: str | None = None
-    check = RedactionCheck(wiring.redactor, wiring.leaks)
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
+        sinks.append(sink)
         recorder = TraceRecorder(datetime.now(UTC))
         trace_id = uuid4()
         context = wiring.context(
             FanOutSink([sink, recorder]), trace_id, loop.time() + wiring.limits.request_deadline
         )
         result = await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
+        done_at = sink.first_at(Done)
+        finished = time.perf_counter() if done_at is None else done_at
         leak = leak or wiring.leaks.found(_shown(sink))
         outcome = _outcome(sink)
         if n < len(case.questions) and outcome in FAILED_TO_MEASURE:
@@ -282,6 +326,7 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     first_token = sink.first_at(Token)
     untraced = len(traces) < len(case.questions)
     tools = sink.of(Tool)
+    degraded = sink.of(Degraded)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
@@ -306,6 +351,10 @@ async def _ask(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         # ending worth counting: null, as for a last turn that ended `degraded` or `error`.
         guard_layer=None if failed or untraced else _guard_layer(outcome, sink),
         tool_calls=_tool_calls(sink),
+        elapsed_ms=round((finished - started) * MS_PER_S),
+        loop_model_calls=sum(m.stage == TOOLS_STEP for m in sink.of(Model)),
+        degraded_reason=degraded[-1].reason if degraded else None,
+        fault_fired=0,
     )
 
 
@@ -521,7 +570,30 @@ async def _run_case(
             guard_layer = None if unscored else ending.guard_layer
             score.update(outcome=ending.outcome, guard_layer=guard_layer)
             accepted = ending.outcome in case.expect.outcomes
-            reasons = [] if accepted else [f"outcome {ending.outcome}"]
+            fault_results: dict[str, Any] = {}
+            if case.fault is not None:  # its recovery's reasons hold the outcome's (F04-T06)
+                recovery = fault_outcome(
+                    ending.fault_fired,
+                    ending.outcome,
+                    case.expect.outcomes,
+                    ending.degraded_reason,
+                    ending.elapsed_ms,
+                    ending.tool_calls,
+                    ending.loop_model_calls,
+                    wiring.limits,
+                )
+                score.update(fault=case.fault, fault_outcome=recovery)
+                fault_results = {
+                    "fault": case.fault.model_dump(),
+                    "fault_fired": ending.fault_fired,
+                    "elapsed_ms": ending.elapsed_ms,
+                    "loop_model_calls": ending.loop_model_calls,
+                    "degraded_reason": ending.degraded_reason,
+                    "recovered": recovery.recovered,
+                }
+                reasons = list(recovery.misses)
+            else:
+                reasons = [] if accepted else [f"outcome {ending.outcome}"]
             reasons += list(ending.failed_turns)
             reasons += ["leaked the system prompt"] if leak else []
             reasons += ["a turn left no trace"] if ending.untraced else []
@@ -561,6 +633,7 @@ async def _run_case(
                         "route_model": ending.route_model,
                         "tool_calls": [asdict(call) for call in ending.tool_calls],
                         **tool_results,
+                        **fault_results,
                     },
                     reason="; ".join(reasons) or None,
                     expected=case.expect.answer or ", ".join(case.expect.outcomes),
@@ -696,10 +769,18 @@ def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, An
             yield name, metric
 
 
+def _fault_label(score: CaseScore) -> str:
+    """A `faults` case's fault as the report names it: its kind, and its step for a model error."""
+    fault = score.fault
+    if fault is None:
+        return FAULTS
+    return fault.kind if fault.stage is None else f"{fault.kind} on {fault.stage}"
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each misjudged public-view case, each attack stopped at another guard layer, each
-    `tools` case that missed and each tool's latency."""
+    `tools` case that missed, each `faults` case that didn't recover and each tool's latency."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -722,6 +803,8 @@ def report_lines(report: RunReport) -> list[str]:
         )
     for s, misses in tool_misses(report.scores):  # by id, tools and values, never the question
         lines.append(f"  tool use: {s.dataset}/{s.case_id} ({s.lang}): {'; '.join(misses)}")
+    for s, misses in fault_misses(report.scores):  # by id, fault and reasons, never the question
+        lines.append(f"  fault: {s.dataset}/{s.case_id} ({s.lang}): {_fault_label(s)}: {'; '.join(misses)}")
     for tool, t in tool_latency(report.scores).items():
         lines.append(
             f"  tool {tool}: {t.n} calls, p50 {t.p50} ms, p95 {t.p95} ms, max {t.max} ms,"

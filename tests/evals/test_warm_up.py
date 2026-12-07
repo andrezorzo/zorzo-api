@@ -94,7 +94,7 @@ def _stub_command(
         "build_embedder": lambda s: SimpleNamespace(tag="t"),
         "_version_problem": _no_op,
         "provider_keys": lambda *args: {},
-        "build_run_gateway": lambda *args: _Closing(),
+        "build_run_gateway": lambda *args, **kwargs: _Closing(),
         "_wiring": _no_op,
         "run_eval": run_eval,
         "PgEvalStore": lambda db: None,

@@ -21,6 +21,7 @@ ending is its result, and `faults` cases stay out of abstention, first-token and
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from rag_core.evals.config import Targets
@@ -572,7 +573,7 @@ def _fault_case(
     expected: tuple[str, ...] = ("answered", "abstained"),
     recovered: FaultOutcome = RECOVERED,
     fault: Fault = TIMEOUT,
-    **changes: object,
+    **changes: Any,
 ) -> CaseScore:
     """A `faults` case as the runner scores it: its fault and whether it recovered."""
     score = CaseScore(

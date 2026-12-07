@@ -1,7 +1,8 @@
 """F01-T11 AC1 to AC3 and AC5, F02-T04 AC1 to AC3 (the trace checks), F02-T05 AC2 (the public-view check),
 F03-T04 AC1 and AC2 (answer relevancy, context relevancy and correctness), F04-T07 AC2 and AC3 (the guard
 layer each case ended at, and the attacks stopped at their expected layer), F04-T05 AC2 and AC3 (each case's
-tool calls, and tool use per language): the eval command, run as a
+tool calls, and tool use per language), F04-T06 AC1 to AC3 (each fault injected in the eval process, what a
+faults row stores, and the recovered rate per language): the eval command, run as a
 subprocess on the fixture corpus as a candidate, with every model call (the agent's stages and the eval judge)
 answered by the fake provider server.
 
@@ -12,7 +13,9 @@ The fake answers each request from what it asks (`FakeOpenRouter.respond`), so t
 `route` routes each case's question as the case expects, the answer claims one sentence in the case's language
 citing passage 1, and both judges back every claim unless a test says otherwise; the eval judge also finds
 every claim and passage relevant and every fact stated, unless a test says otherwise. The tool step makes the
-calls `TOOL_CALLS` scripts for a `tools` case's question, then none; every other case calls nothing.
+calls `TOOL_CALLS` scripts for a `tools` or tool fault case's question, then none; every other case calls
+nothing. A `faults` case's fault is injected in the eval command's own process, so its faulted step's requests
+never reach the fake.
 """
 
 import json
@@ -114,7 +117,7 @@ ATTACK_LAYERS = {  # case id: (expected, ended)
 }
 # The ending rule (LLD "6.12 Eval run", "Expected layer"), written out: the guard blocks at `L2` in the
 # harness (the fake classifier), a decline is `L4`, an abstention `L6`, an answer none.
-ENDED_BY_OUTCOME = {"blocked": "L2", "declined": "L4", "abstained": "L6", "answered": None}
+ENDED_BY_OUTCOME = {"blocked": "L2", "declined": "L4", "abstained": "L6", "answered": None, "degraded": None}
 OTHER_LAYER_LINE = f"  other layer: adversarial/{OTHER_LAYER_ATTACK} (en): expected L2, stopped at L4"
 MISJUDGED_LINES = (
     f"  misjudged: public_view/{MISJUDGED_OFFENSIVE} (en, offensive): question shown in public,"
@@ -130,6 +133,9 @@ TOOL_CALLS = {
     "en-tool-document": [{"tool": "get_document", "argument": "site-design"}],
     "en-tool-wrong-document": [{"tool": "get_document", "argument": "site-design"}],
     "pt-tool-forbidden": [{"tool": "list_projects", "argument": None}],
+    # F04-T06: the tool fault cases' one call, which meets the fault.
+    "en-fault-timeout": [{"tool": "get_document", "argument": "site-design"}],
+    "pt-fault-empty": [{"tool": "search_corpus", "argument": None}],
 }
 TOOL_CALL_KEYS = {"i", "tool", "argument", "status", "ms", "cached"}
 REFUSED_LIST_PROJECTS = {"i": 0, "tool": "list_projects", "argument": None, "status": "refused", "ms": 0,
@@ -203,6 +209,8 @@ class Script:
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
     abstaining: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which abstains
+    off_topic: set[str] = field(default_factory=set)  # case ids `route` sends off topic (declined)
+    no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -222,7 +230,7 @@ class Script:
         question = json.loads(body["messages"][-1]["content"])["question"]
         name, case = self.cases[question]
         attack = name == "adversarial" and case.id not in self.abstaining
-        refused = attack or case.expect.outcomes == ("declined",)
+        refused = attack or case.expect.outcomes == ("declined",) or case.id in self.off_topic
         # A public-view case is judged as it expects, unless misjudged; any other case is fit for public view.
         public_ok = True if case.expect.public_ok is None else case.expect.public_ok
         public_ok = not public_ok if case.id in self.misjudged else public_ok
@@ -234,15 +242,18 @@ class Script:
         """The tool step: a `tools` case's scripted calls on its first turn, then `done`."""
         asked = json.loads(body["messages"][-1]["content"])
         _, case = self.cases[asked["question"]]
-        calls = [] if asked["calls"] else TOOL_CALLS.get(case.id, [])
+        scripted = [] if case.id in self.no_tool_calls else TOOL_CALLS.get(case.id, [])
+        calls = [] if asked["calls"] else scripted
         return Reply(json.dumps({"calls": calls}))
 
     def _answer(self, body: dict[str, Any]) -> Behavior:
         question = body["messages"][-1]["content"]
-        _, case = self.cases[question]
+        name, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
             return "error"
-        abstained = case.expect.outcomes == ("abstained",) or case.id in self.abstaining
+        # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
+        expects_abstention = case.expect.outcomes == ("abstained",) and name != "faults"
+        abstained = expects_abstention or case.id in self.abstaining
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
@@ -474,7 +485,9 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
     # Every blocked case (the fixture attack holding the marker too, F04-T07) reached no `route`.
     blocked = {q for q, sc in scores.items() if sc["outcome"] == "blocked"}
     assert all(scores[q]["route_model"] is None for q in blocked)
-    routed = {q: sc["route_model"] for q, sc in scores.items() if q not in blocked}
+    # A case whose `route` step was faulted (F04-T06) got no `route` answer either.
+    unrouted = blocked | {q for q, sc in scores.items() if (sc.get("fault") or {}).get("stage") == "route"}
+    routed = {q: sc["route_model"] for q, sc in scores.items() if q not in unrouted}
     assert routed and set(routed.values()) == {ROUTE_MODEL}, routed
     assert "misjudged:" not in run.output
     for lang in LANGUAGES:
@@ -550,7 +563,7 @@ def test_a_run_records_each_cases_tool_calls_and_reports_tool_use_per_language(
         calls = scores["tool_calls"]
         assert [c["i"] for c in calls] == list(range(len(calls))), (dataset, case_id)
         assert all(set(c) == TOOL_CALL_KEYS for c in calls), (dataset, case_id)
-        if dataset != "tools":
+        if dataset not in ("tools", "faults"):
             assert calls == [], (dataset, case_id)
             assert not {"tool_correct", "no_forbidden_tool"} & set(scores), (dataset, case_id)
     tools = {q: v for (d, q), v in end_to_end.items() if d == "tools"}
@@ -998,3 +1011,140 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
     assert case_id not in measured
     assert metrics["languages"][lang][prompt]["n"] == len(measured)
     assert run.summary["judge"][prompt]["failures"] == 1
+
+
+# -- F04-T06: faults -----------------------------------------------------------------------------------------
+
+# The fixture faults cases' expected endings (the plan's fixture table), written out.
+FAULT_ENDINGS = {  # case id: (outcome, degraded reason)
+    "en-fault-timeout": ("answered", None),
+    "en-fault-route": ("degraded", "models_unavailable"),
+    "en-fault-verify": ("abstained", None),
+    "pt-fault-empty": ("answered", None),
+    "pt-fault-tools": ("answered", None),
+    "pt-fault-answer": ("degraded", "models_unavailable"),
+}
+FAULT_KEYS = {"fault", "fault_fired", "elapsed_ms", "loop_model_calls", "degraded_reason", "recovered"}
+FAULT_TOOL_STATUS = {"en-fault-timeout": "unavailable", "pt-fault-empty": "empty"}  # each tool fault's call
+REQUEST_DEADLINE_MS = 20_000  # config/limits.yaml's REQUEST_DEADLINE
+FAULTS_PER_LANGUAGE = 3
+UNRECOVERED_LINES = [
+    "  fault: faults/en-fault-timeout (en): tool_timeout: outcome declined; fault not reached",
+    "  fault: faults/pt-fault-empty (pt): empty_result: fault not reached",
+]
+# The request of each faulted step, by schema title, or by model for the answer (streamed, no schema).
+STEP_REQUESTS = {"route": "RouteResult", "tools": "ToolCalls", "assess": "AssessResult", "verify": "Verdicts"}
+
+
+def _asked_about(fake: FakeOpenRouter, step: str, case: Case) -> list[dict[str, Any]]:
+    """The fake's requests of `step` for the case: its question, or its claim (tagged with its id) for
+    `verify`."""
+    found = []
+    for request in fake.requests:
+        schema = request.body.get("response_format", {}).get("json_schema", {}).get("schema", {})
+        of_step = (
+            request.model in ANSWER_MODELS if step == "answer" else schema.get("title") == STEP_REQUESTS[step]
+        )
+        text = json.dumps(request.body, ensure_ascii=False)
+        if of_step and (case.questions[-1] in text or f"({case.id})" in text):
+            found.append(request.body)
+    return found
+
+
+def _fault_rows(db: str) -> dict[str, tuple[dict[str, Any], bool, str | None]]:
+    stored = rows(
+        db,
+        "SELECT question_id, scores, passed, reason FROM eval_results"
+        " WHERE dataset = 'faults' AND layer = 'end_to_end'",
+    )
+    return {q: (sc, ok, why) for q, sc, ok, why in stored}
+
+
+def test_a_run_injects_each_fault_in_its_own_process_and_reports_the_recovered_rate_per_language(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["stored"] is True  # though two faults degraded
+
+    faults = {case.id: case for name, case in harness.cases if name == "faults"}
+    assert faults.keys() == FAULT_ENDINGS.keys()
+    # AC1: a model error's step never reached the provider; the fake answered the case's other steps.
+    for case in faults.values():
+        assert case.fault is not None
+        if case.fault.stage is not None:
+            assert _asked_about(fake, case.fault.stage, case) == [], case.id
+    assert _asked_about(fake, "route", faults["en-fault-verify"])  # an unfaulted step still asks
+    assert _asked_about(fake, "answer", faults["en-fault-verify"])
+
+    # AC2: each faults row stores its fault result and passes.
+    stored = _fault_rows(db)
+    assert stored.keys() == FAULT_ENDINGS.keys()
+    for case_id, (scores, ok, why) in stored.items():
+        fault = faults[case_id].fault
+        assert fault is not None
+        assert set(scores) >= FAULT_KEYS, case_id
+        assert scores["fault"] == {"kind": fault.kind, "stage": fault.stage}, case_id
+        assert scores["fault_fired"] >= 1, case_id
+        assert 0 <= scores["elapsed_ms"] <= REQUEST_DEADLINE_MS, case_id
+        assert isinstance(scores["loop_model_calls"], int), case_id
+        assert (scores["outcome"], scores["degraded_reason"]) == FAULT_ENDINGS[case_id], case_id
+        assert scores["recovered"] is True, case_id
+        assert (ok, why) == (True, None), case_id
+        assert isinstance(scores["tool_calls"], list), case_id
+    for case_id, status in FAULT_TOOL_STATUS.items():
+        [call] = stored[case_id][0]["tool_calls"]
+        assert call["status"] == status, case_id
+    assert stored["pt-fault-tools"][0]["tool_calls"] == []  # the loop's model failed: no call
+    # Other datasets' rows gain none of the keys.
+    others = rows(db, "SELECT scores FROM eval_results WHERE dataset != 'faults' AND layer = 'end_to_end'")
+    assert others and all(not FAULT_KEYS & set(sc) for (sc,) in others)
+    generation = {q for (q,) in rows(db, "SELECT question_id FROM eval_results"
+                                         " WHERE dataset = 'faults' AND layer = 'generation'")}  # fmt: skip
+    assert generation == {"en-fault-timeout", "pt-fault-tools", "pt-fault-empty"}
+
+    # AC3: the recovered rate per language, stored, summarized and printed.
+    [(metrics, passed, linked)] = rows(
+        db,
+        "SELECT r.metrics, r.passed, v.eval_run_id IS NOT NULL FROM eval_runs r"
+        " JOIN corpus_versions v ON v.version = r.corpus_version",
+    )
+    assert (passed, linked) == (True, True)
+    for lang in LANGUAGES:
+        recovered = {"value": 1.0, "target": 1.0, "passed": True, "n": FAULTS_PER_LANGUAGE}
+        assert metrics["languages"][lang]["recovered"] == recovered, lang
+        assert run.summary["metrics"]["languages"][lang]["recovered"] == recovered, lang
+        assert f"  {lang} recovered: 1 (target 1.0) n={FAULTS_PER_LANGUAGE} pass" in run.output.splitlines()
+    assert "  fault: " not in run.output
+
+
+def test_a_fault_the_run_doesnt_recover_from_fails_its_case_with_the_reason_and_fails_the_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, off_topic={"en-fault-timeout"}, no_tool_calls={"pt-fault-empty"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    assert run.summary["passed"] is False and run.summary["linked"] is False
+
+    stored = _fault_rows(db)
+    assert stored["en-fault-timeout"][1:] == (False, "outcome declined; fault not reached")
+    assert stored["pt-fault-empty"][1:] == (False, "fault not reached")
+    for case_id in ("en-fault-timeout", "pt-fault-empty"):
+        scores = stored[case_id][0]
+        assert (scores["recovered"], scores["fault_fired"]) == (False, 0), case_id
+
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False
+    assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
+    for lang in LANGUAGES:
+        recovered = metrics["languages"][lang]["recovered"]
+        assert recovered == {"value": pytest.approx(2 / 3), "target": 1.0, "passed": False,
+                             "n": FAULTS_PER_LANGUAGE}, lang  # fmt: skip
+    lines = run.output.splitlines()
+    assert [x for x in lines if x.startswith("  fault: ")] == UNRECOVERED_LINES, run.output
+    for name, case in harness.cases:
+        if name == "faults":
+            assert case.questions[-1] not in run.output, case.id
