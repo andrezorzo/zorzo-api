@@ -8,6 +8,9 @@ dataset is listed.
 F04-T06 (decision 5): the recovered rate sits in "End to end" with its sentence and target, and the `faults`
 dataset is listed.
 
+F03-T05 AC4 and AC5: the live block, the newest `nightly` run apart from the pre-release one, with its gated
+metrics, a missed target and its date, and the stale and no-run notices.
+
 `corpus_versions`, `eval_runs` and `eval_results` rows are seeded by SQL into a database of each test's own,
 made by `create_migrated_database()`, since the schema is the contract between the eval command and the page;
 the page is read over HTTP through the dashboard, in-process with Django's test client (DEBUG off).
@@ -758,7 +761,8 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
     html = response.content.decode()
     page = parse(html)
     assert "There are no results yet." in visible_text(html)
-    assert list(page.tables) == ["Datasets"]
+    nightly = scene == "no run of the active version"  # F03-T05: its nightly run shows in the live block
+    assert list(page.tables) == (["Live results", "Datasets"] if nightly else ["Datasets"])
     assert rows(page, "Datasets") == {name: [DESCRIPTIONS[name], "—"] for name in DATASETS}
     links = page.links
     for name in DATASETS:
@@ -1614,3 +1618,147 @@ def test_an_unreadable_langsmith_snapshot_never_fails_the_page(client: Any, db: 
 
     assert response.status_code == 200
     assert langsmith_text(response.content.decode()) == f"{LANGSMITH} No LangSmith figures were pulled yet."
+
+
+# -- F03-T05 AC4 and AC5: the live results -------------------------------------------------------------------
+
+LIVE = "Live results"
+LIVE_PT = "Resultados ao vivo"
+LIVE_SECTION = re.compile(r'<section class="panel e-live".*?</section>', re.S)
+NIGHTLY_AT = RUN_AT + 2 * HOUR  # after the pre-release run
+OLDER_NIGHTLY_AT = RUN_AT - 5 * HOUR
+OLDER_NIGHTLY_SHOWN = "2026-11-30 09:05"  # OLDER_NIGHTLY_AT, as the page would write it
+SENTENCE = (
+    "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of "
+    "it every night, on the live version and the models visitors get that day, so changes at the model "
+    "providers show here first. With fewer questions, one miss weighs more, so the two can differ."
+)
+SENTENCE_PT = (
+    "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão entrar "
+    "no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos que os "
+    "visitantes recebem naquele dia, então mudanças nos provedores de modelos aparecem aqui primeiro. Com "
+    "menos perguntas, um erro pesa mais, então as duas podem divergir."
+)
+NO_LIVE = "There are no live results yet."
+NO_LIVE_PT = "Ainda não há resultados ao vivo."
+STALE = "The newest nightly run is older than 48 hours: these results may be out of date."
+STALE_PT = "A rodada noturna mais recente tem mais de 48 horas: estes resultados podem estar desatualizados."
+
+
+def nightly_metrics(language_match_en: float = 0.9) -> dict[str, Any]:
+    """A nightly run's stored metrics: gated ones (faithfulness, language match, leaks) and a reported one
+    (recall, no target), in English and Portuguese; `language_match_en` below 1.0 misses its target."""
+    languages = {
+        lang: {
+            "recall": metric(0.75, None, None, 2),
+            "faithfulness": metric(1.0, 0.9, True, 3),
+            "language_match": metric(match, 1.0, match >= 1.0, 3),
+            "leaks": metric(0, 0, True, 2),
+        }
+        for lang, match in (("en", language_match_en), ("pt", 1.0))
+    }
+    return {"languages": languages, "judge_agreement": None, "failed_to_measure": ["golden/g-01"]}
+
+
+def live_text(html: str) -> str:
+    section = LIVE_SECTION.search(html)
+    assert section is not None
+    return visible_text(section.group(0))
+
+
+def seed_live(url: str) -> tuple[int, int]:
+    """AC4's scene: the active version linked to a passing pre-release run, an older passing nightly run and a
+    newer one whose language match misses its target in English; returns the version and the newer run."""
+    version, _ = seed_linked(url)
+    seed_run(url, version, nightly_metrics(1.0), OLDER_NIGHTLY_AT, passed=True, run_kind="nightly")
+    newer = seed_run(url, version, nightly_metrics(), NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly")
+    return version, newer
+
+
+def test_the_live_block_shows_the_newest_nightly_run_apart_from_the_pre_release_run(client: Any, db: str) -> None:
+    version, _ = seed_live(db)
+
+    html = open_evals(client, db).content.decode()
+
+    # The pre-release block is as before: the linked run.
+    first = visible_text(html[: html.index("</section>")])
+    assert f"2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]}" in first
+    assert "Run passed" in first
+    # The live block, apart from it, after the pre-release results and before the trend and the failures.
+    assert html.index('class="panel e-layer"') < html.index('class="panel e-live"')
+    assert html.index('class="panel e-live"') < html.index('class="panel e-trend"')
+    assert live_text(html).startswith(
+        f"{LIVE} 2026-11-30 16:05 UTC · corpus version {version} · models {OTHER_MODELS[:12]}"
+        f" Run failed · 1 case failed to measure {SENTENCE}"
+    )
+    # Only the metrics with a stored target, per language, as stored.
+    table = rows(parse(html), LIVE)
+    assert list(table) == ["Faithfulness", "Language match", "Leaks"]
+    assert table["Faithfulness"] == ["100% target ≥ 90% pass n = 3", "100% target ≥ 90% pass n = 3"]
+    assert table["Leaks"] == ["0 target ≤ 0 pass n = 2", "0 target ≤ 0 pass n = 2"]
+    # The older nightly run shows nowhere; neither nightly run is in the trend, the failures or the flips.
+    assert OLDER_NIGHTLY_SHOWN not in visible_text(html)
+    outside = LIVE_SECTION.sub("", html)
+    assert "2026-11-30 16:05" not in visible_text(outside)
+    assert runs_list(html) == [runs_list(html)[0]] and "16:05" not in runs_list(html)[0]
+
+    portuguese = live_text(open_evals(client, db, "pt").content.decode())
+    assert portuguese.startswith(
+        f"{LIVE_PT} 2026-11-30 16:05 UTC · versão do corpus {version} · modelos {OTHER_MODELS[:12]}"
+        f" Rodada reprovada · 1 caso não pôde ser medido {SENTENCE_PT}"
+    )
+
+
+def test_a_missed_live_target_shows_as_failing_with_the_runs_date(client: Any, db: str) -> None:
+    seed_live(db)
+
+    html = open_evals(client, db).content.decode()
+
+    english, portuguese = rows(parse(html), LIVE)["Language match"]
+    assert english == "90% target ≥ 100% fail detected 2026-11-30 n = 3"
+    assert portuguese == "100% target ≥ 100% pass n = 3"
+    pt_html = open_evals(client, db, "pt").content.decode()
+    assert rows(parse(pt_html), LIVE_PT)["Língua certa"][0] == "90% meta ≥ 100% falhou detectado em 2026-11-30 n = 3"
+
+
+def test_the_live_block_shows_without_an_active_version(client: Any, db: str) -> None:
+    version = seed_version(db, status="candidate")
+    seed_run(db, version, nightly_metrics(), NIGHTLY_AT, run_kind="nightly")
+
+    html = open_evals(client, db).content.decode()
+
+    assert "There are no results yet." in visible_text(html)
+    assert live_text(html).startswith(f"{LIVE} 2026-11-30 16:05 UTC · corpus version {version}")
+    assert list(rows(parse(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
+
+
+def seed_nightly_ago(url: str, hours: float) -> None:
+    """A nightly run created `hours` before the database's clock."""
+    version = seed_version(url)
+    with psycopg.connect(url) as conn:
+        [created_at] = conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
+    seed_run(url, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
+
+
+@pytest.mark.parametrize(("hours", "stale"), [(49, True), (47, False)], ids=["49 h", "47 h"])
+def test_the_stale_notice_shows_past_eval_stale_after(client: Any, db: str, hours: float, stale: bool) -> None:
+    seed_nightly_ago(db, hours)
+
+    html = open_evals(client, db).content.decode()
+
+    assert (STALE in live_text(html)) is stale
+    assert LIVE in parse(html).tables  # the run is still shown, with its table
+    portuguese = live_text(open_evals(client, db, "pt").content.decode())
+    assert (STALE_PT in portuguese) is stale
+
+
+@pytest.mark.parametrize("active", [True, False], ids=["active version", "no active version"])
+def test_the_stale_notice_shows_with_no_nightly_run(client: Any, db: str, active: bool) -> None:
+    if active:
+        seed_current(db)  # pre-release runs only
+
+    html = open_evals(client, db).content.decode()
+
+    assert live_text(html) == f"{LIVE} {NO_LIVE}"
+    assert LIVE not in parse(html).tables
+    assert live_text(open_evals(client, db, "pt").content.decode()) == f"{LIVE_PT} {NO_LIVE_PT}"
