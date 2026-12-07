@@ -1319,8 +1319,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   settled at 0 (section 6.2), and raises as for a real outage, so the step's own failure path runs (section
   6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
   nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
-  was reached (a call it failed, or a `model_error` whose step started while the switch was armed: when every
-  entry of that step is cooling down the gateway skips them all, and every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
+  was reached (a call it failed, or a gateway model call that its `model_error` step, the innermost one open,
+  started while the switch was armed, even when no entry was called because all were cooling down, out of time
+  or refused a reservation: every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
   `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
   time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under
   "Tool use") and its tool step at most `MAX_LOOP_MODEL_CALLS` model calls that answered (the stream's `model`
@@ -1329,7 +1330,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   past REQUEST_DEADLINE`, `<n> tool calls, past MAX_TOOL_CALLS`, `<n> loop model calls, past
   MAX_LOOP_MODEL_CALLS`. In `faults`, a `degraded` or `error` ending is the measured result, not a failure to
   measure; an eval judge failure or a missing trace still is. A `faults` row's `scores` hold `fault`
-  (`{kind, stage}`), `fault_fired` (the calls the harness failed; 0 on a reached step whose entries were all cooling down), `elapsed_ms`, `loop_model_calls`,
+  (`{kind, stage}`), `fault_fired` (the calls the harness failed; 0 on a reached step whose entries were all skipped), `elapsed_ms`, `loop_model_calls`,
   `degraded_reason` and `recovered`. `faults` cases stay out of the abstention metric, the first-token p95
   and the per-tool latency lines, and join the generation metrics and the trace checks like any case: an
   answer built after a fault is verified like any other. The recovered rate counts the `faults` cases that
