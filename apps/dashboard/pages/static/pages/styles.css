@@ -215,6 +215,12 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .wf-model { font-family: var(--mono); font-size: calc(11.5 * var(--px)); color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
 .wf-reason { display: block; color: var(--amber); font-family: var(--sans); font-size: calc(11 * var(--px)); }
 .wf-row .mono { font-size: calc(12 * var(--px)); }
+/* A tool call (F04-T04): indented under the `tools` row and set apart from the steps; a status other than
+   ok in amber */
+.step-tool { --step-color: var(--text-dim); }
+.wf-row--tool { background: rgba(216, 254, 254, .02); }
+.wf-row--tool .wf-step { padding-left: calc(10 * var(--px)); border-left: 2px solid var(--rule); color: var(--text-dim); }
+.wf-status--empty, .wf-status--unavailable, .wf-status--refused { color: var(--amber); }
 
 /* Sources found */
 .found { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: calc(13 * var(--px)); }
@@ -238,6 +244,10 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .found .excerpt { color: var(--text-dim); font-size: calc(12.5 * var(--px)); line-height: 1.45; }
 .found-legend { margin: calc(10 * var(--px)) 0 0; font-size: calc(11.5 * var(--px)); line-height: 1.45; color: var(--text-faint); }
 .found-legend b { color: var(--text-dim); font-weight: 500; }
+/* A tool passage's mark (the call that returned it) and a tool source's link (F04-T04) */
+.via { display: inline-block; max-width: 100%; margin-left: calc(6 * var(--px)); padding: 0 calc(4 * var(--px)); font-size: calc(10.5 * var(--px)); color: var(--lilac); border: 1px solid rgba(192, 192, 224, .35); border-radius: calc(4 * var(--px)); overflow-wrap: anywhere; }
+.found .doc a { color: var(--mint); text-decoration: none; }
+.found .doc a:hover { text-decoration: underline; }
 
 /* Sources: one panel across the grid, the trace's sources-table pattern */
 .s-list { grid-column: 1 / -1; }

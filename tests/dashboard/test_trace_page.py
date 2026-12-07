@@ -1,5 +1,5 @@
 """F02-T01: the public trace page `/dash/t/<id>` (spec, seam 1); F02-T12 AC2: the sources' excerpt and both
-scores.
+scores; F04-T04 AC3: the tool calls and the tool passages.
 
 Each trace is written by the real `POST /api/v1/ask` with the fake provider, as in `tests/api/test_trace.py`,
 and read back over HTTP through the dashboard, which runs in-process with Django's test client against the
@@ -24,9 +24,11 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
+from rag_core.services.stream import excerpt
 
-from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, answer, routed, script
+from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, JUDGE, answer, routed, script, verdicts
 from tests.api.test_ask import QUESTION, ask
+from tests.api.test_tools import DOCUMENT, PROJECTS_QUESTION, SITE_URL, tool_calls
 from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
     api_settings,
@@ -822,3 +824,277 @@ def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
     assert f"Total cost {en_cost(spent)} " in page
     dash = visible_text(pages.get("/dash/").content.decode())
     assert f"today {en_cost(spent)} of " in dash
+
+
+# -- F04-T04 AC3: the tool calls in the timeline and the tool passages next to the retrieved chunks ----------
+
+SITE_TITLE = "How this site works"  # `site-design`'s title in the fixture corpus
+PASSAGE = re.compile(r'<passage n="(\d+)" title="([^"]*)"')
+STEPS_HEADING = {"en": "Timeline of the steps", "pt": "Linha do tempo dos passos"}
+SOURCES_HEADING = {"en": "Sources found", "pt": "Fontes encontradas"}
+TOOL_TEXT = {
+    "en": {
+        "steps": "steps",
+        "cache_hit": "cache hit",
+        "calls": "3 tool calls",
+        "fallbacks": "0 fallbacks",
+        "legend": "A mark names the tool call (the tool and its argument) that returned the passage;",
+    },
+    "pt": {
+        "steps": "passos",
+        "cache_hit": "do cache",
+        "calls": "3 chamadas de ferramenta",
+        "fallbacks": "0 fallback",
+        "legend": "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o "
+        "trecho;",
+    },
+}
+
+
+def cite_tool_passages(body: dict[str, Any]) -> Reply:
+    """The answer: one claim citing the last `site-design` passage (a tool chunk), one citing
+    `list_projects`'s."""
+    passages = PASSAGE.findall(body["messages"][0]["content"])
+    site = [int(n) for n, title in passages if title == SITE_TITLE][-1]
+    tool = next(int(n) for n, title in passages if title == "list_projects")
+    return answer([("The site runs a hybrid search.", [site]), ("He built zorzo-api.", [tool])])
+
+
+def ask_projects(api: TestClient, fake: FakeOpenRouter) -> Stream:
+    """`projects_live`: a first turn opening `site-design` and listing the projects, a second repeating the
+    memoized `get_document`, which ends the step; both claims supported."""
+    fake.script_schema("RouteResult", routed("projects_live", PROJECTS_QUESTION))
+    fake.script_schema(
+        "ToolCalls",
+        tool_calls(("get_document", DOCUMENT), ("list_projects", None)),
+        tool_calls(("get_document", DOCUMENT)),
+    )
+    fake.script_schema("AssessResult", Reply(json.dumps({"sufficient": True})))
+    fake.respond(ANSWER_A, cite_tool_passages)
+    fake.script(JUDGE, verdicts((0, "supported"), (1, "supported")))
+    return ask(api)
+
+
+def chunk_rows(url: str, ids: list[int]) -> dict[int, tuple[str, str]]:
+    """Each chunk's document title and content, by id."""
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "SELECT c.id, d.title, c.content FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "WHERE c.id = ANY(%s)",
+            (ids,),
+        ).fetchall()
+    return {row[0]: (row[1], row[2]) for row in rows}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_each_tool_call_shows_in_the_timeline_and_its_passages_next_to_the_retrieved_chunks(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, lang: str
+) -> None:
+    stream = ask_projects(api, fake)
+    trace = stored(corpus_database, stream)
+    tools = [s for s in trace["spans"] if s["step"] == "tool"]
+    assert [(s["tool"], s["argument"], s["status"], s["cache_hit"]) for s in tools] == [
+        ("get_document", DOCUMENT, "ok", False),
+        ("list_projects", None, "ok", False),
+        ("get_document", DOCUMENT, "ok", True),
+    ]
+    hits = [h["id"] for h in last_hits(trace)]
+    ends = [e for e in trace["payload"]["events"] if e["kind"] == "tool" and e["status"] != "start"]
+    site_chunks = [c for c in ends[0]["chunks"] if c not in hits]
+    claims = [e for e in trace["payload"]["events"] if e["kind"] == "claim"]
+    assert [c["verdict"] for c in claims] == ["supported", "supported"]
+    [cited_chunk] = claims[0]["sources"]
+    assert cited_chunk in site_chunks  # the scenario's premise: the cited chunk isn't a retrieval hit
+    assert [s["id"] for s in claims[1]["tool_sources"]] == ["tool:list_projects:"]
+
+    html = open_trace(pages, trace["id"], lang).content.decode()
+    text = visible_text(html)
+    words = TOOL_TEXT[lang]
+
+    steps = text[text.index(STEPS_HEADING[lang]) : text.index(SOURCES_HEADING[lang])]
+    rows = [
+        f"tool {en_number(tools[0]['latency_ms'])} ms get_document · site-design · ok ",
+        f"tool {en_number(tools[1]['latency_ms'])} ms list_projects · — · ok ",
+        f"tool {en_number(tools[2]['latency_ms'])} ms get_document · site-design · ok · "
+        f"{words['cache_hit']} ",
+    ]
+    at = [steps.index(row) for row in rows]
+    assert steps.index("tools ") < at[0] < at[1] < at[2] < steps.index("assess ")
+    others = len(trace["spans"]) - len(tools)
+    assert f"{others} {words['steps']} · {words['calls']} · {words['fallbacks']} " in steps
+
+    found = sources_of(text)
+    numbers = {hit: n for n, hit in enumerate(hits, 1)}
+    contents = chunk_rows(corpus_database, site_chunks)
+    for n, chunk in enumerate(site_chunks, len(hits) + 1):
+        numbers[chunk] = n
+        title, content = contents[chunk]
+        mark = f"[{n}]" if chunk == cited_chunk else str(n)
+        assert f"{mark} {title} get_document · site-design {excerpt(content)} — —" in found
+    tool_number = len(hits) + len(site_chunks) + 1
+    assert f"[{tool_number}] {SITE_URL} list_projects —" in found
+    assert words["legend"] in found
+    assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
+    if lang == "en":
+        assert f"The site runs a hybrid search. supported [{numbers[cited_chunk]}]" in text
+        assert f"He built zorzo-api. supported [{tool_number}]" in text
+
+
+TOOL_STATUS_PAYLOAD = {
+    "question": "What projects has he built?",
+    "events": [
+        {"kind": "retrieval", "hits": [], "corpus_version": 1},
+        *[
+            {
+                "kind": "tool",
+                "i": i,
+                "name": name,
+                "argument": argument,
+                "status": status,
+                "ms": ms,
+                "cached": cached,
+                "chunks": [],
+            }
+            for i, name, argument, end in [
+                (0, "search_corpus", "faq", "empty"),
+                (1, "get_document", "<b>", "unavailable"),
+                (2, None, None, "refused"),
+            ]
+            for status, ms, cached in [("start", None, None), (end, 0, False)]
+        ],
+        {
+            "kind": "tool",
+            "i": 3,
+            "name": "get_document",
+            "argument": "site-design",
+            "status": "start",
+            "ms": None,
+            "cached": None,
+            "chunks": [],
+        },
+        {
+            "kind": "claim",
+            "i": 0,
+            "text": "He built zorzo-api.",
+            "sources": [],
+            "verdict": "supported",
+            "tool_sources": [
+                {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": SITE_URL}
+            ],
+        },
+    ],
+    "cut": ["tools"],
+    "done": {"cached": False, "contact": []},
+}
+FETCHED_AT = "2001-02-03 04:05:06+00"  # reserved and never shown
+
+
+def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_database: str) -> None:
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb(TOOL_STATUS_PAYLOAD),),
+        ).fetchone()
+        assert row
+        conn.execute(
+            "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, tool, argument, status, "
+            "cache_hit, fetched_at) VALUES "
+            "(%(id)s, 'guard', now(), 12, NULL, NULL, NULL, NULL, NULL), "
+            "(%(id)s, 'tool', now() + interval '20 ms', 31, 'search_corpus', 'faq', 'empty', false, %(at)s), "
+            "(%(id)s, 'tool', now() + interval '60 ms', 42, 'get_document', '<b>', 'unavailable', false, "
+            "NULL), "
+            "(%(id)s, 'tool', now() + interval '110 ms', 0, NULL, NULL, 'refused', false, NULL)",
+            {"id": row[0], "at": FETCHED_AT},
+        )
+
+    html = open_trace(pages, row[0], "en").content.decode()
+    text = visible_text(html)
+
+    steps = timeline(text)
+    assert "tool 31 ms search_corpus · faq · nothing found " in steps
+    assert "tool 42 ms get_document · <b> · unavailable " in steps
+    assert "tool 0 ms refused call · — · refused " in steps
+    assert "&lt;b&gt;" in html and "<b> · unavailable" not in html
+    assert f"tool {CUT_MARK} cut: started and never ended cut get_document · site-design — —" in steps
+    assert "2 steps · 4 tool calls · 0 fallbacks" in steps  # guard and the cut `tools`
+    assert "He built zorzo-api. supported tool:list_projects:" in text
+    assert re.search(r'<span class="ref">tool:list_projects:</span>', html)
+    assert "list_projects" not in sources_of(text)  # its call never ended `ok`: no row
+    assert "2001" not in text and "04:05" not in text
+
+    pt = visible_text(open_trace(pages, row[0], "pt").content.decode())
+    assert "tool 31 ms search_corpus · faq · nada encontrado " in pt
+    assert "tool 42 ms get_document · <b> · indisponível " in pt
+    assert "tool 0 ms chamada recusada · — · recusada " in pt
+
+
+HIT_ALSO_RETURNED = 1_000_001  # a chunk id no corpus holds: the hit shows from the stored trace alone
+HIT_RETURNED_PAYLOAD = {
+    "question": "Which AWS services has he used?",
+    "events": [
+        {
+            "kind": "retrieval",
+            "corpus_version": 1,
+            "hits": [
+                {
+                    "id": HIT_ALSO_RETURNED,
+                    "title": "FAQ",
+                    "score": 0.5,
+                    "similarity": 0.4,
+                    "excerpt": "On AWS...",
+                },
+            ],
+        },
+        *[
+            {
+                "kind": "tool",
+                "i": 0,
+                "name": "get_document",
+                "argument": "faq-en",
+                "status": status,
+                "ms": ms,
+                "cached": cached,
+                "chunks": chunks,
+            }
+            for status, ms, cached, chunks in [
+                ("start", None, None, []),
+                ("ok", 5, False, [HIT_ALSO_RETURNED]),
+            ]
+        ],
+    ],
+    "cut": [],
+    "done": {"cached": False, "contact": []},
+}
+
+
+def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_database: str) -> None:
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'abstained', 900, 0, %s) RETURNING id",
+            (Jsonb(HIT_RETURNED_PAYLOAD),),
+        ).fetchone()
+        assert row
+
+    found = sources_of(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    assert "1 FAQ get_document · faq-en On AWS... 0.400 0.500" in found
+    assert " 2 " not in found  # listed once, as the hit: not again as a tool passage
+    assert TOOL_TEXT["en"]["legend"] in found  # a mark on a hit alone still gets the legend
+
+
+def test_a_trace_with_no_tool_span_renders_as_before(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    script(fake)
+    trace = stored(corpus_database, ask(api))
+    assert all(s["step"] != "tool" for s in trace["spans"])
+
+    html = open_trace(pages, trace["id"]).content.decode()
+    text = visible_text(html)
+
+    assert "tool call" not in text
+    assert "wf-row--tool" not in html and 'class="via"' not in html
+    assert TOOL_TEXT["en"]["legend"] not in text
+    shows_the_trace(text, trace)
