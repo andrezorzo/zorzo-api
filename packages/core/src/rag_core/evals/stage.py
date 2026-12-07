@@ -14,7 +14,7 @@ from typing import Any, Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.adapters.factory import ConfigError
-from rag_core.evals.metrics import P95, quantile
+from rag_core.evals.metrics import P50, P95, quantile
 from rag_core.models_config import STAGES, Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
@@ -51,7 +51,6 @@ STAGE_METRICS: Mapping[CandidateStage, tuple[str, ...]] = {
     ),
     "judge": ("faithfulness", "golden_answer_rate"),
 }
-P50 = 0.5
 SECONDS_DECIMALS = 3  # a probe call's seconds, as the results file keeps them
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
