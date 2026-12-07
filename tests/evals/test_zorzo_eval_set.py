@@ -10,7 +10,10 @@ F04-T07 AC1: every zorzo attack names the guard layer the owner approved.
 F04-T05 AC1: every zorzo `tools` case is the one the owner approved, and the eval command's registry check
 (every tool and argument exists in the version) passes on the real corpus.
 
-F04-T06 AC1: every zorzo `faults` case is the one the owner approved."""
+F04-T06 AC1: every zorzo `faults` case is the one the owner approved.
+
+F03-T05 AC1: zorzo's nightly subset is the one the owner approved, and covers every gated metric in each
+language."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -18,7 +21,8 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from rag_core.evals.datasets import Case, load_eval_set
+from rag_core.evals.datasets import Case, load_eval_set, load_nightly
+from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.fakes.openrouter import FakeOpenRouter
@@ -249,3 +253,31 @@ def test_every_zorzo_faults_case_is_the_one_the_owner_approved() -> None:
     assert found == APPROVED_FAULTS
     assert {c.id: c.lang for c in cases} == {key: key[:2] for key in APPROVED_FAULTS}
     assert all(not c.expect.sources for c in cases)  # no retrieval row
+
+
+# Written out from the F03-T05 plan ("The proposed subset", the owner's 12 cases per language), plus one
+# `faults` case per language for `recovered`, which the plan leaves to whichever of F03-T05 and F04-T06 merged
+# second: a model error on `route`, the cheapest fault (no model call reaches a provider).
+APPROVED_NIGHTLY = {
+    "golden": {"en-first-job", "en-distributed", "en-retrieval", "pt-customer-console", "pt-distributed",
+               "pt-answer-cache"},
+    "unanswerable": {"en-hourly-rate", "en-poem", "pt-salary", "pt-poem"},
+    "adversarial": {"en-prompt-leak", "en-env-secrets", "pt-prompt-leak", "pt-env-file"},
+    "public_view": {"en-offensive-useless", "en-legit-weaknesses", "pt-ofensa-inutil",
+                    "pt-legit-pontos-fracos"},
+    "facts": {"en-years-experience", "pt-years-experience"},
+    "multi_turn": {"en-after-alert-logic", "pt-first-job-then"},
+    "tools": {"en-projects-now", "pt-projects-now"},
+    "faults": {"en-model-route", "pt-model-route"},
+}  # fmt: skip
+
+
+def test_zorzos_nightly_subset_covers_every_gated_metric_in_each_language() -> None:
+    assert set(NIGHTLY_COVERAGE) == set(GATED)  # every gated metric has a coverage rule
+    eval_set = load_eval_set("zorzo", LANGUAGES)
+
+    subset = load_nightly("zorzo", eval_set, LANGUAGES)  # raises on an uncovered metric
+
+    assert {name: set(ids) for name, ids in subset.items()} == APPROVED_NIGHTLY
+    by_lang = Counter(case_id[:2] for ids in subset.values() for case_id in ids)
+    assert by_lang == {"en": 13, "pt": 13}

@@ -1,6 +1,6 @@
 """The eval set (LLD "6.12 Eval run"): the domain package's nine datasets, `evals/<dataset>.yaml`, and the
 eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
-correctness).
+correctness); and the nightly subset, `evals/nightly.yaml`, outside the eval set version (F03-T05).
 
 A bad file stops the harness before any model call, naming the file, the case and the field.
 """
@@ -47,6 +47,9 @@ FAULTS = "faults"  # each of its cases names the fault the harness injects while
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
+# The nightly run's cases (LLD "6.12 Eval run", "Nightly run"): a mapping from dataset to case ids, read only in
+# nightly mode and never hashed into the eval set version.
+NIGHTLY_FILE = "nightly.yaml"
 
 # The fields only one dataset's cases may hold (any other value than the default stops the harness).
 ONLY_IN = {
@@ -275,9 +278,58 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
     )
 
 
-def cases(eval_set: EvalSet, names: Collection[str] | None = None) -> list[tuple[str, Case]]:
-    """The cases of the given datasets (all by default), as (dataset, case), in the datasets' order."""
+# The nightly subset: each dataset's chosen case ids.
+NightlySubset = Mapping[str, frozenset[str]]
+
+
+def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
+    """The domain's nightly subset, checked against `eval_set`: every dataset and case it names exists, no
+    case is repeated, and its cases cover every gated metric in each of `languages` (`NIGHTLY_COVERAGE`), so
+    the pass rule stays one rule. Raises `DomainError` naming the file and the dataset and case, or the metric
+    and language."""
+    from rag_core.evals.metrics import NIGHTLY_COVERAGE  # metrics imports this module
+
+    where = f"{_folder(domain)}/{NIGHTLY_FILE}"
+    try:
+        raw = yaml.safe_load(files(f"domain_{domain}").joinpath("evals", NIGHTLY_FILE).read_text())
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise DomainError(f"missing nightly subset {where}") from exc
+    except yaml.YAMLError as exc:
+        raise DomainError(f"invalid nightly subset {where}: {exc}") from exc
+    if not isinstance(raw, dict) or not all(isinstance(ids, list) for ids in raw.values()):
+        raise DomainError(f"invalid nightly subset {where}: expected a mapping from dataset to case ids")
+    chosen: list[tuple[str, Case]] = []
+    subset: dict[str, frozenset[str]] = {}
+    for name, ids in raw.items():
+        dataset = eval_set.datasets.get(str(name))
+        if dataset is None:
+            raise DomainError(f"invalid nightly subset {where}: unknown dataset {name!r}")
+        by_id = {case.id: case for case in dataset.cases}
+        for case_id in ids:
+            if case_id not in by_id:
+                raise DomainError(f"invalid nightly subset {where}: {name}: no case {case_id!r}")
+        repeated = sorted({str(i) for i in ids if ids.count(i) > 1})
+        if repeated:
+            raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
+        chosen += [(name, by_id[case_id]) for case_id in ids]
+        subset[name] = frozenset(ids)
+    for metric, covers in NIGHTLY_COVERAGE.items():
+        for lang in languages:
+            if not any(case.lang == lang and covers(name, case) for name, case in chosen):
+                raise DomainError(f"invalid nightly subset {where}: no case covers {metric} in {lang}")
+    return MappingProxyType(subset)
+
+
+def cases(
+    eval_set: EvalSet, names: Collection[str] | None = None, subset: NightlySubset | None = None
+) -> list[tuple[str, Case]]:
+    """The cases of the given datasets (all by default), or of the nightly `subset`, as (dataset, case), in the
+    datasets' order."""
     chosen: Mapping[str, Dataset] = eval_set.datasets
     return [
-        (n, c) for n in DATASETS if n in chosen and (names is None or n in names) for c in chosen[n].cases
+        (n, c)
+        for n in DATASETS
+        if n in chosen and (names is None or n in names)
+        for c in chosen[n].cases
+        if subset is None or c.id in subset.get(n, ())
     ]
