@@ -19,10 +19,15 @@ from collections.abc import Awaitable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 from uuid import uuid4
 
 import structlog
-from rag_core.agent.graph import run_steps
+from langgraph.runtime import Runtime
+from rag_core.agent.context import AgentContext
+from rag_core.agent.graph import NODES
+from rag_core.agent.nodes import ANSWER_CONTRACT_CALL, AgentRuntime, answer_prompt
+from rag_core.agent.state import AgentState
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import Case, Dataset, EvalSet
 from rag_core.evals.runner import (
@@ -45,6 +50,7 @@ from rag_core.evals.stage import (
 )
 from rag_core.models_config import entry_id
 from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway
+from rag_core.services.verification import AnswerContract
 
 from rag_evals.wiring import RunConfig, Started, VersionRefusedError, finish, open_run, start
 
@@ -82,7 +88,7 @@ STAGE_CALLS: dict[CandidateStage, tuple[str, ...]] = {
     "answer": ("answer", "answer_contract"),
     "judge": ("verify",),
 }
-# The graph's steps that ask a call on its own (`run_steps`), when no case reached it: the steps before it
+# The graph's steps that ask a call on its own (`_run_steps`), when no case reached it: the steps before it
 # give it its inputs (the routed query, the passages, the answer). A language's missing calls run as one
 # chain of these steps, in `STEP_ORDER`, its state carried along (reformulate runs whatever assess said).
 FORCED_STEPS: dict[str, tuple[str, ...]] = {
@@ -261,9 +267,33 @@ async def _force_missing(kinds: Sequence[str], question: str, wiring: EvalWiring
     deadline_at = asyncio.get_running_loop().time() + wiring.limits.request_deadline
     context = wiring.context(CollectingSink(), uuid4(), deadline_at)
     try:
-        await run_steps(question, steps, context)
+        await _run_steps(question, steps, context)
     except TimeoutError:
         log.warning("probe_calls_cut", calls=list(kinds))
+
+
+async def _answer_contract_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
+    """The streamed answer's contract fallback on its own: the answer asked with the contract as output
+    schema, named as the `answer` step names it."""
+    ctx = runtime.context
+    prompt = answer_prompt(state, ctx)
+    answer = await ctx.call("answer", "answer", prompt, AnswerContract, call=ANSWER_CONTRACT_CALL)
+    return {"answer": answer} if answer is not None else {"degraded": "models_unavailable"}
+
+
+async def _run_steps(question: str, steps: Sequence[str], context: AgentContext) -> AgentState:
+    """Runs the named steps (the graph's `NODES`, or `answer_contract`) in order on one question, in a new
+    conversation, outside the graph and its edges, until one ends the run or goes search-only; returns the
+    state. Under the context's deadline; it sends no `done`."""
+    state: dict[str, Any] = {"question": question}
+    runtime = Runtime(context=context)
+    async with asyncio.timeout_at(context.deadline_at):
+        for name in steps:
+            step = _answer_contract_step if name == "answer_contract" else NODES[name]
+            state |= await step(cast(AgentState, state), runtime)
+            if "outcome" in state or "degraded" in state:
+                break
+    return cast(AgentState, state)
 
 
 def _line(call: ProbeCall, record: CallRecord) -> str:

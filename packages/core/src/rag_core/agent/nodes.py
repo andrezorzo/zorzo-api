@@ -88,7 +88,9 @@ def _scope(state: AgentState, ctx: AgentContext) -> ToolScope:
     return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds, ctx.vectors)
 
 
-def _answer_messages(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
+def answer_prompt(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
+    """The answer's messages for the state's query and passages, in the answer's language: the `answer`
+    step's, and the probe's for the contract fallback on its own (F02-T14)."""
     return answer_messages(
         ctx.prompts.answer,
         state["query"],
@@ -322,7 +324,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     ctx = runtime.context
     if ctx.seconds_left() < ctx.limits.answer_reserve:
         return {"degraded": "deadline"}
-    prompt = _answer_messages(state, ctx)
+    prompt = answer_prompt(state, ctx)
     with stage(ctx.sink, "answer"):
         try:
             answer = await _answer_contract(prompt, ctx)
@@ -357,15 +359,6 @@ async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> Answ
         AnswerContract | None,
         await ctx.call("answer", "answer", prompt, AnswerContract, call=ANSWER_CONTRACT_CALL),
     )
-
-
-async def answer_contract_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
-    """The streamed draft's fallback on its own (the probe's, never the graph's): the answer asked with the
-    contract as output schema."""
-    ctx = runtime.context
-    with stage(ctx.sink, "answer"):
-        answer = await _ask_contract(_answer_messages(state, ctx), ctx)
-    return {"answer": answer} if answer is not None else _no_answer(ctx)
 
 
 async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Completion:

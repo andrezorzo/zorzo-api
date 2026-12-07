@@ -9,7 +9,7 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -17,7 +17,6 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.runtime import Runtime
 
 from rag_core.agent import nodes
 from rag_core.agent.context import AgentContext, answer_language
@@ -48,8 +47,6 @@ NODES = {
     "repair": nodes.repair_step,
     "search_only": nodes.search_only_step,
 }
-# What `run_steps` can run, by name: the nodes, plus the answer's contract fallback on its own (the probe's).
-STEPS = {**NODES, "answer_contract": nodes.answer_contract_step}
 
 
 @dataclass(frozen=True)
@@ -147,20 +144,6 @@ async def remember_degraded_turn(
     await agent.aupdate_state(
         {"configurable": {"thread_id": str(session)}}, {"conversation": turn.model_dump()}, as_node="guard"
     )
-
-
-async def run_steps(question: str, steps: Sequence[str], context: AgentContext) -> AgentState:
-    """Runs the named steps (`STEPS`) in order on one question, in a new conversation, outside the graph and
-    its edges, until one ends the run or goes search-only; returns the state. The probe uses it to ask a call
-    its cases didn't reach (F02-T14). Under the context's deadline; it sends no `done`."""
-    state: dict[str, Any] = {"question": question}
-    runtime = Runtime(context=context)
-    async with asyncio.timeout_at(context.deadline_at):
-        for name in steps:
-            state |= await STEPS[name](cast(AgentState, state), runtime)
-            if "outcome" in state or "degraded" in state:
-                break
-    return cast(AgentState, state)
 
 
 async def run_agent(
