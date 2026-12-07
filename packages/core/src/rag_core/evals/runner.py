@@ -100,6 +100,7 @@ LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has n
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 TOOLS_STEP = "tools"  # the tool step's `stage`, whose `model` events count against `MAX_LOOP_MODEL_CALLS`
+SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -164,6 +165,8 @@ class EvalWiring:
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
     # The fault a `faults` case injects through the wrapped tools and router (F04-T06); disarmed otherwise.
     faults: FaultSwitch = field(default_factory=FaultSwitch)
+    paid_first: bool = False  # whether the agent's gateway calls the paid entries first (F02-T15)
+    spent: Callable[[], float] = lambda: 0.0  # the run's settled paid spend so far, agent and eval judge
 
 
 @dataclass
@@ -178,6 +181,8 @@ class RunReport:
     stopped: str | None = None  # why the run stopped before its last case
     judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
     run_kind: RunKind = PRE_RELEASE  # `nightly` for a run over the nightly subset
+    paid_first: bool = False  # the order the run's gateway used: the paid entries first (F02-T15)
+    spent_usd: float = 0.0  # the run's settled paid spend, agent and eval judge
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -190,6 +195,8 @@ class RunReport:
             "stopped": self.stopped,
             "metrics": self.metrics,
             "judge": self.judge,
+            "paid_first": self.paid_first,
+            "spent_usd": round(self.spent_usd, SPENT_DECIMALS),
         }
 
 
@@ -710,7 +717,7 @@ async def run_eval(
     langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
-    report = RunReport(eval_set.version, version, partial, run_kind=run_kind)
+    report = RunReport(eval_set.version, version, partial, run_kind=run_kind, paid_first=wiring.paid_first)
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
             await asyncio.sleep(pause_s)
@@ -723,6 +730,7 @@ async def run_eval(
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
     report.judge = wiring.judge.usage.summary()
+    report.spent_usd = wiring.spent()
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report

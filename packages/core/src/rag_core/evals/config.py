@@ -1,6 +1,6 @@
 """The eval config, `config/evals.yaml` (`EVALS_FILE`, LLD "Configuration", eval config): the eval judge, the
-gated targets, the run's spend cap, the nightly run's and `JUDGE_AGREEMENT_MIN`. It is not part of
-`model_config_version`."""
+gated targets, the run's spend cap, the nightly run's, `JUDGE_AGREEMENT_MIN` and whether a run calls the paid
+entries first (`EVAL_PAID_FIRST`). It is not part of `model_config_version`."""
 
 from pathlib import Path
 from typing import Self
@@ -27,7 +27,8 @@ class EvalJudge(BaseModel):
     # False for a model without structured outputs: it is asked for JSON mode, and its reply is validated
     # against the schema; a reply that isn't leaves the case unscored.
     structured_outputs: bool = True
-    # Its measured agreement with the owner's labeled sample; None until measured (a later task).
+    # Its measured agreement with the owner's labeled sample (`python -m rag_evals.agreement`, F02-T15); None
+    # until measured.
     agreement: float | None = Field(default=None, ge=0, le=1)
 
     @property
@@ -76,6 +77,9 @@ class EvalConfig(BaseModel):
     run_budget_usd: float = Field(ge=0)  # `EVAL_RUN_BUDGET_USD`: the run's paid spend
     nightly_run_budget_usd: float = Field(ge=0)  # `NIGHTLY_RUN_BUDGET_USD`: a nightly run's, in its place
     judge_agreement_min: float = Field(ge=0, le=1)  # `JUDGE_AGREEMENT_MIN`
+    # `EVAL_PAID_FIRST`: a pre-release or nightly run with a budget above 0 calls each stage's paid entry
+    # first, then the free ones in the chain's order (LLD "6.12 Eval run", "Spend").
+    paid_first: bool = False
 
     def budget(self, run_kind: RunKind) -> tuple[float, str]:
         """The paid spend cap a run of `run_kind` reserves against, and its value's name."""

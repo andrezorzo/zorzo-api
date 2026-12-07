@@ -1,0 +1,31 @@
+# Models config for the paid-first tests (F02-T15): a free entry and a paid entry in `route`, `answer` and
+# `judge`, every one on the fake OpenRouter server (tests/fakes/openrouter.py); the tests replace the base URL
+# with the local server's. The prices are low enough that a full harness run fits the test eval config's
+# budgets on the paid entries alone.
+providers:
+  openrouter:
+    base_url: https://openrouter.test/api/v1
+    key_env: OPENROUTER_API_KEY
+    kind: openrouter
+stages:
+  route:
+    max_tokens: 100
+    chain:
+      - {provider: openrouter, model: "test/route:free"}
+      - {provider: openrouter, model: "test/route-paid", paid: true,
+         price: {input_per_mtok: 0.01, output_per_mtok: 0.04}}
+  rerank:
+    max_tokens: 1
+    chain: []
+  answer:
+    max_tokens: 200
+    chain:
+      - {provider: openrouter, model: "test/answer-a:free"}
+      - {provider: openrouter, model: "test/answer-paid", paid: true,
+         price: {input_per_mtok: 0.01, output_per_mtok: 0.04}}
+  judge:
+    max_tokens: 100
+    chain:
+      - {provider: openrouter, model: "test/judge:free"}
+      - {provider: openrouter, model: "test/judge-paid", paid: true,
+         price: {input_per_mtok: 0.01, output_per_mtok: 0.04}}

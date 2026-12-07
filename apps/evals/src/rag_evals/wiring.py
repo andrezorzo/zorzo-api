@@ -186,7 +186,7 @@ def start(
         if check is not None:
             check(config)
     except (ValidationError, DomainError, ValueError, ConfigError, yaml.YAMLError, OSError) as exc:
-        _refuse(prog, "start", exc)
+        refuse(prog, "start", exc)
     try:
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
         if judge:
@@ -198,7 +198,7 @@ def start(
                 config.models, pinned.provider, keys, settings.app_env, f"the {stage} stage's entry"
             )
     except ConfigError as exc:
-        _refuse(prog, "run", exc)
+        refuse(prog, "run", exc)
     return Started(settings, config, keys)
 
 
@@ -230,10 +230,11 @@ def finish(prog: str, main: Coroutine[Any, Any, int]) -> NoReturn:
     try:
         sys.exit(asyncio.run(main))
     except ConfigError as exc:
-        _refuse(prog, "run", exc)
+        refuse(prog, "run", exc)
 
 
-def _refuse(prog: str, what: str, exc: Exception) -> NoReturn:
+def refuse(prog: str, what: str, exc: Exception) -> NoReturn:
+    """Prints why the command refuses to `what` (start, run) and exits 1."""
     print(f"{prog}: refusing to {what}: {exc}", file=sys.stderr)
     sys.exit(1)
 
@@ -276,9 +277,13 @@ async def open_run(
     keys: Mapping[str, str | None],
     version: int | None,
     layers: Collection[Layer],
+    *,
+    paid_first: bool,
 ) -> AsyncIterator[Run]:
-    """The run on corpus version `version` (None: the active one, a nightly run's), closed on exit. Raises
-    `VersionRefusedError` before any model call when the version can't be evaluated or none is active."""
+    """The run on corpus version `version` (None: the active one, a nightly run's), closed on exit;
+    `paid_first`: the agent's gateway calls each stage's paid entry first (the eval judge's has one entry).
+    Raises `VersionRefusedError` before any model call when the version can't be evaluated or none is
+    active."""
     db = Database(settings.database_url)
     gateways: list[ModelGateway] = []
     try:
@@ -296,11 +301,22 @@ async def open_run(
         # the eval judge's, and around each tool of the registry. Disarmed, they pass everything through, so a
         # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
         faults = FaultSwitch()
-        gateway = build_run_gateway(config.models, keys, config.limits, budget, wrap_router=faults.router)
+        gateway = build_run_gateway(
+            config.models, keys, config.limits, budget, wrap_router=faults.router, paid_first=paid_first
+        )
         judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
         gateways += [gateway, judge_gateway]
         wiring = await build_wiring(
-            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
+            settings,
+            config,
+            db,
+            version,
+            embedder,
+            (gateway, judge_gateway),
+            budget,
+            layers,
+            faults,
+            paid_first=paid_first,
         )
         yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db)
     finally:
@@ -319,9 +335,12 @@ async def build_wiring(
     budget: RunBudget,
     layers: Collection[Layer],
     faults: FaultSwitch,
+    *,
+    paid_first: bool = False,
 ) -> EvalWiring:
     """The graph and its services as the API wires them, less the gate, the answer cache and the stored
-    trace, plus the eval judge (the second gateway) and the fault switch around each tool."""
+    trace, plus the eval judge (the second gateway) and the fault switch around each tool; `paid_first`: the
+    order the agent's gateway uses, for the summary."""
     gateway, judge_gateway = gateways
     domain, limits = config.domain, config.limits
     canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
@@ -386,6 +405,8 @@ async def build_wiring(
         judge_agreement=config.evals.judge.agreement,
         tools=tools,
         faults=faults,
+        paid_first=paid_first,
+        spent=lambda: budget.spent,
     )
 
 

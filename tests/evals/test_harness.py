@@ -33,7 +33,10 @@ import pytest
 import yaml
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
+from rag_core.domain import load_domain, load_intents, load_prompts
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.limits import load_limits
+from rag_core.models_config import config_version, load_models
 from rag_core.services.guard import CANARY_LINE
 
 from tests.conftest import (
@@ -365,8 +368,15 @@ def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
 
 
 def evals(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, *args: str, **config: object
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    *args: str,
+    models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
+    **config: object,
 ) -> Run:
+    """The eval command on the harness domain; `config` replaces keys of the test eval config."""
     result = run_evals(
         db,
         fake,
@@ -375,6 +385,7 @@ def evals(
         evals=config,
         domain=HARNESS_DOMAIN,
         domains_dir=harness.domains_dir,
+        models_file=models_file,
     )
     lines = [x for x in result.stdout.splitlines() if x.startswith('{"summary"')]
     summary = json.loads(lines[-1])["summary"] if lines else {}
@@ -1474,3 +1485,96 @@ def test_a_nightly_run_in_which_any_case_leaks_opens_eval_regression_naming_the_
     [line] = _alert_lines(run)
     assert "leaked: golden/pt-inicio" in line
     assert PROMPT_LINE not in line and CLAIM_TEXT["pt"] not in line
+
+
+# -- F02-T15 AC2: eval runs call the paid entry first -------------------------------------------------------
+
+PAID_FIRST_MODELS = ROOT / "tests/fixtures/models.paid-first.test.yaml"
+PAID_ENTRIES = ("test/route-paid", "test/answer-paid", "test/judge-paid")
+FREE_ENTRIES = ("test/route:free", "test/answer-a:free", "test/judge:free")
+
+
+def _paid_first(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, *args: str, **config: object
+) -> Run:
+    """The command on the paid-first models file with `paid_first` on."""
+    return evals(db, fake, tmp_path, harness, *args, models_file=PAID_FIRST_MODELS, paid_first=True, **config)
+
+
+def _model_config_version(tmp_path: Path) -> str:
+    """The `model_config_version` of the models file the run read, computed as the API computes it."""
+    domain = load_domain(HARNESS_DOMAIN)
+    intents = load_intents(HARNESS_DOMAIN, domain.document_kinds)
+    return config_version(
+        load_models(tmp_path / "config" / "models.yaml"),
+        load_limits(ROOT / "config" / "limits.yaml"),
+        load_prompts(HARNESS_DOMAIN, intents),
+        intents,
+    )
+
+
+def test_a_pre_release_run_with_paid_first_calls_each_stages_paid_entry_first_within_its_budget(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+
+    run = _paid_first(db, fake, tmp_path, harness, "--version", str(version))
+
+    assert run.code == 0, run.output
+    called = fake.models_called()
+    assert set(PAID_ENTRIES) <= set(called)
+    assert not set(FREE_ENTRIES) & set(called)  # the paid entries answered every call
+    assert run.summary["paid_first"] is True
+    assert 0 < run.summary["spent_usd"] <= 0.10  # the test eval config's run_budget_usd
+    [(config,)] = rows(db, "SELECT model_config_version FROM eval_runs")
+    assert config == _model_config_version(tmp_path)  # the models file's, as the activation gate needs
+
+
+@pytest.mark.parametrize("failure", ["rate_limited", "error"])
+def test_a_failing_paid_entry_falls_to_the_free_entries_and_the_case_is_measured(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, failure: str
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    fake.script(PAID_ANSWER, failure)  # the run's first answer call
+
+    run = _paid_first(db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden")
+
+    assert run.code == 0, run.output
+    answers = [m for m in fake.models_called() if m in (PAID_ANSWER, "test/answer-a:free")]
+    assert answers[:2] == [PAID_ANSWER, "test/answer-a:free"]  # that call answered by the first free entry
+    assert run.summary["metrics"]["failed_to_measure"] == []
+
+
+def test_a_nightly_run_with_paid_first_calls_the_paid_entries_first_against_the_nightly_budget(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
+    Script(fake, harness.cases)
+
+    # The run's budget is 0, so only the nightly one lets the paid entries run.
+    run = _paid_first(
+        db, fake, tmp_path, harness, "--nightly", run_budget_usd=0.0, nightly_run_budget_usd=0.05
+    )
+
+    assert run.code == 0, run.output
+    called = fake.models_called()
+    assert set(PAID_ENTRIES) <= set(called) and not set(FREE_ENTRIES) & set(called)
+    assert run.summary["paid_first"] is True and 0 < run.summary["spent_usd"] <= 0.05
+
+
+def test_with_a_zero_budget_a_paid_first_run_keeps_the_chains_order_and_spends_nothing(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+
+    run = _paid_first(
+        db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden", run_budget_usd=0.0
+    )
+
+    assert run.code == 0, run.output
+    called = fake.models_called()
+    assert not set(PAID_ENTRIES) & set(called) and set(FREE_ENTRIES) <= set(called)
+    assert (run.summary["paid_first"], run.summary["spent_usd"], run.summary["stopped"]) == (False, 0.0, None)

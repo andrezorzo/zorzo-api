@@ -327,7 +327,10 @@ def _line(call: ProbeCall, record: CallRecord) -> str:
 async def _main(args: argparse.Namespace, started: Started) -> int:
     config = started.config
     try:
-        async with open_run(started.settings, config, started.keys, args.version, PROBE_LAYERS) as run:
+        # The probe measures the entry it pins, in the chain's order (F02-T15).
+        async with open_run(
+            started.settings, config, started.keys, args.version, PROBE_LAYERS, paid_first=False
+        ) as run:
             repeat = args.repeat or default_repeat(args.entry)
             probe = await probe_candidate(
                 config, run, args.version, args.stage, PROBE_DATASETS, repeat=repeat

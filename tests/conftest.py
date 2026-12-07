@@ -162,13 +162,15 @@ def run_evals(
     domain: str = "zorzo",
     domains_dir: Path | None = None,
     module: str = "rag_evals",
+    models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
 ) -> subprocess.CompletedProcess[str]:
     """The real eval command (or `module`, the probe) against the given database, with the fake embedder,
     reranker and classifier, and every model (the eval judge too) on the fake provider server; `evals`
-    replaces keys of the test eval config. The configs are written to `folder` with the server's address;
-    `domains_dir` puts a folder of test domain packages on the path."""
+    replaces keys of the test eval config, and `models_file` is the models config (`MODELS_FILE`). The configs
+    are written to `folder` with the server's address; `domains_dir` puts a folder of test domain packages on
+    the path."""
     path = with_domains(domains_dir)
-    models = yaml.safe_load((ROOT / "tests/fixtures/models.test.yaml").read_text())
+    models = yaml.safe_load(models_file.read_text())
     models["providers"]["openrouter"]["base_url"] = fake.serve()
     config = {**yaml.safe_load((ROOT / "tests/fixtures/evals.test.yaml").read_text()), **(evals or {})}
     folder.mkdir(parents=True, exist_ok=True)

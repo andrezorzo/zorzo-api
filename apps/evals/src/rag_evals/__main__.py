@@ -85,7 +85,9 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     settings, config = started.settings, started.config
     layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
     try:
-        async with open_run(settings, config, started.keys, args.version, layers) as run:
+        async with open_run(
+            settings, config, started.keys, args.version, layers, paid_first=_paid_first(args, config)
+        ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
             report = await run_eval(
@@ -120,6 +122,16 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     _emit(report, run_id, linked)
     finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
     return 0 if finished else 1
+
+
+def _paid_first(args: argparse.Namespace, config: RunConfig) -> bool:
+    """Whether the run calls each stage's paid entry first (LLD "6.12 Eval run", "Spend"): a pre-release,
+    partial or nightly run with `EVAL_PAID_FIRST` and a budget above 0. A budget of 0 keeps the chain's order,
+    so it never spends; a stage-candidate run keeps it in its fixed stages."""
+    if not config.evals.paid_first or args.stage:
+        return False
+    cap, _ = config.evals.budget(config.run_kind)
+    return cap > 0
 
 
 async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: int | None) -> None:
