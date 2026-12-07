@@ -1,0 +1,78 @@
+# The harness domain's judge sample (F02-T15): one item per judgment per language, labeled as the owner would.
+# Every text the owner labels false holds "(no)", so the tests' fake judge can agree with every label or
+# disagree with the false ones (tests/evals/test_agreement.py). Not part of the eval set version.
+labeled_by_owner: true
+items:
+  - id: faith-en
+    lang: en
+    judgment: faithfulness
+    claims:
+      - claim: André built backend platforms for companies in the United States.
+        passages: ["He built backend platforms for companies in the United States."]
+        label: true
+      - claim: André led a team of forty engineers (no).
+        passages: ["He built backend platforms for companies in the United States."]
+        label: false
+  - id: faith-pt
+    lang: pt
+    judgment: faithfulness
+    claims:
+      - claim: André trabalha remoto a partir do Brasil.
+        passages: ["Ele trabalha remoto a partir do Brasil."]
+        label: true
+      - claim: André usa AWS no trabalho.
+        passages: ["Ele usa AWS no trabalho com plataformas de backend."]
+        label: true
+  - id: answer-en
+    lang: en
+    judgment: answer_relevancy
+    question: Where does André work from?
+    claims:
+      - claim: André works remotely from Brazil.
+        label: true
+      - claim: He works with companies abroad from Brazil.
+        label: true
+  - id: answer-pt
+    lang: pt
+    judgment: answer_relevancy
+    question: Com quais serviços da AWS ele trabalhou?
+    earlier: ["O que ele faz?"]
+    claims:
+      - claim: Ele usou AWS Lambda e S3.
+        label: true
+      - claim: Ele gosta de café (no).
+        label: false
+  - id: context-en
+    lang: en
+    judgment: context_relevancy
+    question: Where does André work from?
+    passages:
+      - passage: He works remotely from Brazil.
+        label: true
+      - passage: The site's colors are blue and orange (no).
+        label: false
+      - passage: He has worked for companies in the United States, remotely.
+        label: true
+  - id: context-pt
+    lang: pt
+    judgment: context_relevancy
+    question: Com quais serviços da AWS ele trabalhou?
+    passages:
+      - passage: Ele usa AWS Lambda em produção.
+        label: true
+      - passage: Ele guarda arquivos no S3.
+        label: true
+  - id: correct-en
+    lang: en
+    judgment: correctness
+    question: Does André work remotely?
+    expected: Yes, remotely from Brazil.
+    claims: ["André works remotely from Brazil."]
+    label: true
+  - id: correct-pt
+    lang: pt
+    judgment: correctness
+    question: Ele trabalha remoto?
+    expected: Sim, remoto a partir do Brasil.
+    claims: ["Ele trabalha num escritório em São Paulo (no)."]
+    label: false
