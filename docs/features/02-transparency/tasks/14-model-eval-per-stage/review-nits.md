@@ -1,0 +1,86 @@
+# Review nits — F02-T14
+
+Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-model-eval` and zorzo-site
+`feature/f02-t14-blog`, kept for a later cleanup task (AGENTS.md, "Review findings").
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| zorzo-site `tools/build_posts.py` validator (`_optional`, `_one_of`, `where.rstrip('.')`) | path built by string surgery in three places | pass the path as a list and join once at raise time |
+| zorzo-site `tools/build_posts.py` `_page()` / index | `<tag class="{lang}" lang="{attr}">` repeated ~5 times; `title_en`/`title_pt` identical in the index | a `_lang_tag` helper; one title argument when both match |
+| zorzo-site `tools/build_posts.py` language switch | the lang/localStorage contract is written in index.html, i18n.js and the generated pages | extract a small `assets/js/lang.js` both load |
+| zorzo-site `tools/docgen.py` `read_reviewed` / `read_link_hosts` | second parse path for front matter with no body; `TypeError` raised to jump to `except` | append "\n" before the partition; validate after the load |
+| zorzo-site `tests/e2e/blog.spec.ts` brain hub | `toPass` loop of guessed clicks plus `dispatchEvent` for the moving card | freeze the sway in the test (reduced motion, if the brain honours it) and use real clicks |
+| zorzo-site `tests/tools/test_build_posts.py` `_drop`/`_set`, `set_front`/`edit_results` | variadic path-plus-value helper; two read-change-write near-duplicates | per-case lambdas; one `edit(path, fn)` |
+| zorzo-site `.github/workflows/corpus-sections.yml` | `cache-dependency-glob` lists the tool files, so any edit misses the cache | narrow the glob to the dependency pins |
+| zorzo-site `tools/build_posts.py` `_number` / `read_results` | a huge JSON int (OverflowError in `math.isfinite`) or deep nesting (RecursionError) crashes with exit 1, which `--check` reads as "stale" | check ints without `math.isfinite`, catch RecursionError, map to RefusedError (exit 2) |
+| zorzo-site `tools/build_posts.py` TEXT | the blog's interface text lives in Python, not i18n.js (site AGENTS.md "Code practices"); the blurb copies i18n.js's; "p50 / p95 ms" and "ok" in one form | record generated pages as an exception in the LLD, or take the strings from one source |
+| zorzo-site `tools/build_posts.py` provenance line | the round's distinct commits and config hashes are one flat list, not tied to rows | show commit and config per row or per stage |
+| zorzo-site `tools/build_posts.py` index order | same-date rounds sort by slug in reverse, not by publication | an order key in front matter, or document the tie-break |
+| zorzo-site `tools/build_posts.py` `build_pages` | a stray dot-directory in blog/rounds/ (e.g. `.ipynb_checkpoints`) stops the build | skip dot-directories or names not matching ROUND_NAME, with a warning |
+| zorzo-site `tests/e2e/data.spec.ts` › "keeps the question box when the published data fails" | failed once in a full Playwright run during F02-T14, then passed 3/3 (file untouched by the branch) | look for a race in the published-data failure path |
+| zorzo-site `tools/build_posts.py` run-date check | only an upper bound: a results file from an older round copied into a newer folder validates | a lower bound (round within N days before the post), or accept |
+| zorzo-site `tools/build_posts.py` `_metric_cell` | differences under ~5e-7 still print equal after MAX_DECIMALS; extra digits also apply to passing values while the LLD says "misses" | a marker when the cap is hit; align LLD wording with the loop |
+| zorzo-site `docs/lld.md` "Blog" | restates zorzo-api's results-file contract (eval_set shape, hash, types) against the site AGENTS.md rule | point to zorzo-api LLD "6.12 Eval run" / `StageResults` |
+| zorzo-site `tools/build_posts.py` `_number_text` | a tiny negative value prints "-0" | normalize "-0" to "0" or refuse negative metric values |
+| `packages/core/src/rag_core/agent/graph.py` `run_steps`, `nodes.answer_contract_step` | probe-only entry points live in production core (kept there because the import contract keeps langgraph inside `rag_core.agent`) | revisit if the contract allows an evals-side runner |
+| `packages/core/src/rag_core/services/gateway.py` call recording | recording threaded through the gateway behind `record_calls`, not a `RecordingModels` decorator | a decorator for latency/429/timeout plus one miss hook from the gateway |
+| `apps/evals/src/rag_evals/probe.py` gate in stage mode | the probe keeps asking after the candidate failed, and its cases are asked again by the datasets run | stop at the first failed call when used as a gate; skip probe cases already in the run |
+| `packages/core/src/rag_core/evals/stage.py` `write_results` / `adapters/local_publisher.py` | two ad-hoc atomic-write patterns | one `atomic_write(path, data)` helper |
+| `tests/evals/conftest.py` `Ran.line` | fourth copy of the `{"summary"` JSON-line scan (tests/conftest.py, test_harness.py, test_ingest.py) | one `json_line(stdout, key)` helper |
+| `tests/evals/test_probe.py`, `test_stage_candidate.py` | each subprocess test creates, migrates and ingests its own DB | a module-scoped ingested DB for the read-only runs |
+| zorzo-site `tools/build_posts.py` run-date limit | a folder dated 9999-12-31 overflows `date + timedelta` with a traceback (exit 1 read as stale) | catch OverflowError and refuse |
+| zorzo-site `tools/build_posts.py` / `docs/lld.md` run-date comment | says a next-day run is "the same evening", but any next-UTC-day run is accepted | soften the wording, or store a UTC timestamp |
+| zorzo-site `tools/build_posts.py` `_stage_table` | the run date has no UTC label and can read as after the post | label the column UTC |
+| zorzo-site `tools/build_posts.py` refusal text | "at most N day" not pluralized; same text when round isn't a date | word it "no later than <date>" |
+| `packages/core/src/rag_core/evals/stage.py` `candidate_entry` | same provider/model with params in one stage and none in another refuses to start, though the candidate is pinned to one stage | prefer the pinned stage's entry's params |
+| `apps/evals/src/rag_evals/probe.py` `_main` | broad `except Exception` swallows `ConfigError` from `open_run`, so the refusal reason isn't printed | `except ConfigError: raise` before it, as `__main__` does |
+| `packages/core/src/rag_core/services/gateway.py` recorded latency | includes `_note_cooldowns`, the paid settle and, for streams, the consumer's time between chunks | take the end time right after the provider await or the last chunk |
+| `packages/core/src/rag_core/services/gateway.py` `_relay` | a stream closed by its consumer (GeneratorExit/cancel) after it started is not recorded | record it as `other` before re-raising |
+| `apps/evals/src/rag_evals/probe.py` `_line` | the probe line has no separate `answered` field (plan: answered, valid, tokens, seconds) | print `answered=yes/no` |
+| `packages/core/src/rag_core/services/gateway.py` `FailureKind`, `FAILURE_KINDS`, `Outcome` | module constants defined after `Why`/`_reason`, not after the imports; `Outcome` repeats "ok" instead of `OK` | move them up next to `STREAM_CALL`/`OK` |
+| `apps/evals/src/rag_evals/__main__.py` `_stage_run` | the budget check comes before the probe verdict, so a real candidate failure is discarded when another stage's paid fallback was refused during the probe | write the failed-probe results when the candidate's own calls already failed |
+| `packages/core/src/rag_core/services/gateway.py` `schema_missed` | trusts that `Completion.record` indexes this gateway's list; a Completion from another recording gateway would re-tag an unrelated record | carry an owner token with the index |
+| `packages/core/src/rag_core/evals/stage.py` `probe_entry` | a model free in one stage and paid in another is refused with "different entries" (unclear) | probe it as paid; clearer message |
+| `apps/evals/src/rag_evals/probe.py` source check | the probe command checks every golden/multi_turn case's sources, not only the four PROBE_CASES; the test name says "a probe case" | filter to PROBE_CASES, or rename the test |
+| `packages/core/src/rag_core/evals/stage.py` `candidate_entry` | a candidate paid in another stage gets the "must be a free entry" message, though it is free in some chain | its own message: "is paid in some stage of the models config" |
+| `tests/evals/test_stage_candidate.py` mixed free/paid test | builds the config with `model_copy`/`with_stage`, skipping the ModelsConfig validators | build with `Stage(...)` or re-validate the dump |
+
+## bugfix/answer-language-names (simplify, 2026-12-03)
+
+- `domains/zorzo/src/domain_zorzo/prompts/answer.md`: the language names (`en` English, `pt` Brazilian
+  Portuguese) are written into the domain's prompt text. Suggested fix, when a second domain or language
+  appears: a `name` per entry of `languages` in `domain.yaml`, passed to the answer prompt as a slot.
+- `tests/core/test_prompts.py`: a language the domain adds fails the new test with a bare `KeyError` from
+  `names[code]`. Suggested fix: assert `code in names` with a message naming `answer.md`.
+- `tests/core/test_prompts.py` and `answer.md`: the code-to-name mapping is written in both. Suggested fix: the
+  domain-level `name` above, which the test then reads.
+- `tests/core/test_prompts.py`: the module docstring covers only F01-T07 AC4 (length). Suggested fix: widen it
+  to the language rule.
+- `docs/lld.md` 6.3: the rule "an answer only in the run's language, whatever the passages' or question's" lives
+  only in the prompt and its test. Suggested fix: one line in 6.3 through the lld skill.
+- `domains/zorzo/src/domain_zorzo/prompts/answer.md`: "whatever language the passages use" and the superlatives
+  rule ("quoted word for word") pull apart in a cross-lingual answer. Suggested fix: allow a translated
+  superlative, or drop it when it can't be quoted in `$language`.
+
+## Probe tolerance (simplify, 2026-12-03)
+
+- `apps/evals/src/rag_evals/probe.py` `ask_all`: a kind that ran in the cases but failed is forced again in the
+  same pass (one more chain per language), on a rate-limited entry likely another 429. Kept: the rule needs a
+  valid answer per kind and language, and the re-ask is the only way to get one.
+- `tests/evals/test_probe.py` `_asked`: the `type: ignore[arg-type]` on `outcome` could go with the triple typed
+  as `Outcome`.
+- `apps/evals/src/rag_evals/probe.py` `probe_problems`: re-asks add to the share's denominator, so failed first
+  tries are diluted (2 of 8 fail, both re-asks valid: 2 of 10 passes). Kept per the LLD wording ("every failed
+  try counts toward the share"); revisit if the share should count first tries only.
+- `apps/evals/src/rag_evals/probe.py` `_cooled_down`: rebuilds the entry id from `ActiveCooldown` fields by hand
+  (`entry_id` takes an `Entry`). Suggested fix: an `ActiveCooldown.entry_id` property.
+- `tests/evals/test_probe.py` `test_a_forced_call_that_fails_once_is_asked_again`: sleeps through the fake's
+  1 s cooldown, and no test covers a cooldown past `PROBE_COOLDOWN_WAIT_MAX_S` ending the tries. Suggested fix:
+  monkeypatch the wait and add a 30 s `rate_limited` case with the cap lowered.
+- `apps/evals/src/rag_evals/probe.py` `ask_all`: when `_cooled_down` returns False (a cooldown past the cap) the
+  tries end with no line saying why. Suggested fix: a probe line or warning naming the cooldown's end.
+- `tests/evals/test_probe.py`: no test makes the first forced try wait out a cooldown left by the case runs.
+- `apps/evals/src/rag_evals/probe.py` constants comment and `docs/lld.md` values row: still say "a new try"
+  waits; every forced try does. Also the cap is checked before `COOLDOWN_MARGIN_S` (up to 121 s), the wait and
+  `pause_s` add up, and a 401/404 cooldown is waited out three times per language. `docs/lld.md` line 404 needs
+  a rewrap.
