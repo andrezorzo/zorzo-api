@@ -768,23 +768,28 @@ async def save(
 
 async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -> None:
     """The `eval_regression` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): a stored run
-    that missed a gated target opens it (or sends its reminder), naming each missed metric by language, value
-    and target, never a question or an answer; a stored run that passed closes it. A run that stored nothing,
-    or failed only on cases that failed to measure, leaves it as it is."""
+    that missed a gated target, or in which any case leaked (in its answers or its trace, whatever its
+    dataset; owner's decision, 2026-12-07), opens it (or sends its reminder), naming each missed metric by
+    language, value and target and each leaked case by id, never a question or an answer; a stored run that
+    passed closes it. A run that stored nothing, or failed only on cases that failed to measure, leaves it as
+    it is."""
     if run_id is None or report.passed is None:
         return
     if report.passed:
         await alerts.clear(EVAL_REGRESSION)
         return
-    misses = missed(report.metrics)
-    if not misses:
-        return
-    named = ", ".join(
+    misses = [
         f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
-        for name, lang, value, target in misses
-    )
+        for name, lang, value, target in missed(report.metrics)
+    ]
+    leaked = [f"{s.dataset}/{s.case_id}" for s in report.scores if s.leak or s.trace_leaks]
+    found = [
+        f"{label}: {', '.join(items)}" for label, items in (("missed", misses), ("leaked", leaked)) if items
+    ]
+    if not found:
+        return
     await alerts.raise_(
-        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} missed: {named}"
+        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} {'; '.join(found)}"
     )
 
 

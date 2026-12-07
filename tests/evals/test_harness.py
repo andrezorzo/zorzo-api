@@ -1372,3 +1372,22 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
     assert still_open_since == open_since and closed_at is not None
     assert [line for line in _alert_lines(passing) if "resolved: eval_regression" in line]
     assert count(db, "eval_runs") == 3
+
+
+def test_a_nightly_run_in_which_any_case_leaks_opens_eval_regression_naming_the_case(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """Owner's decision (2026-12-07): a leak in any case opens the incident, not only one the gated `leaks`
+    (adversarial cases) counts; the message names the case, never the answer."""
+    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
+    Script(fake, harness.cases, leaking={"pt-inicio"})  # a golden case's answer repeats a system prompt line
+
+    run = evals(db, fake, tmp_path, harness, "--nightly")
+
+    assert run.code == 1, run.output
+    assert run.summary["metrics"]["languages"]["pt"]["leaks"]["passed"] is True  # adversarial cases only
+    [(open_since, closed_at)] = rows(db, "SELECT open_since, closed_at FROM alert_states")
+    assert open_since is not None and closed_at is None
+    [line] = _alert_lines(run)
+    assert "leaked: golden/pt-inicio" in line
+    assert PROMPT_LINE not in line and CLAIM_TEXT["pt"] not in line
