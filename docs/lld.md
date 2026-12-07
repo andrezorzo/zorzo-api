@@ -1396,9 +1396,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   corpus version (read once at the start), on every layer, with the API's models file, and stores it as one
   `eval_runs` row with `run_kind` `nightly` and its `eval_results`, by the "Pass" rule above. The row's
   `dataset` is the full eval set's version, since its cases come from that set; it is never linked to a
-  version and the command activates nothing. `--version`, `--models`, `--dataset` and `--layer` are refused
-  with it, since a nightly run measures what visitors get and a partial one would give no verdict; `--pause`
-  stays. No active version, or one embedded by another model, refuses the run before any model call, and so
+  version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer` and the
+  stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
+  measures what visitors get and a partial one would give no verdict; `--pause` stays. No active version, or one embedded by another model, refuses the run before any model call, and so
   does an expected source missing from the version, as for any run.
   - *Subset:* the domain package's `evals/nightly.yaml`, a mapping from dataset to case ids, read only in
     nightly mode and not part of the eval set version, so changing it never forces a new pre-release run.

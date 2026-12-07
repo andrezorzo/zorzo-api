@@ -54,3 +54,12 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   non-adversarial nightly case (opens, names `dataset/case_id`, no trace label in the message).
 - `packages/core/src/rag_core/evals/runner.py` `nightly_alert`: an adversarial leak shows twice ("missed: leaks …"
   and "leaked: adversarial/…"); drop `leaks` from missed when a leaked list exists, or keep the overlap.
+
+## Code review high, merge with main (2026-12-07)
+
+- `tests/evals/test_harness.py` `test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer`: add a
+  `["--stage", "route"]` case for the stage options `NOT_WITH_NIGHTLY` now refuses.
+- `tests/evals/test_warm_up.py` `test_the_command_passes_its_pause_to_the_run`: the stub's `run_budget_usd` is dead
+  (the code reads `evals.budget(run_kind)`); drop it or stub `budget`.
+- `apps/evals/src/rag_evals/probe.py` `_main` (pre-existing, F02-T14): a `ConfigError` from `open_run` is logged as
+  `probe_failed` instead of printed as a refusal; add `except ConfigError: raise` before the generic handler.
