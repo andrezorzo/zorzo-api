@@ -11,7 +11,7 @@
 # (only the local cross-encoder runs): OpenRouter's Nemotron rerank answered 422. NVIDIA's hosted trial is for
 # testing only, never production (ADR 0017).
 providers:
-  groq:  # the chains' first entries and the eval judge (config/evals.yaml), on one key
+  groq:  # the chains' first entries
     base_url: https://api.groq.com/openai/v1
     key_env: GROQ_API_KEY
   google:

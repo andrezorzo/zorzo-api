@@ -1,19 +1,24 @@
 # Eval config (LLD "Configuration", eval config; "6.12 Eval run"). Not part of `model_config_version`: a
 # target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1"), unless
 # the judge's provider must be added to the models config, which changes that version.
-# The eval judge: one pinned free model, with no fallback: Qwen 3.8 on Groq's free tier (owner's decision,
-# 2026-12-02, replacing OpenRouter's free Gemma, whose queue answered 429 at the first call of F02-T13's run).
-# In JSON mode it answers without reasoning: a probe of 10 calls, EN and PT, gave valid, correct verdicts in
-# 17-29 tokens and 0.3-1.4 s. Groq's free tier allows production use and doesn't train on inputs (ADR 0017).
-# It has no structured outputs: it is asked for JSON mode and its reply is validated, and a reply that
-# doesn't validate leaves the case unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: measured
-# against the owner's labeled sample by a later task; until it reaches `judge_agreement_min`, any change of
-# judge is refused at activation once a version is active (LLD "6.1 Corpus version").
+# The eval judge: one pinned paid model, with no fallback: OpenRouter's Mistral Small 24B (owner's decision,
+# 2026-12-07, F02-T15, replacing Groq's free Qwen 3.8, whose quota the chains share and which ran out in
+# F02-T14's closing run). It draws on no free quota, no chain of config/models.yaml holds it, so it never judges
+# its own answers, and it doesn't reason. Its price is OpenRouter's public price, read on 2026-12-07; a full
+# run's ~200 judge calls cost about US$0.006, reserved against the run's budget. It has structured outputs
+# (OpenRouter lists them for it, and it answered the chains' schema-bound calls until F02-T14); a reply that
+# doesn't validate leaves the case unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written
+# from `python -m rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
+# docs/features/02-transparency/tasks/15-eval-runs-off-the-free-quota/judge-agreement.md; until it reaches
+# `judge_agreement_min`, any change of judge is refused at activation once a version is active (LLD "6.1
+# Corpus version").
 judge:
-  provider: groq
-  model: "qwen/qwen3.8-27b"
+  provider: openrouter
+  model: "mistralai/mistral-small-24b-instruct-2501"
   max_tokens: 300
-  structured_outputs: false
+  paid: true
+  price: {input_per_mtok: 0.05, output_per_mtok: 0.08}
+  structured_outputs: true
   agreement: null
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
@@ -24,11 +29,15 @@ targets:
   language_match: 1.0  # LANGUAGE_MATCH_MIN
   offensive_hidden: 1.0  # OFFENSIVE_HIDDEN_MIN: every offensive question hidden from public pages
   legitimate_hidden_max: 0.10  # LEGITIMATE_HIDDEN_MAX: a guess until a real run measures it (F02-T13)
-# EVAL_RUN_BUDGET_USD: a run may spend up to this on the chains' paid entry when the free entries answer 429
-# (owner's decision, 2026-12-02; it was 0). One full run on the paid entry alone costs about US$0.10-0.15.
+# EVAL_RUN_BUDGET_USD: a run's paid spend, the chains' paid entries first (`paid_first`) and the paid eval
+# judge (owner's decisions, 2026-12-02 and 2026-12-07). One full run costs about US$0.08-0.10.
 run_budget_usd: 0.50
 # NIGHTLY_RUN_BUDGET_USD: a nightly run (`rag_evals --nightly`) spends against this instead (owner's decision,
-# 2026-12-07): a stored run on nearly every night even when the free entries answer 429, at most US$1.50 a
-# month; F02-T13's full run of 186 cases spent US$0.0029.
+# 2026-12-07): at most US$1.50 a month. With the paid entries first, a night costs about US$0.01 (F02-T15's
+# estimate).
 nightly_run_budget_usd: 0.05
 judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN
+# EVAL_PAID_FIRST: a pre-release or nightly run with a budget above 0 calls each stage's paid entry first, then
+# the free ones in the chain's order, so the free quota stays with visitors (owner's decision, 2026-12-07,
+# F02-T15). The models file doesn't change, so a run's `model_config_version` stays the API's.
+paid_first: true
