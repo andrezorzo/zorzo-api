@@ -289,8 +289,9 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         wiring.faults.follow(sink.open_stage)
         recorder = TraceRecorder(datetime.now(UTC))
         trace_id = uuid4()
-        stream = FanOutSink([sink, recorder, wiring.faults])  # the switch watches for its step's start
-        context = wiring.context(stream, trace_id, loop.time() + wiring.limits.request_deadline)
+        context = wiring.context(
+            FanOutSink([sink, recorder]), trace_id, loop.time() + wiring.limits.request_deadline
+        )
         result = await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
         done_at = sink.first_at(Done)
         finished = time.perf_counter() if done_at is None else done_at

@@ -222,10 +222,10 @@ class FaultRun(Protocol):
 def fault_outcome(
     fault: Fault, reached: bool, run: FaultRun, expected: Collection[str], limits: Limits
 ) -> FaultOutcome:
-    """A `faults` case recovered when its fault was reached (`FaultSwitch.reached`: a call failed, or a model
-    error's step opened while armed) and its run ended in an outcome it accepts (`degraded`
-    only by `models_unavailable`), within `REQUEST_DEADLINE`, with at most `MAX_TOOL_CALLS` tool calls
-    (refused, memoized and cut ones too) and `MAX_LOOP_MODEL_CALLS` tool step model calls."""
+    """A `faults` case recovered when its fault was reached (`FaultSwitch.reached`: a call failed, or the
+    gateway started a model call of a model error's step) and its run ended in an outcome it accepts
+    (`degraded` only by `models_unavailable`), within `REQUEST_DEADLINE`, with at most `MAX_TOOL_CALLS` tool
+    calls (refused, memoized and cut ones too) and `MAX_LOOP_MODEL_CALLS` tool step model calls."""
     misses: list[str] = []
     if run.outcome not in expected:
         misses.append(f"outcome {run.outcome}")

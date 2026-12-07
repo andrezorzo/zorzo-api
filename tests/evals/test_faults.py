@@ -17,14 +17,12 @@ from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.datasets import Fault
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.runner import CollectingSink
-from rag_core.events import Stage
 from rag_core.limits import load_limits
 from rag_core.models_config import load_models
 from rag_core.ports import ChatResult, Cooldown, SearchHit
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend
 from rag_core.services.stream import stage
-from rag_core.services.trace import FanOutSink
 from rag_core.tools import Choice, ToolRegistry, ToolResult, ToolScope
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,35 +178,43 @@ async def test_the_model_error_reaches_no_other_step_and_nothing_when_disarmed()
     ]
 
 
-async def test_a_model_error_counts_as_reached_when_its_step_opens_with_every_entry_cooling_down() -> None:
+async def test_a_model_error_is_reached_when_its_step_calls_with_every_entry_cooling_down() -> None:
     # An earlier 429 left every entry of the step cooling down: the gateway skips them all and never calls
-    # the wrapped router, yet every call there would have failed, so the fault counts as reached.
+    # the wrapped router's `complete`, yet that call would have failed, so the fault counts as reached.
     switch, inner, budget = FaultSwitch(), InnerRouter(cooling=ANSWER_IDS), RecordingBudget(RUN_BUDGET_USD)
     gateway = _gateway(switch, inner, budget)
     sink = CollectingSink()
-    switch.arm(Fault(kind="model_error", stage="answer"))
-    switch.follow(sink.open_stage)
-    stream = FanOutSink([sink, switch])  # as the runner wires each question's stream
-    with pytest.raises(ModelsUnavailableError), stage(stream, "answer"):
+    switch.arm(Fault(kind="model_error", stage="answer"), sink.open_stage)
+    with pytest.raises(ModelsUnavailableError), stage(sink, "answer"):
         await _complete(gateway)
     assert inner.calls == [] and budget.reserved == []
-    assert (switch.fired, switch.reached) == (0, True)  # no call failed, but the step opened while armed
+    assert (switch.fired, switch.reached) == (0, True)  # no call failed, but the step's call started
     switch.disarm()
     assert switch.reached  # kept until the next arming, so the runner reads it once the case ends
 
 
-def test_a_model_error_is_not_reached_by_another_step_or_while_disarmed() -> None:
-    switch = FaultSwitch()
-    switch.record(Stage(name="answer", status="start", ms=None))  # disarmed
-    switch.arm(Fault(kind="model_error", stage="answer"))
-    assert not switch.reached
-    switch.record(Stage(name="route", status="start", ms=None))
-    switch.record(Stage(name="answer", status="end", ms=1))
-    assert not switch.reached
-    # A tool fault is reached only by a tool run, never by a step opening.
-    switch.arm(Fault(kind="empty_result"))
-    switch.record(Stage(name="tools", status="start", ms=None))
-    assert not switch.reached
+async def test_a_model_error_is_not_reached_by_a_step_that_makes_no_model_call() -> None:
+    # A step that opens and calls no model (verify with no claim, the tool step with an empty menu).
+    switch, inner, budget = FaultSwitch(), InnerRouter(cooling=ANSWER_IDS), RecordingBudget(RUN_BUDGET_USD)
+    gateway = _gateway(switch, inner, budget)
+    sink = CollectingSink()
+    switch.arm(Fault(kind="model_error", stage="verify"), sink.open_stage)
+    with stage(sink, "verify"):
+        pass
+    with pytest.raises(ModelsUnavailableError), stage(sink, "answer"):  # another step's call
+        await _complete(gateway)
+    assert (switch.fired, switch.reached) == (0, False)
+
+
+async def test_a_model_error_is_not_reached_by_a_call_of_a_stage_nested_in_its_step() -> None:
+    # The same step test as a failing call: the faulted step must be the innermost one open.
+    switch, inner, budget = FaultSwitch(), InnerRouter(), RecordingBudget(RUN_BUDGET_USD)
+    gateway = _gateway(switch, inner, budget)
+    sink = CollectingSink()
+    switch.arm(Fault(kind="model_error", stage="tools"), sink.open_stage)
+    with stage(sink, "tools"), stage(sink, "rerank"):
+        assert await _complete(gateway) == REPLY  # it reaches the wrapped router
+    assert (switch.fired, switch.reached) == (0, False)
 
 
 class DocumentTool:

@@ -211,6 +211,7 @@ class Script:
     abstaining: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which abstains
     off_topic: set[str] = field(default_factory=set)  # case ids `route` sends off topic (declined)
     no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
+    rate_limited: set[str] = field(default_factory=set)  # case ids whose answer every entry 429s (cooling)
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -251,6 +252,8 @@ class Script:
         name, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
             return "error"
+        if case.id in self.rate_limited:
+            return "rate_limited"
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
         expects_abstention = case.expect.outcomes == ("abstained",) and name != "faults"
         abstained = expects_abstention or case.id in self.abstaining
@@ -1148,3 +1151,17 @@ def test_a_fault_the_run_doesnt_recover_from_fails_its_case_with_the_reason_and_
     for name, case in harness.cases:
         if name == "faults":
             assert case.questions[-1] not in run.output, case.id
+
+
+def test_a_model_error_whose_step_finds_every_entry_cooling_down_is_reached_and_recovered(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    # The case before `pt-fault-answer` gets a 429 from every answer entry, so they all cool down: its
+    # faulted `answer` step skips every entry and calls none, and still counts as reached.
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, rate_limited={"pt-fault-tools"})
+    evals(db, fake, tmp_path, harness, "--version", str(version))
+    scores, ok, why = _fault_rows(db)["pt-fault-answer"]
+    assert (scores["outcome"], scores["degraded_reason"]) == ("degraded", "models_unavailable")
+    assert (scores["recovered"], scores["fault_fired"]) == (True, 0)
+    assert (ok, why) == (True, None)
