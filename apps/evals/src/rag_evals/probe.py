@@ -46,6 +46,7 @@ from rag_core.evals.stage import (
     ProbeCall,
     ProbeResult,
     parse_candidate,
+    probe_entry,
 )
 from rag_core.models_config import entry_id
 from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway
@@ -358,7 +359,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         (args.stage, args.entry),
         check=check_probe_cases,
         judge=False,  # the probe never calls the eval judge
-        probe=True,  # the entry may be paid: probed as paid, under the run's budget
+        lookup=probe_entry,  # the entry may be paid: probed as paid, under the run's budget
     )
     finish(PROG, _main(args, started))
 

@@ -70,15 +70,22 @@ def _stage_run(
 
 
 FREE_ONLY = "the candidate must be a free entry of the models config \\(use --models with a round file\\)"
+NOT_LISTED = "must be an entry of the models config \\(use --models with a round file\\)"
 
 
 @pytest.mark.parametrize(
-    ("provider", "model"),
-    [("openrouter", PAID_MODEL), ("openrouter", "test/not-in-the-file:free"), ("groq", "qwen/q:free")],
+    ("provider", "model", "why"),
+    [
+        ("openrouter", PAID_MODEL, FREE_ONLY),
+        ("openrouter", "test/not-in-the-file:free", NOT_LISTED),
+        ("groq", "qwen/q:free", NOT_LISTED),
+    ],
     ids=["paid", "missing", "other-provider"],
 )
-def test_a_candidate_that_isnt_a_free_entry_of_the_models_file_is_refused(provider: str, model: str) -> None:
-    with pytest.raises(ConfigError, match=FREE_ONLY):
+def test_a_candidate_that_isnt_a_free_entry_of_the_models_file_is_refused(
+    provider: str, model: str, why: str
+) -> None:
+    with pytest.raises(ConfigError, match=why):
         candidate_entry(MODELS, provider, model)
 
 
@@ -87,7 +94,7 @@ def test_a_candidate_listed_free_in_one_stage_and_paid_in_another_is_refused() -
     assert paid is not None
     paid_copy = Entry(provider="openrouter", model=ROUTE_MODEL, paid=True, price=paid.price)
     mixed = with_stage(MODELS, "judge", judge.model_copy(update={"chain": [*judge.free, paid_copy]}))
-    with pytest.raises(ConfigError, match=FREE_ONLY):
+    with pytest.raises(ConfigError, match="has different entries in the models config's stages"):
         candidate_entry(mixed, "openrouter", ROUTE_MODEL)
 
 
@@ -99,7 +106,7 @@ def test_the_probe_takes_any_entry_of_the_models_file_a_paid_one_as_paid_with_it
     assert pinned.stage("answer").chain == [paid] and pinned.stage("answer").paid == paid
     assert probe_entry(MODELS, "openrouter", CANDIDATE) == Entry(provider="openrouter", model=CANDIDATE)
     for provider, model in [("openrouter", "test/not-in-the-file:free"), ("groq", "qwen/q:free")]:
-        with pytest.raises(ConfigError, match="the entry must be an entry of the models config"):
+        with pytest.raises(ConfigError, match=NOT_LISTED):
             probe_entry(MODELS, provider, model)
 
 

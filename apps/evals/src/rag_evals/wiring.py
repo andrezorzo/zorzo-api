@@ -52,15 +52,9 @@ from rag_core.evals.datasets import EvalSet, load_eval_set
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.runner import EvalWiring, Layer
-from rag_core.evals.stage import (
-    CandidateStage,
-    candidate_entry,
-    candidate_models,
-    parse_candidate,
-    probe_entry,
-)
+from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits
-from rag_core.models_config import ModelsConfig, config_version, load_models
+from rag_core.models_config import Entry, ModelsConfig, config_version, load_models
 from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
@@ -93,17 +87,21 @@ class VersionRefusedError(Exception):
     """The corpus version can't be evaluated: missing, or embedded by another model than the one loaded."""
 
 
+# Finds a stage candidate's entry in the models config, by provider and model: `candidate_entry` (free only)
+# or the probe's `probe_entry` (free or paid). Raises `ConfigError`.
+EntryLookup = Callable[[ModelsConfig, str, str], Entry]
+
+
 def read_config(
     settings: EvalSettings,
     models_file: Path | None,
     candidate: tuple[CandidateStage, str] | None = None,
     *,
-    probe: bool = False,
+    lookup: EntryLookup = candidate_entry,
 ) -> RunConfig:
-    """The run's config; `candidate` (a stage and `<provider>/<model>`) pins that stage to it alone
-    (`candidate_models`): a free entry of the models config (`candidate_entry`), or, for the probe, any entry
-    of it (`probe_entry`). Raises `ConfigError` (a candidate the config doesn't hold included), ValueError,
-    `DomainError`, `OSError` or a YAML error."""
+    """The run's config; `candidate` (a stage and `<provider>/<model>`) pins that stage to the entry `lookup`
+    finds, alone (`candidate_models`). Raises `ConfigError` (a candidate the config doesn't hold included),
+    ValueError, `DomainError`, `OSError` or a YAML error."""
     domain = load_domain(settings.domain)
     intents = load_intents(settings.domain, domain.document_kinds)
     check_domain(domain, intents)
@@ -112,7 +110,6 @@ def read_config(
     models = load_models(models_file or settings.models_path)
     if candidate is not None:
         stage, text = candidate
-        lookup = probe_entry if probe else candidate_entry
         models = candidate_models(models, stage, lookup(models, *parse_candidate(text)))
     evals = load_eval_config(settings.evals_file)
     return RunConfig(
@@ -160,15 +157,17 @@ def start(
     *,
     check: Callable[[RunConfig], object] | None = None,
     judge: bool = True,
-    probe: bool = False,
+    lookup: EntryLookup = candidate_entry,
 ) -> Started:
-    """A command's start-up: the settings and the config (`probe`: the candidate is the probe's entry, which
-    may be paid), the command's own `check` of it, then the keys, the eval judge's provider (with `judge`) and
-    the candidate's. Exits 1 naming the refusal (`prog`: refusing to start, or to run)."""
+    """A command's start-up: the settings and the config (`lookup`: `read_config`'s), the command's own
+    `check` of it, then the keys, the eval judge's provider (with `judge`) and the pinned entry's. Exits 1
+    naming the refusal (`prog`: refusing to start, or to run)."""
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
         configure_logging(settings.app_env, settings.log_level)
-        config = read_config(settings, models_file, candidate, probe=probe)  # before any write or model call
+        config = read_config(
+            settings, models_file, candidate, lookup=lookup
+        )  # before any write or model call
         if check is not None:
             check(config)
     except (ValidationError, DomainError, ValueError, ConfigError, yaml.YAMLError, OSError) as exc:
@@ -178,9 +177,11 @@ def start(
         if judge:
             check_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
         if candidate is not None:
-            provider = parse_candidate(candidate[1])[0]
-            role = "the entry" if probe else "the candidate"
-            check_provider(config.models, provider, keys, settings.app_env, role)
+            stage = candidate[0]
+            pinned = config.models.stage(stage).chain[0]  # the stage holds the entry alone
+            check_provider(
+                config.models, pinned.provider, keys, settings.app_env, f"the {stage} stage's entry"
+            )
     except ConfigError as exc:
         _refuse(prog, "run", exc)
     return Started(settings, config, keys)

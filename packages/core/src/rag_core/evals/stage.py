@@ -65,47 +65,34 @@ def parse_candidate(text: str) -> tuple[str, str]:
     return provider, model
 
 
-def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
-    """The stage candidate: a free entry of some chain of the models config, with its params (the round's
-    candidates come in a round file, `--models`). Raises `ConfigError` for a model the config doesn't list as
-    free (missing, or paid in any stage: it would be billed outside the run's budget), or whose entries
-    disagree on their params."""
-    entries = _entries(models, provider, model)
-    if any(entry.paid for entry in entries):
-        entries = []  # paid anywhere: never run as a free candidate
-    return _one_entry(
-        entries,
-        "the candidate must be a free entry of the models config (use --models with a round file)",
-        f"the candidate {provider}/{model}",
-    )
-
-
 def probe_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
     """The probed entry: an entry of some chain of the models config, free or paid; a paid one is probed as
     paid, with its price, under the run's budget (LLD "Configuration"). Raises `ConfigError` for a model the
-    config doesn't list, or whose entries differ."""
-    return _one_entry(
-        _entries(models, provider, model),
-        "the entry must be an entry of the models config",
-        f"the entry {provider}/{model}",
-    )
-
-
-def _entries(models: ModelsConfig, provider: str, model: str) -> list[Entry]:
-    return [
+    config doesn't list (the round's candidates come in a round file, `--models`), or whose entries differ."""
+    entries = {
         entry
         for name in STAGES
         for entry in models.stage(name).chain
         if entry.provider == provider and entry.model == model
-    ]
-
-
-def _one_entry(entries: list[Entry], missing: str, role: str) -> Entry:
+    }
     if not entries:
-        raise ConfigError(missing)
-    if len(set(entries)) > 1:
-        raise ConfigError(f"{role} has different entries in the models config's stages")
-    return entries[0]
+        raise ConfigError(
+            f"{provider}/{model} must be an entry of the models config (use --models with a round file)"
+        )
+    if len(entries) > 1:
+        raise ConfigError(f"{provider}/{model} has different entries in the models config's stages")
+    return entries.pop()
+
+
+def candidate_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
+    """The stage candidate: `probe_entry`, which must be free (a paid one would be billed outside the run's
+    budget). Raises `ConfigError`."""
+    entry = probe_entry(models, provider, model)
+    if entry.paid:
+        raise ConfigError(
+            "the candidate must be a free entry of the models config (use --models with a round file)"
+        )
+    return entry
 
 
 def candidate_models(models: ModelsConfig, stage: CandidateStage, entry: Entry) -> ModelsConfig:
