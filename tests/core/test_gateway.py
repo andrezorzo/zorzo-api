@@ -500,7 +500,9 @@ async def test_a_stream_its_caller_finds_invalid_is_recorded_as_a_schema_miss_an
     # F02-T14: the stream checks its own text with the caller's validator, so its call record says whether
     # the entry answered what was asked; the caller still gets the completion (its fallback is its own).
     fake = FakeOpenRouter()
-    gateway = build_run_gateway(served(CONFIG, fake), {"openrouter": "test-key"}, LIMITS, RunBudget(0.0))
+    gateway = build_run_gateway(
+        served(CONFIG, fake), {"openrouter": "test-key"}, LIMITS, RunBudget(0.0, "EVAL_RUN_BUDGET_USD")
+    )
     try:
         parts = [
             p

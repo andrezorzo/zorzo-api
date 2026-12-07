@@ -3,12 +3,15 @@
     python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE] [--pause SECONDS]
     python -m rag_evals --version N --stage STAGE --candidate PROVIDER/MODEL --results FILE [--models FILE]
         [--pause SECONDS]
+    python -m rag_evals --nightly [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
 stores a full run and links it to its candidate when it passes. Exits 0 on a passing run (or a partial run
 that finished) and 1 on a failing run or any failure. A stage-candidate run (F02-T14) pins the stage to the
-candidate alone, probes it, runs the stage's datasets and writes the results file; it stores nothing. The
-contract is in apps/evals/AGENTS.md ("Commands").
+candidate alone, probes it, runs the stage's datasets and writes the results file; it stores nothing.
+`--nightly` runs the domain's nightly subset on the active version with the API's models file, stores it as a
+`nightly` run, links nothing and opens or closes the `eval_regression` alert (F03-T05). The contract is in
+apps/evals/AGENTS.md ("Commands").
 """
 
 import argparse
@@ -21,16 +24,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import structlog
+from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS
 from rag_core.evals.runner import (
-    BUDGET_REACHED,
     LAYERS,
     Layer,
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
+    nightly_alert,
     report_lines,
     run_eval,
     save,
@@ -43,6 +47,7 @@ from rag_core.evals.stage import (
     stage_metrics,
     write_results,
 )
+from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import EntryStats
 
 from rag_evals.probe import (
@@ -70,6 +75,10 @@ PROG = "rag-evals"  # how its refusals start
 COMMIT_UNKNOWN = "unknown"  # the results file's commit when git can't tell
 GIT_TIMEOUT_S = 10
 STAGE_OPTIONS = ("stage", "candidate", "results")  # all three together, or none
+NIGHTLY = "--nightly"
+# What a nightly run decides itself (the active version, the API's models file, every dataset and layer, no
+# stage candidate), so none of them is accepted with it.
+NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", *STAGE_OPTIONS)
 
 
 async def _main(args: argparse.Namespace, started: Started) -> int:
@@ -81,11 +90,13 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 return await _stage_run(args, config, run)
             report = await run_eval(
                 config.eval_set,
-                args.version,
+                run.version,
                 run.wiring,
                 datasets=args.dataset,
                 layers=layers,
                 pause_s=args.pause,
+                subset=config.nightly,
+                run_kind=config.run_kind,
             )
             run_id, linked = await save(
                 report,
@@ -94,6 +105,8 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 judge_model=config.evals.judge.name,
                 app_env=settings.app_env,
             )
+            if config.nightly is not None:
+                await _nightly_alert(started, run, report, run_id)
     except (VersionRefusedError, MissingSourcesError, ToolExpectationError, DomainError) as exc:
         log.error("eval_refused", reason=str(exc))
         return 1
@@ -107,6 +120,17 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     _emit(report, run_id, linked)
     finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
     return 0 if finished else 1
+
+
+async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: int | None) -> None:
+    """Opens or closes `eval_regression` over `alert_states` (LLD "6.10 Alerts"): Telegram in production (both
+    values were checked at start-up), a log line locally."""
+    alerter = build_alerter(started.settings)
+    try:
+        alerts = Alerts(PostgresAlertStore(run.db), alerter, started.config.limits)
+        await nightly_alert(report, run_id, alerts)  # never raises: a failure is logged
+    finally:
+        await alerter.close()
 
 
 def _emit(report: RunReport, run_id: int | None = None, linked: bool = False) -> None:
@@ -133,9 +157,10 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     )
     for line in probe.lines:
         print(line, file=sys.stderr)
-    if probe.stopped:  # a probe cut by the budget measured nothing of the candidate's
-        log.error("eval_stopped", reason=BUDGET_REACHED)
-        stopped = RunReport(config.eval_set.version, args.version, partial=True, stopped=BUDGET_REACHED)
+    reached = run.wiring.budget_reached()
+    if probe.stopped and reached is not None:  # a probe cut by the budget measured nothing of the candidate's
+        log.error("eval_stopped", reason=reached)
+        stopped = RunReport(config.eval_set.version, args.version, partial=True, stopped=reached)
         _emit(stopped)
         return 1
     if not probe.result.passed:
@@ -190,8 +215,12 @@ def _commit() -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
+    parser.add_argument("--version", type=int, metavar="N", help="the corpus version to evaluate")
     parser.add_argument(
-        "--version", type=int, required=True, metavar="N", help="the corpus version to evaluate"
+        NIGHTLY,
+        action="store_true",
+        help="the domain's nightly subset on the active version with the API's models file, stored as a"
+        " nightly run",
     )
     parser.add_argument(
         "--dataset", action="append", choices=DATASETS, help="only this dataset (repeatable); not stored"
@@ -216,6 +245,13 @@ def _parser() -> argparse.ArgumentParser:
 def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.nightly:
+        for name in NOT_WITH_NIGHTLY:
+            if getattr(args, name) is not None:
+                parser.error(f"argument --{name}: not allowed with argument {NIGHTLY}")
+        return args
+    if args.version is None:
+        parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
     given = [name for name in STAGE_OPTIONS if getattr(args, name) is not None]
     if given and len(given) != len(STAGE_OPTIONS):
         parser.error("--stage, --candidate and --results go together")
@@ -227,7 +263,9 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     args = _parse()
     candidate = (args.stage, args.candidate) if args.stage else None
-    started = start(PROG, args.models, candidate, check=check_probe_cases if candidate else None)
+    started = start(
+        PROG, args.models, candidate, check=check_probe_cases if candidate else None, nightly=args.nightly
+    )
     finish(PROG, _main(args, started))
 
 

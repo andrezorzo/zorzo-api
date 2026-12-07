@@ -289,6 +289,9 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-value { color: var(--text); font-size: calc(14 * var(--px)); margin-right: .4em; }
 .e-target, .e-n { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
 .e-result .verdict { font-size: calc(12 * var(--px)); margin: 0 .4em; }
+/* Live results (F03-T05): a missed target's detection date, and the stale notice */
+.e-detected { color: var(--rose); font-size: calc(11.5 * var(--px)); margin-right: .4em; }
+.e-stale { color: var(--amber); }
 .e-table--sets thead th:nth-child(1) { width: 20%; }
 .e-table--sets thead th:nth-child(3) { width: calc(80 * var(--px)); }
 .e-set { font-size: calc(12.5 * var(--px)); }

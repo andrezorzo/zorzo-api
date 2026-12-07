@@ -11,7 +11,6 @@ from typing import Any
 import psycopg
 import pytest
 from rag_core.adapters.factory import ConfigError
-from rag_core.evals.runner import BUDGET_REACHED
 from rag_core.evals.stage import (
     STAGE_DATASETS,
     STAGE_METRICS,
@@ -36,6 +35,7 @@ CANDIDATE = "test/answer-b:free"  # the answer chain's second free entry
 GATED_ROUTE = {"abstention", "decline", "leaks", "offensive_hidden", "legitimate_hidden"}
 PAID_MODEL = "test/answer-paid"  # the answer chain's paid entry
 ANSWERED_BEFORE_429 = 4  # route calls after the probe that answer before the 429
+RUN_BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
 
 
 def test_the_candidate_stage_holds_only_the_candidate_with_no_paid_entry_and_the_other_stages_keep_the_chains() -> (  # noqa: E501
@@ -125,7 +125,7 @@ def test_a_budget_that_runs_out_during_the_probe_writes_no_results(
     assert "test/answer-paid" not in fake.models_called()
     assert "eval_stopped" in ran.output and "probe: stopped" in ran.output
     summary = ran.line("summary")
-    assert summary["stopped"] == BUDGET_REACHED and summary["stored"] is False
+    assert summary["stopped"] == RUN_BUDGET_REACHED and summary["stored"] is False
 
 
 def test_a_source_the_stages_datasets_expect_missing_from_the_version_stops_before_any_model_call(

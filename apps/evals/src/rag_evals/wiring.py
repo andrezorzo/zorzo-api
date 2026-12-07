@@ -50,15 +50,15 @@ from rag_core.domain import (
     tool_ports,
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
-from rag_core.evals.datasets import EvalSet, load_eval_set
+from rag_core.evals.datasets import EvalSet, NightlySubset, load_eval_set, load_nightly
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
-from rag_core.evals.runner import EvalWiring, Layer
+from rag_core.evals.runner import PRE_RELEASE, EvalWiring, Layer
 from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import Entry, ModelsConfig, config_version, load_models
-from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
+from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, RunKind, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
@@ -84,6 +84,11 @@ class RunConfig:
     models: ModelsConfig  # the run's: with a stage candidate, its stage holds the candidate alone
     judge_models: ModelsConfig
     model_config_version: str  # of `models`
+    nightly: NightlySubset | None = None  # with `--nightly` only
+
+    @property
+    def run_kind(self) -> RunKind:
+        return PRE_RELEASE if self.nightly is None else "nightly"
 
 
 class VersionRefusedError(Exception):
@@ -101,10 +106,11 @@ def read_config(
     candidate: tuple[CandidateStage, str] | None = None,
     *,
     lookup: EntryLookup = candidate_entry,
+    nightly: bool = False,
 ) -> RunConfig:
     """The run's config; `candidate` (a stage and `<provider>/<model>`) pins that stage to the entry `lookup`
-    finds, alone (`candidate_models`). Raises `ConfigError` (a candidate the config doesn't hold included),
-    ValueError, `DomainError`, `OSError` or a YAML error."""
+    finds, alone (`candidate_models`); `nightly` reads the domain's nightly subset too. Raises `ConfigError`
+    (a candidate the config doesn't hold included), ValueError, `DomainError`, `OSError` or a YAML error."""
     domain = load_domain(settings.domain)
     intents = load_intents(settings.domain, domain.document_kinds)
     check_domain(domain, intents)
@@ -115,16 +121,18 @@ def read_config(
         stage, text = candidate
         models = candidate_models(models, stage, lookup(models, *parse_candidate(text)))
     evals = load_eval_config(settings.evals_file)
+    eval_set = load_eval_set(settings.domain, domain.languages)
     return RunConfig(
         domain=domain,
         intents=intents,
         prompts=prompts,
-        eval_set=load_eval_set(settings.domain, domain.languages),
+        eval_set=eval_set,
         evals=evals,
         limits=limits,
         models=models,
         judge_models=evals.judge.models(models),
         model_config_version=config_version(models, limits, prompts, intents),
+        nightly=load_nightly(settings.domain, eval_set, domain.languages) if nightly else None,
     )
 
 
@@ -161,15 +169,19 @@ def start(
     check: Callable[[RunConfig], object] | None = None,
     judge: bool = True,
     lookup: EntryLookup = candidate_entry,
+    nightly: bool = False,
 ) -> Started:
-    """A command's start-up: the settings and the config (`lookup`: `read_config`'s), the command's own
-    `check` of it, then the keys, the eval judge's provider (with `judge`) and the pinned entry's. Exits 1
-    naming the refusal (`prog`: refusing to start, or to run)."""
+    """A command's start-up: the settings, with `nightly` both Telegram values in production (a regression
+    must not go unheard: LLD "6.12 Eval run", "Nightly run"), and the config (`lookup` and `nightly`:
+    `read_config`'s), the command's own `check` of it, then the keys, the eval judge's provider (with `judge`)
+    and the pinned entry's. Exits 1 naming the refusal (`prog`: refusing to start, or to run)."""
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
         configure_logging(settings.app_env, settings.log_level)
+        if nightly:
+            settings.require_telegram_in_production("the nightly run's eval_regression alert")
         config = read_config(
-            settings, models_file, candidate, lookup=lookup
+            settings, models_file, candidate, lookup=lookup, nightly=nightly
         )  # before any write or model call
         if check is not None:
             check(config)
@@ -236,15 +248,25 @@ async def version_problem(db: Database, config: RunConfig, version: int, embed_t
     return None
 
 
+async def active_version(db: Database, config: RunConfig) -> int | None:
+    """The active corpus version, read once at the start of a nightly run."""
+    limits = config.limits
+    vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, config.domain.languages)
+    corpus = await vectors.active_corpus()
+    return None if corpus is None else corpus.version
+
+
 @dataclass(frozen=True)
 class Run:
-    """An open run: its gateways (the agent's, which records every call, and the eval judge's), its wiring
-    and its store."""
+    """An open run: its corpus version, its gateways (the agent's, which records every call, and the eval
+    judge's), its wiring, its store and its database (a nightly run's alerts)."""
 
+    version: int
     gateway: ModelGateway
     judge_gateway: ModelGateway
     wiring: EvalWiring
     store: PgEvalStore
+    db: Database
 
 
 @asynccontextmanager
@@ -252,20 +274,24 @@ async def open_run(
     settings: EvalSettings,
     config: RunConfig,
     keys: Mapping[str, str | None],
-    version: int,
+    version: int | None,
     layers: Collection[Layer],
 ) -> AsyncIterator[Run]:
-    """The run on corpus version `version`, closed on exit. Raises `VersionRefusedError` before any model
-    call when the version can't be evaluated."""
+    """The run on corpus version `version` (None: the active one, a nightly run's), closed on exit. Raises
+    `VersionRefusedError` before any model call when the version can't be evaluated or none is active."""
     db = Database(settings.database_url)
     gateways: list[ModelGateway] = []
     try:
         await check_text_search(db, config.domain.languages.values())
         embedder = build_embedder(settings)
+        if version is None:
+            version = await active_version(db, config)
+            if version is None:
+                raise VersionRefusedError("no active corpus version to run the nightly subset on")
         problem = await version_problem(db, config, version, embedder.tag)
         if problem is not None:
             raise VersionRefusedError(problem)
-        budget = RunBudget(config.evals.run_budget_usd)
+        budget = RunBudget(*config.evals.budget(config.run_kind))
         # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
         # the eval judge's, and around each tool of the registry. Disarmed, they pass everything through, so a
         # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
@@ -276,7 +302,7 @@ async def open_run(
         wiring = await build_wiring(
             settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )
-        yield Run(gateway, judge_gateway, wiring, PgEvalStore(db))
+        yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db)
     finally:
         for gw in gateways:
             await gw.close()
@@ -354,7 +380,7 @@ async def build_wiring(
         detector=detector,
         leaks=LeakCheck(watch, prompts),
         redactor=redactor,
-        exhausted=lambda: budget.exhausted,
+        budget_reached=lambda: budget.reached,
         targets=config.evals.targets,
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,

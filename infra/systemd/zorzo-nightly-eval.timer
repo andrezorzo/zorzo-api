@@ -1,0 +1,13 @@
+# Starts zorzo-nightly-eval.service daily at NIGHTLY_EVAL_SCHEDULE (LLD "9. Values and configuration"); a run
+# missed while the VPS was off runs at boot. Install with the service (see zorzo-nightly-eval.service).
+[Unit]
+Description=Nightly zorzo eval run
+
+[Timer]
+# 01:00 in Brasilia and 23:00 on the US East coast, after retention (03:30 UTC).
+OnCalendar=*-*-* 04:00:00 UTC
+Persistent=true
+Unit=zorzo-nightly-eval.service
+
+[Install]
+WantedBy=timers.target

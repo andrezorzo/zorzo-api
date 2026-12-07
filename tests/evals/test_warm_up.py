@@ -66,7 +66,7 @@ def test_a_pause_below_zero_or_not_a_finite_number_is_refused(text: str) -> None
 @asynccontextmanager
 async def _open_run(*args: Any) -> AsyncIterator[Any]:
     """The run's database, gateways and wiring, stubbed."""
-    yield SimpleNamespace(gateway=None, judge_gateway=None, wiring=None, store=None)
+    yield SimpleNamespace(version=VERSION, gateway=None, judge_gateway=None, wiring=None, store=None, db=None)
 
 
 def _stub_command(
@@ -109,7 +109,7 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
         models=SimpleNamespace(providers={"p": KEYLESS}),
         evals=SimpleNamespace(run_budget_usd=0, judge=SimpleNamespace(
             name="p/m", provider="p")),
-        eval_set=None, model_config_version="c",
+        eval_set=None, model_config_version="c", nightly=None, run_kind="pre_release",
     )  # fmt: skip
     settings: Any = SimpleNamespace(app_env="local", log_level="INFO", database_url="", provider_keys=dict)
     passed = _stub_command(monkeypatch, config, settings)

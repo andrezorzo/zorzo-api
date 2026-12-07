@@ -88,3 +88,31 @@ class ModelSettings(ModelsFileSettings):
             "GOOGLE_AI_API_KEY": self.google_ai_api_key,
         }
         return {name: key.get_secret_value() if key else None for name, key in keys.items()}
+
+
+class AlertSettings(AppSettings):
+    """The Telegram values of an app that sends alerts (LLD "6.10 Alerts"): the API, and the eval command's
+    nightly mode. Each app decides when they are required; locally the alerter only logs."""
+
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: SecretStr | None = None
+
+    @field_validator("telegram_bot_token", "telegram_chat_id", mode="before")
+    @classmethod
+    def _blank_telegram_is_unset(cls, value: object) -> object:
+        return blank_is_unset(value)
+
+    @property
+    def telegram_ready(self) -> bool:
+        """Both Telegram values are set."""
+        return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    def alert_secrets(self) -> list[str]:
+        """The Telegram values that are set, for an app's redactor."""
+        return [s.get_secret_value() for s in (self.telegram_bot_token, self.telegram_chat_id) if s]
+
+    def require_telegram_in_production(self, why: str) -> None:
+        """Raises ValueError, saying `why`, when production lacks a Telegram value: an alert must not go
+        unheard."""
+        if self.app_env == "production" and not self.telegram_ready:
+            raise ValueError(f"TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required in production ({why})")

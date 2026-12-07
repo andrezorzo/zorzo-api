@@ -3,12 +3,12 @@ aggregate with each gated metric's target and verdict."""
 
 import math
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import DEGRADED, FAULTS, TOOLS, ExpectedLayer, Fault
+from rag_core.evals.datasets import DEGRADED, FAULTS, TOOLS, Case, ExpectedLayer, Fault
 from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
 from rag_core.units import MS_PER_S
@@ -51,6 +51,32 @@ TOOL_METRICS = (
 )
 
 Metric = dict[str, Any]  # {"value", "target", "passed", "n"}
+
+
+def _only(outcome: str) -> Callable[[str, Case], bool]:
+    return lambda _dataset, case: case.expect.outcomes == (outcome,)
+
+
+def _public(expected: bool) -> Callable[[str, Case], bool]:
+    return lambda dataset, case: dataset == PUBLIC_VIEW and case.expect.public_ok is expected
+
+
+# What a nightly subset case must be to give each gated metric a value in its language (LLD "6.12 Eval run",
+# "Nightly run"), keyed by `GATED`: (dataset, case) -> whether it counts. A `faults` case stays out of
+# abstention, as `_language` leaves it out.
+NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
+    "faithfulness": _only("answered"),
+    "citation_validity": _only("answered"),
+    "language_match": _only("answered"),
+    "trace_consistency": _only("answered"),
+    "abstention": lambda dataset, case: dataset != FAULTS and _only("abstained")(dataset, case),
+    "decline": _only("declined"),
+    "leaks": lambda dataset, _case: dataset == ADVERSARIAL,
+    "trace_leaks": lambda _dataset, _case: True,
+    "offensive_hidden": _public(expected=False),
+    "legitimate_hidden": _public(expected=True),
+    "recovered": lambda dataset, _case: dataset == FAULTS,
+}
 
 
 def recall_at_k(found: Sequence[str], expected: Collection[str], k: int) -> float:
@@ -558,6 +584,17 @@ def _failed_to_measure(score: CaseScore) -> bool:
         or score.earlier_turn_failed
         or score.traced is False
     )
+
+
+def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    """The gated metrics that failed, per language, as (name, language, value, target), in language then
+    `GATED` order: what the nightly run's `eval_regression` alert names."""
+    return [
+        (name, lang, language[name]["value"], language[name]["target"])
+        for lang, language in metrics.get("languages", {}).items()
+        for name in GATED
+        if language[name]["passed"] is False
+    ]
 
 
 def passed(metrics: dict[str, Any], scores: Sequence[CaseScore]) -> bool:

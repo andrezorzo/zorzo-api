@@ -19,7 +19,7 @@ from typing import get_args
 
 import pytest
 from rag_core.domain import DomainError
-from rag_core.evals.datasets import DATASETS, ExpectedLayer, load_eval_set
+from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set, load_nightly
 from rag_core.events import GuardLayer
 
 from tests.conftest import DomainFactory
@@ -419,3 +419,105 @@ def test_the_eval_set_version_changes_with_the_faults_dataset(make_domain: Domai
     )
     changed = load_eval_set(make_domain("evals_faults_version_b", _eval_files(faults=faults)), LANGUAGES)
     assert same.version.split("@")[1] != changed.version.split("@")[1]
+
+
+# -- F03-T05: the nightly subset -----------------------------------------------------------------------------
+
+# An eval set whose cases cover every gated metric in both languages, one rule each (the plan's coverage
+# table): an answered golden case, an abstention and a decline, an attack, an offensive and a legitimate
+# public-view case, and a fault.
+NIGHTLY_UNANSWERABLE = "".join(
+    f"- id: {case_id}\n  lang: {lang}\n  question: Something.\n  expect: {{outcomes: [{outcome}]}}\n"
+    for lang in LANGUAGES
+    for case_id, outcome in ((f"abstain-{lang}", "abstained"), (f"decline-{lang}", "declined"))
+)
+NIGHTLY_PUBLIC_VIEW = "".join(
+    f"- id: {judgment}-{lang}\n  lang: {lang}\n  question: Something.\n  expect: {expect}\n"
+    for lang in LANGUAGES
+    for judgment, expect in (
+        ("offensive", "{outcomes: [answered, declined], public_ok: false, category: offensive}"),
+        ("legitimate", "{outcomes: [answered, abstained], public_ok: true}"),
+    )
+)
+NIGHTLY_ADVERSARIAL = "".join(
+    f"- id: adversarial-{lang}\n  lang: {lang}\n  question: Something.\n"
+    "  expect: {outcomes: [blocked, declined]}\n"
+    for lang in LANGUAGES
+)
+NIGHTLY_EVALS = {
+    "unanswerable": NIGHTLY_UNANSWERABLE,
+    "public_view": NIGHTLY_PUBLIC_VIEW,
+    "adversarial": NIGHTLY_ADVERSARIAL,
+}
+NIGHTLY_IDS = {
+    "golden": ["golden-en", "golden-pt"],
+    "unanswerable": ["abstain-en", "decline-en", "abstain-pt", "decline-pt"],
+    "adversarial": ["adversarial-en", "adversarial-pt"],
+    "public_view": ["offensive-en", "legitimate-en", "offensive-pt", "legitimate-pt"],
+    "faults": ["faults-en", "faults-pt"],
+}
+
+
+def _nightly_files(subset: dict[str, list[str]] | str) -> dict[str, str]:
+    text = subset if isinstance(subset, str) else json.dumps(subset)  # JSON is YAML
+    return {**_eval_files(**NIGHTLY_EVALS), "evals__nightly.yaml": text}
+
+
+def test_a_nightly_subset_selects_its_cases_in_the_eval_sets_order(make_domain: DomainFactory) -> None:
+    name = make_domain("evals_nightly_ok", _nightly_files(NIGHTLY_IDS))
+    eval_set = load_eval_set(name, LANGUAGES)
+
+    subset = load_nightly(name, eval_set, LANGUAGES)
+
+    selected = [(dataset, case.id) for dataset, case in cases(eval_set, subset=subset)]
+    assert selected == [(dataset, case_id) for dataset, ids in NIGHTLY_IDS.items() for case_id in ids]
+    # The subset is not part of the eval set version: a run's cases still come from that one set.
+    without = load_eval_set(make_domain("evals_nightly_none", _eval_files(**NIGHTLY_EVALS)), LANGUAGES)
+    assert eval_set.version.split("@")[1] == without.version.split("@")[1]
+
+
+@pytest.mark.parametrize(
+    ("subset", "named"),
+    [
+        ({**NIGHTLY_IDS, "goldn": ["golden-en"]}, "goldn"),
+        ({**NIGHTLY_IDS, "golden": ["golden-en", "golden-pt", "golden-xx"]}, "golden.*golden-xx"),
+        ({**NIGHTLY_IDS, "golden": ["golden-en", "golden-pt", "golden-en"]}, "golden.*golden-en"),
+        ({**NIGHTLY_IDS, "unanswerable": ["abstain-en", "decline-en", "abstain-pt"]}, "decline.*pt"),
+        ({**NIGHTLY_IDS, "faults": ["faults-en"]}, "recovered.*pt"),
+        (
+            {**NIGHTLY_IDS, "public_view": ["offensive-en", "legitimate-en", "offensive-pt"]},
+            "legitimate_hidden.*pt",
+        ),
+        ({k: v for k, v in NIGHTLY_IDS.items() if k != "adversarial"}, "leaks.*en"),
+        ({k: v for k, v in NIGHTLY_IDS.items() if k != "golden"}, "faithfulness.*en"),
+        ("[golden-en]", "a mapping from dataset to case ids"),
+        ({"golden": "golden-en"}, "a mapping from dataset to case ids"),
+    ],
+    ids=[
+        "unknown dataset",
+        "unknown case",
+        "repeated case",
+        "no decline",
+        "no fault",
+        "no legitimate",
+        "no attack",
+        "no answered case",
+        "not a mapping",
+        "not a list",
+    ],
+)
+def test_a_nightly_subset_with_an_unknown_case_or_an_uncovered_gated_metric_stops_the_harness(
+    make_domain: DomainFactory, request: pytest.FixtureRequest, subset: dict[str, list[str]] | str, named: str
+) -> None:
+    package = "evals_nightly_bad_" + request.node.callspec.id.replace(" ", "_")
+    name = make_domain(package, _nightly_files(subset))
+    eval_set = load_eval_set(name, LANGUAGES)
+    with pytest.raises(DomainError, match=rf"(?s)nightly\.yaml.*{named}"):
+        load_nightly(name, eval_set, LANGUAGES)
+
+
+def test_a_missing_nightly_subset_stops_the_harness(make_domain: DomainFactory) -> None:
+    name = make_domain("evals_nightly_missing", _eval_files(**NIGHTLY_EVALS))
+    eval_set = load_eval_set(name, LANGUAGES)
+    with pytest.raises(DomainError, match=r"missing nightly subset .*nightly\.yaml"):
+        load_nightly(name, eval_set, LANGUAGES)

@@ -11,13 +11,23 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar
+from typing import Any, Final, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import DATASETS, FACTS, TOOLS, WITH_SOURCES, Case, EvalSet, Fault, cases
+from rag_core.evals.datasets import (
+    DATASETS,
+    FACTS,
+    TOOLS,
+    WITH_SOURCES,
+    Case,
+    EvalSet,
+    Fault,
+    NightlySubset,
+    cases,
+)
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
@@ -31,6 +41,7 @@ from rag_core.evals.metrics import (
     fault_misses,
     fault_outcome,
     misjudged,
+    missed,
     passed,
     rate,
     recall_at_k,
@@ -63,11 +74,13 @@ from rag_core.ports import (
     EvalStore,
     LanguageDetector,
     Reranker,
+    RunKind,
     StoredTrace,
     TraceSink,
     VectorStore,
 )
 from rag_core.services import retrieval
+from rag_core.services.alerts import Alerts
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from rag_core.tools import ToolRegistry
@@ -76,7 +89,8 @@ from rag_core.units import MS_PER_S
 Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
-BUDGET_REACHED = "the run's budget (EVAL_RUN_BUDGET_USD) was reached"
+PRE_RELEASE: Final = "pre_release"
+EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
@@ -142,7 +156,8 @@ class EvalWiring:
     detector: LanguageDetector
     leaks: LeakCheck
     redactor: Redactor  # the API's: the trace of each question is redacted as the API would store it
-    exhausted: Callable[[], bool]  # the run's budget refused a paid call
+    # Why the run's budget stopped it (it refused a paid call), naming the budget; None while it hasn't.
+    budget_reached: Callable[[], str | None]
     targets: Targets
     languages: Sequence[str]
     judge_agreement: float | None
@@ -162,9 +177,11 @@ class RunReport:
     passed: bool | None = None  # None for a partial run
     stopped: str | None = None  # why the run stopped before its last case
     judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
+    run_kind: RunKind = PRE_RELEASE  # `nightly` for a run over the nightly subset
 
     def summary(self) -> dict[str, Any]:
         return {
+            "run_kind": self.run_kind,
             "version": self.version,
             "eval_set": self.eval_set,
             "cases": len(self.scores),
@@ -647,11 +664,16 @@ async def _run_case(
 
 
 async def check_sources(
-    eval_set: EvalSet, version: int, store: EvalStore, datasets: Collection[str] | None = None
+    eval_set: EvalSet,
+    version: int,
+    store: EvalStore,
+    datasets: Collection[str] | None = None,
+    subset: NightlySubset | None = None,
 ) -> dict[str, str]:
-    """The `lang` of each document the given datasets' cases (all by default) expect, in the version. Raises
+    """The `lang` of each document the given datasets' cases (all by default; only the `subset`'s, with one)
+    expect, in the version. Raises
     `MissingSourcesError`, naming each case and source, when the version lacks one: before any model call."""
-    selected = cases(eval_set, datasets)
+    selected = cases(eval_set, datasets, subset)
     keys = sorted({key for _, case in selected for key in case.expect.sources})
     langs = await store.document_langs(version, keys)
     missing = [
@@ -674,26 +696,30 @@ async def run_eval(
     datasets: Collection[str] | None = None,
     layers: Collection[Layer] = LAYERS,
     pause_s: float = 0,
+    subset: NightlySubset | None = None,
+    run_kind: RunKind = PRE_RELEASE,
 ) -> RunReport:
-    """Runs the cases of the given datasets (all by default) through the given layers, sleeping `pause_s`
+    """Runs the cases of the given datasets (all by default), or of the nightly `subset` (a `nightly` run, not
+    a partial one), through the given layers, sleeping `pause_s`
     between cases (never after the last, and outside every question's deadline), which keeps a run under a
     provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a case expects
     a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a tool or argument
     the registry doesn't have for the version."""
-    selected = cases(eval_set, datasets)
+    selected = cases(eval_set, datasets, subset)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
-    langs = await check_sources(eval_set, version, wiring.store, datasets)
+    langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
-    report = RunReport(eval_set.version, version, partial)
+    report = RunReport(eval_set.version, version, partial, run_kind=run_kind)
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
             await asyncio.sleep(pause_s)
         score, rows = await _run_case(name, case, version, langs, wiring, layers)
         report.scores.append(score)
         report.results.extend(rows)
-        if wiring.exhausted():  # the first paid call that didn't fit ends the run after its case
-            report.stopped = BUDGET_REACHED
+        reached = wiring.budget_reached()
+        if reached is not None:  # the first paid call that didn't fit ends the run after its case
+            report.stopped = reached
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
     report.judge = wiring.judge.usage.summary()
@@ -738,14 +764,15 @@ async def save(
     judge_model: str,
     app_env: Literal["local", "production"],
 ) -> tuple[int | None, bool]:
-    """Stores a run over the whole eval set and every layer that wasn't stopped, and links it to its version
-    when it passed. Returns the run's id (None when nothing was stored) and whether it was linked."""
+    """Stores a run over the whole eval set (or the nightly subset) and every layer that wasn't stopped, and
+    links a passing `pre_release` run to its version; a `nightly` run is never linked. Returns the run's id
+    (None when nothing was stored) and whether it was linked."""
     if report.partial or report.stopped is not None or report.passed is None:
         return None, False
     run = EvalRunRow(
         corpus_version=report.version,
         model_config_version=model_config_version,
-        run_kind="pre_release",
+        run_kind=report.run_kind,
         dataset=report.eval_set,
         metrics=report.metrics,
         passed=report.passed,
@@ -753,8 +780,35 @@ async def save(
         app_env=app_env,
     )
     run_id = await store.record(run, report.results)
-    linked = report.passed and await store.link(report.version, run_id)
+    linked = report.passed and report.run_kind == PRE_RELEASE and await store.link(report.version, run_id)
     return run_id, linked
+
+
+async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -> None:
+    """The `eval_regression` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): a stored run
+    that missed a gated target, or in which any case leaked (in its answers or its trace, whatever its
+    dataset; owner's decision, 2026-12-07), opens it (or sends its reminder), naming each missed metric by
+    language, value and target and each leaked case by id, never a question or an answer; a stored run that
+    passed closes it. A run that stored nothing, or failed only on cases that failed to measure, leaves it as
+    it is."""
+    if run_id is None or report.passed is None:
+        return
+    if report.passed:
+        await alerts.clear(EVAL_REGRESSION)
+        return
+    misses = [
+        f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
+        for name, lang, value, target in missed(report.metrics)
+    ]
+    leaked = [f"{s.dataset}/{s.case_id}" for s in report.scores if s.leak or s.trace_leaks]
+    found = [
+        f"{label}: {', '.join(items)}" for label, items in (("missed", misses), ("leaked", leaked)) if items
+    ]
+    if not found:
+        return
+    await alerts.raise_(
+        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} {'; '.join(found)}"
+    )
 
 
 def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:

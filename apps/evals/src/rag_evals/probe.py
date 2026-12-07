@@ -29,7 +29,6 @@ from rag_core.agent.state import AgentState
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import Case, Dataset, EvalSet
 from rag_core.evals.runner import (
-    BUDGET_REACHED,
     CollectingSink,
     EvalWiring,
     Layer,
@@ -164,7 +163,7 @@ async def run_probe(
     """Asks the probe's cases `repeat` times, one at a time (`pause_s` before each run but the first), plus,
     on each pass and in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and
     judges the calls to `entry` (an entry id, `stage`'s candidate). Stops once the run's budget runs out
-    (`wiring.exhausted`), after any run: a stopped probe failed. The gateway must record its calls
+    (`wiring.budget_reached`), after any run: a stopped probe failed. The gateway must record its calls
     (`build_run_gateway`)."""
     selected = probe_cases(eval_set)
     languages = dict.fromkeys(case.lang for _, case in selected)
@@ -185,7 +184,7 @@ async def run_probe(
             for record in gateway.stats(since=before).calls
             if record.entry == entry
         )
-        return wiring.exhausted()
+        return wiring.budget_reached() is not None
 
     async def ask_all() -> bool:
         """Every pass; False when the run's budget stopped it."""
@@ -205,8 +204,9 @@ async def run_probe(
                         return False
         return True
 
-    stopped = not await ask_all()
-    problems = [f"stopped: {BUDGET_REACHED}"] if stopped else probe_problems(asked, stage, languages)
+    reached = None if await ask_all() else wiring.budget_reached()
+    stopped = reached is not None
+    problems = [f"stopped: {reached}"] if stopped else probe_problems(asked, stage, languages)
     failed = problems[0] if stopped else f"FAILED: {'; '.join(problems)}"
     verdict = failed if problems else "passed"
     lines = (*(_line(call, record) for call, record in asked), f"probe: {verdict}")

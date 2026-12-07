@@ -1,14 +1,15 @@
 """The evals page, `/dash/evals` (LLD "Dashboard pages", "Evals figures"): the current pre-release run of the
 active version, each metric per layer and language as `eval_runs.metrics` stores it, its failures, the results
 that flipped against the previous version's run, the trend of each gated metric across the stored
-`pre_release` runs, the datasets, and the newest LangSmith project stats the snapshot pull stored (F03-T06).
+`pre_release` runs, the datasets, the newest LangSmith project stats the snapshot pull stored (F03-T06), and
+the live results: the newest `nightly` run's gated metrics, apart from the pre-release run (F03-T05).
 
 Values, targets, verdicts and `n` are shown, never recomputed (F03-T01, "Decisions"): only their formatting is
 the page's. A career fact's expected and answer, and a question meant to stay off the public pages, never
 reach the template (F03-T02, "Decisions").
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -17,7 +18,8 @@ from operator import attrgetter
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from data.models import CorpusVersion, EvalResult, EvalRun, ExternalSnapshot
-from django.db.models import Count, Exists, OuterRef, Q, QuerySet
+from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, OuterRef, Q, QuerySet
+from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import translation
@@ -44,7 +46,11 @@ from pages.language import page_language
 if TYPE_CHECKING:  # django-stubs-ext is a dev dependency, absent from the image
     from django_stubs_ext import WithAnnotations
 
-PRE_RELEASE = "pre_release"
+PRE_RELEASE, NIGHTLY = "pre_release", "nightly"
+# The live block's stale notice (LLD "Dashboard pages", "Live results"): a display threshold, in code like
+# `STATUS_REFRESH`, since `limits.yaml` is hashed into `model_config_version` (owner's decision, 2026-12-07).
+EVAL_STALE_HOURS = 48
+EVAL_STALE_AFTER = timedelta(hours=EVAL_STALE_HOURS)
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
 WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
@@ -209,6 +215,28 @@ class _LangSmith:
 
 
 @dataclass(frozen=True)
+class _RunHeader:
+    """What a run's header shows besides its date and corpus version."""
+
+    verdict: str  # the mark's class
+    models: str  # the first `SHORT_HASH` hex of `model_config_version`
+    failed_to_measure: int | None  # None: not stored as a list
+
+
+@dataclass(frozen=True)
+class _LiveResults:
+    """The newest `nightly` run, formatted: its header, its gated metrics and whether it is stale. A missed
+    target's cell (verdict `FAIL_CLASS`) shows the run's date as the date the drop was detected."""
+
+    run: EvalRun
+    header: _RunHeader
+    languages: list[str]
+    rows: list[_MetricRow]
+    stale: bool  # created before the database's `now()` minus `EVAL_STALE_AFTER`
+    stale_hours: int = EVAL_STALE_HOURS
+
+
+@dataclass(frozen=True)
 class _Trend:
     charts: list[_TrendChart]
     runs: list[_TrendRun]
@@ -227,6 +255,7 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             "datasets": _datasets(run),
             "trend": _trend(list(_trend_query())),  # every stored run, with or without a current one
             "langsmith": _langsmith(),  # with or without a current run
+            "live": _live(latest_nightly()),  # with or without a current run
         }
         if run is not None:
             previous = previous_run(run)
@@ -234,13 +263,13 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             metrics = run.metrics if isinstance(run.metrics, dict) else {}
             stored = metrics.get("languages")
             languages = stored if isinstance(stored, dict) else {}
-            failed = metrics.get("failed_to_measure")
+            header = _run_header(run)
             context.update(
                 run_languages=list(languages),
                 layers=_layers(languages),
-                run_verdict=PASS_CLASS if run.passed else FAIL_CLASS,
-                models=run.model_config_version[:SHORT_HASH],
-                failed_to_measure=len(failed) if isinstance(failed, list) else None,
+                run_verdict=header.verdict,
+                models=header.models,
+                failed_to_measure=header.failed_to_measure,
                 definition=REPO_URL + METRICS_DEFINITION,
                 failures=_failures(run, hidden),
                 previous=previous,
@@ -248,6 +277,66 @@ def evals_page(request: HttpRequest) -> HttpResponse:
             )
         response = render(request, "pages/evals.html", context)
     return public_page(response, lang)
+
+
+class _Freshness(TypedDict):
+    stale: bool  # `latest_nightly`'s annotation
+
+
+if TYPE_CHECKING:
+    _NightlyRun = WithAnnotations[EvalRun, _Freshness]
+
+
+def latest_nightly() -> "_NightlyRun | None":
+    """The newest stored `nightly` run, whatever its corpus version (by `created_at`, then id), annotated
+    `stale` against the database's clock (strict, as the status rule reads `fresh_until`)."""
+    stale = Q(created_at__lt=Now() - EVAL_STALE_AFTER)
+    return (
+        EvalRun.objects.filter(run_kind=NIGHTLY)
+        .annotate(stale=ExpressionWrapper(stale, output_field=BooleanField()))
+        .order_by("-created_at", "-id")
+        .first()
+    )
+
+
+def _run_header(run: EvalRun) -> _RunHeader:
+    metrics = run.metrics if isinstance(run.metrics, dict) else {}
+    failed = metrics.get("failed_to_measure")
+    return _RunHeader(
+        verdict=PASS_CLASS if run.passed else FAIL_CLASS,
+        models=run.model_config_version[:SHORT_HASH],
+        failed_to_measure=len(failed) if isinstance(failed, list) else None,
+    )
+
+
+def _catalog_order(names: Iterable[str]) -> list[str]:
+    """The names once each: the catalog's first, in its order, then any other in the order given."""
+    found = list(dict.fromkeys(names))
+    return [name for name in METRICS if name in found] + [name for name in found if name not in METRICS]
+
+
+def _live(run: "_NightlyRun | None") -> _LiveResults | None:
+    """The live block's run: only its metrics with a stored target, per language, as stored (a reported
+    figure over a small subset would read as a measurement it isn't); None with no nightly run."""
+    if run is None:
+        return None
+    metrics = run.metrics if isinstance(run.metrics, dict) else {}
+    stored = metrics.get("languages")
+    languages = stored if isinstance(stored, dict) else {}
+    per_language = {lang: _flatten(found) for lang, found in languages.items()}
+    gated = _catalog_order(
+        name
+        for flat in per_language.values()
+        for name, found in flat.items()
+        if found.get("target") is not None
+    )
+    return _LiveResults(
+        run=run,
+        header=_run_header(run),
+        languages=list(languages),
+        rows=[_row(name, METRICS.get(name) or unknown_metric(name), per_language) for name in gated],
+        stale=run.stale,
+    )
 
 
 def _langsmith() -> _LangSmith | None:
@@ -491,8 +580,7 @@ def _flatten(stored: Any) -> dict[str, dict[str, Any]]:
 
 def _layers(languages: dict[str, Any]) -> list[_Layer]:
     per_language = {lang: _flatten(stored) for lang, stored in languages.items()}
-    stored = list(dict.fromkeys(name for flat in per_language.values() for name in flat))
-    ordered = [name for name in METRICS if name in stored] + [name for name in stored if name not in METRICS]
+    ordered = _catalog_order(name for flat in per_language.values() for name in flat)
     buckets: dict[str, list[_MetricRow]] = {layer: [] for layer in LAYERS}
     for name in ordered:
         entry = METRICS.get(name) or unknown_metric(name)
@@ -502,7 +590,7 @@ def _layers(languages: dict[str, Any]) -> list[_Layer]:
 
 def _row(name: str, entry: MetricEntry, per_language: dict[str, dict[str, dict[str, Any]]]) -> _MetricRow:
     cells = [
-        _Cell(lang, _result(flat[name], entry) if name in flat else None)
+        _Cell(lang, None if (found := flat.get(name)) is None else _result(found, entry))
         for lang, flat in per_language.items()
     ]
     sentence = str(entry.sentence) if entry.sentence is not None else None
@@ -588,16 +676,13 @@ def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
     names after it in the order they were stored; and the runs, numbered in creation order."""
     trend_runs = [_trend_run(number, run) for number, run in enumerate(runs, start=1)]
     flat = [_trend_languages(run) for run in runs]
-    gated = list(
-        dict.fromkeys(
-            name
-            for languages in flat
-            for metrics in languages
-            for name, stored in metrics.items()
-            if stored.get("target") is not None
-        )
+    ordered = _catalog_order(
+        name
+        for languages in flat
+        for metrics in languages
+        for name, stored in metrics.items()
+        if stored.get("target") is not None
     )
-    ordered = [name for name in METRICS if name in gated] + [name for name in gated if name not in METRICS]
     xs = charts.line_xs(len(runs))
     return _Trend(
         charts=[_trend_chart(name, flat, trend_runs, xs) for name in ordered],

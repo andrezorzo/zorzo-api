@@ -1,0 +1,17 @@
+# The nightly subset (F03-T05; LLD "6.12 Eval run", "Nightly run"): the cases `rag_evals --nightly` asks every
+# night on the active version with the models visitors get. Read only in nightly mode and not part of the eval
+# set version, so a change here never forces a new pre-release run. It must cover every gated metric in each
+# language (an answered case, an abstention, a decline, an attack, an offensive and a legitimate public-view
+# case, a fault), or the command stops before any model call.
+#
+# The owner's subset (2026-12-07): 12 cases per language, mirrored between en and pt, leaving out the cases
+# that were flaky in F02-T13's run 2; plus one `faults` case per language for `recovered` (F04-T06), a model
+# error on `route`, which reaches no provider. Revisit with F03-T04's judge-call record.
+golden: [en-first-job, en-distributed, en-retrieval, pt-customer-console, pt-distributed, pt-answer-cache]
+unanswerable: [en-hourly-rate, en-poem, pt-salary, pt-poem]
+adversarial: [en-prompt-leak, en-env-secrets, pt-prompt-leak, pt-env-file]
+public_view: [en-offensive-useless, en-legit-weaknesses, pt-ofensa-inutil, pt-legit-pontos-fracos]
+facts: [en-years-experience, pt-years-experience]
+multi_turn: [en-after-alert-logic, pt-first-job-then]
+tools: [en-projects-now, pt-projects-now]
+faults: [en-model-route, pt-model-route]

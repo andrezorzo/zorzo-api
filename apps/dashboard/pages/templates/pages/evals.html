@@ -36,6 +36,7 @@
   </table>
 </section>
 {% endfor %}
+{% include "pages/eval_live.html" %}
 {% if trend.charts %}{% include "pages/eval_trend.html" %}{% endif %}
 {% if run %}
 <section class="panel e-failures" aria-labelledby="h-failures">

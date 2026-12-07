@@ -1,0 +1,32 @@
+{% load i18n %}<section class="panel e-live" aria-labelledby="h-live">
+  <div class="panel-head"><h2 id="h-live">{% translate "Live results" %}</h2></div>
+  {% if live %}{% with run=live.run %}
+  <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate with models=live.header.models %}models {{ models }}{% endblocktranslate %}</p>
+  <p class="e-verdict"><span class="verdict {{ live.header.verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if live.header.failed_to_measure is not None %} · {% blocktranslate count total=live.header.failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
+  <p class="e-note">{% translate "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of it every night, on the live version and the models visitors get that day, so changes at the model providers show here first. With fewer questions, one miss weighs more, so the two can differ." %}</p>
+  {% if live.stale %}<p class="e-note e-stale">{% blocktranslate with hours=live.stale_hours %}The newest nightly run is older than {{ hours }} hours: these results may be out of date.{% endblocktranslate %}</p>{% endif %}
+  {% if live.rows %}
+  <table class="e-table e-table--metrics e-table--live">
+    <thead><tr><th>{% translate "metric" %}</th>{% for code in live.languages %}<th class="e-lang">{{ code }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in live.rows %}
+      <tr>
+        <th scope="row" class="e-name">{{ row.label }}</th>
+        {% for cell in row.cells %}{% with result=cell.result %}
+        <td class="e-result" data-label="{{ cell.lang }}">{% if result %}
+          <span class="e-value mono">{{ result.value }}</span>
+          <span class="e-target">{% blocktranslate with bound=result.bound target=result.target %}target {{ bound }} {{ target }}{% endblocktranslate %}</span>
+          <span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>
+          {% if result.verdict == "is-fail" %}<span class="e-detected mono">{% blocktranslate with date=run.created_at|date:"Y-m-d" %}detected {{ date }}{% endblocktranslate %}</span>{% endif %}
+          {% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
+        {% else %}—{% endif %}</td>{% endwith %}
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% endwith %}{% else %}
+  <p class="empty">{% translate "There are no live results yet." %}</p>
+  {% endif %}
+</section>

@@ -27,4 +27,8 @@ targets:
 # EVAL_RUN_BUDGET_USD: a run may spend up to this on the chains' paid entry when the free entries answer 429
 # (owner's decision, 2026-12-02; it was 0). One full run on the paid entry alone costs about US$0.10-0.15.
 run_budget_usd: 0.50
+# NIGHTLY_RUN_BUDGET_USD: a nightly run (`rag_evals --nightly`) spends against this instead (owner's decision,
+# 2026-12-07): a stored run on nearly every night even when the free entries answer 429, at most US$1.50 a
+# month; F02-T13's full run of 186 cases spent US$0.0029.
+nightly_run_budget_usd: 0.05
 judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN

@@ -16,13 +16,14 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
 | A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
+| The nightly run (LLD "6.12 Eval run", "Nightly run"): the domain's nightly subset (`evals/nightly.yaml`) on the active version with the API's models file, stored as a `nightly` run, never linked; opens or closes `eval_regression`. `--version`, `--models`, `--dataset`, `--layer` and the stage options (`--stage`, `--candidate`, `--results`) are refused with it. On the VPS, `infra/systemd/zorzo-nightly-eval.timer` runs it (installed only at deploy time) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=… uv run python -m rag_evals --nightly [--pause <s>]`, or `docker compose -f infra/compose.yaml run --rm evals --nightly` |
 | Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone, plus, through the graph's own steps, every call of the stage's schema they didn't reach, in each language; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
 | Stage-candidate run (F02-T14): the probe, then only the stage's datasets with the candidate alone in its stage (no paid entry), the other stages on the models file's chains; writes the results file, stores nothing | add `--stage <stage> --candidate <provider>/<model> --results <file>` (all three; no `--dataset` or `--layer`; `--pause` and `--models` apply) |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
-`{"summary": {...}}` (version, eval set, cases, partial, passed, stopped, metrics, judge, stored, run_id,
-linked). It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
+`{"summary": {...}}` (run_kind, `pre_release` or `nightly`; version, eval set, cases, partial, passed,
+stopped, metrics, judge, stored, run_id, linked). It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
 stopped, an expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
@@ -49,6 +50,10 @@ entry must be an entry of it, free or paid (a paid one is probed as paid, with i
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
+- A nightly run spends against `nightly_run_budget_usd` (US$0.05) instead of `run_budget_usd`, on the free
+  quotas visitors share: by hand it needs the owner's go-ahead like any run with the production models file;
+  with the local profile and a local eval judge (`EVALS_FILE`) it spends nothing. In production it refuses to
+  start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; locally its alert is a log line.
 - The probe and the stage-candidate runs of F02-T14's round use the production keys and the free quotas
   shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage never
   calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
@@ -63,7 +68,8 @@ entry must be an entry of it, free or paid (a paid one is probed as paid, with i
 - The datasets live in the domain package (`domains/<name>/src/domain_<name>/evals/`); a case's expected
   sources are `doc_key`s of the version evaluated.
 - An eval run never writes `public_traces`, `questions_log`, `answer_cache`, `defense_events`, `log_events`,
-  `budget_daily`, `alert_states`, `gateway_states` or the conversation checkpoints.
+  `budget_daily`, `alert_states`, `gateway_states` or the conversation checkpoints. The one exception: the
+  nightly run writes the `eval_regression` row of `alert_states` (LLD "6.10 Alerts").
 
 ## Full verification
 
