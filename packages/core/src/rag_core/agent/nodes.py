@@ -343,12 +343,10 @@ async def _answer_contract(
     """The streamed answer; when it isn't the contract, asked again with the contract as output schema (no
     more tokens). None when the chain can't answer, `LEAKED` when the draft held the canary."""
     try:
-        draft = await _stream_draft(prompt, ctx)
+        answer = read_answer((await _stream_draft(prompt, ctx)).text)
     except _CanaryLeakError:
         return LEAKED
-    answer = read_answer(draft.text)
     if answer is None:
-        ctx.gateway.schema_missed(draft)  # the stream's per-call record: answered, but not the contract
         answer = await _ask_contract(prompt, ctx)
     return answer
 
@@ -377,7 +375,7 @@ async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Comp
     text, sent, parsed_at = "", "", 0
     # aclosing: a leak stops reading the stream, which the gateway settles as for a visitor who left.
     async with aclosing(
-        ctx.gateway.stream("answer", prompt, deadline_at=ctx.deadline_at, spend=ctx.spend)
+        ctx.gateway.stream("answer", prompt, deadline_at=ctx.deadline_at, spend=ctx.spend, valid=_is_contract)
     ) as parts:
         async for part in parts:
             if isinstance(part, Completion):
@@ -390,6 +388,11 @@ async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Comp
                 parsed_at = len(text)
                 sent = _release(text, sent, scan, ctx, final=False)
     raise ModelsUnavailableError("answer")  # the gateway always ends with its completion or raises
+
+
+def _is_contract(text: str) -> bool:
+    """Whether a streamed answer is the contract: its call record's verdict (F02-T14)."""
+    return read_answer(text) is not None
 
 
 def _release(text: str, sent: str, scan: CanaryScan, ctx: AgentContext, *, final: bool) -> str:

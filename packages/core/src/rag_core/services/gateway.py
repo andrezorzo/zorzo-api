@@ -163,8 +163,6 @@ class Completion:
     # Why the last earlier entry of the stage's chain didn't answer (`FALLBACK_REASONS`); None when the
     # first entry tried answered.
     fallback_reason: str | None = None
-    # Its call record's index in the gateway (`schema_missed`); None when the gateway records no calls.
-    record: int | None = None
 
 
 @dataclass
@@ -300,9 +298,18 @@ class ModelGateway:
         raise ModelsUnavailableError(stage)
 
     async def stream(
-        self, stage: StageName, messages: list[dict[str, str]], *, deadline_at: float, spend: RequestSpend
+        self,
+        stage: StageName,
+        messages: list[dict[str, str]],
+        *,
+        deadline_at: float,
+        spend: RequestSpend,
+        valid: Callable[[str], bool] | None = None,
     ) -> AsyncGenerator[str | Completion]:
         """Yields the answer's text as it comes, then its `Completion`.
+
+        `valid` tells whether a whole answer is what the caller asked for (a stream has no schema): one it
+        rejects is still yielded, and its call record (`stats`) says it was a schema miss.
 
         The answer starts with the model's first real text (leading whitespace is held back until then). A
         failure, or a stream that ends with no text, before it falls to the next entry; a failure after it
@@ -325,7 +332,7 @@ class ModelGateway:
                 outcome = _Outcome()
                 try:
                     async for text in self._relay(
-                        stage, entry, chunks, deadline_at, outcome, reservation=None
+                        stage, entry, chunks, deadline_at, outcome, reservation=None, valid=valid
                     ):
                         yield text
                 finally:
@@ -349,7 +356,7 @@ class ModelGateway:
             outcome = _Outcome()
             try:
                 async for text in self._relay(
-                    stage, reservation.entry, chunks, deadline_at, outcome, reservation
+                    stage, reservation.entry, chunks, deadline_at, outcome, reservation, valid
                 ):
                     yield text
             finally:
@@ -497,8 +504,9 @@ class ModelGateway:
         deadline_at: float,
         outcome: _Outcome,
         reservation: _Reservation | None,
+        valid: Callable[[str], bool] | None,
     ) -> AsyncIterator[str]:
-        """Yields one stream's text and records in `outcome` how it ended.
+        """Yields one stream's text and records in `outcome` how it ended (`valid`: `stream`'s).
 
         A failure before the text falls through (`outcome.failed`); after it, raises `ModelsUnavailableError`.
         Each read is bounded by the deadline on its own, never across a `yield`.
@@ -542,11 +550,10 @@ class ModelGateway:
             log.warning("model_empty_answer", stage=stage, model=entry.model)
             self._record(stage, entry, STREAM_CALL, "empty", result.tokens_out, started)
             return
-        record = self._record(stage, entry, STREAM_CALL, OK, result.tokens_out, started)
+        answered: Outcome = OK if valid is None or valid(result.text) else "schema_miss"
+        self._record(stage, entry, STREAM_CALL, answered, result.tokens_out, started)
         usage = Usage(result.tokens_in, result.tokens_out)
-        outcome.completion = Completion(
-            result.text, None, usage, cost, entry.provider, entry.model, record=record
-        )
+        outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
 
     async def _paid_reservation(
         self, stage: StageName, messages: list[dict[str, str]], deadline_at: float, spend: RequestSpend
@@ -616,12 +623,6 @@ class ModelGateway:
         """The call records after the first `since` (none unless the gateway records calls): a snapshot."""
         return CallStats(tuple((self._calls or [])[since:]))
 
-    def schema_missed(self, completion: Completion) -> None:
-        """The caller found that a streamed answer isn't what it asked for (a stream has no schema): its call
-        record says so, as a schema miss."""
-        if self._calls is not None and completion.record is not None:
-            self._calls[completion.record] = replace(self._calls[completion.record], outcome="schema_miss")
-
     def call_count(self) -> int:
         """How many call records the gateway holds: a `since` for a later `stats`."""
         return len(self._calls or ())
@@ -634,13 +635,11 @@ class ModelGateway:
         outcome: Outcome,
         tokens_out: int,
         started: float,
-    ) -> int | None:
-        """Records a request; returns its record's index, None when the gateway records no calls."""
-        if self._calls is None:
-            return None
-        seconds = time.perf_counter() - started
-        self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
-        return len(self._calls) - 1
+    ) -> None:
+        """Records a request, when the gateway records calls."""
+        if self._calls is not None:
+            seconds = time.perf_counter() - started
+            self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
 
     def _record_failure(
         self, stage: StageName, entry: Entry, call: str, exc: BaseException, started: float
