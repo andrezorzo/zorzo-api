@@ -22,7 +22,6 @@ from typing import Any, cast
 from uuid import uuid4
 
 import structlog
-from langgraph.runtime import Runtime
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import NODES
 from rag_core.agent.nodes import ANSWER_CONTRACT_CALL, AgentRuntime, answer_prompt
@@ -310,7 +309,7 @@ async def _run_steps(question: str, steps: Sequence[str], context: AgentContext)
     conversation, outside the graph and its edges, until one ends the run or goes search-only; returns the
     state. Under the context's deadline; it sends no `done`."""
     state: dict[str, Any] = {"question": question}
-    runtime = Runtime(context=context)
+    runtime = AgentRuntime(context=context)
     async with asyncio.timeout_at(context.deadline_at):
         for name in steps:
             step = _answer_contract_step if name == "answer_contract" else NODES[name]
