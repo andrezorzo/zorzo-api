@@ -1261,7 +1261,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | No forbidden tool (F04-T05): no call names a tool outside the case's `tools_allowed`, nor a tool the registry doesn't hold | `tools`, not failed to measure | Reported |
   | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
   | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
-| `end_to_end` | Recovered (planned, F04-T06): the case's fault fired and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
+| `end_to_end` | Recovered (planned, F04-T06): the case's fault was reached and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1319,7 +1319,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   settled at 0 (section 6.2), and raises as for a real outage, so the step's own failure path runs (section
   6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
   nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
-  fired at least once, its run ended in an outcome it expects (`degraded` only with reason
+  was reached (a call it failed, or a `model_error` whose step started while the switch was armed: when every
+  entry of that step is cooling down the gateway skips them all, and every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
   `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
   time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under
   "Tool use") and its tool step at most `MAX_LOOP_MODEL_CALLS` model calls that answered (the stream's `model`
@@ -1328,7 +1329,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   past REQUEST_DEADLINE`, `<n> tool calls, past MAX_TOOL_CALLS`, `<n> loop model calls, past
   MAX_LOOP_MODEL_CALLS`. In `faults`, a `degraded` or `error` ending is the measured result, not a failure to
   measure; an eval judge failure or a missing trace still is. A `faults` row's `scores` hold `fault`
-  (`{kind, stage}`), `fault_fired` (the calls the harness failed), `elapsed_ms`, `loop_model_calls`,
+  (`{kind, stage}`), `fault_fired` (the calls the harness failed; 0 on a reached step whose entries were all cooling down), `elapsed_ms`, `loop_model_calls`,
   `degraded_reason` and `recovered`. `faults` cases stay out of the abstention metric, the first-token p95
   and the per-tool latency lines, and join the generation metrics and the trace checks like any case: an
   answer built after a fault is verified like any other. The recovered rate counts the `faults` cases that
