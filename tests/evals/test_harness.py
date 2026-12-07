@@ -1268,7 +1268,7 @@ def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothin
 def test_a_nightly_run_spends_against_the_nightly_budget(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    _active_and_candidate(db, tmp_path)
+    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     # Every free answer fails: the paid one is next, and only the nightly budget (0) decides.
     Script(fake, harness.cases, failing={case.id for _, case in harness.cases})
 
@@ -1295,8 +1295,7 @@ def test_a_nightly_run_spends_against_the_nightly_budget(
 def test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, other: list[str]
 ) -> None:
-    _active_and_candidate(db, tmp_path)
-    Script(fake, harness.cases)
+    # An empty migrated database: the arguments are refused before anything is read.
 
     run = evals(db, fake, tmp_path, harness, "--nightly", *other)
 
@@ -1332,7 +1331,7 @@ def _alert_lines(run: Run) -> list[str]:
 def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_passing_one_closes_it(
     db: str, tmp_path: Path, harness: Harness
 ) -> None:
-    _active_and_candidate(db, tmp_path)
+    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     golden_pt = "pt-inicio"  # the subset's Portuguese golden case
 
     # A first run: the eval judge finds its claim unsupported, so faithfulness misses its target in `pt`.
