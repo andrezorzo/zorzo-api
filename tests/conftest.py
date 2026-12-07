@@ -356,6 +356,7 @@ PRODUCTION: dict[str, Any] = {
     "guard_classifier": "prompt_guard",
     "canary": "a-production-canary-that-is-long-enough-0123",
     "google_ai_api_key": "test-google-key",  # config/models.yaml has Google entries
+    "groq_api_key": "test-groq-key",  # and Groq entries (F02-T14)
 }
 
 
