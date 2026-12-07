@@ -17,7 +17,6 @@ import json
 import sys
 from collections.abc import Awaitable, Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -221,12 +220,10 @@ def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
 
 async def _cooled_down(gateway: ModelGateway, entry: str) -> bool:
     """Waits out `entry`'s cooldown when it ends within `PROBE_COOLDOWN_WAIT_MAX_S`; False when it doesn't."""
-    until = max(
-        (c.until for c in gateway.cooldowns() if f"{c.stage}:{c.provider}/{c.model}" == entry), default=None
-    )
+    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
     if until is None:
         return True
-    wait_s = (until - datetime.now(UTC)).total_seconds()
+    wait_s = (until - gateway.clock()).total_seconds()
     if wait_s > PROBE_COOLDOWN_WAIT_MAX_S:
         return False
     if wait_s + COOLDOWN_MARGIN_S > 0:

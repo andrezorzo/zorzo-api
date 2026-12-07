@@ -453,7 +453,8 @@ class ModelGateway:
         active = []
         for stage in STAGES:
             for entry in self.config.stage(stage).chain:
-                cooldown = self._cooling.get(entry_id(stage, entry))
+                key = entry_id(stage, entry)
+                cooldown = self._cooling.get(key)
                 if cooldown is None:
                     continue
                 started_at = datetime.fromtimestamp(cooldown.started_at, UTC)
@@ -465,6 +466,7 @@ class ModelGateway:
                         status=cooldown.status,
                         started_at=started_at,
                         until=started_at + timedelta(seconds=cooldown.length_s),
+                        entry=key,
                     )
                 )
         return active
