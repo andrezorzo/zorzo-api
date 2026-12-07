@@ -6,6 +6,7 @@ A bad file stops the harness before any model call, naming the file, the case an
 """
 
 import hashlib
+from collections import Counter
 from collections.abc import Collection, Mapping
 from importlib.resources import files
 from types import MappingProxyType
@@ -298,21 +299,20 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
         raise DomainError(f"invalid nightly subset {where}: {exc}") from exc
     if not isinstance(raw, dict) or not all(isinstance(ids, list) for ids in raw.values()):
         raise DomainError(f"invalid nightly subset {where}: expected a mapping from dataset to case ids")
-    chosen: list[tuple[str, Case]] = []
     subset: dict[str, frozenset[str]] = {}
     for name, ids in raw.items():
         dataset = eval_set.datasets.get(str(name))
         if dataset is None:
             raise DomainError(f"invalid nightly subset {where}: unknown dataset {name!r}")
-        by_id = {case.id: case for case in dataset.cases}
-        for case_id in ids:
-            if case_id not in by_id:
-                raise DomainError(f"invalid nightly subset {where}: {name}: no case {case_id!r}")
-        repeated = sorted({str(i) for i in ids if ids.count(i) > 1})
+        known = {case.id for case in dataset.cases}
+        unknown = next((case_id for case_id in ids if case_id not in known), None)
+        if unknown is not None:
+            raise DomainError(f"invalid nightly subset {where}: {name}: no case {unknown!r}")
+        repeated = sorted(str(case_id) for case_id, n in Counter(ids).items() if n > 1)
         if repeated:
             raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
-        chosen += [(name, by_id[case_id]) for case_id in ids]
         subset[name] = frozenset(ids)
+    chosen = cases(eval_set, subset=subset)
     for metric, covers in NIGHTLY_COVERAGE.items():
         for lang in languages:
             if not any(case.lang == lang and covers(name, case) for name, case in chosen):
