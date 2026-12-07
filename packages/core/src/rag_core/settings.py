@@ -106,3 +106,13 @@ class AlertSettings(AppSettings):
     def telegram_ready(self) -> bool:
         """Both Telegram values are set."""
         return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    def alert_secrets(self) -> list[str]:
+        """The Telegram values that are set, for an app's redactor."""
+        return [s.get_secret_value() for s in (self.telegram_bot_token, self.telegram_chat_id) if s]
+
+    def require_telegram_in_production(self, why: str) -> None:
+        """Raises ValueError, saying `why`, when production lacks a Telegram value: an alert must not go
+        unheard."""
+        if self.app_env == "production" and not self.telegram_ready:
+            raise ValueError(f"TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required in production ({why})")

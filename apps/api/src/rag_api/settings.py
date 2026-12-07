@@ -60,13 +60,11 @@ class ApiSettings(ModelSettings, AlertSettings):
             self.groq_api_key,
             self.nvidia_api_key,
             self.google_ai_api_key,
-            self.telegram_bot_token,
-            self.telegram_chat_id,
             self.langsmith_api_key,
         ]
         # The published local password is public, and would redact every "zorzo" of a local trace.
         passwords = [p for p in self._database_passwords() if p != PUBLISHED_LOCAL_DB_PASSWORD]
-        return [*(s.get_secret_value() for s in secrets if s is not None), *passwords]
+        return [*(s.get_secret_value() for s in secrets if s is not None), *self.alert_secrets(), *passwords]
 
     def _database_passwords(self) -> list[str]:
         """The database password as `DATABASE_URL` writes it (percent-encoded) and as the database knows it,
@@ -102,6 +100,5 @@ class ApiSettings(ModelSettings, AlertSettings):
             raise ValueError(
                 "DATABASE_URL has the published local database password; production needs its own"
             )
-        if not self.telegram_ready:
-            raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required in production (alerts)")
+        self.require_telegram_in_production("alerts")
         return self

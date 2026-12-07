@@ -19,13 +19,14 @@ import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 from uuid import UUID
 
 import anyio
 import structlog
 import yaml
 from pydantic import ValidationError
-from rag_core.adapters.alerts import LogAlerter, PostgresAlertStore, TelegramAlerter
+from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.defense_log import LogDefenseLog
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.factory import (
@@ -155,11 +156,7 @@ async def _active_version(db: Database, config: _Config) -> int | None:
 def _alerts(settings: EvalSettings, db: Database, limits: Limits) -> tuple[Alerts, Alerter]:
     """The nightly run's alerts over `alert_states` (LLD "6.10 Alerts"): Telegram in production (both values
     were checked at startup), a log line locally. Returns the alerter too, for closing."""
-    alerter: Alerter = LogAlerter()
-    if settings.app_env == "production" and settings.telegram_bot_token and settings.telegram_chat_id:
-        alerter = TelegramAlerter(
-            settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id.get_secret_value()
-        )
+    alerter = build_alerter(settings)
     return Alerts(PostgresAlertStore(db), alerter, limits), alerter
 
 
@@ -365,6 +362,11 @@ def _seconds(text: str) -> float:
     return value
 
 
+def _refuse_to_start(exc: Exception) -> NoReturn:
+    print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
     parser.add_argument("--version", type=int, metavar="N", help="the corpus version to evaluate")
@@ -395,16 +397,18 @@ def main() -> None:
         parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
-        configure_logging(settings.app_env, settings.log_level)
-        if args.nightly and settings.app_env == "production" and not settings.telegram_ready:
-            # A regression must not go unheard (LLD "6.12 Eval run", "Nightly run").
-            raise ValueError(
-                "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required by --nightly in production"
-            )
+    except ValidationError as exc:
+        _refuse_to_start(exc)
+    configure_logging(settings.app_env, settings.log_level)
+    if args.nightly:  # a regression must not go unheard (LLD "6.12 Eval run", "Nightly run")
+        try:
+            settings.require_telegram_in_production("the nightly run's eval_regression alert")
+        except ValueError as exc:
+            _refuse_to_start(exc)
+    try:
         config = _read_config(settings, args.models, args.nightly)  # before any write or model call
     except (ValidationError, DomainError, ValueError, yaml.YAMLError, OSError) as exc:
-        print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
-        sys.exit(1)
+        _refuse_to_start(exc)
     try:
         # The keys and the eval judge's provider are checked before the database, the embedder or a model.
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)

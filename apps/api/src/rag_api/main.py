@@ -9,7 +9,7 @@ import anyio
 import langsmith
 import structlog
 from fastapi import FastAPI
-from rag_core.adapters.alerts import LogAlerter, TelegramAlerter
+from rag_core.adapters.alerts import build_alerter
 from rag_core.adapters.answer_cache import PgAnswerCache
 from rag_core.adapters.defense_log import PostgresDefenseLog
 from rag_core.adapters.factory import (
@@ -50,7 +50,6 @@ from rag_core.domain import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import config_version, load_models_file
-from rag_core.ports import Alerter
 from rag_core.services.answer_cache import AnswerCacheService
 from rag_core.services.gate import Gate
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S, ModelGateway
@@ -176,15 +175,6 @@ async def _warm_up(app: FastAPI) -> None:
         raise group.exceptions[0] from None
 
 
-def _alerter(settings: ApiSettings) -> Alerter:
-    # Settings require both Telegram values in production; locally the alert is a log line.
-    if settings.app_env == "production" and settings.telegram_bot_token and settings.telegram_chat_id:
-        return TelegramAlerter(
-            settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id.get_secret_value()
-        )
-    return LogAlerter()
-
-
 def _gateway(
     settings: ApiSettings, limits: Limits, db: Database, prompts: Prompts, intents: Mapping[str, Intent]
 ) -> tuple[ModelGateway, str, str]:
@@ -194,7 +184,7 @@ def _gateway(
     models, models_sha256 = load_models_file(settings.models_path)
     keys = provider_keys(models, settings.provider_keys(), settings.app_env)
     return (
-        build_gateway(models, keys, db, _alerter(settings), limits),
+        build_gateway(models, keys, db, build_alerter(settings), limits),
         config_version(models, limits, prompts, intents),
         models_sha256,
     )

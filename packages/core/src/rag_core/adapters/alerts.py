@@ -8,7 +8,8 @@ import structlog
 from sqlalchemy import text
 
 from rag_core.adapters.postgres import Database
-from rag_core.ports import AlertKind
+from rag_core.ports import Alerter, AlertKind
+from rag_core.settings import AlertSettings
 
 log = structlog.get_logger()
 
@@ -83,6 +84,15 @@ class LogAlerter:
 
     async def close(self) -> None:
         pass
+
+
+def build_alerter(settings: AlertSettings) -> Alerter:
+    """Telegram in production with both values set (each app requires them there), a log line otherwise."""
+    if settings.app_env == "production" and settings.telegram_bot_token and settings.telegram_chat_id:
+        return TelegramAlerter(
+            settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id.get_secret_value()
+        )
+    return LogAlerter()
 
 
 class LogAlertStore:
