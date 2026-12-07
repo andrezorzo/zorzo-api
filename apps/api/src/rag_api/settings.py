@@ -4,14 +4,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from rag_core.services.guard import CANARY_MIN_CHARS, canary_format_ok
-from rag_core.settings import ModelSettings, blank_is_unset
+from rag_core.settings import AlertSettings, ModelSettings, blank_is_unset
 
 PUBLISHED_LOCAL_SEED = "local-salt-seed-change-me-0123456789"  # infra/.env.example, apps/api/AGENTS.md
 PUBLISHED_LOCAL_DB_PASSWORD = "zorzo"  # POSTGRES_PASSWORD in infra/.env.example
 PUBLISHED_LOCAL_CANARY = "local-canary-change-me-0123456789abcdef"  # infra/.env.example, apps/api/AGENTS.md
 
 
-class ApiSettings(ModelSettings):
+class ApiSettings(ModelSettings, AlertSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=0, le=65535)
     # Secrets: required, never logged (LLD "Environment variables"). Locally, Turnstile's always-pass
@@ -22,9 +22,7 @@ class ApiSettings(ModelSettings):
     canary: SecretStr = Field(
         description=f"Letters, digits, - and _, with {CANARY_MIN_CHARS} or more letters or digits"
     )
-    # Alerts (LLD "6.10 Alerts"): required in production; locally the alerter only logs.
-    telegram_bot_token: SecretStr | None = None
-    telegram_chat_id: SecretStr | None = None
+    # Alerts (LLD "6.10 Alerts"): the Telegram values (`AlertSettings`) are required in production.
     # LangSmith (LLD "Configuration"): a key turns it on; without one the API sends nothing. The endpoint is
     # LangSmith's own unless set (the tests point it at a fake).
     langsmith_api_key: SecretStr | None = None
@@ -42,8 +40,6 @@ class ApiSettings(ModelSettings):
         return value
 
     @field_validator(
-        "telegram_bot_token",
-        "telegram_chat_id",
         "langsmith_api_key",
         "langsmith_project",
         "langsmith_endpoint",
@@ -106,6 +102,6 @@ class ApiSettings(ModelSettings):
             raise ValueError(
                 "DATABASE_URL has the published local database password; production needs its own"
             )
-        if not (self.telegram_bot_token and self.telegram_chat_id):
+        if not self.telegram_ready:
             raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required in production (alerts)")
         return self

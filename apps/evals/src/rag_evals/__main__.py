@@ -1,10 +1,13 @@
 """The eval command (LLD "6.12 Eval run").
 
     python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE] [--pause SECONDS]
+    python -m rag_evals --nightly [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
 stores a full run and links it to its candidate when it passes. Exits 0 on a passing run (or a partial run
-that finished) and 1 on a failing run or any failure. The contract is in apps/evals/AGENTS.md ("Commands").
+that finished) and 1 on a failing run or any failure. `--nightly` runs the domain's nightly subset on the
+active version with the API's models file, stores it as a `nightly` run, links nothing and opens or closes the
+`eval_regression` alert (F03-T05). The contract is in apps/evals/AGENTS.md ("Commands").
 """
 
 import argparse
@@ -22,6 +25,7 @@ import anyio
 import structlog
 import yaml
 from pydantic import ValidationError
+from rag_core.adapters.alerts import LogAlerter, PostgresAlertStore, TelegramAlerter
 from rag_core.adapters.defense_log import LogDefenseLog
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.factory import (
@@ -55,7 +59,7 @@ from rag_core.domain import (
     tool_ports,
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
-from rag_core.evals.datasets import DATASETS, EvalSet, load_eval_set
+from rag_core.evals.datasets import DATASETS, EvalSet, NightlySubset, load_eval_set, load_nightly
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
@@ -65,13 +69,15 @@ from rag_core.evals.runner import (
     Layer,
     MissingSourcesError,
     ToolExpectationError,
+    nightly_alert,
     report_lines,
     run_eval,
     save,
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import ModelsConfig, config_version, load_models
-from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
+from rag_core.ports import Alerter, Embedder, InjectionClassifier, LanguageDetector, Reranker, TraceSink
+from rag_core.services.alerts import Alerts
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
@@ -82,6 +88,11 @@ from rag_core.telemetry import configure_logging
 from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
+
+NIGHTLY = "--nightly"
+# What a nightly run decides itself (the active version, the API's models file, every dataset and layer), so
+# none of them is accepted with it.
+NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer")
 
 
 @dataclass(frozen=True)
@@ -97,9 +108,10 @@ class _Config:
     models: ModelsConfig
     judge_models: ModelsConfig
     model_config_version: str
+    nightly: NightlySubset | None  # with `--nightly` only
 
 
-def _read_config(settings: EvalSettings, models_file: Path | None) -> _Config:
+def _read_config(settings: EvalSettings, models_file: Path | None, nightly: bool = False) -> _Config:
     domain = load_domain(settings.domain)
     intents = load_intents(settings.domain, domain.document_kinds)
     check_domain(domain, intents)
@@ -107,16 +119,18 @@ def _read_config(settings: EvalSettings, models_file: Path | None) -> _Config:
     limits = load_limits(settings.limits_file)
     models = load_models(models_file or settings.models_path)
     evals = load_eval_config(settings.evals_file)
+    eval_set = load_eval_set(settings.domain, domain.languages)
     return _Config(
         domain=domain,
         intents=intents,
         prompts=prompts,
-        eval_set=load_eval_set(settings.domain, domain.languages),
+        eval_set=eval_set,
         evals=evals,
         limits=limits,
         models=models,
         judge_models=evals.judge.models(models),
         model_config_version=config_version(models, limits, prompts, intents),
+        nightly=load_nightly(settings.domain, eval_set, domain.languages) if nightly else None,
     )
 
 
@@ -130,6 +144,25 @@ async def _version_problem(db: Database, config: _Config, version: int, embed_ta
     return None
 
 
+async def _active_version(db: Database, config: _Config) -> int | None:
+    """The active corpus version, read once at the start of a nightly run."""
+    limits = config.limits
+    vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, config.domain.languages)
+    corpus = await vectors.active_corpus()
+    return None if corpus is None else corpus.version
+
+
+def _alerts(settings: EvalSettings, db: Database, limits: Limits) -> tuple[Alerts, Alerter]:
+    """The nightly run's alerts over `alert_states` (LLD "6.10 Alerts"): Telegram in production (both values
+    were checked at startup), a log line locally. Returns the alerter too, for closing."""
+    alerter: Alerter = LogAlerter()
+    if settings.app_env == "production" and settings.telegram_bot_token and settings.telegram_chat_id:
+        alerter = TelegramAlerter(
+            settings.telegram_bot_token.get_secret_value(), settings.telegram_chat_id.get_secret_value()
+        )
+    return Alerts(PostgresAlertStore(db), alerter, limits), alerter
+
+
 async def _main(
     args: argparse.Namespace, settings: EvalSettings, config: _Config, keys: Mapping[str, str | None]
 ) -> int:
@@ -138,11 +171,18 @@ async def _main(
     try:
         await check_text_search(db, config.domain.languages.values())
         embedder = build_embedder(settings)
-        problem = await _version_problem(db, config, args.version, embedder.tag)
+        version = args.version
+        if config.nightly is not None:
+            version = await _active_version(db, config)
+            if version is None:
+                log.error("eval_refused", reason="no active corpus version to run the nightly subset on")
+                return 1
+        problem = await _version_problem(db, config, version, embedder.tag)
         if problem is not None:
             log.error("eval_refused", reason=problem)
             return 1
-        budget = RunBudget(config.evals.run_budget_usd)
+        cap = config.evals.run_budget_usd if config.nightly is None else config.evals.nightly_run_budget_usd
+        budget = RunBudget(cap)
         # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
         # the eval judge's, and around each tool of the registry.
         faults = FaultSwitch()
@@ -153,10 +193,16 @@ async def _main(
         gateways += [gateway, judge_gateway]
         layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
         wiring = await _wiring(
-            settings, config, db, args.version, embedder, (gateway, judge_gateway), budget, layers, faults
+            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )
         report = await run_eval(
-            config.eval_set, args.version, wiring, datasets=args.dataset, layers=layers, pause_s=args.pause
+            config.eval_set,
+            version,
+            wiring,
+            datasets=args.dataset,
+            layers=layers,
+            pause_s=args.pause,
+            subset=config.nightly,
         )
         store = PgEvalStore(db)
         run_id, linked = await save(
@@ -166,6 +212,12 @@ async def _main(
             judge_model=config.evals.judge.name,
             app_env=settings.app_env,
         )
+        if config.nightly is not None:
+            alerts, alerter = _alerts(settings, db, config.limits)
+            try:
+                await nightly_alert(report, run_id, alerts)  # never raises: a failure is logged
+            finally:
+                await alerter.close()
         for line in report_lines(report):
             print(line, file=sys.stderr)
         summary = {**report.summary(), "stored": run_id is not None, "run_id": run_id, "linked": linked}
@@ -315,8 +367,12 @@ def _seconds(text: str) -> float:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
+    parser.add_argument("--version", type=int, metavar="N", help="the corpus version to evaluate")
     parser.add_argument(
-        "--version", type=int, required=True, metavar="N", help="the corpus version to evaluate"
+        NIGHTLY,
+        action="store_true",
+        help="the domain's nightly subset on the active version with the API's models file, stored as a"
+        " nightly run",
     )
     parser.add_argument(
         "--dataset", action="append", choices=DATASETS, help="only this dataset (repeatable); not stored"
@@ -331,10 +387,19 @@ def main() -> None:
         help="sleep between cases, never after the last (default: 0)",
     )
     args = parser.parse_args()
+    if args.nightly:
+        for name in NOT_WITH_NIGHTLY:
+            if getattr(args, name) is not None:
+                parser.error(f"argument --{name}: not allowed with argument {NIGHTLY}")
+    elif args.version is None:
+        parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
         configure_logging(settings.app_env, settings.log_level)
-        config = _read_config(settings, args.models)  # before any write or model call
+        if args.nightly and settings.app_env == "production" and not settings.telegram_ready:
+            # A regression must not go unheard (LLD "6.12 Eval run", "Nightly run").
+            raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required by --nightly in production")
+        config = _read_config(settings, args.models, args.nightly)  # before any write or model call
     except (ValidationError, DomainError, ValueError, yaml.YAMLError, OSError) as exc:
         print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)
         sys.exit(1)

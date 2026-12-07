@@ -1,5 +1,5 @@
 """The eval config, `config/evals.yaml` (`EVALS_FILE`, LLD "Configuration", eval config): the eval judge, the
-gated targets, the run's spend cap and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`."""
+gated targets, the run's spend cap, the nightly run's and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`."""
 
 from pathlib import Path
 from typing import Self
@@ -74,6 +74,7 @@ class EvalConfig(BaseModel):
     judge: EvalJudge
     targets: Targets
     run_budget_usd: float = Field(ge=0)  # `EVAL_RUN_BUDGET_USD`: the run's paid spend
+    nightly_run_budget_usd: float = Field(ge=0)  # `NIGHTLY_RUN_BUDGET_USD`: a nightly run's, in its place
     judge_agreement_min: float = Field(ge=0, le=1)  # `JUDGE_AGREEMENT_MIN`
 
     @model_validator(mode="after")

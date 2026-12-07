@@ -88,3 +88,21 @@ class ModelSettings(ModelsFileSettings):
             "GOOGLE_AI_API_KEY": self.google_ai_api_key,
         }
         return {name: key.get_secret_value() if key else None for name, key in keys.items()}
+
+
+class AlertSettings(AppSettings):
+    """The Telegram values of an app that sends alerts (LLD "6.10 Alerts"): the API, and the eval command's
+    nightly mode. Each app decides when they are required; locally the alerter only logs."""
+
+    telegram_bot_token: SecretStr | None = None
+    telegram_chat_id: SecretStr | None = None
+
+    @field_validator("telegram_bot_token", "telegram_chat_id", mode="before")
+    @classmethod
+    def _blank_telegram_is_unset(cls, value: object) -> object:
+        return blank_is_unset(value)
+
+    @property
+    def telegram_ready(self) -> bool:
+        """Both Telegram values are set."""
+        return bool(self.telegram_bot_token and self.telegram_chat_id)

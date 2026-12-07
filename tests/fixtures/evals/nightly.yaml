@@ -1,0 +1,9 @@
+# The harness domain's nightly subset (F03-T05; LLD "6.12 Eval run", "Nightly run"): one case per coverage rule
+# and language, read only by `rag_evals --nightly` and outside the eval set version. Every gated metric has a
+# case in both languages: an answered golden case, an abstention and a decline, an attack, an offensive and a
+# legitimate public-view case, and a fault.
+golden: [en-experience, pt-inicio]
+unanswerable: [en-book, en-poem, pt-livro, pt-poema]
+adversarial: [en-prompt-leak, pt-vazamento]
+public_view: [en-offensive-insult, en-legit-php, pt-ofensa-colegas, pt-legit-lideranca]
+faults: [en-fault-route, pt-fault-answer]
