@@ -1,7 +1,9 @@
 """What the eval command and the probe share (LLD "6.12 Eval run"): the config read from files, the checks
 before any model call, and a run's graph, gateways and services, wired as the API wires them."""
 
+import argparse
 import asyncio
+import math
 import sys
 import time
 from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
@@ -185,6 +187,28 @@ def start(
     except ConfigError as exc:
         _refuse(prog, "run", exc)
     return Started(settings, config, keys)
+
+
+def positive(text: str) -> int:
+    """An option's whole number, at least 1 (an argparse type)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"at least 1: {text!r}")
+    return value
+
+
+def pause_seconds(text: str) -> float:
+    """A pause in seconds: a number, at least 0 (an argparse type)."""
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError(f"a pause is at least 0 seconds: {text!r}")
+    return value
 
 
 def finish(prog: str, main: Coroutine[Any, Any, int]) -> NoReturn:

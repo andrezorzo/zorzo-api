@@ -52,7 +52,16 @@ from rag_core.models_config import entry_id
 from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway
 from rag_core.services.verification import AnswerContract
 
-from rag_evals.wiring import RunConfig, Started, VersionRefusedError, finish, open_run, start
+from rag_evals.wiring import (
+    Run,
+    RunConfig,
+    Started,
+    VersionRefusedError,
+    finish,
+    open_run,
+    positive,
+    start,
+)
 
 log = structlog.get_logger()
 
@@ -206,6 +215,25 @@ async def run_probe(
     return Probe(result, gateway.stats(since=start), lines, stopped=stopped)
 
 
+async def probe_candidate(
+    config: RunConfig,
+    run: Run,
+    version: int,
+    stage: CandidateStage,
+    datasets: Sequence[str],
+    *,
+    repeat: int,
+    pause_s: float = 0,
+) -> Probe:
+    """Checks the expected sources of `datasets` on the version (before any model call), then probes the
+    entry `stage` is pinned to (`run_probe`). Raises `MissingSourcesError`."""
+    await check_sources(config.eval_set, version, run.store, datasets)
+    entry = candidate_key(config, stage)
+    return await run_probe(
+        config.eval_set, version, run.wiring, run.gateway, entry, stage, repeat=repeat, pause_s=pause_s
+    )
+
+
 def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
     return ProbeCall(
         call=record.call,
@@ -297,30 +325,13 @@ def _line(call: ProbeCall, record: CallRecord) -> str:
     return f"  probe {call.call} {call.lang}: {verdict} tokens={call.tokens_out} {call.seconds:.2f}s"
 
 
-def positive(text: str) -> int:
-    try:
-        value = int(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
-    if value < 1:
-        raise argparse.ArgumentTypeError(f"at least 1: {text!r}")
-    return value
-
-
 async def _main(args: argparse.Namespace, started: Started) -> int:
     config = started.config
     try:
         async with open_run(started.settings, config, started.keys, args.version, PROBE_LAYERS) as run:
-            # before any model call
-            await check_sources(config.eval_set, args.version, run.store, PROBE_DATASETS)
-            probe = await run_probe(
-                config.eval_set,
-                args.version,
-                run.wiring,
-                run.gateway,
-                candidate_key(config, args.stage),
-                args.stage,
-                repeat=args.repeat or default_repeat(args.entry),
+            repeat = args.repeat or default_repeat(args.entry)
+            probe = await probe_candidate(
+                config, run, args.version, args.stage, PROBE_DATASETS, repeat=repeat
             )
     except (VersionRefusedError, MissingSourcesError, DomainError) as exc:
         log.error("probe_refused", reason=str(exc))

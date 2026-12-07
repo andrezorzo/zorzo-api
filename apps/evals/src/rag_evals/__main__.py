@@ -14,7 +14,6 @@ contract is in apps/evals/AGENTS.md ("Commands").
 import argparse
 import asyncio
 import json
-import math
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -32,7 +31,6 @@ from rag_core.evals.runner import (
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
-    check_sources,
     report_lines,
     run_eval,
     save,
@@ -53,7 +51,7 @@ from rag_evals.probe import (
     check_probe_cases,
     checked_datasets,
     default_repeat,
-    run_probe,
+    probe_candidate,
 )
 from rag_evals.wiring import (
     Run,
@@ -62,6 +60,7 @@ from rag_evals.wiring import (
     VersionRefusedError,
     finish,
     open_run,
+    pause_seconds,
     start,
 )
 
@@ -123,15 +122,12 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
     datasets = STAGE_DATASETS[args.stage]
-    # before any model call: the probe's cases' sources too
-    await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
-    probe = await run_probe(
-        config.eval_set,
+    probe = await probe_candidate(
+        config,
+        run,
         args.version,
-        run.wiring,
-        run.gateway,
-        entry,
         args.stage,
+        checked_datasets(args.stage),  # the probe's cases' sources and the stage's datasets'
         repeat=default_repeat(args.candidate),
         pause_s=args.pause,
     )
@@ -192,17 +188,6 @@ def _commit() -> str:
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else COMMIT_UNKNOWN
 
 
-def _seconds(text: str) -> float:
-    """A pause in seconds: a number, at least 0."""
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"not a number of seconds: {text!r}") from None
-    if not math.isfinite(value) or value < 0:
-        raise argparse.ArgumentTypeError(f"a pause is at least 0 seconds: {text!r}")
-    return value
-
-
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -215,7 +200,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--models", type=Path, help="models config (default: the API's)")
     parser.add_argument(
         "--pause",
-        type=_seconds,
+        type=pause_seconds,
         default=0.0,
         metavar="SECONDS",
         help="sleep between cases, never after the last (default: 0)",

@@ -17,8 +17,7 @@ from rag_core.evals.runner import LAYERS, Layer, RunReport
 from rag_core.models_config import NVIDIA_KEY_ENV, ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
 from rag_evals import wiring
-from rag_evals.__main__ import _seconds
-from rag_evals.wiring import check_provider, warm_models
+from rag_evals.wiring import check_provider, pause_seconds, warm_models
 
 from tests.conftest import ROOT
 
@@ -55,13 +54,13 @@ async def test_only_the_models_the_layers_use_are_warmed(
 
 @pytest.mark.parametrize(("text", "seconds"), [("0", 0.0), ("2.5", 2.5)])
 def test_a_pause_is_a_number_of_seconds(text: str, seconds: float) -> None:
-    assert _seconds(text) == seconds
+    assert pause_seconds(text) == seconds
 
 
 @pytest.mark.parametrize("text", ["-1", "nan", "inf", "x"])
 def test_a_pause_below_zero_or_not_a_finite_number_is_refused(text: str) -> None:
     with pytest.raises(argparse.ArgumentTypeError):
-        _seconds(text)
+        pause_seconds(text)
 
 
 @asynccontextmanager
