@@ -17,7 +17,7 @@ what targets, what failed, or whether the live system still meets the numbers it
 A public page, `/dash/evals`, shows the eval results of the live system: the latest run of the version
 visitors use now, with its date, each metric with its target, whether it passes and one plain sentence
 explaining it, split by layer (retrieval, generation, end to end) and by language. Pre-release runs (the full
-eval set, run before a version goes live) and live runs (a nightly subset on the models visitors get) are
+eval set, run before a version goes live) and live runs (a nightly subset on the models file visitors get, its paid model first) are
 shown apart, with one sentence on why they can differ. A trend shows each metric across versions, with the
 versions that went live and the ones the gate blocked. The page lists the questions that failed in the latest
 run and the ones whose result changed between the last two versions, and links to every dataset in the
@@ -111,7 +111,7 @@ shows a notice. The page is in English and Portuguese, and readable on a phone, 
 - **Plain sentences:** one per metric, in the translation catalogs, written for a recruiter; each links to
   the metric's row in LLD "6.12 Eval run" in the public repository.
 - **Pre-release and live:** `pre_release` runs (the full eval set, before activation) and `nightly` runs (a
-  subset on the models file visitors get, below) are shown in two blocks, each with its own latest run and
+  subset on the models file visitors get, its paid entries first, below) are shown in two blocks, each with its own latest run and
   date. The sentence that explains the difference says what each kind of run actually does, per LLD "6.12"
   and this spec (see "Notes" on the PRD's wording).
 - **Trend:** one series per gated metric and language over the stored `pre_release` runs, in creation order,

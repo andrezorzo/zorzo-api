@@ -158,7 +158,7 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | VectorStore | `activate` | Version | — | Atomic; exactly one active version (section 6.1) |
 | VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key`; also its `status` and `source_url` (F04-T02: what `list_projects` reads) | Reads only the given version |
 | VectorStore | `document_chunks` (F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
-| ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
+| ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2), or, in an eval run's gateway with `EVAL_PAID_FIRST`, the paid one first (section 6.12, "Spend"; planned, F02-T15); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
 | ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
 | ModelGateway | `cooldowns` | — | The active cooldowns, each with its stage, provider, model, status, start and end, in models-file order | As the gateway last read them from the Router (after each call and in `mode()`); a change (one started, ended or renewed) wakes the gateway state's writer (section 6.6); never the provider's error text |
@@ -461,7 +461,9 @@ domain pieces, not ports (section 6.5).
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
   JSON mode instead of a schema) and its measured `agreement`), the gated
-  targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05) and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`, so
+  targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (planned, F02-T15) and
+  `JUDGE_AGREEMENT_MIN`; the judge's `agreement` is what the agreement check measured (section 6.12, "Judge
+  agreement"). It is not part of `model_config_version`, so
   changing a target or the judge neither invalidates the answer cache nor counts as a models change
   (section 6.1), unless the judge moves to a provider the models config doesn't list yet: adding that
   provider to the models config changes `model_config_version`. The eval judge's `provider` is one of the run's models config; an invalid file stops the eval
@@ -677,8 +679,8 @@ States of a corpus version; arrows carry the event that causes the transition.
   activation before any change. Any other run refuses the activation, which names the reason and leaves the
   version `candidate`.
 - A change of `model_config_version` and a change of the judge model never ship in the same version: a
-  new judge is used only after its agreement with a sample labeled by the owner reaches
-  `JUDGE_AGREEMENT_MIN`, so quality is never measured with a new ruler and a new model at once. Activation
+  new judge is used only after its agreement with a sample labeled by the owner (section 6.12, "Judge
+  agreement") reaches `JUDGE_AGREEMENT_MIN`, so quality is never measured with a new ruler and a new model at once. Activation
   compares the linked run's `judge_model` and `model_config_version` with those of the active version's
   linked run: both different refuses it; the judge different alone refuses it unless the run records a
   `judge_agreement` of at least `JUDGE_AGREEMENT_MIN`. With no active version holding a linked run, any
@@ -1006,7 +1008,8 @@ stateDiagram-v2
 Each chain entry is its own model group on the LiteLLM Router (ADR 0016), in the API process memory; the
 gateway walks the chain.
 
-- Entries are tried in chain order, skipping those in cooldown; there is no same-entry retry
+- Entries are tried in chain order (an eval run's gateway with `EVAL_PAID_FIRST` tries the paid entry first:
+  section 6.12, "Spend"), skipping those in cooldown; there is no same-entry retry
   (`num_retries=0`) and no Router fallback: the next entry is the retry.
 - A 429, a 401 or a 404 cools an entry at once. Any other failure of the entry (a timeout, a 5xx, a dropped
   connection, a 402, an error choice or unreadable answer in a 200) counts, and the
@@ -1377,21 +1380,49 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, F04-T05, and a `faults` row's its fault result, F04-T06); a passing
   `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
   and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
-- **Eval judge:** one pinned free model, on a provider the answer chains don't use (owner's decision,
-  2026-12-02: Qwen 3.8 on Groq's free tier, replacing OpenRouter's free Gemma after its queue answered 429; since
-  F02-T14's order, Groq and Qwen 3.8 serve the production chains too, section 12), set in the eval
-  config (section 3 "Configuration"), with no fallback, so the ruler never changes during a run. A model
+- **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
+  the ruler never changes during a run. It draws on no free quota the chains use, since a quota that runs out
+  mid-run leaves cases unscored and fails the run, and it is a model no chain holds, so it never judges its
+  own answers. Owner's decision, 2026-12-07 (F02-T15, planned): it leaves Groq's free Qwen 3.8, whose daily
+  quota the `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing
+  run, for a paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving
+  against the run's budget ("Spend"); it is adopted only once its agreement check reaches
+  `JUDGE_AGREEMENT_MIN` ("Judge agreement"). A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
   relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
   that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
+- **Judge agreement** (planned, F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
+  domain package's `evals/judge_sample.yaml` and compares its verdicts with the owner's labels. The sample holds
+  items of the four judgments, in every language of the domain, each with the inputs as the judge receives
+  them (claims with their cited passages; the question, earlier questions and claims; the question and
+  passages; the question, the expected answer and claims) and the owner's label on each claim, passage or
+  correctness verdict; the file says `labeled_by_owner: true`. A missing label, a file not labeled by the owner,
+  a repeated id, an item in a language the domain doesn't declare or a judgment without an item in a language
+  stops the command before any model call. The agreement is the share of labels the judge's verdict matches,
+  over every label of the sample; it is reported per judgment and per language too, with the sample's version
+  (the first 12 hex of the file's SHA-256). A judge call that fails, or a reply that doesn't validate, fails
+  the check, naming the item, as it would leave a case unscored in a run. A paid judge reserves against
+  `EVAL_RUN_BUDGET_USD`, as in a run. The command writes nothing: its result is recorded in the task that
+  changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
+  copies (section 3 "Configuration"). The sample is read only by this command and is not part of the eval set
+  version: it calibrates the judge, and changing it changes no run's measure.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
   budget is refused it.
   The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. A nightly run reserves against `NIGHTLY_RUN_BUDGET_USD` instead, by the
-  same rule (F03-T05). The run uses the API's models file unless pointed at another one (a
+  same rule (F03-T05). With `EVAL_PAID_FIRST` on and a budget above 0, the run's agent gateway calls each
+  stage's paid entry first, then the free entries in the chain's order when the paid one fails, cools down,
+  is out of time or its reservation doesn't fit (planned, F02-T15; owner's decision, 2026-12-07): the free
+  quotas stay with visitors, and a full run is not cut short by them (F02-T14's closing run lost 63 cases to
+  Groq's daily quota). The production chains keep their order, since the API never reads the eval config,
+  and the run's models config, so its `model_config_version`, is the API's, as activation needs (section
+  6.1). A skipped paid entry gives no fallback reason, since it wasn't tried; one cooling down gives
+  `cooling_down`. A stage-candidate run and the probe keep the chain's order, since they measure free entries
+  (planned, F02-T15). With a budget of 0 the run keeps the chain's order and never spends. The run uses the
+  API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
   `alert_states` or `gateway_states`; the nightly run's `eval_regression` row is the one exception ("Nightly
   run" below). Free quotas are the provider account's, shared with visitors.
@@ -1401,7 +1432,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   `dataset` is the full eval set's version, since its cases come from that set; it is never linked to a
   version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer` and the
   stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
-  measures what visitors get and a partial one would give no verdict; `--pause` stays. No active version, or one embedded by another model, refuses the run before any model call, and so
+  measures the models file visitors get (its paid entries first, "Spend") and a partial one would give no
+  verdict; `--pause` stays. No active version, or one embedded by another model, refuses the run before any model call, and so
   does an expected source missing from the version, as for any run.
   - *Subset:* the domain package's `evals/nightly.yaml`, a mapping from dataset to case ids, read only in
     nightly mode and not part of the eval set version, so changing it never forces a new pre-release run.
@@ -1447,7 +1479,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
-| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures what visitors get; a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); the units are installed on the VPS only at deploy time |
+| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); the units are installed on the VPS only at deploy time |
 
 ## 8. Client
 
@@ -1609,7 +1641,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   point (above). The header gives its date (UTC), corpus version, the first 12 hex of `model_config_version`,
   its verdict and the number of cases that failed to measure, like the current run's; one sentence says what
   each kind of run does (the whole eval set before a version goes live; a fixed subset every night on the
-  live version and the models visitors get, where one miss weighs more), so a gap between them doesn't read as
+  live version and the models file visitors get, where one miss weighs more), so a gap between them doesn't read as
   an error. Its table holds only the metrics with a stored target, per language, with value, target, verdict
   and `n` as stored (reported figures over a small subset would read as measurements they aren't); a metric
   that missed its target shows as failing, with the run's date as the date the drop was detected. A notice
@@ -1814,13 +1846,14 @@ endpoints and per-environment switches.
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
 | `STEP_DAYS` | 14 days (the spec's) | UTC days of the time per step on `/dash/`, today included (section 8, "Dashboard pages", time per step) | Code (`pages/activity.py`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` (section 8, "Live results"). Code, not `limits.yaml`, whose every change empties the answer cache and changes `model_config_version` (owner's decision, F03-T05) | Code (`pages/evals.py`) |
-| `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
+| `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement") | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
-| `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
-| `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; F02-T13's full run of 186 cases spent US$0.0029, so a nightly subset is expected under US$0.001, and the cap bounds the month at US$1.50 | `config/evals.yaml` |
+| `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry, called first with `EVAL_PAID_FIRST`, and a paid eval judge (owner's decisions, 2026-12-02, when it was 0, and 2026-12-07); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
+| `EVAL_PAID_FIRST` | On (owner's decision, 2026-12-07; planned, F02-T15) | An eval run calls each stage's paid entry first (section 6.12, "Spend"), so the free quotas stay with visitors; off, it walks the chain's order | `config/evals.yaml` |
+| `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50 | `config/evals.yaml` |
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
@@ -1923,11 +1956,9 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   `route` and `answer` (429s of a quota apart from a model's failures; the spread met by a second provider
   anywhere in the chain; in `answer`, the golden-answer rate over a 74 ms latency p95 tie-break).
   Should the rule say so, or the next round follow it as written? Owner's call.
-- [ ] One Groq key for production and the eval judge: Groq's free limits are per model, and Qwen 3.8 is both the
-  eval judge and an entry of the `route`, `answer` and `judge` chains, so a full eval run spends the quota
-  visitors' calls use, and a busy day leaves the eval judge silent (cases unscored). The eval judge's rule (a
-  provider the answer chains don't use, section 6.12) no longer holds: a separate key or another judge model, to
-  settle before production.
+- [x] One Groq key for production and the eval judge: answered by F02-T15 (owner's decision, 2026-12-07): the
+  eval judge leaves Groq's free quota and eval runs call the paid entry first (section 6.12, "Eval judge" and
+  "Spend").
 - [ ] The free-tier notice (section 8) and the privacy page (corpus `site-privacy-en.md`/`-pt.md`) name OpenRouter
   and Google as the free tiers; since F02-T14's order the free tiers are Groq's and Google's, and OpenRouter is
   the paid fallback only. The corpus text is a new corpus version, so a task after F02-T14's full run updates
