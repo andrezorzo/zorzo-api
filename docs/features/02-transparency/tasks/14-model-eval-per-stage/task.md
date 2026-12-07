@@ -15,8 +15,8 @@
 
 **Blocked by:** 13 Full eval run with the trace checks.
 
-- [ ] **AC1** · Every free candidate of each stage that passed the probe rule (ADR 0017) is measured on that stage's datasets in both languages; the numbers, the request count and the run date are recorded in the task folder.
-- [ ] **AC2** · `config/models.yaml` orders each stage's free entries by the result, and the reason for each order is recorded; a candidate that loses keeps its place only if it adds a provider the chain needs.
-- [ ] **AC3** · The site has the first post, in English and Portuguese, generated from the results file and reviewed by André, linked from the site; a second round adds a new post without changing the first.
-- [ ] **AC4** · Human review: the post at 390, 820 and 1536 px, with no sideways scroll at 360 px; the screenshots are in the task folder.
+- [x] **AC1** · Every free candidate of each stage that passed the probe rule (ADR 0017) is measured on that stage's datasets in both languages; the numbers, the request count and the run date are recorded in the task folder.
+- [x] **AC2** · `config/models.yaml` orders each stage's free entries by the result, and the reason for each order is recorded; a candidate that loses keeps its place only if it adds a provider the chain needs.
+- [x] **AC3** · The site has the first post, in English and Portuguese, generated from the results file and reviewed by André, linked from the site; a second round adds a new post without changing the first.
+- [x] **AC4** · Human review: the post at 390, 820 and 1536 px, with no sideways scroll at 360 px; the screenshots are in the task folder.
 - [ ] **AC5** · A full eval run with the new order is recorded in the task folder; version 2 is activated only if it passes, and the causes the order can't fix go to a new task (owner's decision, 2026-12-03).

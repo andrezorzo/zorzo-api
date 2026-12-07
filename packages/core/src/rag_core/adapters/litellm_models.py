@@ -20,7 +20,7 @@ from contextlib import contextmanager
 # Set before LiteLLM is imported: otherwise the import fetches the model cost map from GitHub.
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator, Mapping
 from http import HTTPStatus
 from typing import Any, cast
 
@@ -76,12 +76,16 @@ class LiteLLMModels:
         config: ModelsConfig,
         keys: Mapping[str, str | None],
         cooldown_s: float,
-        json_object: Collection[str] = (),
     ) -> None:
-        """`keys` maps each provider's name to its key (None for a keyless one). `json_object` names the
-        entries without structured outputs: a call with a schema asks them for JSON mode instead, and the
+        """`keys` maps each provider's name to its key (None for a keyless one). An entry whose params set
+        `json_mode` has no structured outputs: a call with a schema asks it for JSON mode instead, and the
         gateway validates the reply against the schema as it always does."""
-        self._json_object = frozenset(json_object)
+        self._json_object = {
+            entry_id(stage, entry)
+            for stage in STAGES
+            for entry in config.stage(stage).chain
+            if entry.params is not None and entry.params.json_mode
+        }
         deployments = [
             {
                 "model_name": entry_id(stage, entry),
@@ -249,11 +253,16 @@ class LiteLLMModels:
 
 def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None) -> dict[str, Any]:
     """LiteLLM's model string and endpoint for an entry; a rerank is a Cohere-style `/rerank` on the base
-    URL."""
+    URL. An entry's `reasoning_effort` goes with them: the Router merges a deployment's params into each
+    call's arguments, and LiteLLM passes the field on to an OpenRouter or OpenAI-compatible endpoint."""
     base = provider.base_url.rstrip("/")
     if stage == "rerank":
         return {"model": f"cohere/{entry.model}", "api_base": f"{base}/rerank", "api_key": key or KEYLESS}
-    return {"model": f"{provider.kind}/{entry.model}", "api_base": base, "api_key": key or KEYLESS}
+    model = f"{provider.kind}/{entry.model}"
+    params: dict[str, Any] = {"model": model, "api_base": base, "api_key": key or KEYLESS}
+    if entry.params is not None and entry.params.reasoning_effort is not None:
+        params["reasoning_effort"] = entry.params.reasoning_effort
+    return params
 
 
 def _request(

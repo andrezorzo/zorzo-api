@@ -49,6 +49,7 @@ CLAIM_TEXT = {
     "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
 }
 LANGUAGES = ("en", "pt")
+REWRITTEN_QUERY = "André's backend work"  # what `reformulate` answers
 # The cross-lingual subsets once `site-en.md` is relabeled Portuguese: `en-php-start` (narrativa-pt) and
 # `en-verification` (site-design) in English; `pt-aws` and `pt-remoto` (faq-en) in Portuguese.
 EN_CROSS_LINGUAL = ("en-php-start", "en-verification")
@@ -232,6 +233,8 @@ class Script:
                 self.cases[question] = (name, case)
         self.fake.respond("RouteResult", self._route)
         self.fake.respond("AssessResult", lambda _: Reply(json.dumps({"sufficient": True})))
+        # Never reached by a run (assess always finds the passages enough), but asked by the probe (F02-T14).
+        self.fake.respond("ReformulateResult", lambda _: Reply(json.dumps({"query": REWRITTEN_QUERY})))
         self.fake.respond("Verdicts", self._verdicts)
         self.fake.respond("ToolCalls", self._tool_calls)
         # The eval judge runs in JSON mode (no schema title in the request): answered by its model.

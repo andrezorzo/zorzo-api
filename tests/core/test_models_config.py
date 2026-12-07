@@ -1,13 +1,17 @@
-"""AC7: the models config loads into a validated model, and `model_config_version` follows its content."""
+"""AC7: the models config loads into a validated model, and `model_config_version` follows its content.
+F02-T14: an entry's params reach its call, and the production chains spread across providers."""
 
 from pathlib import Path
 
 import pytest
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
+from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import load_limits
-from rag_core.models_config import Provider, config_version, load_models
+from rag_core.models_config import STAGES, Provider, StageName, config_version, entry_id, load_models
+
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
@@ -50,6 +54,17 @@ PAID = (
 )
 FREE = '      - {provider: openrouter, model: "a/answer:free"}'
 FREE_THEN_PAID = f"{FREE}\n{PAID}"
+ROUTE_FREE = '[{provider: openrouter, model: "a/route:free"}]'
+# The route entry with params: no reasoning, and JSON mode instead of a schema.
+ROUTE_WITH_PARAMS = (
+    '[{provider: openrouter, model: "a/route:free", params: {reasoning_effort: "none", json_mode: true}}]'
+)
+MIN_PROVIDERS_PER_STAGE = 2  # one provider's rate limit never stops a stage (ADR 0017)
+SPREAD_STAGES: tuple[StageName, ...] = (
+    "route",
+    "answer",
+    "judge",
+)  # rerank's production chain is empty (local only)
 PAID_THEN_FREE = f"{PAID}\n{FREE}"
 
 
@@ -120,6 +135,67 @@ def test_rejects_an_invalid_file(tmp_path: Path, old: str, new: str) -> None:
     assert old in VALID
     with pytest.raises(ValidationError):
         load_models(write(tmp_path, VALID.replace(old, new)))
+
+
+class Probe(BaseModel):
+    ok: bool
+
+
+@pytest.mark.parametrize("kind", ["openrouter", "openai"])
+async def test_an_entrys_params_reach_the_call(tmp_path: Path, kind: str) -> None:
+    fake = FakeOpenRouter()
+    text = VALID.replace(ROUTE_FREE, ROUTE_WITH_PARAMS).replace(
+        'base_url: "https://openrouter.ai/api/v1", ', f'base_url: "{fake.serve()}", kind: {kind}, '
+    )
+    config = load_models(write(tmp_path, text))
+    route = config.stage("route").chain[0]
+    assert route.params is not None and route.params.reasoning_effort == "none" and route.params.json_mode
+    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
+    fake.script("a/route:free", Reply('{"ok": true}'))
+    fake.script("a/judge:free", Reply('{"ok": true}'))
+    schema = Probe.model_json_schema()
+    message = [{"role": "user", "content": "hi"}]
+    try:
+        await models.complete(entry_id("route", route), message, max_tokens=5, schema=schema, timeout=5)
+        judge = entry_id("judge", config.stage("judge").chain[0])
+        await models.complete(judge, message, max_tokens=5, schema=schema, timeout=5)
+    finally:
+        await models.close()
+    with_params, without = fake.requests
+    assert with_params.body["reasoning_effort"] == "none"
+    assert with_params.body["response_format"] == {"type": "json_object"}
+    # An entry without params is called as before: no reasoning field, the schema as structured output.
+    assert "reasoning_effort" not in without.body
+    assert without.body["response_format"]["type"] == "json_schema"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        "{temperature: 0}",  # a key that isn't allowed
+        '{reasoning_effort: "none", top_p: 1}',
+        "{json_mode: 1}",  # not a bool
+        "{reasoning_effort: 0}",  # not a string
+    ],
+)
+def test_an_entry_refuses_params_it_doesnt_allow(tmp_path: Path, params: str) -> None:
+    text = VALID.replace(ROUTE_FREE, f'[{{provider: openrouter, model: "a/route:free", params: {params}}}]')
+    with pytest.raises(ValidationError):
+        load_models(write(tmp_path, text))
+
+
+def test_the_version_follows_an_entrys_params(tmp_path: Path) -> None:
+    base = config_version(load_models(write(tmp_path, VALID)), LIMITS, PROMPTS, INTENTS)
+    with_params = VALID.replace(ROUTE_FREE, ROUTE_WITH_PARAMS)
+    assert config_version(load_models(write(tmp_path, with_params)), LIMITS, PROMPTS, INTENTS) != base
+
+
+def test_the_production_models_file_spreads_each_stages_free_entries_across_at_least_two_providers() -> None:
+    models = load_models(ROOT / "config/models.yaml")
+    assert set(SPREAD_STAGES) < set(STAGES)
+    for name in SPREAD_STAGES:
+        providers = {entry.provider for entry in models.stage(name).free}
+        assert len(providers) >= MIN_PROVIDERS_PER_STAGE, (name, providers)
 
 
 def test_version_follows_content_not_formatting(tmp_path: Path) -> None:
