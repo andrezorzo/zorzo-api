@@ -9,3 +9,12 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `infra/compose.yaml` `ingest` (pre-existing): its comment says `docker compose run --rm ingest --activate`, but the
   service has `command:` and no `entrypoint:`, so the extra arguments replace the command. Give it
   `entrypoint: ["python", "-m", "rag_ingest"]`, as the `evals` service now has.
+
+## Simplify (2026-12-07)
+
+- `packages/core/src/rag_core/evals/metrics.py` `NIGHTLY_COVERAGE`: a second encoding of which cases feed each gated
+  metric, next to `aggregate`'s own filters; a test that builds scores from zorzo's subset and asserts `aggregate`
+  measures every gated metric would catch the two drifting apart.
+- `tests/evals/test_harness.py` nightly tests: each ingests the fixture corpus into its own database; ingest once
+  per session into a template database and clone it per test (`CREATE DATABASE … TEMPLATE`), as
+  `create_migrated_database()` does for the migrated template.
