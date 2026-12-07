@@ -1,0 +1,114 @@
+"""The tool calls of a trace (LLD "Dashboard pages", "Tool calls on the trace"; F04-T04): the labels of their
+statuses, the calls a deadline cut, and the tool passages listed next to the retrieved chunks.
+
+The tool spans themselves are timeline rows (`views._row`). The tool passages are what the trace stores of
+what the tools returned: every chunk a call returned that isn't among the retrieval hits, read from the
+database by id (the stored `tool` end carries the ids only), then each passage a claim cites that isn't a
+chunk (`claim.tool_sources`), listed only when its call is in the trace and ended `ok` (LLD "6.5 Tools"). A
+`list_projects` passage no claim cites isn't stored, so it isn't listed; its call still shows in the timeline.
+`fetched_at` is never read: it is reserved and always null (LLD "4. Data").
+"""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from django.db import connection
+from django.utils.translation import pgettext_lazy
+
+from pages import format as fmt
+
+TOOL_STATUSES = {
+    "ok": pgettext_lazy("tool status", "ok"),
+    "empty": pgettext_lazy("tool status", "nothing found"),
+    "unavailable": pgettext_lazy("tool status", "unavailable"),
+    "refused": pgettext_lazy("tool status", "refused"),
+}
+TOOL_CHUNKS_SQL = """
+SELECT c.id, d.title, c.content
+FROM chunks c JOIN documents d ON d.id = c.document_id
+WHERE c.id = ANY(%s)
+"""
+WEB_LINK = re.compile(r"^https?://", re.IGNORECASE)  # only web links: never a javascript: URL from the data
+MARK_SEPARATOR = " · "
+
+
+@dataclass
+class CutCall:
+    """A tool call that started and never ended: its `start` has no end with the same `i`."""
+
+    tool: str | None
+    argument: str | None
+
+
+@dataclass
+class ToolPassage:
+    key: int | str  # the chunk id, or the passage id of a tool source
+    title: str  # a chunk's document title ("#<id>" when the chunk is gone); a tool source's passage id
+    excerpt: str | None  # None for a tool source and a chunk that is gone
+    marks: list[str]  # the calls that returned it: "<tool> · <argument>", or "<tool>" for a call with none
+    link: str | None = None  # a tool source's web link
+
+
+def mark(tool: str | None, argument: str | None) -> str:
+    return MARK_SEPARATOR.join(part for part in (tool or "", argument) if part)
+
+
+def cut_calls(events: Iterable[dict[str, Any]]) -> list[CutCall]:
+    """The stored `tool` events' calls whose `start` has no end, in call order."""
+    started: dict[int, CutCall] = {}
+    for event in events:
+        if event["status"] == "start":
+            started[event["i"]] = CutCall(event.get("name"), event.get("argument"))
+        else:
+            started.pop(event["i"], None)
+    return list(started.values())
+
+
+def tool_passages(
+    events: list[dict[str, Any]], hits: list[dict[str, Any]], claims: list[dict[str, Any]]
+) -> list[ToolPassage]:
+    """The tool chunks not among the hits, in the order the calls returned them, each with the marks of the
+    calls that returned it; then the cited tool sources whose call ended `ok`, in citation order."""
+    hit_ids = {hit["id"] for hit in hits}
+    ends = [event for event in events if event["status"] != "start"]
+    marks: dict[int, list[str]] = {}
+    for end in ends:
+        for chunk in end.get("chunks", []):
+            if chunk in hit_ids:
+                continue
+            shown = marks.setdefault(chunk, [])
+            if (call := mark(end.get("name"), end.get("argument"))) not in shown:
+                shown.append(call)
+    rows = _chunk_rows(list(marks))
+    passages = [
+        ToolPassage(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
+        if chunk in rows
+        else ToolPassage(chunk, f"#{chunk}", None, shown)
+        for chunk, shown in marks.items()
+    ]
+    ok = {(end.get("name"), end.get("argument")) for end in ends if end["status"] == "ok"}
+    listed: set[str] = set()
+    for claim in claims:
+        for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
+            if source["id"] in listed or (source["tool"], source["argument"]) not in ok:
+                continue
+            listed.add(source["id"])
+            url = source.get("url")
+            link = url if isinstance(url, str) and WEB_LINK.match(url) else None
+            passages.append(
+                ToolPassage(
+                    source["id"], source["id"], None, [mark(source["tool"], source["argument"])], link
+                )
+            )
+    return passages
+
+
+def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str]]:
+    """Each chunk's document title and content, by id; a chunk that is gone is missing."""
+    if not ids:
+        return {}
+    with connection.cursor() as cursor:
+        cursor.execute(TOOL_CHUNKS_SQL, [ids])
+        return {chunk: (title, content) for chunk, title, content in cursor.fetchall()}

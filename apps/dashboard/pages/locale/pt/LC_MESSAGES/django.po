@@ -144,6 +144,42 @@ msgstr "cortado: começou e não terminou"
 msgid "cut"
 msgstr "cortado"
 
+msgid "refused call"
+msgstr "chamada recusada"
+
+msgid "cache hit"
+msgstr "do cache"
+
+#, python-format
+msgid "%(calls)s tool call"
+msgid_plural "%(calls)s tool calls"
+msgstr[0] "%(calls)s chamada de ferramenta"
+msgstr[1] "%(calls)s chamadas de ferramenta"
+
+msgctxt "tool status"
+msgid "ok"
+msgstr "ok"
+
+msgctxt "tool status"
+msgid "nothing found"
+msgstr "nada encontrado"
+
+msgctxt "tool status"
+msgid "unavailable"
+msgstr "indisponível"
+
+msgctxt "tool status"
+msgid "refused"
+msgstr "recusada"
+
+msgid ""
+"Marked passages came from a tool call (the tool and its argument), not from "
+"the search; a document's excerpt is read from the corpus, which is public."
+msgstr ""
+"Os trechos marcados vieram de uma chamada de ferramenta (a ferramenta e seu "
+"argumento), não da busca; o trecho de um documento é lido do corpus, que é "
+"público."
+
 msgid "no model call"
 msgstr "sem chamada de modelo"
 
