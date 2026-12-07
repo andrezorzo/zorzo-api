@@ -1,6 +1,6 @@
 # 06: Faults eval
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator sees the agent recover from faults: a new `faults` dataset whose cases inject a tool timeout, an empty result or a model error on a named stage, and an eval run that passes a case only when it ends in an accepted outcome within the deadline, with no loop past the caps. The recovered rate is gated at 100% (spec "Eval harness changes", faults dataset).
 
