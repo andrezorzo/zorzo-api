@@ -16,10 +16,14 @@ WorkingDirectory=/opt/zorzo-api
 # compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of measuring the
 # local compose file's stack unnoticed. `$$` is a literal `$` for sh.
 ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# A run missed while the VPS was off starts at boot (the timer's Persistent=true), maybe before Postgres is
+# up: wait for it, up to 5 minutes (60 tries, 5 s apart), and fail after that instead of a run that stores
+# nothing.
+ExecStartPre=/bin/sh -c 'for try in $$(seq 60); do /usr/bin/docker compose exec -T postgres pg_isready -q && exit 0; sleep 5; done; exit 1'
 # `--no-deps`: the run starts no other service (the stack is already up and migrated). The `evals` service's
 # entrypoint is the eval command; `--pause` is NIGHTLY_EVAL_PAUSE, which keeps most free per-minute limits.
 # A run that stores nothing exits with an error, kept in the journal; a failing stored run opens
 # eval_regression (Telegram).
 ExecStart=/usr/bin/docker compose run --rm --no-deps -T evals --nightly --pause 30
-# About four times the estimated run (24 cases, 15-20 minutes with the pause).
+# About three times the estimated run (26 cases, about 29 minutes with the pause), plus the wait above.
 TimeoutStartSec=90min

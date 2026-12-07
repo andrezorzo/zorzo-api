@@ -9,6 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
 COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# The nightly eval's wait for Postgres before a catch-up run at boot: 60 tries 5 s apart, 5 minutes.
+POSTGRES_WAIT = (
+    "for try in $$(seq 60); do /usr/bin/docker compose exec -T postgres pg_isready -q && exit 0;"
+    " sleep 5; done; exit 1"
+)
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -85,11 +90,29 @@ def test_the_nightly_eval_timer_runs_the_nightly_mode_at_nightly_eval_schedule()
     assert timer["Unit"] == "zorzo-nightly-eval.service"
 
 
+def exec_start_pre(path: Path) -> list[list[str]]:
+    """Every `ExecStartPre=` of a unit, in order, each split as a shell would (configparser keeps only the
+    last of a repeated key)."""
+    prefix = "ExecStartPre="
+    lines = path.read_text().splitlines()
+    return [shlex.split(line.removeprefix(prefix)) for line in lines if line.startswith(prefix)]
+
+
 def test_the_nightly_eval_service_fails_without_a_compose_file() -> None:
     """Without a drop-in naming the production compose file, the run would measure the local stack."""
-    service = parse(UNITS / "zorzo-nightly-eval.service")["Service"]
+    unit = UNITS / "zorzo-nightly-eval.service"
 
-    assert "COMPOSE_FILE" not in service.get("Environment", "")
-    check = shlex.split(service["ExecStartPre"])
-    assert check[:2] == ["/bin/sh", "-c"]
-    assert check[2] == COMPOSE_FILE_CHECK
+    assert "COMPOSE_FILE" not in parse(unit)["Service"].get("Environment", "")
+    assert exec_start_pre(unit)[0] == ["/bin/sh", "-c", COMPOSE_FILE_CHECK]  # first, before compose
+
+
+def test_the_nightly_eval_service_waits_for_postgres_before_running() -> None:
+    """A catch-up run at boot (`Persistent=true`) may start before Postgres: the unit waits up to 5 minutes
+    for it, then fails, after the compose file check and before the run."""
+    unit = UNITS / "zorzo-nightly-eval.service"
+
+    checks = exec_start_pre(unit)
+    assert len(checks) == 2
+    assert checks[1] == ["/bin/sh", "-c", POSTGRES_WAIT]
+    command = shlex.split(parse(unit)["Service"]["ExecStart"])
+    assert command[1:] == ["compose", "run", "--rm", "--no-deps", "-T", "evals", "--nightly", "--pause", "30"]
