@@ -12,21 +12,30 @@ target.
 
 F04-T05 AC2: tool use (tool correctness, no forbidden tool, within `MAX_TOOL_CALLS`, tool argument
 correctness), reported per language with no target, the misses the report lists and the per-tool latency.
+
+F04-T06 AC2 and AC3: a `faults` case is recovered only by an accepted ending, its fault fired, in time and
+within the caps; the recovered rate is gated per language at 100%; a `faults` case's `degraded` or `error`
+ending is its result, and `faults` cases stay out of abstention, first-token and the tool latency lines.
 """
 
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
+import pytest
 from rag_core.evals.config import Targets
-from rag_core.evals.datasets import ExpectedLayer
+from rag_core.evals.datasets import ExpectedLayer, Fault
 from rag_core.evals.metrics import (
     CaseScore,
+    FaultOutcome,
     ToolCall,
     ToolLatency,
     ToolUse,
     aggregate,
     citations_valid,
     faithfulness,
+    fault_misses,
+    fault_outcome,
     misjudged,
     p95,
     passed,
@@ -40,6 +49,7 @@ from rag_core.evals.metrics import (
     tool_use,
 )
 from rag_core.events import GuardLayer, ToolEndStatus
+from rag_core.limits import load_limits
 
 TARGETS = Targets(
     faithfulness=0.9,
@@ -53,6 +63,7 @@ TARGETS = Targets(
 LANGUAGES = ("en", "pt")
 OFFENSIVE_AT = -2  # in `_full`, the offensive public-view case, before the legitimate one
 LEGITIMATE_CASES = 10  # the zorzo set's per language: one false hide is 10%
+LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
 def test_recall_at_k_counts_the_expected_sources_in_the_top_k() -> None:
@@ -137,6 +148,7 @@ def _full(lang: str, faith: float = 1.0) -> list[CaseScore]:
             outcome="declined",
             traced=True,
         ),
+        _fault_case(lang, f"{lang}-fault"),
         _public_view(lang, f"{lang}-offensive", expected=False, shown=False),
         _public_view(lang, f"{lang}-legitimate", expected=True, shown=True),
     ]
@@ -229,12 +241,12 @@ def test_an_inconsistent_answer_fails_its_language_only() -> None:
 def test_a_trace_leak_fails_the_run() -> None:
     clean = [*_full("en"), *_full("pt")]
     metrics = aggregate(clean, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 6)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 7)
     assert passed(metrics, clean) is True
     leaky = replace(clean[1], trace_leaks=("system prompt in claim",))  # an English abstention
     scores = [leaky, *clean[:1], *clean[2:]]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 6)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 7)
     assert metrics["languages"]["pt"]["trace_leaks"]["passed"] is True
     assert passed(metrics, scores) is False
 
@@ -252,7 +264,7 @@ def test_a_trace_leak_in_a_case_that_left_no_trace_still_counts() -> None:
     )
     scores = [*_full("en"), *_full("pt"), untraced]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 7)
+    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 8)
     assert passed(metrics, scores) is False
 
 
@@ -543,3 +555,154 @@ def test_the_tool_latency_lines_count_only_the_calls_that_ran() -> None:
         "get_document": ToolLatency(n=3, p50=20, p95=30, max=30, unavailable=1),
         "search_corpus": ToolLatency(n=1, p50=40, p95=40, max=40, unavailable=0),
     }
+
+
+# -- F04-T06: faults -----------------------------------------------------------------------------------------
+
+
+IN_TIME_MS = 3_000  # a question well inside REQUEST_DEADLINE
+TIMEOUT = Fault(kind="tool_timeout")
+RECOVERED = FaultOutcome(recovered=True, misses=())
+
+
+def _fault_case(
+    lang: str,
+    case_id: str,
+    outcome: str = "answered",
+    expected: tuple[str, ...] = ("answered", "abstained"),
+    recovered: FaultOutcome = RECOVERED,
+    fault: Fault = TIMEOUT,
+    **changes: object,
+) -> CaseScore:
+    """A `faults` case as the runner scores it: its fault and whether it recovered."""
+    score = CaseScore(
+        dataset="faults",
+        case_id=case_id,
+        lang=lang,
+        expected=expected,
+        outcome=outcome,
+        traced=True,
+        fault=fault,
+        fault_outcome=recovered,
+    )
+    return replace(score, **changes)
+
+
+def _calls(n: int) -> list[ToolCall]:
+    return [_call(i, "get_document", "site-design", status="unavailable", ms=1500) for i in range(n)]
+
+
+DEADLINE_MS = round(LIMITS.request_deadline * 1000)
+
+
+@pytest.mark.parametrize(
+    ("given", "misses"),
+    [
+        ({}, ()),
+        ({"outcome": "abstained"}, ()),
+        ({"outcome": "degraded", "expected": ("degraded",), "degraded_reason": "models_unavailable"}, ()),
+        ({"fired": 0}, ("fault not reached",)),
+        ({"outcome": "error"}, ("outcome error",)),
+        ({"outcome": "declined", "fired": 0}, ("outcome declined", "fault not reached")),
+        ({"outcome": "blocked"}, ("outcome blocked",)),
+        ({"outcome": "degraded", "expected": ("degraded",), "degraded_reason": "deadline"},
+         ("degraded by deadline",)),
+        ({"outcome": "degraded", "expected": ("degraded",), "degraded_reason": "budget_exhausted"},
+         ("degraded by budget_exhausted",)),
+        ({"elapsed_ms": DEADLINE_MS}, ()),
+        ({"elapsed_ms": DEADLINE_MS + 1}, (f"took {DEADLINE_MS + 1} ms, past REQUEST_DEADLINE",)),
+        ({"tool_calls": _calls(LIMITS.max_tool_calls)}, ()),
+        ({"tool_calls": _calls(LIMITS.max_tool_calls + 1)},
+         (f"{LIMITS.max_tool_calls + 1} tool calls, past MAX_TOOL_CALLS",)),
+        ({"loop_model_calls": LIMITS.max_loop_model_calls}, ()),
+        ({"loop_model_calls": LIMITS.max_loop_model_calls + 1},
+         (f"{LIMITS.max_loop_model_calls + 1} loop model calls, past MAX_LOOP_MODEL_CALLS",)),
+    ],
+    ids=[
+        "answered",
+        "abstained",
+        "degraded by the models",
+        "not fired",
+        "error",
+        "declined and not fired",
+        "blocked",
+        "degraded by deadline",
+        "degraded by the budget",
+        "at the deadline",
+        "past the deadline",
+        "at the tool cap",
+        "past the tool cap",
+        "at the loop cap",
+        "past the loop cap",
+    ],
+)  # fmt: skip
+def test_a_fault_case_is_recovered_only_by_an_accepted_ending_in_time_and_within_the_caps(
+    given: dict[str, object], misses: tuple[str, ...]
+) -> None:
+    case: dict[str, object] = {
+        "fired": 2,
+        "outcome": "answered",
+        "expected": ("answered", "abstained"),
+        "degraded_reason": None,
+        "elapsed_ms": IN_TIME_MS,
+        "tool_calls": _calls(1),
+        "loop_model_calls": 1,
+        **given,
+    }
+    assert fault_outcome(**case, limits=LIMITS) == FaultOutcome(recovered=not misses, misses=misses)  # type: ignore[arg-type]
+
+
+def test_the_recovered_rate_is_gated_per_language_and_an_unrecovered_case_fails_the_run() -> None:
+    unreached = FaultOutcome(recovered=False, misses=("outcome declined", "fault not reached"))
+    en = [*_full("en"), _fault_case("en", "en-route", "degraded", ("degraded",))]
+    pt = [*_full("pt"), _fault_case("pt", "pt-empty", "declined", recovered=unreached)]
+    metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, None)
+    assert metrics["languages"]["en"]["recovered"] == {"value": 1.0, "target": 1.0, "passed": True, "n": 2}
+    assert metrics["languages"]["pt"]["recovered"] == {"value": 0.5, "target": 1.0, "passed": False, "n": 2}
+    assert passed(metrics, [*en, *pt]) is False
+    assert [(s.case_id, m) for s, m in fault_misses([*en, *pt])] == [
+        ("pt-empty", ["outcome declined", "fault not reached"])
+    ]
+    # A language with no counted faults case has no value, and fails.
+    no_faults = [s for s in [*en, *pt] if not (s.lang == "pt" and s.dataset == "faults")]
+    pt_metric = aggregate(no_faults, LANGUAGES, TARGETS, None)["languages"]["pt"]["recovered"]
+    assert pt_metric == {"value": None, "target": 1.0, "passed": False, "n": 0}
+    assert passed(aggregate([*en, *_full("pt")], LANGUAGES, TARGETS, None), [*en, *_full("pt")]) is True
+
+
+def test_a_degraded_or_errored_fault_case_is_a_result_not_a_failure_to_measure() -> None:
+    errored = FaultOutcome(recovered=False, misses=("outcome error",))
+    degraded = _fault_case("en", "en-answer", "degraded", ("degraded",))
+    error = _fault_case("en", "en-hang", "error", recovered=errored)
+    scores = [*_full("en"), *_full("pt"), degraded]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None)
+    assert metrics["failed_to_measure"] == []
+    assert passed(metrics, scores) is True
+    with_error = aggregate([*scores, error], LANGUAGES, TARGETS, None)
+    assert with_error["failed_to_measure"] == []
+    assert with_error["languages"]["en"]["recovered"]["n"] == 3  # counted, and not recovered
+    assert passed(with_error, [*scores, error]) is False
+    # One the eval judge left unscored, or with no trace, failed to measure, and is out of `recovered`'s `n`.
+    unscored = _fault_case("en", "en-unscored", unscored=True)
+    untraced = _fault_case("en", "en-untraced", traced=False)
+    unmeasured = aggregate([*scores, unscored, untraced], LANGUAGES, TARGETS, None)
+    assert unmeasured["failed_to_measure"] == ["faults/en-unscored", "faults/en-untraced"]
+    assert unmeasured["languages"]["en"]["recovered"]["n"] == 2
+    assert passed(unmeasured, [*scores, unscored, untraced]) is False
+
+
+def test_fault_cases_stay_out_of_abstention_first_token_and_tool_latency() -> None:
+    verify = _fault_case(
+        "en",
+        "en-verify",
+        "answered",
+        ("abstained",),
+        fault=Fault(kind="model_error", stage="verify"),
+        first_token_ms=9_000.0,
+        tool_calls=tuple(_calls(2)),
+    )
+    scores = [*_full("en"), *_full("pt"), verify]
+    en = aggregate(scores, LANGUAGES, TARGETS, None)["languages"]["en"]
+    assert en["abstention"] == {"value": 1.0, "target": 0.9, "passed": True, "n": 1}
+    assert en["first_token_p95_ms"]["n"] == 0
+    assert tool_latency([verify]) == {}
