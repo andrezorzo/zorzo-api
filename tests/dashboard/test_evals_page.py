@@ -1629,15 +1629,15 @@ NIGHTLY_AT = RUN_AT + 2 * HOUR  # after the pre-release run
 OLDER_NIGHTLY_AT = RUN_AT - 5 * HOUR
 OLDER_NIGHTLY_SHOWN = "2026-11-30 09:05"  # OLDER_NIGHTLY_AT, as the page would write it
 SENTENCE = (
-    "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of "
-    "it every night, on the live version and the models visitors get that day, so changes at the model "
+    "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part "
+    "of it every night, on the live version and the models visitors get that day, so changes at the model "
     "providers show here first. With fewer questions, one miss weighs more, so the two can differ."
 )
 SENTENCE_PT = (
-    "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão entrar "
-    "no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos que os "
-    "visitantes recebem naquele dia, então mudanças nos provedores de modelos aparecem aqui primeiro. Com "
-    "menos perguntas, um erro pesa mais, então as duas podem divergir."
+    "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão "
+    "entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos "
+    "que os visitantes recebem naquele dia, então mudanças nos provedores de modelos aparecem aqui "
+    "primeiro. Com menos perguntas, um erro pesa mais, então as duas podem divergir."
 )
 NO_LIVE = "There are no live results yet."
 NO_LIVE_PT = "Ainda não há resultados ao vivo."
@@ -1675,7 +1675,9 @@ def seed_live(url: str) -> tuple[int, int]:
     return version, newer
 
 
-def test_the_live_block_shows_the_newest_nightly_run_apart_from_the_pre_release_run(client: Any, db: str) -> None:
+def test_the_live_block_shows_the_newest_nightly_run_apart_from_the_pre_release_run(
+    client: Any, db: str
+) -> None:
     version, _ = seed_live(db)
 
     html = open_evals(client, db).content.decode()
@@ -1718,7 +1720,10 @@ def test_a_missed_live_target_shows_as_failing_with_the_runs_date(client: Any, d
     assert english == "90% target ≥ 100% fail detected 2026-11-30 n = 3"
     assert portuguese == "100% target ≥ 100% pass n = 3"
     pt_html = open_evals(client, db, "pt").content.decode()
-    assert rows(parse(pt_html), LIVE_PT)["Língua certa"][0] == "90% meta ≥ 100% falhou detectado em 2026-11-30 n = 3"
+    assert (
+        rows(parse(pt_html), LIVE_PT)["Língua certa"][0]
+        == "90% meta ≥ 100% falhou detectado em 2026-11-30 n = 3"
+    )
 
 
 def test_the_live_block_shows_without_an_active_version(client: Any, db: str) -> None:
@@ -1736,12 +1741,16 @@ def seed_nightly_ago(url: str, hours: float) -> None:
     """A nightly run created `hours` before the database's clock."""
     version = seed_version(url)
     with psycopg.connect(url) as conn:
-        [created_at] = conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
+        [created_at] = (
+            conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
+        )
     seed_run(url, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(49, True), (47, False)], ids=["49 h", "47 h"])
-def test_the_stale_notice_shows_past_eval_stale_after(client: Any, db: str, hours: float, stale: bool) -> None:
+def test_the_stale_notice_shows_past_eval_stale_after(
+    client: Any, db: str, hours: float, stale: bool
+) -> None:
     seed_nightly_ago(db, hours)
 
     html = open_evals(client, db).content.decode()

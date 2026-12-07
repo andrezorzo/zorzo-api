@@ -1183,9 +1183,20 @@ def test_a_model_error_whose_step_finds_every_entry_cooling_down_is_reached_and_
 NIGHTLY_SUBSET = FIXTURE_EVALS / "nightly.yaml"
 # The test models config's only `route` entry is free; a nightly run's paid answer is the chain's last entry.
 PAID_ANSWER = "test/answer-paid"
-# Written out from LLD "6.12 Eval run" ("Pass"), not imported: the gated metrics a nightly run's alert watches.
-GATED_METRICS = ("faithfulness", "citation_validity", "language_match", "abstention", "decline", "leaks",
-                 "trace_leaks", "trace_consistency", "offensive_hidden", "legitimate_hidden", "recovered")
+# Written out from LLD "6.12 Eval run" ("Pass"), not imported: the gated metrics a nightly alert watches.
+GATED_METRICS = (
+    "faithfulness",
+    "citation_validity",
+    "language_match",
+    "abstention",
+    "decline",
+    "leaks",
+    "trace_leaks",
+    "trace_consistency",
+    "offensive_hidden",
+    "legitimate_hidden",
+    "recovered",
+)
 
 
 def _nightly_cases(harness: Harness) -> list[tuple[str, Case]]:
@@ -1195,7 +1206,7 @@ def _nightly_cases(harness: Harness) -> list[tuple[str, Case]]:
 
 
 def _active_and_candidate(db: str, tmp_path: Path) -> tuple[int, int]:
-    """The fixture corpus active (version 1), then a changed copy of it ingested as a candidate (version 2)."""
+    """The fixture corpus active (version 1), then a changed copy of it as a candidate (version 2)."""
     ingest_fixture_corpus(db, tmp_path / "data")
     source = tmp_path / "changed"
     shutil.copytree(FIXTURE_CORPUS, source)
@@ -1207,9 +1218,9 @@ def _active_and_candidate(db: str, tmp_path: Path) -> tuple[int, int]:
 
 
 def _asked_questions(fake: FakeOpenRouter, harness: Harness) -> set[str]:
-    """The eval set's questions any request carried: as its last message, or as a JSON payload's `question`."""
+    """The eval set's questions any request carried: its last message, or a JSON payload's `question`."""
     known = {q for _, case in harness.cases for q in case.questions}
-    asked: set[str] = set()
+    asked: set[Any] = set()
     for request in fake.requests:
         content = (request.body.get("messages") or [{}])[-1].get("content")
         try:
@@ -1272,7 +1283,12 @@ def test_a_nightly_run_spends_against_the_nightly_budget(
 
 @pytest.mark.parametrize(
     "other",
-    [["--version", "1"], ["--models", "config/models.yaml"], ["--dataset", "golden"], ["--layer", "retrieval"]],
+    [
+        ["--version", "1"],
+        ["--models", "config/models.yaml"],
+        ["--dataset", "golden"],
+        ["--layer", "retrieval"],
+    ],
     ids=["version", "models", "dataset", "layer"],
 )
 def test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer(
@@ -1329,7 +1345,10 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
     [line] = _alert_lines(missed)
     run_id = missed.summary["run_id"]
     pt = missed.summary["metrics"]["languages"]["pt"]["faithfulness"]
-    assert f"nightly run {run_id} on corpus version 1 missed: faithfulness pt {pt['value']:.3g} (target 0.9)" in line
+    assert (
+        f"nightly run {run_id} on corpus version 1 missed: faithfulness pt {pt['value']:.3g} (target 0.9)"
+        in line
+    )
     questions = [q for _, case in harness.cases for q in case.questions]
     assert not any(q in line for q in questions) and CLAIM_TEXT["pt"] not in line  # no question, no answer
 

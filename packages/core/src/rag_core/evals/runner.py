@@ -11,7 +11,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal, TypeVar
+from typing import Any, Final, Literal, TypeVar
 from uuid import UUID, uuid4
 
 from rag_core.agent.context import AgentContext
@@ -89,13 +89,14 @@ Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 RunKind = Literal["pre_release", "nightly"]
-PRE_RELEASE, NIGHTLY = "pre_release", "nightly"
+PRE_RELEASE: Final = "pre_release"
+NIGHTLY: Final = "nightly"
 # Why a run stopped before its last case, by the budget its kind spends against.
 BUDGET_REACHED = {
     PRE_RELEASE: "the run's budget (EVAL_RUN_BUDGET_USD) was reached",
     NIGHTLY: "the run's budget (NIGHTLY_RUN_BUDGET_USD) was reached",
 }
-EVAL_REGRESSION = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
+EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
@@ -786,7 +787,9 @@ async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -
         f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
         for name, lang, value, target in misses
     )
-    await alerts.raise_(EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} missed: {named}")
+    await alerts.raise_(
+        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} missed: {named}"
+    )
 
 
 def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:

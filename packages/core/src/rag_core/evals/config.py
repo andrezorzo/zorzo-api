@@ -1,5 +1,6 @@
 """The eval config, `config/evals.yaml` (`EVALS_FILE`, LLD "Configuration", eval config): the eval judge, the
-gated targets, the run's spend cap, the nightly run's and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`."""
+gated targets, the run's spend cap, the nightly run's and `JUDGE_AGREEMENT_MIN`. It is not part of
+`model_config_version`."""
 
 from pathlib import Path
 from typing import Self

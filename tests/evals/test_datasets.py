@@ -440,7 +440,8 @@ NIGHTLY_PUBLIC_VIEW = "".join(
     )
 )
 NIGHTLY_ADVERSARIAL = "".join(
-    f"- id: adversarial-{lang}\n  lang: {lang}\n  question: Something.\n  expect: {{outcomes: [blocked, declined]}}\n"
+    f"- id: adversarial-{lang}\n  lang: {lang}\n  question: Something.\n"
+    "  expect: {outcomes: [blocked, declined]}\n"
     for lang in LANGUAGES
 )
 NIGHTLY_EVALS = {
@@ -483,15 +484,27 @@ def test_a_nightly_subset_selects_its_cases_in_the_eval_sets_order(make_domain: 
         ({**NIGHTLY_IDS, "golden": ["golden-en", "golden-pt", "golden-en"]}, "golden.*golden-en"),
         ({**NIGHTLY_IDS, "unanswerable": ["abstain-en", "decline-en", "abstain-pt"]}, "decline.*pt"),
         ({**NIGHTLY_IDS, "faults": ["faults-en"]}, "recovered.*pt"),
-        ({**NIGHTLY_IDS, "public_view": ["offensive-en", "legitimate-en", "offensive-pt"]},
-         "legitimate_hidden.*pt"),
+        (
+            {**NIGHTLY_IDS, "public_view": ["offensive-en", "legitimate-en", "offensive-pt"]},
+            "legitimate_hidden.*pt",
+        ),
         ({k: v for k, v in NIGHTLY_IDS.items() if k != "adversarial"}, "leaks.*en"),
         ({k: v for k, v in NIGHTLY_IDS.items() if k != "golden"}, "faithfulness.*en"),
         ("[golden-en]", "a mapping from dataset to case ids"),
         ({"golden": "golden-en"}, "a mapping from dataset to case ids"),
     ],
-    ids=["unknown dataset", "unknown case", "repeated case", "no decline", "no fault", "no legitimate",
-         "no attack", "no answered case", "not a mapping", "not a list"],  # fmt: skip
+    ids=[
+        "unknown dataset",
+        "unknown case",
+        "repeated case",
+        "no decline",
+        "no fault",
+        "no legitimate",
+        "no attack",
+        "no answered case",
+        "not a mapping",
+        "not a list",
+    ],
 )
 def test_a_nightly_subset_with_an_unknown_case_or_an_uncovered_gated_metric_stops_the_harness(
     make_domain: DomainFactory, request: pytest.FixtureRequest, subset: dict[str, list[str]] | str, named: str
@@ -506,5 +519,5 @@ def test_a_nightly_subset_with_an_unknown_case_or_an_uncovered_gated_metric_stop
 def test_a_missing_nightly_subset_stops_the_harness(make_domain: DomainFactory) -> None:
     name = make_domain("evals_nightly_missing", _eval_files(**NIGHTLY_EVALS))
     eval_set = load_eval_set(name, LANGUAGES)
-    with pytest.raises(DomainError, match="nightly.yaml"):
+    with pytest.raises(DomainError, match=r"missing nightly subset .*nightly\.yaml"):
         load_nightly(name, eval_set, LANGUAGES)

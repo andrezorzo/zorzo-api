@@ -47,8 +47,8 @@ FAULTS = "faults"  # each of its cases names the fault the harness injects while
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
-# The nightly run's cases (LLD "6.12 Eval run", "Nightly run"): a mapping from dataset to case ids, read only in
-# nightly mode and never hashed into the eval set version.
+# The nightly run's cases (LLD "6.12 Eval run", "Nightly run"): a mapping from dataset to case ids, read only
+# in nightly mode and never hashed into the eval set version.
 NIGHTLY_FILE = "nightly.yaml"
 
 # The fields only one dataset's cases may hold (any other value than the default stops the harness).
@@ -323,8 +323,8 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
 def cases(
     eval_set: EvalSet, names: Collection[str] | None = None, subset: NightlySubset | None = None
 ) -> list[tuple[str, Case]]:
-    """The cases of the given datasets (all by default), or of the nightly `subset`, as (dataset, case), in the
-    datasets' order."""
+    """The cases of the given datasets (all by default), or of the nightly `subset`, as (dataset, case), in
+    the datasets' order."""
     chosen: Mapping[str, Dataset] = eval_set.datasets
     return [
         (n, c)

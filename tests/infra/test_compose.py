@@ -20,14 +20,20 @@ ENV_EXAMPLE = ROOT / "infra/.env.example"
 KEY = "UPTIMEROBOT_API_KEY"
 MODELS_SERVICES = ("api", "dashboard", "ingest", "evals")
 # Every key the eval command may read, each optional and only from the env file (written out from the plan).
-EVALS_SECRETS = ("OPENROUTER_API_KEY", "GOOGLE_AI_API_KEY", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+EVALS_SECRETS = (
+    "OPENROUTER_API_KEY",
+    "GOOGLE_AI_API_KEY",
+    "GROQ_API_KEY",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
+)
 OTHER_MODELS = "config/models.other.yaml"  # any path: compose only passes it on
 LOCAL_MODELS = "config/models.local.yaml"  # the default: the local config, no paid provider
 # The variables compose requires to render the file, set to throwaway values (no env file is read).
 REQUIRED_ENV = {"POSTGRES_PASSWORD": "x", "SALT_SEED": "x", "CANARY": "x"}
 COMPOSE_TIMEOUT_S = 30
-RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, "--profile", "ingest", "--profile",
-          "evals", "config"]  # fmt: skip
+PROFILES = ["--profile", "ingest", "--profile", "evals"]  # the one-shot services
+RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, *PROFILES, "config"]
 
 
 def _compose_available() -> bool:

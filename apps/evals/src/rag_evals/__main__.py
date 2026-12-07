@@ -398,7 +398,9 @@ def main() -> None:
         configure_logging(settings.app_env, settings.log_level)
         if args.nightly and settings.app_env == "production" and not settings.telegram_ready:
             # A regression must not go unheard (LLD "6.12 Eval run", "Nightly run").
-            raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required by --nightly in production")
+            raise ValueError(
+                "TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required by --nightly in production"
+            )
         config = _read_config(settings, args.models, args.nightly)  # before any write or model call
     except (ValidationError, DomainError, ValueError, yaml.YAMLError, OSError) as exc:
         print(f"rag-evals: refusing to start: {exc}", file=sys.stderr)

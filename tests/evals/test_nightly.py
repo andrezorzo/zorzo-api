@@ -1,6 +1,6 @@
-"""F03-T05 AC2: a production nightly run refuses to start without both Telegram values, so a regression can't go
-unheard (LLD "6.12 Eval run", "Nightly run"). The command runs as a subprocess, with fake keys and a database
-URL where nothing listens: the refusal comes before any database or model call."""
+"""F03-T05 AC2: a production nightly run refuses to start without both Telegram values, so a regression
+can't go unheard (LLD "6.12 Eval run", "Nightly run"). The command runs as a subprocess, with fake keys and a
+database URL where nothing listens: the refusal comes before any database or model call."""
 
 import os
 import subprocess
@@ -23,7 +23,9 @@ FAKE_KEYS = {
 
 @pytest.mark.parametrize("present", [(), ("TELEGRAM_BOT_TOKEN",), ("TELEGRAM_CHAT_ID",)],
                          ids=["neither", "token only", "chat only"])  # fmt: skip
-def test_a_production_nightly_run_without_both_telegram_values_refuses_to_start(present: tuple[str, ...]) -> None:
+def test_a_production_nightly_run_without_both_telegram_values_refuses_to_start(
+    present: tuple[str, ...],
+) -> None:
     inherited = {k: v for k, v in os.environ.items() if k not in TELEGRAM}
     result = subprocess.run(
         [sys.executable, "-m", "rag_evals", "--nightly"],
