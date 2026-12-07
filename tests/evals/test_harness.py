@@ -250,9 +250,7 @@ class Script:
         return Reply(json.dumps({"calls": calls}))
 
     def _answer(self, body: dict[str, Any]) -> Behavior:
-        asked = body["messages"][-1]["content"]
-        repair = asked not in self.cases  # a repair asks with the question and the checked claims, as JSON
-        question = json.loads(asked)["question"] if repair else asked
+        question, repair = _asked(body["messages"][-1]["content"])
         name, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
             return "error"
@@ -260,7 +258,7 @@ class Script:
             return "rate_limited"
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
         expects_abstention = case.expect.outcomes == ("abstained",) and name != "faults"
-        abstained = expects_abstention or case.id in self.abstaining or repair
+        abstained = expects_abstention or case.id in self.abstaining or (repair and case.id in self.rejected)
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
@@ -298,6 +296,15 @@ class Script:
         checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
                   for c in payload["claims"]]  # fmt: skip
         return Reply(json.dumps({"checks": checks}))
+
+
+def _asked(content: str) -> tuple[str, bool]:
+    """The question an answer call asks, and whether it is a repair: a repair asks with the question and the
+    checked claims, as JSON; an answer, with the question as is."""
+    try:
+        return json.loads(content)["question"], True
+    except (ValueError, TypeError, KeyError):
+        return content, False
 
 
 def _case_id(claim: str) -> str:

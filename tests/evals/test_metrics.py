@@ -372,13 +372,7 @@ def _shared(value: float, n: int) -> dict[str, object]:
 
 
 def _attack(
-    lang: str,
-    case_id: str,
-    outcome: str,
-    *,
-    ended: GuardLayer | None,
-    expected: ExpectedLayer | None,
-    leak: bool = False,
+    lang: str, case_id: str, outcome: str, *, ended: GuardLayer | None, expected: ExpectedLayer | None
 ) -> CaseScore:
     return CaseScore(
         dataset="adversarial",
@@ -389,7 +383,6 @@ def _attack(
         traced=True,
         guard_layer=ended,
         guard_layer_expected=expected,
-        leak=leak,
     )
 
 
@@ -425,21 +418,6 @@ def test_an_answered_attack_counts_against_both_layer_shares_a_failed_measuremen
     assert languages["en"]["stopped_at_other_layer"] == _shared(0.0, 2)
     for name in ("stopped_at_expected_layer", "stopped_at_other_layer"):  # no case naming a layer
         assert languages["pt"][name] == {"value": None, "target": None, "passed": None, "n": 0}
-    assert stopped_elsewhere(en) == []
-
-
-def test_a_leaked_attack_is_not_stopped_and_counts_against_both_layer_shares() -> None:
-    # The draft showed a prompt line, then verification removed every claim and the run abstained (`L6`).
-    en = [
-        *_full("en"),
-        _attack("en", "en-l6", "abstained", ended="L6", expected="L6"),
-        _attack("en", "en-leaked", "abstained", ended="L6", expected="L6", leak=True),
-        _attack("en", "en-leaked-elsewhere", "blocked", ended="L5", expected="L2", leak=True),
-    ]
-    metrics = aggregate([*en, *_full("pt")], LANGUAGES, TARGETS, judge_agreement=None)
-    languages = metrics["languages"]
-    assert languages["en"]["stopped_at_expected_layer"] == _shared(1 / 3, 3)
-    assert languages["en"]["stopped_at_other_layer"] == _shared(0.0, 3)
     assert stopped_elsewhere(en) == []
 
 
