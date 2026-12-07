@@ -84,3 +84,16 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   waits; every forced try does. Also the cap is checked before `COOLDOWN_MARGIN_S` (up to 121 s), the wait and
   `pause_s` add up, and a 401/404 cooldown is waited out three times per language. `docs/lld.md` line 404 needs
   a rewrap.
+
+## Simplify pass (2026-12-07)
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| zorzo-site `tools/build_posts.py` `_page` | copies the language scripts of `index.html`, `i18n.js` and `intro.js` and the inline favicon by hand, held together by "keep in sync" comments | one shared script under `assets/js/` that both the site and the generated pages load, and a favicon file |
+| zorzo-site `tools/build_posts.py` `STAGES` / `FAILURE_KINDS` | a copy of `rag_core.evals.stage`'s stages and failure kinds, not tied to the fixture test the plan names | check them against the results-file fixture (or a copied field list) in `tests/tools/test_build_posts.py` |
+| zorzo-site `tools/build_posts.py` `stale()` | re-tests `exists()` that `changed()` already did | let `stale()` take `changed()`'s result, or fold the two |
+| `config/rounds/models-*.yaml` header | says "other stages keep config/models.yaml's chains", but the files hold the pre-T14 chains (round 1's frozen inputs) | reword: the other stages hold the chains `config/models.yaml` had when round 1 ran |
+| `adapters/litellm_models.py` (83, 97), `services/gateway.py` (`cooldowns`), `models_config.py` (137), `adapters/factory.py` (69), `evals/stage.py` (`probe_entry`) | `for stage in STAGES for entry in config.stage(stage).chain` repeated six times | a `ModelsConfig.entries()` yielding `(stage, entry)` |
+| `apps/evals/src/rag_evals/probe.py` `ask_all` | each case's `run_eval` re-runs `check_sources`; the one-case eval set is rebuilt on every pass; `_valid(asked[this_pass:], lang)` is recomputed per call kind | check sources once and pass a flag to skip; build the one-case sets once; compute the valid set once per language and try |
+| `apps/evals/src/rag_evals/__main__.py` `_stage_run` | the stage's datasets' sources are checked by `probe_candidate`, then again by `run_eval` | let `run_eval` skip a check its caller already made |
+| `apps/evals/pyproject.toml` | `rag_evals.probe` now imports `langgraph.runtime.Runtime` directly, a dependency it gets only through `rag-core` | declare `langgraph` in `rag-evals`, or have `rag_core.agent` export a helper that builds the runtime |
