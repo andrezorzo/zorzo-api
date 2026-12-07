@@ -1124,7 +1124,8 @@ Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `rest
 - `site_down` is sent by UptimeRobot itself, by email (its free plan has no Telegram), never through the
   API, so it arrives when the VPS is down; it has no row in `alert_states`.
   `budget_exhausted` and `providers_down` are detected by the API, in `mode()` (below). The other three come from
-  the background tasks (section 7): `eval_regression` from the nightly eval run (section 6.12, "Nightly run").
+  the background tasks (section 7): `eval_regression` from the nightly eval run, when a gated metric misses its
+  target or any case leaks (section 6.12, "Nightly run").
 - `budget_exhausted` opens when the gateway sees the day `paid_disabled` (owner's decision: the owner hears at
   the paid cutoff, while free entries still answer), escalates when the day reaches `degraded`, and closes on
   the first check of a new UTC day; `providers_down` opens when every free `answer` entry is in cooldown and
@@ -1396,9 +1397,11 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
     leaks; a `public_view` case expecting `public_ok` false, offensive hidden, and one expecting true,
     legitimate hidden; a `faults` case, recovered (F04-T06). An unknown dataset, an id not in its dataset, a
     repeated id or an uncovered gated metric stops the command, naming them, before any model call.
-  - *Alert:* a stored nightly run in which any gated metric fails in any language opens `eval_regression`
-    (section 6.10), with a message naming the run, the corpus version and each missed metric with its language,
-    value and target, never a question or an answer; a stored nightly run that passes closes it. A run that
+  - *Alert:* a stored nightly run in which any gated metric fails in any language, or any case leaked (its
+    `leak` or its trace leaks, in any dataset: the gated `leaks` counts only `adversarial` cases; owner's
+    decision, 2026-12-07), opens `eval_regression` (section 6.10), with a message naming the run, the corpus
+    version, each missed metric with its language, value and target, and each leaked case by id, never a
+    question or an answer; a stored nightly run that passes closes it. A run that
     fails only on cases that failed to measure neither opens nor closes it (free entries' 429s would page the
     owner on most nights), and a run that stores nothing touches nothing. The alert store is `alert_states`
     and the Alerter Telegram in production (both `TELEGRAM_*` values required by `--nightly` there, or the
