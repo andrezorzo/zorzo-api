@@ -34,12 +34,23 @@ class Price(BaseModel):
     output_per_mtok: float = Field(ge=0)
 
 
+class EntryParams(BaseModel):
+    """What an entry's calls add (F02-T14): `reasoning_effort`, passed to the provider, so a model that
+    reasons by default can answer within `max_tokens`; `json_mode`, JSON mode asked instead of a schema."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    reasoning_effort: str | None = Field(default=None, min_length=1)
+    json_mode: bool = False
+
+
 class Entry(BaseModel):
     model_config = _STRICT
     provider: str
     model: str = Field(min_length=1)
     paid: bool = False
     price: Price | None = None
+    # Left out of the dump when absent, so a file without params keeps its `model_config_version`.
+    params: EntryParams | None = Field(default=None, exclude_if=lambda params: params is None)
 
     @model_validator(mode="after")
     def _paid_has_price(self) -> Self:
@@ -136,6 +147,15 @@ class ModelsConfig(BaseModel):
             if len(paid) > 1 or (paid and paid[0] != len(stage.chain) - 1):
                 raise ValueError(f"stage {name}: one paid entry at most, last in the chain")
         return self
+
+
+def with_stage(models: ModelsConfig, name: StageName, stage: Stage) -> ModelsConfig:
+    """The config with stage `name` replaced by `stage`. Raises ValueError when an entry's provider isn't one
+    of the config's."""
+    for entry in stage.chain:
+        if entry.provider not in models.providers:
+            raise ValueError(f"provider {entry.provider!r} is not in the models config")
+    return models.model_copy(update={"stages": models.stages.model_copy(update={name: stage})})
 
 
 def entry_id(stage: StageName, entry: Entry) -> str:

@@ -1,6 +1,6 @@
 """Builds the adapters chosen by settings; the apps call these at startup."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from rag_core.adapters.postgres import Database
@@ -120,13 +120,12 @@ def build_run_gateway(
     keys: Mapping[str, str | None],
     limits: Limits,
     budget: Budget,
-    json_object: Collection[str] = (),
     wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
 ) -> ModelGateway:
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
-    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. `json_object`
-    names the entries asked for JSON mode instead of a schema (`LiteLLMModels`); `wrap_router`, when given,
-    wraps the router the gateway calls (the faults the eval injects, F04-T06)."""
+    cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. It records
+    every call for its per-call stats (`ModelGateway.stats`): a run is bounded, so its records are.
+    `wrap_router`, when given, wraps the router the gateway calls (the faults the eval injects, F04-T06)."""
     from rag_core.adapters.alerts import LogAlerter, LogAlertStore
     from rag_core.adapters.event_log import LogEventLog
 
@@ -138,8 +137,8 @@ def build_run_gateway(
         LogAlertStore(),
         LogAlerter(),
         LogEventLog(),
-        json_object,
-        wrap_router,
+        record_calls=True,
+        wrap_router=wrap_router,
     )
 
 
@@ -151,13 +150,14 @@ def _gateway(
     alert_store: AlertStore,
     alerter: Alerter,
     event_log: EventLog,
-    json_object: Collection[str] = (),
+    *,
+    record_calls: bool = False,
     wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
 ) -> ModelGateway:
     from rag_core.adapters.litellm_models import LiteLLMModels
     from rag_core.services.alerts import Alerts
 
-    router: ModelRouter = LiteLLMModels(models, keys, limits.breaker_cooldown, json_object)
+    router: ModelRouter = LiteLLMModels(models, keys, limits.breaker_cooldown)
     return ModelGateway(
         models,
         router if wrap_router is None else wrap_router(router),
@@ -165,6 +165,7 @@ def _gateway(
         Alerts(alert_store, alerter, limits),
         event_log,
         limits,
+        record_calls=record_calls,
     )
 
 

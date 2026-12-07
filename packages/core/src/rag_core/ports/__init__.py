@@ -277,6 +277,7 @@ class ActiveCooldown:
     status: str  # the HTTP status that caused it ("429", "500", "408" …)
     started_at: datetime
     until: datetime  # `started_at` plus the cooldown's length
+    entry: str  # its entry's id (`rag_core.models_config.entry_id`)
 
 
 @dataclass(frozen=True)

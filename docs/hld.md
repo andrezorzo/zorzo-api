@@ -101,7 +101,7 @@ flowchart LR
     owner([André<br/>owner])
     site[zorzo.dev.br]
     turnstile[Cloudflare Turnstile]
-    providers[Model providers<br/>OpenRouter, Google AI Studio]
+    providers[Model providers<br/>Groq, Google AI Studio, OpenRouter]
     langsmith[LangSmith]
     github[GitHub<br/>repos, Actions, GHCR, API]
     uptime[UptimeRobot]

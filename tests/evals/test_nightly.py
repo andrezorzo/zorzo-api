@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from rag_evals import __main__ as command
+from rag_evals import wiring
 
 from tests.conftest import ROOT
 
@@ -42,12 +43,12 @@ def test_a_production_nightly_run_without_both_telegram_values_refuses_to_start(
     for name, value in {**PRODUCTION, **dict.fromkeys(present, "42")}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(sys, "argv", ["rag_evals", "--nightly"])
-    monkeypatch.setattr(command, "configure_logging", lambda *args: None)  # the session keeps its logging
+    monkeypatch.setattr(wiring, "configure_logging", lambda *args: None)  # the session keeps its logging
 
-    def read_config(*args: Any) -> None:
+    def read_config(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("the config was read: the refusal must come first")
 
-    monkeypatch.setattr(command, "_read_config", read_config)
+    monkeypatch.setattr(wiring, "read_config", read_config)
 
     with pytest.raises(SystemExit) as exited:
         command.main()

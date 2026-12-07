@@ -155,7 +155,8 @@ services:
       # The injection classifier (guard layer L2): the image holds the model; `fake` is for tests, local only.
       GUARD_CLASSIFIER: prompt_guard
       MODELS_FILE: *models_file  # see x-models-file
-      # Only needed when MODELS_FILE points at a config with OpenRouter or Google entries (config/models.yaml).
+      # Only needed when MODELS_FILE points at a config with Groq, Google or OpenRouter entries (config/models.yaml).
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:-}
       # LangSmith tracing, on only with a key; empty sends nothing (LLD "Environment variables").

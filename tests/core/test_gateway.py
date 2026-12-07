@@ -11,14 +11,16 @@ from typing import Any, cast
 import psycopg
 import pytest
 from pydantic import BaseModel
-from rag_core.adapters.factory import build_gateway
+from rag_core.adapters.factory import build_gateway, build_run_gateway
 from rag_core.adapters.litellm_models import FAILS_BEFORE_COOLDOWN
 from rag_core.adapters.postgres import Database
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import Entry, Price, load_models
 from rag_core.ports import Cooldown
 from rag_core.services.gateway import (
     CHARS_PER_TOKEN,
+    STREAM_CALL,
     Completion,
     ModelGateway,
     ModelsUnavailableError,
@@ -492,6 +494,30 @@ async def test_a_stream_without_real_text_is_retried_then_the_chain_moves_on(rig
     *tokens, final = await rig.stream()
     assert tokens[0] == "Hello"  # nothing of the empty streams reached the visitor
     assert isinstance(final, Completion) and final.model == B
+
+
+async def test_a_stream_its_caller_finds_invalid_is_recorded_as_a_schema_miss_and_still_answers() -> None:
+    # F02-T14: the stream checks its own text with the caller's validator, so its call record says whether
+    # the entry answered what was asked; the caller still gets the completion (its fallback is its own).
+    fake = FakeOpenRouter()
+    gateway = build_run_gateway(
+        served(CONFIG, fake), {"openrouter": "test-key"}, LIMITS, RunBudget(0.0, "EVAL_RUN_BUDGET_USD")
+    )
+    try:
+        parts = [
+            p
+            async for p in gateway.stream(
+                "answer",
+                MESSAGES,
+                deadline_at=asyncio.get_running_loop().time() + 10,
+                spend=RequestSpend(0.01),
+                valid=lambda text: text.startswith("{"),
+            )
+        ]
+    finally:
+        await gateway.close()
+    assert isinstance(parts[-1], Completion) and parts[-1].model == A
+    assert [(c.call, c.outcome) for c in gateway.stats().calls] == [(STREAM_CALL, "schema_miss")]
 
 
 async def test_a_paid_stream_that_breaks_after_text_keeps_its_estimate(rig: Rig) -> None:
