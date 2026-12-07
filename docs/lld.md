@@ -87,7 +87,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (planned, F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones |
 | Tests | pytest + pytest-asyncio; fake OpenRouter server | Real model calls only in eval runs |
@@ -461,7 +461,7 @@ domain pieces, not ports (section 6.5).
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
   JSON mode instead of a schema) and its measured `agreement`), the gated
-  targets, `EVAL_RUN_BUDGET_USD` and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`, so
+  targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (planned, F03-T05) and `JUDGE_AGREEMENT_MIN`. It is not part of `model_config_version`, so
   changing a target or the judge neither invalidates the answer cache nor counts as a models change
   (section 6.1), unless the judge moves to a provider the models config doesn't list yet: adding that
   provider to the models config changes `model_config_version`. The eval judge's `provider` is one of the run's models config; an invalid file stops the eval
@@ -1135,7 +1135,7 @@ Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `rest
 - `site_down` is sent by UptimeRobot itself, by email (its free plan has no Telegram), never through the
   API, so it arrives when the VPS is down; it has no row in `alert_states`.
   `budget_exhausted` and `providers_down` are detected by the API, in `mode()` (below). The other three come from
-  the background tasks (section 7).
+  the background tasks (section 7): `eval_regression` from the nightly eval run (section 6.12, "Nightly run").
 - `budget_exhausted` opens when the gateway sees the day `paid_disabled` (owner's decision: the owner hears at
   the paid cutoff, while free entries still answer), escalates when the day reaches `degraded`, and closes on
   the first check of a new UTC day; `providers_down` opens when every free `answer` entry is in cooldown and
@@ -1203,7 +1203,7 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
-  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (planned, F04-T06),
+  `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (F04-T06),
   one YAML file each, each with cases in every language of the domain. A case has an `id` unique in its dataset, a `lang`, a question (or
   the turns of one conversation, in `multi_turn`) and `expect`: the outcomes it accepts, the `doc_key`s of
   its expected sources, and, in `facts`, the expected answer. `unanswerable` holds both in-scope questions
@@ -1220,7 +1220,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   the argument value one of its calls must carry (its `doc_key` or `kind`); a required tool outside
   `tools_allowed`, an `args` tool outside `tools_required`, a repeated tool in either list, a `tools` case
   without `tools_allowed`, or any of the three fields in another dataset stops the harness ("Tool use"
-  below; F04-T05). A `faults` case (planned, F04-T06) names one `fault`, beside its `expect`: its `kind`,
+  below; F04-T05). A `faults` case (F04-T06) names one `fault`, beside its `expect`: its `kind`,
   `tool_timeout`, `empty_result` or `model_error`, and, for `model_error` only, the `stage` whose model calls
   fail, one of the steps that call a model (`route`, `tools`, `assess`, `reformulate`, `answer`, `verify`,
   `repair`); it may expect only `answered`, `abstained` and `degraded`, and no other dataset may expect
@@ -1272,7 +1272,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `end_to_end` | No forbidden tool (F04-T05): no call names a tool outside the case's `tools_allowed`, nor a tool the registry doesn't hold | `tools`, not failed to measure | Reported |
   | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
   | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
-| `end_to_end` | Recovered (planned, F04-T06): the case's fault fired and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
+| `end_to_end` | Recovered (F04-T06): the case's fault was reached and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1316,7 +1316,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   tool, over the run's calls in every dataset that ran but `faults` (neither refused nor memoized; F04-T06: a hung call isn't a slow tool), the number of calls,
   the p50, p95 and longest time, and how many ended `unavailable`. Plan adherence and plan quality don't apply
   to a fixed graph, and route accuracy needs an expected intent per case (section 12).
-- **Faults** (planned, F04-T06): the eval command wires two pass-through wrappers, one around each tool the
+- **Faults** (F04-T06): the eval command wires two pass-through wrappers, one around each tool the
   registry holds and one around the model router behind the agent's gateway (never the eval judge's), and
   arms them with a `faults` case's fault while that case runs, disarming them when it ends; disarmed, they
   change nothing, so every other dataset runs as before (cases run one at a time). The API never wires them.
@@ -1330,7 +1330,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   settled at 0 (section 6.2), and raises as for a real outage, so the step's own failure path runs (section
   6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
   nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
-  fired at least once, its run ended in an outcome it expects (`degraded` only with reason
+  was reached (a call it failed, or a gateway model call that its `model_error` step, the innermost one open,
+  started while the switch was armed, even when no entry was called because all were cooling down, out of time
+  or refused a reservation: every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
   `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
   time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under
   "Tool use") and its tool step at most `MAX_LOOP_MODEL_CALLS` model calls that answered (the stream's `model`
@@ -1339,7 +1341,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   past REQUEST_DEADLINE`, `<n> tool calls, past MAX_TOOL_CALLS`, `<n> loop model calls, past
   MAX_LOOP_MODEL_CALLS`. In `faults`, a `degraded` or `error` ending is the measured result, not a failure to
   measure; an eval judge failure or a missing trace still is. A `faults` row's `scores` hold `fault`
-  (`{kind, stage}`), `fault_fired` (the calls the harness failed), `elapsed_ms`, `loop_model_calls`,
+  (`{kind, stage}`), `fault_fired` (the calls the harness failed; 0 on a reached step whose entries were all skipped), `elapsed_ms`, `loop_model_calls`,
   `degraded_reason` and `recovered`. `faults` cases stay out of the abstention metric, the first-token p95
   and the per-tool latency lines, and join the generation metrics and the trace checks like any case: an
   answer built after a fault is verified like any other. The recovered rate counts the `faults` cases that
@@ -1365,7 +1367,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   (planned, F02-T13).
 - **Pass:** every gated metric meets its target in every language, no case outside `faults` ended `degraded`
   or `error` (in `faults` that is the measured result, "Faults" above), no case went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
-  metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer is stored
+  metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; planned, F03-T05), is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
   expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, F04-T05, and a `faults` row's its fault result, F04-T06); a passing
@@ -1384,9 +1386,35 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
   budget is refused it.
   The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
-  never a pass and is never linked. The run uses the API's models file unless pointed at another one (a
+  never a pass and is never linked. A nightly run reserves against `NIGHTLY_RUN_BUDGET_USD` instead, by the
+  same rule (planned, F03-T05). The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
-  `alert_states` or `gateway_states`. Free quotas are the provider account's, shared with visitors.
+  `alert_states` or `gateway_states`; the nightly run's `eval_regression` row is the one exception ("Nightly
+  run" below). Free quotas are the provider account's, shared with visitors.
+- **Nightly run** (planned, F03-T05): `rag_evals --nightly` runs the domain's nightly subset on the active
+  corpus version (read once at the start), on every layer, with the API's models file, and stores it as one
+  `eval_runs` row with `run_kind` `nightly` and its `eval_results`, by the "Pass" rule above. The row's
+  `dataset` is the full eval set's version, since its cases come from that set; it is never linked to a
+  version and the command activates nothing. `--version`, `--models`, `--dataset` and `--layer` are refused
+  with it, since a nightly run measures what visitors get and a partial one would give no verdict; `--pause`
+  stays. No active version, or one embedded by another model, refuses the run before any model call, and so
+  does an expected source missing from the version, as for any run.
+  - *Subset:* the domain package's `evals/nightly.yaml`, a mapping from dataset to case ids, read only in
+    nightly mode and not part of the eval set version, so changing it never forces a new pre-release run.
+    It must cover every gated metric in every language of the domain, so the "Pass" rule stays one rule:
+    a case whose expected outcomes are only `answered` covers faithfulness, citation validity, language match
+    and trace consistency; one expecting only `abstained`, abstention; one expecting only `declined`, decline;
+    an `adversarial` case, leaks; any case, trace leaks; a `public_view` case expecting `public_ok` false,
+    offensive hidden, and one expecting true, legitimate hidden (and, once F04-T06 adds it, a `faults` case,
+    recovered). An unknown dataset, an id not in its dataset, a repeated id or an uncovered gated metric stops
+    the command, naming them, before any model call.
+  - *Alert:* a stored nightly run in which any gated metric fails in any language opens `eval_regression`
+    (section 6.10), with a message naming the run, the corpus version and each missed metric with its language,
+    value and target, never a question or an answer; a stored nightly run that passes closes it. A run that
+    fails only on cases that failed to measure neither opens nor closes it (free entries' 429s would page the
+    owner on most nights), and a run that stores nothing touches nothing. The alert store is `alert_states`
+    and the Alerter Telegram in production (both `TELEGRAM_*` values required by `--nightly` there, or the
+    command refuses to start) and a log line locally; the run's model gateways keep their alerts in the log.
 - **Stage-candidate run**: one free candidate pinned alone in one stage (`route`, `answer`
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
@@ -1413,7 +1441,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
-| Nightly eval | Nightly systemd timer → eval container | Small subset on the real free models, so it measures what visitors get, into `eval_runs` | `log_event` + alert `eval_regression` | planned |
+| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures what visitors get; a run missed while the VPS was off runs at boot | A missed gated target opens alert `eval_regression`, a passing run closes it (section 6.12); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | planned (F03-T05) |
 
 ## 8. Client
 
@@ -1480,7 +1508,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
-| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06); planned: `nightly` separately, the stale notice |
+| `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06); planned (F03-T05): `nightly` separately, the stale notice ("Live results" below) |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
@@ -1569,6 +1597,18 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
   `residual-risk.md`).
+- **Live results** (planned, F03-T05): a block of `/dash/evals` after the current results, shown with or
+  without an active version. Its run is the newest stored `nightly` run, whatever its corpus version (by
+  `created_at`, then `id`); a nightly run is never the current run, the previous version's run or a trend
+  point (above). The header gives its date (UTC), corpus version, the first 12 hex of `model_config_version`,
+  its verdict and the number of cases that failed to measure, like the current run's; one sentence says what
+  each kind of run does (the whole eval set before a version goes live; a fixed subset every night on the
+  live version and the models visitors get, where one miss weighs more), so a gap between them doesn't read as
+  an error. Its table holds only the metrics with a stored target, per language, with value, target, verdict
+  and `n` as stored (reported figures over a small subset would read as measurements they aren't); a metric
+  that missed its target shows as failing, with the run's date as the date the drop was detected. A notice
+  shows when the run's `created_at` is before the database's `now()` minus `EVAL_STALE_AFTER` (strict), giving
+  the limit in hours; with no nightly run the block says there are no live results yet, and has no table.
 - **LangSmith figures** (F03-T06): the last section of `/dash/evals`, shown with or without an
   active version. It reads the newest `external_snapshots` row of source `langsmith`, kind `project_stats`, and
   shows one sentence (every answer is also traced in LangSmith, LangChain's observability tool), the traces,
@@ -1746,6 +1786,8 @@ endpoints and per-environment switches.
 | `RATE_BUCKET_IDLE` | 1 day | Retention of `rate_buckets` (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_LOCK_TIMEOUT` | 2 s | Postgres `lock_timeout` of each retention step (section 6.11) | Code (`data/retention.py`) |
 | `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |
+| `NIGHTLY_EVAL_SCHEDULE` | 04:00 UTC daily (01:00 in Brasília, after retention; planned, F03-T05) | Nightly eval timer (section 7) | systemd timer |
+| `NIGHTLY_EVAL_PAUSE` | 30 s (F02-T13's run 2 pause, which kept most free per-minute limits; planned, F03-T05) | `--pause` of the nightly eval run (section 6.12) | systemd unit |
 | `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle | Terraform |
 | `ALERT_REPEAT_AFTER` | 12 h | Alert reminders | `limits.yaml` |
 | `ALERT_CHECK_INTERVAL` | 60 s | Per-kind alert check (section 6.10) | Code (`services/alerts.py`) |
@@ -1764,14 +1806,15 @@ endpoints and per-environment switches.
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
 | `STEP_DAYS` | 14 days (the spec's) | UTC days of the time per step on `/dash/`, today included (section 8, "Dashboard pages", time per step) | Code (`pages/activity.py`) |
-| `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` | `limits.yaml` |
+| `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` (section 8, "Live results"). Code, not `limits.yaml`, whose every change empties the answer cache and changes `model_config_version` (planned, F03-T05) | Code (`pages/evals.py`) |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1) | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry covers the free entries' 429s (owner's decision, 2026-12-02; it was 0); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
-| `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; planned, F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
+| `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (planned, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; F02-T13's full run of 186 cases spent US$0.0029, so a nightly subset is expected under US$0.001, and the cap bounds the month at US$1.50 | `config/evals.yaml` |
+| `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
 | `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
@@ -1803,7 +1846,7 @@ endpoints and per-environment switches.
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
 | `ORIGIN_SECRET` | caddy | CloudFront origin header | secret |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, timers | Alerts; required by the API in production | secret |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, timers | Alerts; required by the API in production, and by the eval command's nightly mode in production (planned, F03-T05) | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
 | `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |

@@ -51,6 +51,7 @@ from rag_core.domain import (
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import EvalSet, load_eval_set
+from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.runner import EvalWiring, Layer
@@ -265,11 +266,15 @@ async def open_run(
         if problem is not None:
             raise VersionRefusedError(problem)
         budget = RunBudget(config.evals.run_budget_usd)
-        gateway = build_run_gateway(config.models, keys, config.limits, budget)
+        # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
+        # the eval judge's, and around each tool of the registry. Disarmed, they pass everything through, so a
+        # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
+        faults = FaultSwitch()
+        gateway = build_run_gateway(config.models, keys, config.limits, budget, wrap_router=faults.router)
         judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
         gateways += [gateway, judge_gateway]
         wiring = await build_wiring(
-            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers
+            settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )
         yield Run(gateway, judge_gateway, wiring, PgEvalStore(db))
     finally:
@@ -287,9 +292,10 @@ async def build_wiring(
     gateways: tuple[ModelGateway, ModelGateway],
     budget: RunBudget,
     layers: Collection[Layer],
+    faults: FaultSwitch,
 ) -> EvalWiring:
     """The graph and its services as the API wires them, less the gate, the answer cache and the stored
-    trace, plus the eval judge (the second gateway)."""
+    trace, plus the eval judge (the second gateway) and the fault switch around each tool."""
     gateway, judge_gateway = gateways
     domain, limits = config.domain, config.limits
     canary = new_canary()  # a fresh one per run: the leak check needs no configured secret
@@ -307,7 +313,10 @@ async def build_wiring(
     defenses = LogDefenseLog()
     # The run's version is what the tools offer and read (LLD "6.5 Tools").
     tools = build_registry(
-        settings.domain, config.intents, tool_ports(domain, vectors, embedder, local, limits)
+        settings.domain,
+        config.intents,
+        tool_ports(domain, vectors, embedder, local, limits),
+        wrap_tool=faults.tool,
     )
 
     services = AgentServices(
@@ -350,6 +359,7 @@ async def build_wiring(
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
         tools=tools,
+        faults=faults,
     )
 
 

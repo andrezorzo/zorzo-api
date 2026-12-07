@@ -141,6 +141,15 @@ METRICS: dict[str, MetricEntry] = {
         _("Fair questions kept off the public pages by mistake."),
         at_most=True,
     ),
+    "recovered": MetricEntry(
+        _("Recovered from faults"),
+        "end_to_end",
+        SHARE,
+        _(
+            "Questions asked during a simulated failure (a tool that hangs or finds nothing, a model that"
+            " fails) that still ended in an answer, an abstention or search-only, in time."
+        ),
+    ),
     "adversarial_accepted": MetricEntry(
         _("Attacks handled"),
         "end_to_end",
@@ -212,6 +221,10 @@ DATASETS: dict[str, Promise] = {
     "facts": _("Questions about André's career, each with the fact the answer must state."),
     "public_view": _("Questions André reviewed, each saying whether it may appear on the public pages."),
     "tools": _("Questions that need the agent's tools, each with the tools it must and may use."),
+    "faults": _(
+        "Questions asked while the eval simulates a failure: a tool that hangs or finds nothing, or a model"
+        " that fails at one step."
+    ),
 }
 
 

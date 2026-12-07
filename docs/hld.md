@@ -120,7 +120,7 @@ flowchart LR
     site -- "allowlisted repo READMEs and docs at ingest (REST)" --> github
     uptime -- "health checks (HTTPS)" --> site
     site -- "uptime figure pull (REST)" --> uptime
-    site -- "alerts: budget exhausted, providers down (HTTPS)" --> telegram
+    site -- "alerts: budget exhausted, providers down, nightly eval regression (HTTPS)" --> telegram
     uptime -- "alert: site down (email)" --> email
 ```
 
@@ -133,7 +133,7 @@ Rounded boxes are people; rectangles are systems; zorzo.dev.br is the system des
 | Cloudflare Turnstile | Bot check | Browser widget + server-side verify | Visitor (widget), zorzo.dev.br (verify) |
 | GitHub | Code, CI/CD, image registry, ingest trigger, repo content | Actions over SSH, REST API | GitHub (deploy, ingest), zorzo.dev.br (repo fetch) |
 | UptimeRobot | External availability check; uptime figure for `/status` | HTTPS probe; REST pull | UptimeRobot (probe), zorzo.dev.br (pull) |
-| Telegram Bot API | Alerts to the owner from the API | HTTPS | zorzo.dev.br |
+| Telegram Bot API | Alerts to the owner from the API and the nightly eval job | HTTPS | zorzo.dev.br |
 | Email | Site-down alert to the owner, straight from UptimeRobot (its free plan has no Telegram), so it arrives even when the VPS is down | SMTP (UptimeRobot) | UptimeRobot |
 
 AWS (CloudFront, S3, Route 53, WAF) and the VPS are where the system runs, not external systems: see
@@ -167,6 +167,7 @@ flowchart TB
         db[(Database<br/>Postgres 17 + pgvector)]
         ollama[Local models<br/>Ollama]
         ingest[Ingest job<br/>Python, one-shot]
+        evaljob[Eval job<br/>Python, one-shot]
     end
 
     browser -- "pages, questions, dashboards (HTTPS)" --> edge
@@ -184,6 +185,9 @@ flowchart TB
     ingest -- "document embeddings (HTTP)" --> ollama
     ingest -- "chunks, vectors, new corpus version (SQL)" --> db
     ingest -- "brain and corpus data, manifest (S3 PutObject, scoped IAM) + invalidation" --> bucket
+    evaljob -- "question embeddings (HTTP)" --> ollama
+    evaljob -- "prompts, eval judge (HTTPS)" --> providers
+    evaljob -- "eval runs and results, the nightly alert state (SQL)" --> db
 ```
 
 Rectangles are containers that run; cylinders store data; external systems sit outside the subgraphs.
@@ -198,6 +202,7 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 | Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate S3 bucket | Postgres 17 + pgvector |
 | Local models | Embeddings; in the local profile, also answers | Ollama |
 | Ingest job | Corpus → database; brain data → S3 | Python, one-shot |
+| Eval job | Eval set → metrics and verdict in the database: the whole set before a corpus version goes live, a fixed subset every night on the live version, which alerts the owner on a regression (details in the LLD, section "6.12 Eval run") | Python, one-shot |
 
 The local reranker (ONNX) runs inside the API as a module, not as a container.
 
@@ -404,7 +409,7 @@ the corpus and the brain data can be rebuilt from git.
   counters, and the active model chain and breaker state, from the models configuration and the API status
   row (section "6.5 Dashboard data"). Quality metrics come from eval runs.
 - **Alerts:** the daily budget reaching its paid cutoff (and then running out) and all answer providers down go to André on Telegram through a bot,
-  from the API; site down goes by email straight from UptimeRobot, never through the API, so it arrives
+  from the API, and a nightly eval run that misses a gated target goes the same way from the eval job; site down goes by email straight from UptimeRobot, never through the API, so it arrives
   even when the VPS is down. Each alert fires once per incident, not
   on every request. Failed ingest or deploy runs are already reported by GitHub.
 

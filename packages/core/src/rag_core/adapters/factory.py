@@ -1,12 +1,21 @@
 """Builds the adapters chosen by settings; the apps call these at startup."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING
 
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
 from rag_core.models_config import STAGES, ModelsConfig, Provider
-from rag_core.ports import Alerter, AlertStore, Budget, Embedder, EventLog, InjectionClassifier, Reranker
+from rag_core.ports import (
+    Alerter,
+    AlertStore,
+    Budget,
+    Embedder,
+    EventLog,
+    InjectionClassifier,
+    ModelRouter,
+    Reranker,
+)
 from rag_core.services.gateway import ModelGateway
 from rag_core.settings import AppSettings
 
@@ -111,10 +120,12 @@ def build_run_gateway(
     keys: Mapping[str, str | None],
     limits: Limits,
     budget: Budget,
+    wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
 ) -> ModelGateway:
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
     cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. It records
-    every call for its per-call stats (`ModelGateway.stats`): a run is bounded, so its records are."""
+    every call for its per-call stats (`ModelGateway.stats`): a run is bounded, so its records are.
+    `wrap_router`, when given, wraps the router the gateway calls (the faults the eval injects, F04-T06)."""
     from rag_core.adapters.alerts import LogAlerter, LogAlertStore
     from rag_core.adapters.event_log import LogEventLog
 
@@ -127,6 +138,7 @@ def build_run_gateway(
         LogAlerter(),
         LogEventLog(),
         record_calls=True,
+        wrap_router=wrap_router,
     )
 
 
@@ -140,13 +152,15 @@ def _gateway(
     event_log: EventLog,
     *,
     record_calls: bool = False,
+    wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
 ) -> ModelGateway:
     from rag_core.adapters.litellm_models import LiteLLMModels
     from rag_core.services.alerts import Alerts
 
+    router: ModelRouter = LiteLLMModels(models, keys, limits.breaker_cooldown)
     return ModelGateway(
         models,
-        LiteLLMModels(models, keys, limits.breaker_cooldown),
+        router if wrap_router is None else wrap_router(router),
         budget,
         Alerts(alert_store, alerter, limits),
         event_log,

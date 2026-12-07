@@ -1,6 +1,6 @@
 # 05: Nightly run and live results
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Every night a subset of the eval set runs on the active version with the models visitors get and is stored as a `nightly` run; André gets the `eval_regression` alert when it misses a gated target and its closing when a nightly run passes again. On `/dash/evals` the live block shows the latest nightly run apart from the pre-release one, with a sentence on why they can differ, a missed target shown as failing with the date it was detected, and a notice when the latest nightly run is older than `EVAL_STALE_AFTER` or missing (spec "Nightly run", "Timer", "Pre-release and live", "Live drop", "Freshness").
 

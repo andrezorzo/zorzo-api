@@ -4,7 +4,7 @@ The core never imports a domain statically; the apps call `load_domain` at start
 """
 
 import importlib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from importlib.resources import files
 from pathlib import Path
 from string import Template
@@ -190,10 +190,17 @@ def tool_ports(
     )
 
 
-def build_registry(name: str, intents: Mapping[str, Intent], ports: ToolPorts) -> ToolRegistry:
+def build_registry(
+    name: str,
+    intents: Mapping[str, Intent],
+    ports: ToolPorts,
+    wrap_tool: Callable[[Tool], Tool] | None = None,
+) -> ToolRegistry:
     """The registry of the domain's tools, checked against the tools its intents declare (and the `contact`
-    intent's one tool): what the API and the eval command wire at startup."""
-    tools = load_tools(name, ports)
+    intent's one tool): what the API and the eval command wire at startup. `wrap_tool`, when given, wraps
+    each tool before the registry and its checks (the faults the eval injects, F04-T06)."""
+    loaded = load_tools(name, ports)
+    tools = loaded if wrap_tool is None else [wrap_tool(tool) for tool in loaded]
     try:
         registry = ToolRegistry(tools)
     except ValueError as exc:
