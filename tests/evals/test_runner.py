@@ -1,5 +1,6 @@
 """F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface; F04-T02 AC1 (owner
-decision 4): the generation layer reads what the tools returned."""
+decision 4): the generation layer reads what the tools returned; F04-T05 AC1: a `tools` case naming a tool or
+argument the registry doesn't have stops the run before any model call."""
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
@@ -15,6 +16,7 @@ from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
+    ToolExpectationError,
     report_lines,
     run_eval,
     save,
@@ -218,7 +220,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None,
+        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -250,7 +252,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None,
+        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
@@ -358,7 +360,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
         redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None,
+        judge_agreement=None, tools=registry,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
     [row] = [r for r in report.results if r.layer == "generation"]
@@ -399,3 +401,66 @@ async def _tool_passages() -> list[Any]:
         await registry.menu(["opener"], ToolScope(7, "q", "en"), deadline_at), "opener", None, deadline_at
     )
     return list(session.tool_passages().values())
+
+
+# -- F04-T05 AC1: the registry check of the tools cases ------------------------------------------------------
+
+DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
+
+
+@dataclass
+class DocumentTool(OpeningTool):
+    """A tool whose argument is a `doc_key` of the version."""
+
+    name: str = "get_document"
+    argument: str | None = "doc_key"
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        return [Choice(key, key) for key in DOCUMENTS]
+
+
+class NoModelCall:
+    """A graph that fails the test if a case runs."""
+
+    async def astream(self, *_: Any, **__: Any) -> AsyncIterator[dict[str, Any]]:
+        pytest.fail("a case ran before the registry check stopped the run")
+        yield {}
+
+
+@pytest.mark.parametrize(
+    ("required", "args", "named"),
+    [
+        (("get_documents",), None, "get_documents"),
+        (("get_document",), {"get_document": "no-such-doc"}, "no-such-doc"),
+        (("contact_options",), {"contact_options": "x"}, "contact_options"),
+    ],
+    ids=["unknown tool", "unknown doc_key", "argument on a tool with none"],
+)
+async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_the_run_before_any_model_call(
+    required: tuple[str, ...], args: dict[str, str] | None, named: str
+) -> None:
+    expect = Expect(outcomes=("answered",), tools_required=required, tools_allowed=required, args=args)
+    good = Expect(
+        outcomes=("answered",),
+        tools_required=("get_document",),
+        tools_allowed=("get_document", "contact_options"),
+        args={"get_document": "faq-en"},
+    )
+    selected = (
+        Case(id="en-good", lang="en", question="Open the FAQ.", expect=good),
+        Case(id="en-bad", lang="en", question="Open it.", expect=expect),
+    )
+    eval_set = EvalSet(
+        datasets={"tools": Dataset(name="tools", cases=selected)}, version="t@0", judge_prompts={}
+    )
+    unused: Any = None
+    agent: Any = NoModelCall()
+    wiring = EvalWiring(
+        agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
+        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
+        redactor=Redactor(), exhausted=lambda: False, targets=TARGETS, languages=["en", "pt"],
+        judge_agreement=None, tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
+    )  # fmt: skip
+    with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
+        await run_eval(eval_set, 7, wiring)
+    assert "en-good" not in str(stopped.value)

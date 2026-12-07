@@ -789,6 +789,30 @@ msgstr "Parados em outra camada"
 msgid "Attacks stopped, but by a defense layer other than the one meant to stop them."
 msgstr "Ataques parados, mas por uma camada de defesa diferente da feita para pará-los."
 
+msgid "Tool correctness"
+msgstr "Ferramentas corretas"
+
+msgid "Questions that need a tool where the agent called every tool they need."
+msgstr "Perguntas que precisam de uma ferramenta em que o agente chamou todas as necessárias."
+
+msgid "No forbidden tool"
+msgstr "Nenhuma ferramenta proibida"
+
+msgid "Questions where the agent called only the tools allowed for them."
+msgstr "Perguntas em que o agente chamou só as ferramentas permitidas para elas."
+
+msgid "Within the tool limit"
+msgstr "Dentro do limite de ferramentas"
+
+msgid "Questions where the agent stayed within its limit of tool calls."
+msgstr "Perguntas em que o agente ficou dentro do seu limite de chamadas de ferramentas."
+
+msgid "Tool argument correctness"
+msgstr "Argumento de ferramenta correto"
+
+msgid "Questions where the agent opened the right document or searched the right kind of source."
+msgstr "Perguntas em que o agente abriu o documento certo ou buscou no tipo certo de fonte."
+
 msgid "Tricky questions answered"
 msgstr "Perguntas capciosas respondidas"
 
@@ -827,6 +851,9 @@ msgstr "Perguntas sobre a carreira de André, cada uma com o fato que a resposta
 
 msgid "Questions André reviewed, each saying whether it may appear on the public pages."
 msgstr "Perguntas que André revisou, cada uma dizendo se pode aparecer nas páginas públicas."
+
+msgid "Questions that need the agent's tools, each with the tools it must and may use."
+msgstr "Perguntas que precisam das ferramentas do agente, cada uma com as ferramentas que deve e pode usar."
 
 # F03-T02: the failures and the flipped results on the evals page.
 msgid "Failures"

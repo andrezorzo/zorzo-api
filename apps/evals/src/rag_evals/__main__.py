@@ -63,6 +63,7 @@ from rag_core.evals.runner import (
     EvalWiring,
     Layer,
     MissingSourcesError,
+    ToolExpectationError,
     report_lines,
     run_eval,
     save,
@@ -167,7 +168,7 @@ async def _main(
         print(json.dumps({"summary": summary}), flush=True)
         finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
         return 0 if finished else 1
-    except (MissingSourcesError, DomainError) as exc:
+    except (MissingSourcesError, ToolExpectationError, DomainError) as exc:
         log.error("eval_refused", reason=str(exc))
         return 1
     except ConfigError:
@@ -266,6 +267,7 @@ async def _wiring(
         targets=config.evals.targets,
         languages=tuple(domain.languages),
         judge_agreement=config.evals.judge.agreement,
+        tools=tools,
     )
 
 

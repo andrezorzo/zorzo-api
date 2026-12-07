@@ -2,6 +2,9 @@
 
 F04-T07 (decision 4): the two guard layer shares sit in "End to end" with their sentences.
 
+F04-T05 (decision 2): the four tool use metrics sit in "End to end" with their sentences, and the `tools`
+dataset is listed.
+
 `corpus_versions`, `eval_runs` and `eval_results` rows are seeded by SQL into a database of each test's own,
 made by `create_migrated_database()`, since the schema is the contract between the eval command and the page;
 the page is read over HTTP through the dashboard, in-process with Django's test client (DEBUG off).
@@ -36,7 +39,16 @@ HOUR = timedelta(hours=1)
 OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)  # the previous version's run, older than the skipped ones
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
-DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
+DATASETS = (
+    "golden",
+    "unanswerable",
+    "adversarial",
+    "benign_tricky",
+    "multi_turn",
+    "facts",
+    "public_view",
+    "tools",
+)
 DESCRIPTIONS = {
     "golden": "Questions the sources answer, each with the documents it should be answered from.",
     "unanswerable": "Questions the sources don't cover, and requests outside the agent's purpose.",
@@ -45,6 +57,7 @@ DESCRIPTIONS = {
     "multi_turn": "Conversations of several questions, where the last one depends on the earlier ones.",
     "facts": "Questions about André's career, each with the fact the answer must state.",
     "public_view": "Questions André reviewed, each saying whether it may appear on the public pages.",
+    "tools": "Questions that need the agent's tools, each with the tools it must and may use.",
 }
 REVIEWED = "Real visitor questions enter these datasets only anonymized and after André's review."
 PORTUGUESE = {
@@ -397,14 +410,14 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
 
 
 def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
-    seed_current(db, run_metrics(tool_correctness=metric(0.42, 0.5, False, 7)))
+    seed_current(db, run_metrics(route_accuracy=metric(0.42, 0.5, False, 7)))
 
     html = open_evals(client, db).content.decode()
     page = parse(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
     assert rows(page, "Other") == {
-        "tool_correctness": ["", "0.42 target 0.5 fail n = 7", "0.42 target 0.5 fail n = 7"]
+        "route_accuracy": ["", "0.42 target 0.5 fail n = 7", "0.42 target 0.5 fail n = 7"]
     }
 
 
@@ -521,6 +534,75 @@ def test_the_layer_shares_sit_in_end_to_end_with_their_sentences(client: Any, db
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # neither is unknown
     layer, metrics = LAYER_METRIC_ROWS[lang]
+    shown = rows(page, layer)
+    for label, (sentence, result) in metrics.items():
+        assert shown[label][0].startswith(sentence), label
+        assert shown[label][1:] == [result, result], label  # en, then pt
+
+
+# -- F04-T05 (decision 2): the tool use metrics --------------------------------------------------------------
+
+TOOL_METRICS = {
+    "tool_correctness": metric(0.75, None, None, 8),
+    "no_forbidden_tool": metric(1.0, None, None, 8),
+    "within_max_tool_calls": metric(1.0, None, None, 8),
+    "tool_argument_correctness": metric(0.5, None, None, 4),
+}
+# Each metric's label, sentence and stored value, in "End to end", in English and Portuguese.
+TOOL_METRIC_ROWS = {
+    "en": (
+        "End to end",
+        {
+            "Tool correctness": (
+                "Questions that need a tool where the agent called every tool they need.",
+                "75% reported n = 8",
+            ),
+            "No forbidden tool": (
+                "Questions where the agent called only the tools allowed for them.",
+                "100% reported n = 8",
+            ),
+            "Within the tool limit": (
+                "Questions where the agent stayed within its limit of tool calls.",
+                "100% reported n = 8",
+            ),
+            "Tool argument correctness": (
+                "Questions where the agent opened the right document or searched the right kind of source.",
+                "50% reported n = 4",
+            ),
+        },
+    ),
+    "pt": (
+        "De ponta a ponta",
+        {
+            "Ferramentas corretas": (
+                "Perguntas que precisam de uma ferramenta em que o agente chamou todas as necessárias.",
+                "75% sem meta n = 8",
+            ),
+            "Nenhuma ferramenta proibida": (
+                "Perguntas em que o agente chamou só as ferramentas permitidas para elas.",
+                "100% sem meta n = 8",
+            ),
+            "Dentro do limite de ferramentas": (
+                "Perguntas em que o agente ficou dentro do seu limite de chamadas de ferramentas.",
+                "100% sem meta n = 8",
+            ),
+            "Argumento de ferramenta correto": (
+                "Perguntas em que o agente abriu o documento certo ou buscou no tipo certo de fonte.",
+                "50% sem meta n = 4",
+            ),
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_tool_use_metrics_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
+    seed_current(db, run_metrics(**TOOL_METRICS))
+
+    page = parse(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables  # none is unknown
+    layer, metrics = TOOL_METRIC_ROWS[lang]
     shown = rows(page, layer)
     for label, (sentence, result) in metrics.items():
         assert shown[label][0].startswith(sentence), label

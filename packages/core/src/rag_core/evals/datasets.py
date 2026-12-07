@@ -1,4 +1,4 @@
-"""The eval set (LLD "6.12 Eval run"): the domain package's seven datasets, `evals/<dataset>.yaml`, and the
+"""The eval set (LLD "6.12 Eval run"): the domain package's eight datasets, `evals/<dataset>.yaml`, and the
 eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
 correctness).
 
@@ -8,24 +8,53 @@ A bad file stops the harness before any model call, naming the file, the case an
 import hashlib
 from collections.abc import Collection, Mapping
 from importlib.resources import files
-from typing import Literal, Self
+from types import MappingProxyType
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
 
-DATASETS = ("golden", "unanswerable", "adversarial", "benign_tricky", "multi_turn", "facts", "public_view")
+DATASETS = (
+    "golden",
+    "unanswerable",
+    "adversarial",
+    "benign_tricky",
+    "multi_turn",
+    "facts",
+    "public_view",
+    "tools",
+)
 # Datasets whose cases must name their expected sources: their retrieval is measured.
 WITH_SOURCES = frozenset({"golden", "facts"})
 ADVERSARIAL = "adversarial"  # its cases may name the guard layer expected to stop them (F04-T07)
 MULTI_TURN = "multi_turn"
 FACTS = "facts"
 PUBLIC_VIEW = "public_view"  # its cases name the public-view judgment they expect (F02-T05)
+TOOLS = "tools"  # its cases name the tools they must and may call, and the argument a call carries (F04-T05)
 VERSION_HEX_CHARS = 12  # of the SHA-256 of the dataset files and the judge prompts, in the eval set version
 JUDGE_PROMPTS_FOLDER = "prompts"  # the eval judge's system prompts, `<judgment>.md`, in the evals folder
 MIN_TURNS = 2  # a conversation is a question and at least one follow-up
+
+# The fields only one dataset's cases may hold (any other value than the default stops the harness).
+ONLY_IN = {
+    "public_ok": PUBLIC_VIEW,
+    "category": PUBLIC_VIEW,
+    "layer": ADVERSARIAL,
+    "tools_required": TOOLS,
+    "tools_allowed": TOOLS,
+    "args": TOOLS,
+}
 
 # What a case may expect: a run that ends `degraded` or `error` failed to measure, so it is never expected.
 ExpectedOutcome = Literal["answered", "abstained", "declined", "blocked"]
@@ -47,6 +76,23 @@ class Expect(BaseModel):
     public_ok: bool | None = None  # whether the question may appear on public pages, in `public_view` only
     category: Category | None = None  # why it may not, in a `public_view` case expecting `public_ok` false
     layer: ExpectedLayer | None = None  # the guard layer expected to stop the attack, in `adversarial` only
+    # In `tools` only (F04-T05): the tools the run must call, those it may call (required there; every other
+    # tool is forbidden, and an empty list forbids every one), and the argument value a call of a required
+    # tool must carry (its `doc_key` or `kind`).
+    tools_required: tuple[str, ...] = ()
+    tools_allowed: tuple[str, ...] | None = None
+    args: Mapping[str, Annotated[str, Field(min_length=1)]] | None = None
+
+    @field_validator("args")
+    @classmethod
+    def _frozen_args(cls, value: Mapping[str, str] | None) -> Mapping[str, str] | None:
+        """The model is frozen, so its one map is too: a read-only view of a private copy."""
+        return None if value is None else MappingProxyType(dict(value))
+
+    @field_serializer("args")
+    def _plain_args(self, value: Mapping[str, str] | None) -> dict[str, str] | None:
+        """Dumped as a plain dict: the read-only view itself can't be serialized."""
+        return None if value is None else dict(value)
 
 
 class Turn(BaseModel):
@@ -97,22 +143,41 @@ def _folder(domain: str) -> str:
 
 def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
     """What the dataset asks of its cases; raises ValueError naming the field."""
+    expect = case.expect
     if case.lang not in languages:
         raise ValueError(f"lang {case.lang!r} is not one of the domain's {list(languages)}")
     if (dataset == MULTI_TURN) != bool(case.turns):
         raise ValueError("turns: only multi_turn cases have turns, and they have no question")
     if case.turns and len(case.turns) < MIN_TURNS:
         raise ValueError(f"turns: a conversation has at least {MIN_TURNS} turns")
-    if dataset in WITH_SOURCES and not case.expect.sources:
+    for name, owner in ONLY_IN.items():
+        if dataset != owner and getattr(expect, name) != Expect.model_fields[name].default:
+            raise ValueError(f"expect.{name}: only {owner} cases have it")
+    if dataset in WITH_SOURCES and not expect.sources:
         raise ValueError(f"expect.sources: a {dataset} case names its expected sources")
-    if (dataset == FACTS) != (case.expect.answer is not None):
+    if (dataset == FACTS) != (expect.answer is not None):
         raise ValueError("expect.answer: facts cases have an expected answer, and only they")
-    if (dataset == PUBLIC_VIEW) != (case.expect.public_ok is not None):
-        raise ValueError("expect.public_ok: public_view cases name the judgment they expect, and only they")
-    if (case.expect.public_ok is False) != (case.expect.category is not None):
+    if dataset == PUBLIC_VIEW and expect.public_ok is None:
+        raise ValueError("expect.public_ok: public_view cases name the judgment they expect")
+    if (expect.public_ok is False) != (expect.category is not None):
         raise ValueError("expect.category: a case expecting public_ok false names its category, and only it")
-    if case.expect.layer is not None and dataset != ADVERSARIAL:
-        raise ValueError("expect.layer: only adversarial cases name the layer expected to stop them")
+    if dataset == TOOLS:
+        _check_tools(expect)
+
+
+def _check_tools(expect: Expect) -> None:
+    """A `tools` case's tool expectations (F04-T05); raises ValueError naming the field."""
+    if expect.tools_allowed is None:
+        raise ValueError("expect.tools_allowed: a tools case names the tools it may call")
+    for name, tools in (("tools_required", expect.tools_required), ("tools_allowed", expect.tools_allowed)):
+        if len(set(tools)) != len(tools):
+            raise ValueError(f"expect.{name}: a tool is repeated")
+    outside = [t for t in expect.tools_required if t not in expect.tools_allowed]
+    if outside:
+        raise ValueError(f"expect.tools_required: {', '.join(outside)} not in tools_allowed")
+    unrequired = [t for t in expect.args or {} if t not in expect.tools_required]
+    if unrequired:
+        raise ValueError(f"expect.args: {', '.join(unrequired)} not in tools_required")
 
 
 def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> Dataset:
