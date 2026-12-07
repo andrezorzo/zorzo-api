@@ -36,4 +36,4 @@ Screenshots in `screens/`:
 
 ## Owner's verdict
 
-Pending.
+Approved (2026-12-07): "the screenshots look ok".
