@@ -197,15 +197,13 @@ async def run_probe(
                         return False
         return True
 
-    if not await ask_all():
-        lines = [*(_line(call, record) for call, record in asked), f"probe: stopped: {BUDGET_REACHED}"]
-        result = ProbeResult(passed=False, calls=[call for call, _ in asked])
-        return Probe(result, gateway.stats(since=start), tuple(lines), stopped=True)
-    problems = probe_problems(asked, stage, languages)
-    lines = [_line(call, record) for call, record in asked]
-    lines.append("probe: passed" if not problems else f"probe: FAILED: {'; '.join(problems)}")
+    stopped = not await ask_all()
+    problems = [f"stopped: {BUDGET_REACHED}"] if stopped else probe_problems(asked, stage, languages)
+    failed = problems[0] if stopped else f"FAILED: {'; '.join(problems)}"
+    verdict = failed if problems else "passed"
+    lines = (*(_line(call, record) for call, record in asked), f"probe: {verdict}")
     result = ProbeResult(passed=not problems, calls=[call for call, _ in asked])
-    return Probe(result, gateway.stats(since=start), tuple(lines))
+    return Probe(result, gateway.stats(since=start), lines, stopped=stopped)
 
 
 def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
