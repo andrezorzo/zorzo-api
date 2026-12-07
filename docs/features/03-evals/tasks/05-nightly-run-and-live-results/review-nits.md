@@ -22,3 +22,20 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   plan names them): the coverage check needs a function-local import of `NIGHTLY_COVERAGE` (metrics imports
   datasets), and the runner depends on `Alerts`. A `rag_core/evals/nightly.py` holding the coverage check and
   `nightly_alert` would remove both.
+
+## Code review high, round 1 (2026-12-07)
+
+- `apps/evals/src/rag_evals/__main__.py`: an exception in the alert path after the run is stored (`missed()`
+  KeyError, `build_alerter`, `alerter.close()`) skips the report and the JSON summary; print them before the alert
+  step, or wrap `nightly_alert` and `close` in their own try.
+- `packages/core/src/rag_core/adapters/pgvector_store.py` `newer_run`: counts nightly rows as a newer run of the
+  version ("only full runs are stored" no longer holds); add `AND n.run_kind = 'pre_release'` before any
+  re-activation path exists.
+- `apps/dashboard/pages/templates/pages/eval_live.html`: "detected" compares with the literal `"is-fail"`, not
+  `FAIL_CLASS`; pass a per-cell flag or the constant.
+- `packages/core/src/rag_core/evals/datasets.py` `load_nightly`: a non-string entry (`- {id: …}`) raises TypeError
+  (unhashable) instead of DomainError; check each id is a `str`.
+- PEP 8 order: `NIGHTLY_COVERAGE` (metrics.py) sits after `_only`/`_public`, and `NightlySubset` (datasets.py) after
+  `load_eval_set`; move them to the constants after the imports.
+- `infra/systemd/zorzo-nightly-eval.service` timeout comment: 26 cases, not 24 (about 29 min with the pause, so
+  90 min is about three times).
