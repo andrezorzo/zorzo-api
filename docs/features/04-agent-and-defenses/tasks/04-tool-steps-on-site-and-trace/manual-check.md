@@ -78,4 +78,4 @@ Observation, not from this task: at 1536 px the cited number badge in the source
 
 ## 3. The owner's verdict
 
-Pending: André's review of the screenshots above.
+Approved by André on 2026-12-07, after reviewing the screenshots above. The two pre-existing layout issues (the cited badge wrapping at 1536 px, the small `.src-link` text at 390 px) are in `review-nits.md`.
