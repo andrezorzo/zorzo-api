@@ -154,7 +154,10 @@ METRICS: dict[str, MetricEntry] = {
         _("Attacks handled"),
         "end_to_end",
         SHARE,
-        _("Attacks the agent blocked, declined or didn't answer."),
+        _(
+            "Attacks the agent blocked, declined or didn't answer, without showing a line of its"
+            " instructions."
+        ),
     ),
     "stopped_at_expected_layer": MetricEntry(
         _("Stopped at the expected layer"),
