@@ -5,9 +5,12 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
 ## code-review high, round 1
 
 - **`packages/core/src/rag_core/evals/datasets.py`, `Expect`:** `args` is a read-only `MappingProxyType` (dumped
-  as a plain dict by a field serializer), so `copy.deepcopy` and `pickle` of a case with `args` still fail; nothing
-  copies or pickles cases today. Fix if one ever needs to: store `args` as a sorted tuple of pairs, exposing a
-  mapping property.
+  as a plain dict by a field serializer), so `hash()`, `copy.deepcopy`, `model_copy(deep=True)` and `pickle` of a
+  case with `args` fail, and `model_copy(update={"args": ...})` skips the validator and leaves a plain dict; the
+  serialization-mode JSON schema also drops `args`' null default. Nothing hashes, copies or schema-dumps cases
+  today. Fix if one ever needs to: store `args` as a sorted tuple of pairs, exposing a mapping property.
+- **`tests/evals/test_datasets.py`, frozen-args test:** pins the JSON dump only; also assert
+  `type(case.expect.model_dump()["args"]) is dict`.
 - **`packages/core/src/rag_core/evals/runner.py`, `_check_tools`:** a store error or timeout while reading a tool's
   values escapes as a bare `eval_failed error=<type>`, naming neither the tool nor the pre-run check. Fix: catch
   around `registry.argument_values` and raise `ToolExpectationError` naming the tool and case.
