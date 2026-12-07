@@ -42,3 +42,15 @@
 - `apps/dashboard/pages/views.py`, `_Row`: precomputed `detail` and `tip_lines` for the template.
 - `apps/dashboard/pages/views.py` and `trace_tools.py`: merge `_Source` and `ToolPassage`.
 - zorzo-site `assets/js/ui/ask.js`: build the `docTitles` map lazily.
+
+## code-review high, round 3
+
+- **`apps/dashboard/pages/templates/pages/trace.html`, mark legend:** "a passage with no scores came only from a
+  tool, and its excerpt is read from the corpus" is false for a cited tool source (a web link or a
+  `list_projects` passage: no excerpt, not corpus text) and for a deleted chunk ("#<id>"). Fix: limit it again,
+  "…came only from a tool; a document's excerpt is read from the corpus, which is public", EN msgid and PT
+  msgstr, then rebuild the `.mo`.
+- **`apps/dashboard/pages/views.py`, `has_tool_passages`:** true also when the only mark is on a retrieval hit;
+  rename to `has_marks` (views and the template's `{% if %}`), per AGENTS.md's "names that say what a thing is".
+- **`tests/dashboard/test_trace_page.py`, legend checks:** only the first clause is checked, and the absence
+  check runs in EN only; check the whole sentence, and absence in PT too.
