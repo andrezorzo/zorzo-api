@@ -289,7 +289,9 @@ The trace checks passed; 21 cases failed to measure.
 ## Open points for the owner
 
 - Since this round ran, `route` also serves the tool step (F04's `tools` call, on the route chain). Round 1's
-  probe and datasets didn't cover it; the closing run (AC5) does.
+  probe and datasets didn't cover it, and its route results files have no tool metrics (`STAGE_METRICS` gained
+  them after the round, in the review). Owner's decision (2026-12-07): no route re-run; the closing run (AC5)
+  measures the tool step.
 - Groq now serves production and the eval judge (`qwen/qwen3.8-27b`, which is also in the route, answer and
   judge chains) on one key: a full eval run spends the same per-model quota production uses (LLD "12. Open
   questions").
