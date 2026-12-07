@@ -96,4 +96,18 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | `adapters/litellm_models.py` (83, 97), `services/gateway.py` (`cooldowns`), `models_config.py` (137), `adapters/factory.py` (69), `evals/stage.py` (`probe_entry`) | `for stage in STAGES for entry in config.stage(stage).chain` repeated six times | a `ModelsConfig.entries()` yielding `(stage, entry)` |
 | `apps/evals/src/rag_evals/probe.py` `ask_all` | each case's `run_eval` re-runs `check_sources`; the one-case eval set is rebuilt on every pass; `_valid(asked[this_pass:], lang)` is recomputed per call kind | check sources once and pass a flag to skip; build the one-case sets once; compute the valid set once per language and try |
 | `apps/evals/src/rag_evals/__main__.py` `_stage_run` | the stage's datasets' sources are checked by `probe_candidate`, then again by `run_eval` | let `run_eval` skip a check its caller already made |
-| `apps/evals/pyproject.toml` | `rag_evals.probe` now imports `langgraph.runtime.Runtime` directly, a dependency it gets only through `rag-core` | declare `langgraph` in `rag-evals`, or have `rag_core.agent` export a helper that builds the runtime |
+
+## code-review high (2026-12-07)
+
+The direct `langgraph` import in `rag_evals.probe` (logged above as a packaging nit) broke the import-linter contract and was fixed in the task; the row was removed.
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `apps/evals/src/rag_evals/__main__.py` `_stage_run` | `--results` is first touched after the probe and the whole run: an unwritable path loses a run that already spent the day's free quota | check the results folder is writable before `open_run`, and name the path in the error |
+| `packages/core/src/rag_core/services/gateway.py` `_relay` | `valid(result.text)` runs on every production streamed answer though the API gateway never records | compute the outcome only when `self._calls is not None` |
+| `packages/core/pyproject.toml` | `Field(exclude_if=...)` (models_config.py) needs pydantic 2.12; rag-core declares `>=2.8`, and an older pydantic would put `params: null` in `config_version` | raise the bound to `pydantic>=2.12` |
+| `packages/core/src/rag_core/models_config.py` `EntryParams.reasoning_effort` | any string passes; a typo loads and then fails every call to the entry | a `Literal` of the accepted values |
+| `config/models.yaml` / `config/evals.yaml` | the eval judge (Groq Qwen 3.8) is an entry of all three chains on one key and quota (LLD open question) | separate key or another judge model before production |
+| `packages/core/src/rag_core/services/gateway.py` `_skip` | calls skipped while the lone candidate cools down aren't recorded, so the failure rate understates a used-up quota | record skips as their own outcome, or add the skip count to the results file |
+| `apps/evals/src/rag_evals/__main__.py` | stage runs pass every layer, so retrieval/generation judge calls run for metrics the results file never keeps, on the Qwen candidate's quota | pick the layers per stage |
+| `apps/evals/src/rag_evals/probe.py` `PROBE_CASES` | zorzo case ids hard-coded in the generic evals app | mark probe cases in the domain's datasets or config |
