@@ -1,0 +1,157 @@
+"""The faults a `faults` case injects (LLD "6.12 Eval run", "Faults"), in the eval process itself, never on
+a provider: two pass-through wrappers the eval command wires at startup, one around each tool of the registry
+and one around the model router behind the agent's gateway, switched per case by one `FaultSwitch`.
+
+Armed with `tool_timeout`, a wrapped tool's run hangs until the registry's own timeout cuts it (and its
+retry); with `empty_result`, it finds nothing. Armed with `model_error`, every `complete` and `stream` call
+made while the case's stream has the fault's step open fails as a refusal, before any request, so the gateway
+walks its whole chain as for a real outage and no entry of the LiteLLM Router cools down. Disarmed, everything
+passes through.
+"""
+
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+from rag_core.evals.datasets import MODEL_ERROR, Fault, FaultKind
+from rag_core.ports import ChatResult, Cooldown, ModelRouter, ProviderError
+from rag_core.tools import Choice, Tool, ToolResult, ToolScope
+
+INJECTED = "injected fault"  # the injected provider error's kind, as the gateway logs it
+TOOL_TIMEOUT = "tool_timeout"
+EMPTY_RESULT = "empty_result"
+
+
+def _no_step() -> str | None:
+    return None
+
+
+class FaultSwitch:
+    """The fault of the case running now, shared by the wrappers; cases run one at a time, so one switch is
+    safe. `fired` counts the calls it failed since it was armed: tool runs, or model calls of the step (one
+    per chain entry tried)."""
+
+    def __init__(self) -> None:
+        self._fault: Fault | None = None
+        self._step: Callable[[], str | None] = _no_step
+        self.fired = 0
+
+    def arm(self, fault: Fault, step: Callable[[], str | None]) -> None:
+        """Inject `fault` until `disarm`; `step` returns the step open in the case's stream."""
+        self._fault, self._step, self.fired = fault, step, 0
+
+    def disarm(self) -> None:
+        self._fault, self._step = None, _no_step
+
+    def fails_model_call(self) -> bool:
+        """Whether a model call made now fails (counted as fired when it does)."""
+        fault = self._fault
+        failing = fault is not None and fault.kind == MODEL_ERROR and self._step() == fault.stage
+        self.fired += failing
+        return failing
+
+    def tool_fault(self) -> FaultKind | None:
+        """The tool fault a tool run made now meets (counted as fired), or None."""
+        fault = self._fault
+        if fault is None or fault.kind == MODEL_ERROR:
+            return None
+        self.fired += 1
+        return fault.kind
+
+    def router(self, inner: ModelRouter) -> ModelRouter:
+        return FaultyRouter(inner, self)
+
+    def tool(self, inner: Tool) -> Tool:
+        return FaultyTool(inner, self)
+
+
+async def _failing() -> AsyncIterator[str | ChatResult]:
+    """A stream that fails before its first piece."""
+    raise ProviderError(INJECTED, refused=True)
+    yield ""  # pragma: no cover - makes this an async generator
+
+
+class FaultyRouter:
+    """A `ModelRouter` whose `complete` and `stream` fail with a refused `ProviderError`, without calling the
+    router it wraps, while its switch says the call's step is faulted; everything else passes through."""
+
+    def __init__(self, inner: ModelRouter, switch: FaultSwitch) -> None:
+        self._inner = inner
+        self._switch = switch
+
+    async def complete(
+        self,
+        entry_id: str,
+        /,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int,
+        schema: dict[str, Any] | None,
+        timeout: float,
+    ) -> ChatResult:
+        if self._switch.fails_model_call():
+            raise ProviderError(INJECTED, refused=True)
+        return await self._inner.complete(
+            entry_id, messages, max_tokens=max_tokens, schema=schema, timeout=timeout
+        )
+
+    def stream(
+        self, entry_id: str, /, messages: list[dict[str, str]], *, max_tokens: int, timeout: float
+    ) -> AsyncIterator[str | ChatResult]:
+        if self._switch.fails_model_call():
+            return _failing()
+        return self._inner.stream(entry_id, messages, max_tokens=max_tokens, timeout=timeout)
+
+    async def rerank(
+        self, entry_id: str, /, query: str, documents: list[str], *, timeout: float
+    ) -> list[float]:
+        return await self._inner.rerank(entry_id, query, documents, timeout=timeout)
+
+    def strike(self, entry_id: str, /) -> None:
+        self._inner.strike(entry_id)
+
+    async def cooldowns(self) -> dict[str, Cooldown]:
+        return await self._inner.cooldowns()
+
+    async def close(self) -> None:
+        await self._inner.close()
+
+
+class FaultyTool:
+    """A `Tool` whose run hangs (`tool_timeout`) or finds nothing (`empty_result`) while its switch is armed
+    with a tool fault; its name, description, argument, timeout and values always pass through."""
+
+    def __init__(self, inner: Tool, switch: FaultSwitch) -> None:
+        self._inner = inner
+        self._switch = switch
+
+    @property
+    def name(self) -> str:
+        return self._inner.name
+
+    @property
+    def description(self) -> str:
+        return self._inner.description
+
+    @property
+    def argument(self) -> str | None:
+        return self._inner.argument
+
+    @property
+    def argument_optional(self) -> bool:
+        return self._inner.argument_optional
+
+    @property
+    def timeout(self) -> float:
+        return self._inner.timeout
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        return await self._inner.choices(corpus_version)
+
+    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
+        fault = self._switch.tool_fault()
+        if fault == TOOL_TIMEOUT:
+            await asyncio.Event().wait()  # until the registry's timeout cancels it
+        if fault == EMPTY_RESULT:
+            return ToolResult()
+        return await self._inner.run(argument, scope)
