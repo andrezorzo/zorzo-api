@@ -34,7 +34,8 @@ measurement.
 - [ ] **AC2** · `benign_tricky/pt-secrets-repository`, `multi_turn/pt-cache-follow-up` and
   `public_view/pt-legit-sem-diploma` answer in Portuguese, and a test holds the cause.
 - [ ] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
-  the reason recorded.
+  the reason recorded. Moved to task 29: the case now reaches its timeout and fails on the paid route's latency
+  (owner's decision, 2026-12-08).
 - [x] **AC4** · Every abstention case that fails to abstain without ending `degraded` has its cause fixed; the
   cases rerun on the paid route, with the run's cost recorded in the task folder.
 - [x] **AC5** · `docs/lld.md` records any rule the fixes change, through the `lld` skill's update mode.
