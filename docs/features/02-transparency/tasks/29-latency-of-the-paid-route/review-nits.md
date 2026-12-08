@@ -13,3 +13,5 @@
 | `packages/core/src/rag_core/evals/runner.py` (step line) | `3 spans, …, 1 cut` mixes spans and cases. | Write `cut in 1 cases`. |
 | `packages/core/src/rag_core/evals/metrics.py` (`StepLatency`) | Repeats `Latency`'s fields as nullable instead of composing it, so `_times` takes a union and nothing ties `n == 0` to None values. | `StepLatency(latency: Latency \| None, cut: int)`. |
 | `packages/core/src/rag_core/evals/metrics.py` (`before_answer`, `step_latency`) | Pre-existing in the method: the percentiles rank only steps that ended, so a cut case drops out of the p95 it would raise. | Say so in the report, or rank cut cases at the deadline. |
+| `packages/core/src/rag_core/limits.py` (`_reserve_leaves_time_before_the_answer`) | Only checks `answer_reserve < request_deadline`; a reserve at or below `TIMEOUT_JUDGE` starts. | Also require `answer_reserve > timeout_judge`, with a test; moved to task 30 (owner's decision, 2026-12-08). |
+| `docs/lld.md` (values table, `ANSWER_RESERVE`) | The sizing rule of the reserve lived only in the task records. | Fixed: a sentence in 6.3 "Deadlines propagate" (owner-approved, 2026-12-08). |

@@ -833,7 +833,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `asyncio.timeout`, so it is really cancelled. Before `answer`, the reserve is `ANSWER_RESERVE`; if less time
   is left, the run goes to search-only. After `answer`, the judge gets `min(TIMEOUT_JUDGE, time left)`; if
   verification can't finish, unverified claims are not published and the answer becomes an abstention with
-  sources. Verification is never skipped (ADR 0006).
+  sources. Verification is never skipped (ADR 0006). `ANSWER_RESERVE` must hold `answer`, its verification, one
+  `repair` and a second verification at their measured p95 (F02-T29, 2026-12-08).
 - **Failures by moment:** `route`, `assess` or `reformulate` failing on every entry, or `answer` failing
   before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`), with the
   passages already found or a retrieval of the raw question; too little time before `answer` is
