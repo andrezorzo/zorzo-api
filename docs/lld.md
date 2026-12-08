@@ -1391,7 +1391,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   `route_model` (planned, F02-T13): the model of the last question's `route` span, null without one; only
   `public_view` cases count in the metrics. The report lists each misjudged public-view case (one the metrics
   count whose judgment missed) by id, language, category, outcome and route model, never the question
-  (planned, F02-T13).
+  (planned, F02-T13). The report also lists each case outside `faults` that the end-to-end layer measured whose outcome
+  the case doesn't accept, by id, language, outcome and accepted outcomes, and each answered case whose answer
+  the language match counts as a miss, by id and language, never the question or the answer (F02-T17).
 - **Pass:** every gated metric meets its target in every language, no case outside `faults` ended `degraded`
   or `error` (in `faults` that is the measured result, "Faults" above), no case went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; F03-T05), is stored

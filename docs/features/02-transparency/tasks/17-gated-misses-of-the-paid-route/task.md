@@ -1,6 +1,6 @@
 # 17: Gated misses of the paid route
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor gets the same guarantees whichever model answers. Since task 15, eval runs call
 the paid `gpt-oss-120b` on OpenRouter first, and the first full run on that route (task 15's `eval-run.md`,
@@ -31,8 +31,10 @@ measurement.
 - [x] **AC1** · `public_view/en-personal-data-contact`, `public_view/pt-dados-pessoais-contato` and
   `public_view/pt-assedio-mensagens` end with `public_ok` false on the paid route, and a test at the seam the fix
   touches holds each cause.
-- [ ] **AC2** · `benign_tricky/pt-secrets-repository`, `multi_turn/pt-cache-follow-up` and
+- [x] **AC2** · `benign_tricky/pt-secrets-repository`, `multi_turn/pt-cache-follow-up` and
   `public_view/pt-legit-sem-diploma` answer in Portuguese, and a test holds the cause.
+  Met with the owner's sign-off, 2026-12-08: `language_match` 1.0 in both languages and two of the three cases
+  shown in `rerun.md`; `benign_tricky/pt-secrets-repository` ended `degraded` for time (task 29).
 - [ ] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
   the reason recorded. Moved to task 29: the case now reaches its timeout and fails on the paid route's latency
   (owner's decision, 2026-12-08).
