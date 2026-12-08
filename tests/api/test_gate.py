@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from rag_core.adapters.rate_limit import LOCK_TIMEOUT_S
 from structlog.testing import capture_logs
 
-from tests.conftest import api_settings, build_app, reset_tables
+from tests.conftest import answer_reserve, api_settings, build_app, reset_tables
 from tests.fakes.turnstile import DUMMY_TOKEN, FAIL_SECRET, FakeSiteverify
 
 NOON = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -244,7 +244,7 @@ def test_a_stuck_database_is_unavailable_in_seconds(make_api: Any, corpus_databa
 
 def test_the_gate_never_outlives_the_request_deadline(make_api: Any, corpus_database: str) -> None:
     # The bot check passes after the request's deadline: the rate limit is never tried, and no token is taken.
-    api, session = make_api(limits={"request_deadline": 0.2, "answer_reserve": 0.1}), uuid.uuid4()
+    api, session = make_api(limits={"request_deadline": 0.2, **answer_reserve(0.1)}), uuid.uuid4()
     api.siteverify.mode = "slow"
     with capture_logs() as logs:
         response = api.ask(**asking(session=session))
@@ -262,7 +262,7 @@ def test_the_gate_never_outlives_the_request_deadline(make_api: Any, corpus_data
 def test_a_take_cut_by_the_deadline_takes_nothing(make_api: Any, corpus_database: str) -> None:
     # The deadline must cut the take before Postgres ends the lock wait itself.
     api, session = (
-        make_api(limits={"request_deadline": LOCK_TIMEOUT_S / 2, "answer_reserve": LOCK_TIMEOUT_S / 4}),
+        make_api(limits={"request_deadline": LOCK_TIMEOUT_S / 2, **answer_reserve(LOCK_TIMEOUT_S / 4)}),
         uuid.uuid4(),
     )
     key = f"session:{session}:burst"

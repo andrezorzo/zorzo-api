@@ -62,8 +62,7 @@ LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
 # The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
 ANSWER_CONTRACT_CALL = "answer_contract"
-# The language retry's name in the call record: its deadline is the core's own, short of the request's, so a
-# cut there is told apart from the contract fallback's.
+# The language retry's name in the call record, so a cut there is told apart from the contract fallback's.
 ANSWER_LANGUAGE_CALL = "answer_language"
 
 
@@ -388,8 +387,8 @@ async def _asked_in_language(
     first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext
 ) -> AnswerContract:
     """The answer asked once more in its language (LLD "6.4 Answer contract and verification", "Language
-    check"), within the time that leaves verification its judge's timeout. The first answer stays when the
-    second can't come in time, abstains or has no claim."""
+    check"), within the time that leaves verification `VERIFY_RESERVE` (`after_answer`). The first answer
+    stays when the second can't come in time, abstains or has no claim."""
     again = cast(
         AnswerContract | None,
         await ctx.call(
@@ -397,7 +396,7 @@ async def _asked_in_language(
             "answer",
             language_retry_messages(prompt, language),
             AnswerContract,
-            deadline_at=ctx.deadline_at - ctx.limits.timeout_judge,
+            deadline_at=ctx.after_answer,
             call=ANSWER_LANGUAGE_CALL,
         ),
     )
@@ -405,10 +404,18 @@ async def _asked_in_language(
 
 
 async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:
-    """The answer asked with the contract as output schema: the streamed draft's fallback."""
+    """The answer asked with the contract as output schema: the streamed draft's fallback, within the time
+    that leaves verification `VERIFY_RESERVE` (`after_answer`)."""
     return cast(
         AnswerContract | None,
-        await ctx.call("answer", "answer", prompt, AnswerContract, call=ANSWER_CONTRACT_CALL),
+        await ctx.call(
+            "answer",
+            "answer",
+            prompt,
+            AnswerContract,
+            deadline_at=ctx.after_answer,
+            call=ANSWER_CONTRACT_CALL,
+        ),
     )
 
 
@@ -522,8 +529,11 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
         passages=passages_text(state["passages"]),
         limits=ctx.limits,
     )
-    with stage(ctx.sink, "repair"):
-        answer = cast(AnswerContract | None, await ctx.call("repair", "answer", prompt, AnswerContract))
+    with stage(ctx.sink, "repair"):  # within the time that leaves its verification `VERIFY_RESERVE`
+        answer = cast(
+            AnswerContract | None,
+            await ctx.call("repair", "answer", prompt, AnswerContract, deadline_at=ctx.after_answer),
+        )
     if answer is None:
         return {"outcome": "abstained"}
     repairs = state.get("repairs", 0) + 1

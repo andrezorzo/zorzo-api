@@ -52,6 +52,8 @@ class Limits(BaseModel):
     retention_defense_events: float = Field(ge=RETENTION_FLOOR_S)
     # Agent run (LLD "6.3 Agent run").
     answer_reserve: float = Field(gt=0)
+    # What the calls after the draft (repair, contract fallback, language retry) leave the judge.
+    verify_reserve: float = Field(gt=0)
     max_reformulate: int = Field(ge=0)
     max_repair: int = Field(ge=0)
     recursion_limit: int = Field(gt=0)
@@ -81,9 +83,21 @@ class Limits(BaseModel):
     assess_skip_score: float | None = None
 
     @model_validator(mode="after")
-    def _reserve_leaves_time_before_the_answer(self) -> Self:
+    def _reserves_fit_their_steps(self) -> Self:
+        """The reserves of LLD "6.3 Agent run", "Deadlines propagate": `answer` starts with time left in the
+        request and more than the judge's timeout, and what the calls after the draft leave the judge fits in
+        that timeout."""
         if self.answer_reserve >= self.request_deadline:
             raise ValueError("answer_reserve must be shorter than request_deadline")
+        if self.answer_reserve <= self.timeout_judge:
+            raise ValueError(
+                f"answer_reserve ({self.answer_reserve}) must be longer than "
+                f"timeout_judge ({self.timeout_judge})"
+            )
+        if self.verify_reserve > self.timeout_judge:
+            raise ValueError(
+                f"verify_reserve ({self.verify_reserve}) must be at most timeout_judge ({self.timeout_judge})"
+            )
         return self
 
 

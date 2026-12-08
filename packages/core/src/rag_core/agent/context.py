@@ -99,6 +99,12 @@ class AgentContext:
         """The deadline of the steps before `answer`, which keeps `ANSWER_RESERVE` (LLD "6.3 Agent run")."""
         return self.deadline_at - self.limits.answer_reserve
 
+    @property
+    def after_answer(self) -> float:
+        """The deadline of the calls after the draft (repair, the contract fallback, the language retry),
+        which keeps the judge `VERIFY_RESERVE` (LLD "6.3 Agent run", "Deadlines propagate")."""
+        return self.deadline_at - self.limits.verify_reserve
+
     def unavailable(self) -> DegradedReason:
         """Why a step before `answer` went search-only: out of time for the answer, or the models failed."""
         return "deadline" if self.seconds_left() < self.limits.answer_reserve else "models_unavailable"
