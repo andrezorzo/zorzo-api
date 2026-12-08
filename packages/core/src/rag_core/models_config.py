@@ -147,8 +147,8 @@ class ModelsConfig(BaseModel):
             for entry in stage.chain:
                 if entry.provider not in self.providers:
                     raise ValueError(f"stage {name} uses unknown provider {entry.provider}")
-                sorted_ = entry.params is not None and entry.params.sort is not None
-                if sorted_ and self.providers[entry.provider].kind != "openrouter":
+                sorts = entry.params is not None and entry.params.sort is not None
+                if sorts and self.providers[entry.provider].kind != "openrouter":
                     raise ValueError(f"stage {name}: only an OpenRouter entry sorts its providers")
             paid = [i for i, e in enumerate(stage.chain) if e.paid]
             if name == "rerank" and paid:

@@ -262,14 +262,15 @@ def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None)
         return {"model": f"cohere/{entry.model}", "api_base": f"{base}/rerank", "api_key": key or KEYLESS}
     model = f"{provider.kind}/{entry.model}"
     params: dict[str, Any] = {"model": model, "api_base": base, "api_key": key or KEYLESS}
-    if entry.params is not None and entry.params.reasoning_effort is not None:
-        params["reasoning_effort"] = entry.params.reasoning_effort
-    if entry.params is not None and entry.params.sort is not None:
+    extra = entry.params
+    if extra is not None and extra.reasoning_effort is not None:
+        params["reasoning_effort"] = extra.reasoning_effort
+    if extra is not None and extra.sort is not None:
         price = entry.price
         assert price is not None  # the config refuses a sort without a price
         params["extra_body"] = {
             "provider": {
-                "sort": entry.params.sort,
+                "sort": extra.sort,
                 "max_price": {"prompt": price.input_per_mtok, "completion": price.output_per_mtok},
                 "require_parameters": True,
             }
