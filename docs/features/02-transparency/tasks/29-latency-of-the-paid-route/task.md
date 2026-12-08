@@ -1,6 +1,6 @@
 # 29: Latency of the paid route
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor gets an answer, not a search-only fallback, when the paid `gpt-oss-120b` on
 OpenRouter answers first. Task 15's run 1 and task 17's rerun (`17-gated-misses-of-the-paid-route/rerun.md`)
