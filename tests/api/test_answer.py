@@ -425,9 +425,13 @@ def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake
     assert [c["text"] for c in claims(stream)] == [CLAIM_READ_AS_SPANISH[0][0]]
 
 
-def test_a_second_answer_that_abstains_keeps_the_first(client: TestClient, fake: FakeOpenRouter) -> None:
+@pytest.mark.parametrize("second", [answer([], abstained=True), answer([])], ids=["abstained", "no-claim"])
+def test_a_second_answer_that_abstains_keeps_the_first(
+    client: TestClient, fake: FakeOpenRouter, second: Reply
+) -> None:
     script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
-    fake.script_schema("AnswerContract", answer([], abstained=True))
+    fake.script_schema("AnswerContract", second)
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert len([r for r in fake.requests if schema_title(r.body) == "AnswerContract"]) == 1
     assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
     assert outcome(stream) == "answered"

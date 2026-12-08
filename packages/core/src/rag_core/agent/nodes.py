@@ -62,6 +62,9 @@ LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
 # The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
 ANSWER_CONTRACT_CALL = "answer_contract"
+# The language retry's name in the call record: its deadline is the core's own, short of the request's, so a
+# cut there is told apart from the contract fallback's.
+ANSWER_LANGUAGE_CALL = "answer_language"
 
 
 class _CanaryLeakError(Exception):
@@ -386,7 +389,7 @@ async def _asked_in_language(
 ) -> AnswerContract:
     """The answer asked once more in its language (LLD "6.4 Answer contract and verification", "Language
     check"), within the time that leaves verification its judge's timeout. The first answer stays when the
-    second can't come in time, abstains or has no claim: a verifiable answer is never lost to its language."""
+    second can't come in time, abstains or has no claim."""
     again = cast(
         AnswerContract | None,
         await ctx.call(
@@ -395,7 +398,7 @@ async def _asked_in_language(
             language_retry_messages(prompt, language),
             AnswerContract,
             deadline_at=ctx.deadline_at - ctx.limits.timeout_judge,
-            call=ANSWER_CONTRACT_CALL,
+            call=ANSWER_LANGUAGE_CALL,
         ),
     )
     return first if again is None or again.abstained or not again.claims else again
