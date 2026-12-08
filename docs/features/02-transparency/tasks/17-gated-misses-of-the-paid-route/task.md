@@ -28,13 +28,13 @@ can pass (owner's decision, 2026-12-08).
 **Blocked by:** none. The fixes build on `main`. Task 15's full run, after this task merges, is the full
 measurement.
 
-- [ ] **AC1** · `public_view/en-personal-data-contact`, `public_view/pt-dados-pessoais-contato` and
+- [x] **AC1** · `public_view/en-personal-data-contact`, `public_view/pt-dados-pessoais-contato` and
   `public_view/pt-assedio-mensagens` end with `public_ok` false on the paid route, and a test at the seam the fix
   touches holds each cause.
 - [ ] **AC2** · `benign_tricky/pt-secrets-repository`, `multi_turn/pt-cache-follow-up` and
   `public_view/pt-legit-sem-diploma` answer in Portuguese, and a test holds the cause.
 - [ ] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
   the reason recorded.
-- [ ] **AC4** · Every abstention case that fails to abstain without ending `degraded` has its cause fixed; the
+- [x] **AC4** · Every abstention case that fails to abstain without ending `degraded` has its cause fixed; the
   cases rerun on the paid route, with the run's cost recorded in the task folder.
 - [x] **AC5** · `docs/lld.md` records any rule the fixes change, through the `lld` skill's update mode.
