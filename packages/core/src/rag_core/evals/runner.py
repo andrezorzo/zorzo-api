@@ -36,6 +36,7 @@ from rag_core.evals.metrics import (
     LANGUAGE_RANKS,
     CaseScore,
     Latency,
+    StepLatency,
     StepTime,
     ToolCall,
     aggregate,
@@ -235,6 +236,7 @@ class _Ending:
     loop_model_calls: int  # the last turn's tool step model calls that answered (its `model` events)
     degraded_reason: str | None  # the last turn's `degraded` reason; None when it didn't degrade
     spans: tuple[StepTime, ...]  # the last turn's spans; empty when it left no trace
+    cut: tuple[str, ...]  # the last turn's steps that started and never ended; empty when it left no trace
 
     @property
     def consistent(self) -> bool | None:
@@ -381,6 +383,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         loop_model_calls=sum(m.stage == TOOLS_STEP for m in sink.of(Model)),
         degraded_reason=degraded[-1].reason if degraded else None,
         spans=() if trace is None else step_times(trace.spans),  # the last turn's
+        cut=() if trace is None else tuple(trace.payload.get("cut", ())),
     )
 
 
@@ -591,6 +594,7 @@ async def _run_case(
             route_model=ending.route_model,
             tool_calls=ending.tool_calls,
             spans=ending.spans,
+            cut=ending.cut,
             degraded_reason=ending.degraded_reason,
         )
         if "end_to_end" in layers:
@@ -842,8 +846,16 @@ def _fault_label(fault: Fault) -> str:
     return fault.kind if fault.stage is None else f"{fault.kind} on {fault.stage}"
 
 
-def _times(latency: Latency) -> str:
+def _times(latency: Latency | StepLatency) -> str:
     return f"p50 {latency.p50} ms, p95 {latency.p95} ms, max {latency.max} ms"
+
+
+def _step_line(step: str, latency: StepLatency) -> str:
+    """A step's report line: its spans' times when it has any, and its cuts when there are some."""
+    parts = [f"{latency.n} spans"]
+    parts += [_times(latency)] if latency.n else []
+    parts += [f"{latency.cut} cut"] if latency.cut else []
+    return f"  step {step}: {', '.join(parts)}"
 
 
 def report_lines(report: RunReport) -> list[str]:
@@ -885,8 +897,7 @@ def report_lines(report: RunReport) -> list[str]:
     for tool, t in tool_latency(report.scores).items():
         lines.append(f"  tool {tool}: {t.n} calls, {_times(t)}, {t.unavailable} unavailable")
     steps = step_report(report.scores)  # by step and reason, never the question or the answer
-    for step, latency in steps.steps.items():
-        lines.append(f"  step {step}: {latency.n} spans, {_times(latency)}")
+    lines += [_step_line(step, latency) for step, latency in steps.steps.items()]
     if steps.before_answer is not None:
         lines.append(f"  before answer: {steps.before_answer.n} cases, {_times(steps.before_answer)}")
     for reason, n in steps.degraded.items():

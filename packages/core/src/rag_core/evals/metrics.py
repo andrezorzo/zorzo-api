@@ -45,6 +45,7 @@ TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with it
 # The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
 LANGUAGE_RANKS = 10
 ANSWER_STEP = "answer"  # the step whose start the report times from the turn's first span (F02-T29)
+TOOL_STEP = "tool"  # a tool call's span (LLD "4. Data")
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -173,14 +174,21 @@ class StepTime:
     offset_ms: int
 
 
+def _step_ran(span: SpanRow) -> bool:
+    """A span of a step that ran: not a refused or memoized tool call, which ends with 0 ms."""
+    return span.step != TOOL_STEP or (span.status != "refused" and not span.cache_hit)
+
+
 def step_times(spans: Sequence[SpanRow]) -> tuple[StepTime, ...]:
-    """A turn's spans as step times, in the trace's order; empty with no span."""
+    """A turn's spans of steps that ran as step times, in the trace's order, each offset from the turn's
+    first span; empty with no span."""
     if not spans:
         return ()
     first = min(span.started_at for span in spans)
     return tuple(
         StepTime(span.step, span.latency_ms, round((span.started_at - first).total_seconds() * MS_PER_S))
         for span in spans
+        if _step_ran(span)
     )
 
 
@@ -363,6 +371,7 @@ class CaseScore:
     fault_outcome: FaultOutcome | None = None
     # The last turn's spans (F02-T29), in every dataset; empty when it left no trace or no question ran.
     spans: tuple[StepTime, ...] = ()
+    cut: tuple[str, ...] = ()  # the steps of the last turn that started and never ended (the trace's `cut`)
     degraded_reason: str | None = None  # the last turn's `degraded` reason; None when it didn't degrade
 
     @property
@@ -531,25 +540,50 @@ def before_answer(scores: Sequence[CaseScore]) -> Latency | None:
     return Latency(*_ranked(offsets)) if offsets else None
 
 
+def cut_steps(scores: Sequence[CaseScore]) -> Counter[str]:
+    """How many cases outside `faults` had each step cut (F02-T29): a cut step leaves no span."""
+    return Counter(step for s in scores if not s.is_fault_case for step in s.cut)
+
+
 def degraded_reasons(scores: Sequence[CaseScore]) -> Counter[str]:
     """How many cases outside `faults` ended `degraded` for each reason (F02-T29)."""
     return Counter(s.degraded_reason for s in scores if not s.is_fault_case and s.degraded_reason is not None)
 
 
 @dataclass(frozen=True)
+class StepLatency:
+    """One step's spans in ms (nearest rank; None with no span) and how many cases had it cut."""
+
+    n: int
+    p50: int | None
+    p95: int | None
+    max: int | None
+    cut: int
+
+
+@dataclass(frozen=True)
 class StepReport:
     """What the report and the run's summary say of the steps (F02-T29), without `faults` cases: each step's
-    latency by name, the time before `answer` (None with no `answer` span) and the cases per `degraded`
-    reason, by reason."""
+    latency and cuts by name, the time before `answer` (None with no `answer` span) and the cases per
+    `degraded` reason, by reason."""
 
-    steps: dict[str, Latency]
+    steps: dict[str, StepLatency]
     before_answer: Latency | None
     degraded: dict[str, int]
 
 
 def step_report(scores: Sequence[CaseScore]) -> StepReport:
+    latency, cut = step_latency(scores), cut_steps(scores)
+    steps: dict[str, StepLatency] = {}
+    for step in sorted(latency.keys() | cut.keys()):
+        timed = latency.get(step)
+        steps[step] = (
+            StepLatency(0, None, None, None, cut[step])
+            if timed is None
+            else StepLatency(timed.n, timed.p50, timed.p95, timed.max, cut[step])
+        )
     return StepReport(
-        steps=step_latency(scores),
+        steps=steps,
         before_answer=before_answer(scores),
         degraded=dict(sorted(degraded_reasons(scores).items())),
     )

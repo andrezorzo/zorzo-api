@@ -199,6 +199,17 @@ def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None
         outcome="degraded",
         spans=(StepTime("route", 3_000, 0),),
         degraded_reason="deadline",
+        cut=("tools",),
+    )
+    # The deadline cut `route` itself: it left no span.
+    unrouted = CaseScore(
+        "unanswerable",
+        "pt-x",
+        "pt",
+        ("abstained",),
+        outcome="degraded",
+        degraded_reason="deadline",
+        cut=("route",),
     )
     hung = CaseScore(
         "faults",
@@ -208,14 +219,16 @@ def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None
         outcome="degraded",
         spans=(StepTime("route", 9_999, 0),),
         degraded_reason="models_unavailable",
+        cut=("tools",),
     )
-    report = _report(scores=[answered, late, cut, hung])
+    report = _report(scores=[answered, late, cut, unrouted, hung])
     lines = report_lines(report)
     expected = [
         "  step answer: 2 spans, p50 2000 ms, p95 3000 ms, max 3000 ms",
-        "  step route: 3 spans, p50 2900 ms, p95 3000 ms, max 3000 ms",
+        "  step route: 3 spans, p50 2900 ms, p95 3000 ms, max 3000 ms, 1 cut",
+        "  step tools: 0 spans, 1 cut",
         "  before answer: 2 cases, p50 1000 ms, p95 8100 ms, max 8100 ms",
-        "  degraded deadline: 1 cases",
+        "  degraded deadline: 2 cases",
     ]
     at = lines.index(expected[0])
     assert lines[at : at + len(expected)] == expected
@@ -223,11 +236,12 @@ def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None
     summary = report.summary()["step_latency"]
     assert summary == {
         "steps": {
-            "answer": {"n": 2, "p50": 2000, "p95": 3000, "max": 3000},
-            "route": {"n": 3, "p50": 2900, "p95": 3000, "max": 3000},
+            "answer": {"n": 2, "p50": 2000, "p95": 3000, "max": 3000, "cut": 0},
+            "route": {"n": 3, "p50": 2900, "p95": 3000, "max": 3000, "cut": 1},
+            "tools": {"n": 0, "p50": None, "p95": None, "max": None, "cut": 1},
         },
         "before_answer": {"n": 2, "p50": 1000, "p95": 8100, "max": 8100},
-        "degraded": {"deadline": 1},
+        "degraded": {"deadline": 2},
     }
     assert json.loads(json.dumps(summary)) == summary
 

@@ -39,6 +39,7 @@ from rag_core.evals.metrics import (
     CaseScore,
     FaultOutcome,
     Latency,
+    StepLatency,
     StepTime,
     ToolCall,
     ToolLatency,
@@ -58,6 +59,7 @@ from rag_core.evals.metrics import (
     recall_at_k,
     reciprocal_rank,
     step_latency,
+    step_report,
     step_times,
     stopped_elsewhere,
     tool_latency,
@@ -781,8 +783,22 @@ def test_the_answer_language_match(answer: str, lang: str, matched: bool) -> Non
 TURN_START = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
 
-def _span(step: str, after: timedelta, latency_ms: int) -> SpanRow:
-    return SpanRow(step, TURN_START + after, latency_ms, None, None, None, None, None, 0.0)
+def _span(
+    step: str, after: timedelta, latency_ms: int, status: str | None = None, cache_hit: bool | None = None
+) -> SpanRow:
+    return SpanRow(
+        step,
+        TURN_START + after,
+        latency_ms,
+        None,
+        None,
+        None,
+        None,
+        None,
+        0.0,
+        status=status,
+        cache_hit=cache_hit,
+    )
 
 
 def test_step_times_are_offset_from_the_turn_s_first_span() -> None:
@@ -800,11 +816,41 @@ def test_step_times_are_offset_from_the_turn_s_first_span() -> None:
     assert step_times([]) == ()
 
 
-def _timed(case_id: str, *spans: StepTime, dataset: str = "golden", reason: str | None = None) -> CaseScore:
+def _timed(
+    case_id: str,
+    *spans: StepTime,
+    dataset: str = "golden",
+    reason: str | None = None,
+    cut: tuple[str, ...] = (),
+) -> CaseScore:
     outcome = "answered" if reason is None else "degraded"
     return CaseScore(
-        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason
+        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason, cut=cut
     )
+
+
+def test_the_tool_step_leaves_out_refused_and_memoized_calls() -> None:
+    # A refused or memoized call ends with 0 ms: it ran nothing, as in the tool latency lines.
+    spans = [
+        _span("route", timedelta(0), 900),
+        _span("tool", timedelta(milliseconds=1_000), 1_500, status="ok", cache_hit=False),
+        _span("tool", timedelta(milliseconds=2_600), 0, status="ok", cache_hit=True),
+        _span("tool", timedelta(milliseconds=2_700), 0, status="refused"),
+    ]
+    assert step_times(spans) == (StepTime("route", 900, 0), StepTime("tool", 1_500, 1_000))
+    case = _timed("en-tools", *step_times(spans), dataset="tools")
+    assert step_latency([case])["tool"] == Latency(n=1, p50=1_500, p95=1_500, max=1_500)
+
+
+def test_the_steps_the_deadline_cut_count_per_step_without_faults_cases() -> None:
+    routed = _timed("en-a", StepTime("route", 3_000, 0), reason="deadline", cut=("tools",))
+    assessed = _timed("en-b", reason="deadline", cut=("tools", "assess"))
+    hung = _timed("en-hung", dataset="faults", reason="models_unavailable", cut=("tools", "answer"))
+    assert step_report([routed, assessed, hung]).steps == {
+        "assess": StepLatency(n=0, p50=None, p95=None, max=None, cut=1),
+        "route": StepLatency(n=1, p50=3_000, p95=3_000, max=3_000, cut=0),
+        "tools": StepLatency(n=0, p50=None, p95=None, max=None, cut=2),
+    }
 
 
 def test_step_latency_is_per_step_over_the_cases_spans_without_faults_cases() -> None:
