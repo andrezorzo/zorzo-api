@@ -1404,13 +1404,16 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   over every label of the sample; it is reported per judgment and per language too, with the sample's version
   (the first 12 hex of the file's SHA-256). A judge call that fails, or a reply that doesn't validate, fails
   the check, naming the item, as it would leave a case unscored in a run. A paid judge reserves against
-  `EVAL_RUN_BUDGET_USD`, as in a run. The command writes nothing: its result is recorded in the task that
-  changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
+  `EVAL_RUN_BUDGET_USD`, as in a run, and refuses to start at 0 ("Spend"). The command writes nothing: its
+  result is recorded in the task that changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
   copies (section 3 "Configuration"). The sample is read only by this command and is not part of the eval set
   version: it calibrates the judge, and changing it changes no run's measure.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
-  budget is refused it.
+  budget is refused it. A run whose eval judge is paid refuses to start, before any model call, when its
+  kind's budget is 0, naming the budget: its first judged call would stop it after the agent had already
+  spent the free quota (owner's decision, 2026-12-07, F02-T15 review). The agreement check refuses the same
+  way with `EVAL_RUN_BUDGET_USD` at 0.
   The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. A nightly run reserves against `NIGHTLY_RUN_BUDGET_USD` instead, by the
   same rule (F03-T05). With `EVAL_PAID_FIRST` on and a budget above 0, the run's agent gateway calls each
@@ -1421,8 +1424,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   and the run's models config, so its `model_config_version`, is the API's, as activation needs (section
   6.1). A skipped paid entry gives no fallback reason, since it wasn't tried; one cooling down gives
   `cooling_down`. A stage-candidate run and the probe keep the chain's order, since they measure free entries
-  (planned, F02-T15). With a budget of 0 the run keeps the chain's order and never spends. The run uses the
-  API's models file unless pointed at another one (a
+  (planned, F02-T15). With a budget of 0 (only with a free eval judge, above) the run keeps the chain's
+  order and never spends. The run uses the API's models file unless pointed at another one (a
   paid mirror of the same models); its cooldowns and alerts go to its log, not to `log_events`,
   `alert_states` or `gateway_states`; the nightly run's `eval_regression` row is the one exception ("Nightly
   run" below). Free quotas are the provider account's, shared with visitors.

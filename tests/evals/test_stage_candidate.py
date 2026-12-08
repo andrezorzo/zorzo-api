@@ -25,7 +25,7 @@ from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
-from tests.evals.conftest import FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
+from tests.evals.conftest import EVAL_JUDGE, FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
@@ -264,3 +264,19 @@ def test_a_stage_candidate_run_keeps_the_chains_order_in_its_fixed_stages(
     summary = ran.line("summary")
     assert (summary["paid_first"], summary["spent_usd"]) == (False, 0.0)
     assert results.exists()
+
+
+def test_a_stage_candidate_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """F02-T15 review (owner's decision, 2026-12-07): its judged cases would stop at the first judge call."""
+    paid_judge = {"provider": "openrouter", "model": EVAL_JUDGE, "max_tokens": 200,
+                  "structured_outputs": False, "paid": True,
+                  "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0}}  # fmt: skip
+    ran, results = _stage_run(
+        db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free",
+        evals={"judge": paid_judge, "run_budget_usd": 0.0},
+    )  # fmt: skip
+    assert ran.code == 1, ran.output
+    assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output
+    assert fake.requests == [] and not results.exists()

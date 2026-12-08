@@ -20,14 +20,17 @@ from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 MODULE = "rag_evals.agreement"
 NO = "(no)"  # the sample's marker on every text the owner labels false
 FIRST_ITEM = "faith-en"
+JUDGE_MAX_TOKENS, OUTPUT_PER_MTOK = 200, 10.0
 PAID_JUDGE = {
     "provider": "openrouter",
     "model": EVAL_JUDGE,
-    "max_tokens": 200,
+    "max_tokens": JUDGE_MAX_TOKENS,
     "structured_outputs": False,
     "paid": True,
     "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0},
 }
+CAPPED_JUDGE = {**PAID_JUDGE, "price": {"input_per_mtok": 0.0, "output_per_mtok": OUTPUT_PER_MTOK}}
+CAPPED_ESTIMATE = JUDGE_MAX_TOKENS * OUTPUT_PER_MTOK / 1e6  # one call's reservation
 # Written out from the sample: with a lenient judge, the labels it matches of each group's (matched, n).
 LENIENT = {
     "faithfulness": (3, 4),
@@ -39,22 +42,26 @@ LENIENT_BY_LANGUAGE = {"en": (6, 8), "pt": (5, 7)}
 LENIENT_OVERALL = (11, 15)
 
 
-def fake_judge(fake: FakeOpenRouter, *, lenient: bool = False) -> None:
+def fake_judge(fake: FakeOpenRouter, *, lenient: bool = False, cost: float | None = None) -> None:
+    """The fake judge (the module's docstring); `cost` is what each reply reports it billed."""
+
     def verdict(text: str) -> bool:
         return lenient or NO not in text
 
     def answer(body: dict[str, Any]) -> Behavior:
         payload = json.loads(body["messages"][-1]["content"])
         if "expected_answer" in payload:
-            return Reply(json.dumps({"stated": all(verdict(c["claim"]) for c in payload["claims"])}))
+            return Reply(
+                json.dumps({"stated": all(verdict(c["claim"]) for c in payload["claims"])}), cost=cost
+            )
         if "passages" in payload:
             labels = [{"i": p["i"], "relevant": verdict(p["passage"])} for p in payload["passages"]]
-            return Reply(json.dumps({"labels": labels}))
+            return Reply(json.dumps({"labels": labels}), cost=cost)
         if "earlier_questions" in payload:
             labels = [{"i": c["i"], "relevant": verdict(c["claim"])} for c in payload["claims"]]
-            return Reply(json.dumps({"labels": labels}))
+            return Reply(json.dumps({"labels": labels}), cost=cost)
         checks = [{"i": c["i"], "backed": verdict(c["claim"])} for c in payload["claims"]]
-        return Reply(json.dumps({"checks": checks}))
+        return Reply(json.dumps({"checks": checks}), cost=cost)
 
     fake.respond(EVAL_JUDGE, answer)
 
@@ -138,14 +145,30 @@ def test_a_paid_judge_reserves_against_the_run_budget_and_the_check_stops_when_i
     assert ran.code == 0, ran.output
     assert 0 < result["spent_usd"] <= 0.10
 
+    # Each call reserves its estimate (MAX_TOKENS at the output price: the input is free) and settles at
+    # twice it (the reported cost, at its ceiling), so the second call's reservation doesn't fit.
     broke = FakeOpenRouter()
-    fake_judge(broke)
-    stopped, result = agreement(db, broke, tmp_path, stage_domain, judge=PAID_JUDGE, run_budget_usd=0.0)
+    fake_judge(broke, cost=2 * CAPPED_ESTIMATE)
+    stopped, result = agreement(
+        db, broke, tmp_path, stage_domain, judge=CAPPED_JUDGE, run_budget_usd=2.5 * CAPPED_ESTIMATE
+    )
     assert stopped.code == 1, stopped.output
-    assert broke.requests == []  # refused before the request, never billed
-    assert result["failed"] == [FIRST_ITEM] and result["spent_usd"] == 0.0
+    second = stage_domain_items()[1]
+    assert len(broke.requests) == 1  # the second item's call refused before the request, never billed
+    assert result["failed"] == [second] and result["spent_usd"] == pytest.approx(2 * CAPPED_ESTIMATE)
     assert "agreement: stopped: the run's budget (EVAL_RUN_BUDGET_USD) was reached" in stopped.output
-    assert f"  {stage_domain_items()[1]} " not in stopped.output  # nothing asked after the stop
+    assert f"  {stage_domain_items()[2]} " not in stopped.output  # nothing asked after the stop
+
+
+def test_a_paid_judge_with_a_zero_budget_refuses_to_start(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """Owner's decision (2026-12-07, F02-T15 review): its first call would stop the check."""
+    fake_judge(fake)
+    ran, result = agreement(db, fake, tmp_path, stage_domain, judge=PAID_JUDGE, run_budget_usd=0.0)
+    assert ran.code == 1, ran.output
+    assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output
+    assert fake.requests == [] and result == {}
 
 
 def test_the_command_writes_nothing_to_the_database(

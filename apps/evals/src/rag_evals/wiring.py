@@ -152,6 +152,16 @@ def check_provider(
         raise ConfigError(f"{provider.key_env} is required for {role} (provider {name})")
 
 
+def check_judge_budget(config: RunConfig) -> None:
+    """A paid eval judge needs a budget above 0 for the run's kind (`EVAL_RUN_BUDGET_USD`, or a nightly
+    run's `NIGHTLY_RUN_BUDGET_USD`): with 0, its first judged call would stop the run, after the agent had
+    already spent the free quota (owner's decision, 2026-12-07, LLD "6.12 Eval run", "Spend"). Raises
+    `ConfigError` naming the budget."""
+    cap, name = config.evals.budget(config.run_kind)
+    if config.evals.judge.paid and cap <= 0:
+        raise ConfigError(f"the eval judge is paid and {name} is 0")
+
+
 @dataclass(frozen=True)
 class Started:
     """What a command checked before the database, the embedder or any model."""
@@ -173,8 +183,9 @@ def start(
 ) -> Started:
     """A command's start-up: the settings, with `nightly` both Telegram values in production (a regression
     must not go unheard: LLD "6.12 Eval run", "Nightly run"), and the config (`lookup` and `nightly`:
-    `read_config`'s), the command's own `check` of it, then the keys, the eval judge's provider (with `judge`)
-    and the pinned entry's. Exits 1 naming the refusal (`prog`: refusing to start, or to run)."""
+    `read_config`'s), with `judge` the eval judge's budget (`check_judge_budget`), the command's own `check`
+    of it, then the keys, the eval judge's provider (with `judge`) and the pinned entry's. Exits 1 naming the
+    refusal (`prog`: refusing to start, or to run)."""
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
         configure_logging(settings.app_env, settings.log_level)
@@ -183,6 +194,8 @@ def start(
         config = read_config(
             settings, models_file, candidate, lookup=lookup, nightly=nightly
         )  # before any write or model call
+        if judge:
+            check_judge_budget(config)
         if check is not None:
             check(config)
     except (ValidationError, DomainError, ValueError, ConfigError, yaml.YAMLError, OSError) as exc:

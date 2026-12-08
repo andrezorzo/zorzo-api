@@ -1578,3 +1578,52 @@ def test_with_a_zero_budget_a_paid_first_run_keeps_the_chains_order_and_spends_n
     called = fake.models_called()
     assert not set(PAID_ENTRIES) & set(called) and set(FREE_ENTRIES) <= set(called)
     assert (run.summary["paid_first"], run.summary["spent_usd"], run.summary["stopped"]) == (False, 0.0, None)
+
+
+# The test eval config's judge, paid (F02-T15 review).
+PAID_EVAL_JUDGE = {
+    "provider": "openrouter",
+    "model": EVAL_JUDGE,
+    "max_tokens": 200,
+    "structured_outputs": False,
+    "paid": True,
+    "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0},
+}
+
+
+@pytest.mark.parametrize(
+    ("args", "budgets", "name"),
+    [
+        (("--version", "1"), (0.0, 0.05), "EVAL_RUN_BUDGET_USD"),
+        (("--nightly",), (0.50, 0.0), "NIGHTLY_RUN_BUDGET_USD"),
+    ],
+    ids=["pre-release", "nightly"],
+)
+def test_a_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    args: tuple[str, ...],
+    budgets: tuple[float, float],
+    name: str,
+) -> None:
+    """Owner's decision (2026-12-07, F02-T15 review): the first judged call would stop the run, after the
+    agent had spent the free quota, so it refuses before any model call, naming the budget."""
+    Script(fake, harness.cases)
+
+    run_budget, nightly_budget = budgets
+    run = evals(
+        db,
+        fake,
+        tmp_path,
+        harness,
+        *args,
+        judge=PAID_EVAL_JUDGE,
+        run_budget_usd=run_budget,
+        nightly_run_budget_usd=nightly_budget,
+    )
+
+    assert run.code == 1, run.output
+    assert f"refusing to start: the eval judge is paid and {name} is 0" in run.output
+    assert fake.requests == [] and run.summary == {} and count(db, "eval_runs") == 0

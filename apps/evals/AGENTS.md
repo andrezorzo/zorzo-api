@@ -70,9 +70,14 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   models file; with the local profile and a local eval judge (`EVALS_FILE`) it spends nothing. In production it refuses to
   start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; locally its alert is a log line.
 - The probe and the stage-candidate runs of F02-T14's round use the production keys and the free quotas
-  shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage never
-  calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
+  shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage
+  never calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend
+  up to `run_budget_usd` per run on theirs, and its judged cases call the paid eval judge, so a stage-candidate
+  run is never free: it spends from `run_budget_usd`. The probe never calls the eval judge. Any other run with
   production keys needs his go-ahead.
+- With the paid eval judge, the eval command (pre-release, stage-candidate or nightly) and the agreement check
+  refuse to start, before any model call, when the run's budget (`run_budget_usd`, or `nightly_run_budget_usd`
+  with `--nightly`) is 0: the first judged call would stop the run (owner's decision, 2026-12-07).
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`); `--layer retrieval` on the local profile calls only the embedder, the local reranker
   and the eval judge for context relevancy (the paid judge with `config/evals.yaml`).
