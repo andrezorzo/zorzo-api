@@ -21,8 +21,11 @@ Recorded from the simplify and code-review reviews (2026-12-08), for a later cle
 | `apps/evals/src/rag_evals/probe.py` (`probe_problems`) | A language retry cut at the core's own deadline is recorded as a `timeout` and counts toward `PROBE_FAILURE_MAX`. | Leave `answer_language` cuts out of the probe's failure share. |
 | `tests/api/test_answer.py` | `test_a_second_answer_that_abstains_keeps_the_first` also covers a second answer with no claim. | Rename it to say both. |
 | `docs/lld.md` (6.4, "Language check") | One line of the paragraph runs past the wrap width. | Rewrap. |
-
 | `packages/core/src/rag_core/evals/metrics.py` (`outcome_misses`) | The `outcome:` lines skip cases that ended `degraded` or `error`, which the abstention and decline metrics still count as misses. | Say in the docstring that those cases are listed under `failed to measure`, or list them too. |
 | `packages/core/src/rag_core/evals/runner.py` (`report_lines`) | Pre-existing: no line names the case behind a `leaks` or `trace_leaks` FAIL. | Add `leak:` and `trace leak:` lines by id, language and label, never the text. |
 | `tests/evals/test_runner.py` (report lines test) | No case covers a `faults` case left out of the `outcome:` lines. | Add a `faults` case with an unexpected outcome, asserted absent. |
 | `packages/core/src/rag_core/evals/runner.py` (`report_lines` docstring) | The docstring breaks a line early. | Rewrap to the file's width. |
+| `packages/core/src/rag_core/evals/runner.py` (`report_lines` docstring) | It says only measured cases are listed, but the `language:` lines also name answered cases that failed to measure. | Say the language lines name every case the language match counts. |
+| `packages/core/src/rag_core/evals/metrics.py` (`_language`, decline) | Pre-existing: decline counts `faults` cases, which get no `outcome:` line. | Leave `faults` out of decline as abstention does, or list them. |
+| `packages/core/src/rag_core/evals/runner.py` (`report_lines`) | Pre-existing: faithfulness and citation validity FAILs name no case. | Add per-case lines, or record the gap. |
+| `docs/features/02-transparency/tasks/17-gated-misses-of-the-paid-route/task.md` (AC3) | The moved AC3 keeps an unchecked box and repeats task 29's text. | Owner's call on how a moved criterion is shown. |
