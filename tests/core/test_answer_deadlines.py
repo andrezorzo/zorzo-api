@@ -10,9 +10,16 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 from rag_core.agent.context import AgentContext
-from rag_core.agent.nodes import ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, answer_step, repair_step
+from rag_core.agent.nodes import (
+    ANSWER_CONTRACT_CALL,
+    ANSWER_LANGUAGE_CALL,
+    answer_step,
+    repair_step,
+    verify_step,
+)
 from rag_core.domain import Intent, load_prompts
 from rag_core.events import StreamEvent
+from rag_core.ports import SearchHit
 from rag_core.services.gateway import STREAM_CALL, Completion, ModelGateway, RequestSpend, Usage
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
@@ -44,6 +51,9 @@ PORTUGUESE = AnswerContract(
 NOT_THE_CONTRACT = "He builds data pipelines."  # a draft that isn't the contract's JSON
 USAGE = Usage(1, 1)
 STREAM_MODEL = "test/answer-a:free"  # the answer chain's first entry, which gets the streamed draft
+JUDGE_MODEL = "test/judge:free"
+JUDGE_LEFT_S = 0.3  # the request's time left once the draft ends: well under TIMEOUT_JUDGE
+PASSAGE = SearchHit(1, "FAQ", "He builds data pipelines.", 1.0, authority=3)  # what ENGLISH's claim cites
 
 
 class Recorder:
@@ -192,3 +202,27 @@ async def test_a_contract_fallback_past_its_deadline_makes_no_call_and_ends_cut_
     update = await answer_step(cast(Any, answer_state()), runtime(ctx))
     assert update == {"degraded": "deadline"}
     assert [request.body.get("stream") for request in fake.requests] == [True]  # the draft's request only
+
+
+async def test_a_judge_cut_by_the_requests_deadline_abstains_after_the_draft(
+    rig: Rig,  # noqa: F811 (the fixture imported above)
+) -> None:
+    gateway, fake = rig.gateway, rig.fake
+    ctx = context(gateway)
+    loop = asyncio.get_running_loop()
+
+    def draft_until_little_time_is_left(body: dict[str, Any]) -> Reply:
+        ctx.deadline_at = loop.time() + JUDGE_LEFT_S
+        return Reply(ENGLISH.model_dump_json())
+
+    fake.respond(STREAM_MODEL, draft_until_little_time_is_left)
+    fake.always(JUDGE_MODEL, "hang")
+    state: dict[str, Any] = {**answer_state(), "passages": [PASSAGE]}
+    drafted = await answer_step(cast(Any, state), runtime(ctx))
+    assert drafted == {"answer": ENGLISH} and ctx.drafted
+    judge_started = loop.time()
+    assert ctx.seconds_left() < LIMITS.timeout_judge  # min(TIMEOUT_JUDGE, time left) is the time left
+    update = await verify_step(cast(Any, {**state, **drafted}), runtime(ctx))
+    assert update == {"outcome": "abstained"}
+    assert fake.models_called()[-1] == JUDGE_MODEL
+    assert loop.time() < judge_started + LIMITS.timeout_judge  # the deadline cut the judge, not its timeout
