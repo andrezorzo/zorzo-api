@@ -1383,11 +1383,11 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 - **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
   the ruler never changes during a run. It draws on no free quota the chains use, since a quota that runs out
   mid-run leaves cases unscored and fails the run, and it is a model no chain holds, so it never judges its
-  own answers. Owner's decision, 2026-12-07 (F02-T15, planned): it leaves Groq's free Qwen 3.8, whose daily
+  own answers. Owner's decision, 2026-12-07 (F02-T15): it leaves Groq's free Qwen 3.8, whose daily
   quota the `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing
   run, for a paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving
-  against the run's budget ("Spend"); it is adopted only once its agreement check reaches
-  `JUDGE_AGREEMENT_MIN` ("Judge agreement"). A model
+  against the run's budget ("Spend"); it was adopted once its agreement check reached
+  `JUDGE_AGREEMENT_MIN` ("Judge agreement"; 0.936 on 2026-12-08). A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
   relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
   that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of

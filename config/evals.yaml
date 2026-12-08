@@ -19,7 +19,7 @@ judge:
   paid: true
   price: {input_per_mtok: 0.05, output_per_mtok: 0.08}
   structured_outputs: true
-  agreement: null
+  agreement: 0.9364
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
   faithfulness: 0.90  # FAITHFULNESS_MIN
