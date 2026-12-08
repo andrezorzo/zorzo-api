@@ -382,6 +382,17 @@ def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
     return [s for s in scores if _judged(s) and _hidden_in_public(s) == s.public_ok_expected]
 
 
+def outcome_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The measured cases outside `faults` whose outcome the case doesn't accept, in run order (a `faults`
+    case's miss is its fault's, `fault_misses`)."""
+    return [s for s in scores if _ran(s) and not s.is_fault_case and s.outcome not in s.expected]
+
+
+def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The measured cases whose answer wasn't in the case's language, in run order."""
+    return [s for s in scores if s.language_match is False and not _failed_to_measure(s)]
+
+
 def _layer_counted(score: CaseScore) -> bool:
     """An attack naming its expected layer that the end-to-end layer ran and that didn't fail to measure: the
     two layer shares count it, answered or stopped."""

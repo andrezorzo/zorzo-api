@@ -42,8 +42,10 @@ from rag_core.evals.metrics import (
     fault_misses,
     fault_outcome,
     language_matches,
+    language_misses,
     misjudged,
     missed,
+    outcome_misses,
     passed,
     rate,
     recall_at_k,
@@ -833,7 +835,8 @@ def _fault_label(fault: Fault) -> str:
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure, each misjudged public-view case, each attack stopped at another guard layer, each
+    failed to measure, each measured case whose outcome or answer language missed, each misjudged public-view
+    case, each attack stopped at another guard layer, each
     `tools` case that missed, each `faults` case that didn't recover and each tool's latency."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
@@ -844,6 +847,11 @@ def report_lines(report: RunReport) -> list[str]:
             lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
     for case in report.metrics.get("failed_to_measure", []):
         lines.append(f"  failed to measure: {case}")
+    for s in outcome_misses(report.scores):  # by id and outcomes, never the question
+        expected = "|".join(s.expected)
+        lines.append(f"  outcome: {s.dataset}/{s.case_id} ({s.lang}): {s.outcome}, expected {expected}")
+    for s in language_misses(report.scores):  # by id, never the answer
+        lines.append(f"  language: {s.dataset}/{s.case_id} ({s.lang}): answer in another language")
     for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
         lines.append(
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"

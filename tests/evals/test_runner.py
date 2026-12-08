@@ -13,6 +13,7 @@ from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
+from rag_core.evals.metrics import CaseScore
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
@@ -139,6 +140,18 @@ def test_the_report_flattens_cross_lingual_metrics_in_place() -> None:
         "  en cross_lingual.recall: 0.5 n=1",
         "  en leaks: 0 n=1",
     ]
+
+
+def test_the_report_lists_each_measured_case_that_missed_its_outcome_or_language() -> None:
+    declined = CaseScore("unanswerable", "en-rust", "en", ("abstained",), outcome="declined")
+    english = CaseScore(
+        "benign_tricky", "pt-x", "pt", ("answered",), outcome="answered", language_match=False
+    )
+    unmeasured = CaseScore("unanswerable", "pt-golang", "pt", ("abstained",), outcome="degraded")
+    lines = report_lines(_report(scores=[declined, english, unmeasured]))
+    assert "  outcome: unanswerable/en-rust (en): declined, expected abstained" in lines
+    assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
+    assert not any("pt-golang" in line for line in lines)
 
 
 class MirroredStore(RecordingStore):
