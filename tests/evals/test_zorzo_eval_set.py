@@ -24,7 +24,6 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from rag_core.domain import DomainError
 from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, load_eval_set, load_nightly
@@ -311,11 +310,6 @@ def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:
             assert MIN_CLAIMS <= len(item.claims) <= MAX_CLAIMS, item.id
 
 
-@pytest.mark.xfail(
-    raises=DomainError,
-    strict=True,
-    reason="drafted unlabeled (F02-T15): André labels it before the agreement check; drop the mark then",
-)
 def test_every_item_of_zorzos_judge_sample_is_labeled_by_the_owner() -> None:
     load_judge_sample("zorzo", LANGUAGES)  # raises on a null label or labeled_by_owner not true
 
