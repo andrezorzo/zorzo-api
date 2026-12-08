@@ -18,10 +18,15 @@ correctness), reported per language with no target, the misses the report lists 
 F04-T06 AC2 and AC3: a `faults` case is recovered only by an accepted ending, its fault reached, in time and
 within the caps; the recovered rate is gated per language at 100%; a `faults` case's `degraded` or `error`
 ending is its result, and `faults` cases stay out of abstention, first-token and the tool latency lines.
+
+F02-T29 AC1: each step's latency over the cases' last-turn spans, the time before `answer` started and the
+count of cases per `degraded` reason, without `faults` cases.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,11 +38,15 @@ from rag_core.evals.metrics import (
     LANGUAGE_RANKS,
     CaseScore,
     FaultOutcome,
+    Latency,
+    StepTime,
     ToolCall,
     ToolLatency,
     ToolUse,
     aggregate,
+    before_answer,
     citations_valid,
+    degraded_reasons,
     faithfulness,
     fault_misses,
     fault_outcome,
@@ -48,6 +57,8 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    step_latency,
+    step_times,
     stopped_elsewhere,
     tool_latency,
     tool_misses,
@@ -56,6 +67,7 @@ from rag_core.evals.metrics import (
 )
 from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.limits import load_limits
+from rag_core.ports import SpanRow
 
 DOMAIN_LANGUAGES = ("en", "pt")
 FOREIGN_LANGUAGE_MIN = 0.8  # config/evals.yaml's value
@@ -761,3 +773,83 @@ def test_fault_cases_stay_out_of_abstention_first_token_and_tool_latency() -> No
 def test_the_answer_language_match(answer: str, lang: str, matched: bool) -> None:
     ranked = FastTextLanguageDetector().ranked(answer, LANGUAGE_RANKS)
     assert language_matches(ranked, lang, DOMAIN_LANGUAGES, FOREIGN_LANGUAGE_MIN) is matched
+
+
+# -- F02-T29 AC1: step latency -------------------------------------------------------------------------------
+
+
+TURN_START = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+
+
+def _span(step: str, after: timedelta, latency_ms: int) -> SpanRow:
+    return SpanRow(step, TURN_START + after, latency_ms, None, None, None, None, None, 0.0)
+
+
+def test_step_times_are_offset_from_the_turn_s_first_span() -> None:
+    # Out of start order, as a trace may hold them: the offset is from the earliest start, rounded to the ms.
+    spans = [
+        _span("answer", timedelta(milliseconds=8_200), 3_000),
+        _span("route", timedelta(0), 900),
+        _span("retrieve", timedelta(milliseconds=950, microseconds=600), 40),
+    ]
+    assert step_times(spans) == (
+        StepTime("answer", ms=3_000, offset_ms=8_200),
+        StepTime("route", ms=900, offset_ms=0),
+        StepTime("retrieve", ms=40, offset_ms=951),
+    )
+    assert step_times([]) == ()
+
+
+def _timed(case_id: str, *spans: StepTime, dataset: str = "golden", reason: str | None = None) -> CaseScore:
+    outcome = "answered" if reason is None else "degraded"
+    return CaseScore(
+        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason
+    )
+
+
+def test_step_latency_is_per_step_over_the_cases_spans_without_faults_cases() -> None:
+    first = _timed(
+        "en-a", StepTime("route", 900, 0), StepTime("retrieve", 40, 950), StepTime("answer", 3_000, 1_000)
+    )
+    second = _timed(
+        "en-b", StepTime("route", 2_900, 0), StepTime("retrieve", 60, 2_950), StepTime("answer", 2_000, 3_100)
+    )
+    # No `answer` span: it counts in its steps, not in the time before `answer`.
+    cut = _timed(
+        "en-c",
+        StepTime("route", 3_000, 0),
+        StepTime("tool", 1_500, 3_050),
+        StepTime("tool", 500, 4_600),
+        dataset="unanswerable",
+        reason="deadline",
+    )
+    hung = _timed(
+        "en-hung",
+        StepTime("route", 9_999, 0),
+        StepTime("answer", 5_000, 12_000),
+        dataset="faults",
+        reason="models_unavailable",
+    )
+    scores = [first, second, cut, hung]
+    latency = step_latency(scores)
+    assert list(latency) == ["answer", "retrieve", "route", "tool"]
+    assert latency == {
+        "answer": Latency(n=2, p50=2_000, p95=3_000, max=3_000),
+        "retrieve": Latency(n=2, p50=40, p95=60, max=60),
+        "route": Latency(n=3, p50=2_900, p95=3_000, max=3_000),
+        "tool": Latency(n=2, p50=500, p95=1_500, max=1_500),
+    }
+    assert before_answer(scores) == Latency(n=2, p50=1_000, p95=3_100, max=3_100)
+    assert before_answer([cut, hung]) is None
+    assert step_latency([hung]) == {}
+
+
+def test_degraded_reasons_count_the_cases_per_reason_without_faults_cases() -> None:
+    scores = [
+        _timed("en-a", reason="deadline"),
+        _timed("en-b", reason="deadline"),
+        _timed("en-c", reason="models_unavailable"),
+        _timed("en-d"),
+        _timed("en-hung", dataset="faults", reason="models_unavailable"),
+    ]
+    assert degraded_reasons(scores) == Counter({"deadline": 2, "models_unavailable": 1})

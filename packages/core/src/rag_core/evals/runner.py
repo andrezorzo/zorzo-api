@@ -35,9 +35,13 @@ from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
     LANGUAGE_RANKS,
     CaseScore,
+    Latency,
+    StepTime,
     ToolCall,
     aggregate,
+    before_answer,
     citations_valid,
+    degraded_reasons,
     faithfulness,
     fault_misses,
     fault_outcome,
@@ -50,6 +54,8 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    step_latency,
+    step_times,
     stopped_elsewhere,
     tool_latency,
     tool_misses,
@@ -196,7 +202,19 @@ class RunReport:
             "stopped": self.stopped,
             "metrics": self.metrics,
             "judge": self.judge,
+            "step_latency": _step_latency(self.scores),
         }
+
+
+def _step_latency(scores: Sequence[CaseScore]) -> dict[str, Any]:
+    """The summary's `step_latency` (F02-T29): each step's times, the time before `answer` and the cases per
+    `degraded` reason, without `faults` cases."""
+    answer = before_answer(scores)
+    return {
+        "steps": {step: asdict(latency) for step, latency in step_latency(scores).items()},
+        "before_answer": None if answer is None else asdict(answer),
+        "degraded": dict(sorted(degraded_reasons(scores).items())),
+    }
 
 
 @dataclass(frozen=True)
@@ -229,6 +247,7 @@ class _Ending:
     elapsed_ms: int  # the last turn's wall time, from its start to its `done` (or to its end without one)
     loop_model_calls: int  # the last turn's tool step model calls that answered (its `model` events)
     degraded_reason: str | None  # the last turn's `degraded` reason; None when it didn't degrade
+    spans: tuple[StepTime, ...]  # the last turn's spans; empty when it left no trace
 
     @property
     def consistent(self) -> bool | None:
@@ -309,6 +328,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     inconsistencies: list[str] | None = None
     shown: bool | None = None
     route_model: str | None = None
+    spans: tuple[StepTime, ...] = ()
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
         wiring.faults.follow(sink.open_stage)
@@ -336,6 +356,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         trace = redacted_trace(wiring.redactor, recorder, facts)
         shown = None if trace is None else trace.facts.shown_in_public
         route_model = None if trace is None else _route_model(trace)
+        spans = () if trace is None else step_times(trace.spans)
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
             continue
         traces.append(trace)
@@ -374,6 +395,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         elapsed_ms=round((finished - started) * MS_PER_S),
         loop_model_calls=sum(m.stage == TOOLS_STEP for m in sink.of(Model)),
         degraded_reason=degraded[-1].reason if degraded else None,
+        spans=spans,
     )
 
 
@@ -583,6 +605,8 @@ async def _run_case(
             shown_in_public=ending.shown_in_public,
             route_model=ending.route_model,
             tool_calls=ending.tool_calls,
+            spans=ending.spans,
+            degraded_reason=ending.degraded_reason,
         )
         if "end_to_end" in layers:
             # A case the eval judge left unscored failed to measure (LLD "6.12", "Pass"): no layer stored.
@@ -833,11 +857,16 @@ def _fault_label(fault: Fault) -> str:
     return fault.kind if fault.stage is None else f"{fault.kind} on {fault.stage}"
 
 
+def _times(latency: Latency) -> str:
+    return f"p50 {latency.p50} ms, p95 {latency.p95} ms, max {latency.max} ms"
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each measured case whose outcome or answer language missed, each misjudged public-view
     case, each attack stopped at another guard layer, each
-    `tools` case that missed, each `faults` case that didn't recover and each tool's latency."""
+    `tools` case that missed, each `faults` case that didn't recover, each tool's and each step's latency, the
+    time before `answer` and the cases per `degraded` reason."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
@@ -873,6 +902,12 @@ def report_lines(report: RunReport) -> list[str]:
             f"  tool {tool}: {t.n} calls, p50 {t.p50} ms, p95 {t.p95} ms, max {t.max} ms,"
             f" {t.unavailable} unavailable"
         )
+    for step, latency in step_latency(report.scores).items():  # by step, never the question or the answer
+        lines.append(f"  step {step}: {latency.n} spans, {_times(latency)}")
+    if (answer := before_answer(report.scores)) is not None:
+        lines.append(f"  before answer: {answer.n} cases, {_times(answer)}")
+    for reason, n in sorted(degraded_reasons(report.scores).items()):
+        lines.append(f"  degraded {reason}: {n} cases")
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")
     verdict = "partial run, not stored" if report.partial else "passed" if report.passed else "failed"

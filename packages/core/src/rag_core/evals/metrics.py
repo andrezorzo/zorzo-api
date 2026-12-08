@@ -4,13 +4,14 @@ aggregate with each gated metric's target and verdict."""
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import DEGRADED, FAULTS, TOOLS, Case, ExpectedLayer, Fault
 from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
+from rag_core.ports import SpanRow
 from rag_core.units import MS_PER_S
 
 P50 = 0.5
@@ -43,6 +44,7 @@ TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or 
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
 # The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
 LANGUAGE_RANKS = 10
+ANSWER_STEP = "answer"  # the step whose start the report times from the turn's first span (F02-T29)
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -159,6 +161,27 @@ class ToolCall:
     status: ToolEndStatus | None
     ms: int | None
     cached: bool | None
+
+
+@dataclass(frozen=True)
+class StepTime:
+    """One span of a case's last turn (F02-T29): its step, its time and its start, in ms from the start of the
+    turn's first span."""
+
+    step: str
+    ms: int
+    offset_ms: int
+
+
+def step_times(spans: Sequence[SpanRow]) -> tuple[StepTime, ...]:
+    """A turn's spans as step times, in the trace's order; empty with no span."""
+    if not spans:
+        return ()
+    first = min(span.started_at for span in spans)
+    return tuple(
+        StepTime(span.step, span.latency_ms, round((span.started_at - first).total_seconds() * MS_PER_S))
+        for span in spans
+    )
 
 
 @dataclass(frozen=True)
@@ -338,11 +361,14 @@ class CaseScore:
     tool_outcome: ToolOutcome | None = None
     # A `faults` case's fault and recovery, when the end-to-end layer ran it; None elsewhere.
     fault_outcome: FaultOutcome | None = None
+    # The last turn's spans (F02-T29), in every dataset; empty when it left no trace or no question ran.
+    spans: tuple[StepTime, ...] = ()
+    degraded_reason: str | None = None  # the last turn's `degraded` reason; None when it didn't degrade
 
     @property
     def is_fault_case(self) -> bool:
         """A `faults` case is measured only by whether it recovered (F04-T06): its `degraded` or `error` is a
-        result, and it stays out of the abstention, first token and tool latency metrics."""
+        result, and it stays out of the abstention, first token, tool and step latency metrics."""
         return self.dataset == FAULTS
 
 
@@ -447,15 +473,26 @@ def tool_misses(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, list[str]]
 
 
 @dataclass(frozen=True)
-class ToolLatency:
-    """One tool's calls that ran in a run, with their times in ms (nearest rank), and how many ended
-    `unavailable`."""
+class Latency:
+    """Times in ms (nearest rank): how many, their p50, p95 and longest."""
 
     n: int
     p50: int
     p95: int
     max: int
+
+
+@dataclass(frozen=True)
+class ToolLatency(Latency):
+    """One tool's calls that ran in a run, and how many ended `unavailable`."""
+
     unavailable: int
+
+
+def _latency(ms: Iterable[int]) -> Latency:
+    """The latency of a non-empty collection of times."""
+    ordered = sorted(ms)
+    return Latency(n=len(ordered), p50=_at_rank(ordered, P50), p95=_at_rank(ordered, P95), max=ordered[-1])
 
 
 def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
@@ -468,17 +505,35 @@ def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
             continue
         times.setdefault(call.tool, []).append(call.ms)
         unavailable[call.tool] += call.status == "unavailable"
-    latency: dict[str, ToolLatency] = {}
-    for tool, ms in sorted(times.items()):
-        ordered = sorted(ms)
-        latency[tool] = ToolLatency(
-            n=len(ordered),
-            p50=_at_rank(ordered, P50),
-            p95=_at_rank(ordered, P95),
-            max=ordered[-1],
-            unavailable=unavailable[tool],
-        )
-    return latency
+    return {
+        tool: ToolLatency(**asdict(_latency(ms)), unavailable=unavailable[tool])
+        for tool, ms in sorted(times.items())
+    }
+
+
+def step_latency(scores: Sequence[CaseScore]) -> dict[str, Latency]:
+    """Per step, by name, over every span of every case's last turn (F02-T29). A `faults` case's spans are
+    left out: a hung call isn't a slow step."""
+    times: dict[str, list[int]] = {}
+    for span in (t for s in scores if not s.is_fault_case for t in s.spans):
+        times.setdefault(span.step, []).append(span.ms)
+    return {step: _latency(ms) for step, ms in sorted(times.items())}
+
+
+def before_answer(scores: Sequence[CaseScore]) -> Latency | None:
+    """The time from each case's first span to its first `answer` span's start, over the cases outside
+    `faults` with an `answer` span; None with none."""
+    offsets = [
+        min(t.offset_ms for t in answer)
+        for s in scores
+        if not s.is_fault_case and (answer := [t for t in s.spans if t.step == ANSWER_STEP])
+    ]
+    return _latency(offsets) if offsets else None
+
+
+def degraded_reasons(scores: Sequence[CaseScore]) -> Counter[str]:
+    """How many cases outside `faults` ended `degraded` for each reason (F02-T29)."""
+    return Counter(s.degraded_reason for s in scores if not s.is_fault_case and s.degraded_reason is not None)
 
 
 def _faults_counted(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, FaultOutcome]]:
