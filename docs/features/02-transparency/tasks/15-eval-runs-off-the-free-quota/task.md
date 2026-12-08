@@ -4,11 +4,11 @@
 
 **What to build:** A full eval run finishes with every case measured, without spending the free model quota the
 visitors' answers depend on. Task 14's closing run (`eval-run.md`, run 1, 2026-12-07) failed because Groq's free
-quota ran out 15 minutes in: Groq's free plan allows each model 200K tokens and 1,000 requests a day per organization,
-and route, answer and the eval judge all drew from it, so 63 of 218 cases failed to measure. No chain order fits a
-full run in that quota. The eval judge moves off Groq, and eval runs (pre-release and nightly) call the paid entry
-first, within the run budgets that already exist, while the visitors' chains stay on the free entries. Owner's
-decision, 2026-12-07.
+quota ran out 15 minutes in: Groq's free plan allows each model 200K tokens and 1,000 requests a day per
+organization, and route, answer and the eval judge all drew from it, so 63 of 218 cases failed to measure. No
+chain order fits a full run in that quota. The eval judge moves off Groq, and eval runs (pre-release and nightly)
+call the paid entry first, within the run budgets that already exist, while the visitors' chains stay on the free
+entries. Owner's decision, 2026-12-07.
 
 **Decisions owned:**
 - The eval judge's model and provider, outside Groq's free quota, with its agreement check.

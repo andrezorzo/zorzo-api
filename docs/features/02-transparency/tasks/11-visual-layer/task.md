@@ -2,7 +2,11 @@
 
 **Status:** done
 
-**What to build:** The pages gain the prototype's visual layer on top of the server HTML: the time per step × day as a 3D chart in three.js over a server-rendered table it replaces when WebGL is available (mouse drag turns it, a tap shows the value), the tooltips, the highlight between a claim and its sources on the trace, and the soft light with a beam that lights the panels' rims. Everything stays readable without JavaScript or WebGL, and the light is off with `prefers-reduced-motion`.
+**What to build:** The pages gain the prototype's visual layer on top of the server HTML: the time per step × day
+as a 3D chart in three.js over a server-rendered table it replaces when WebGL is available (mouse drag turns it,
+a tap shows the value), the tooltips, the highlight between a claim and its sources on the trace, and the soft
+light with a beam that lights the panels' rims. Everything stays readable without JavaScript or WebGL, and the
+light is off with `prefers-reduced-motion`.
 
 **Decisions owned:**
 - How three.js is vendored and loaded.
