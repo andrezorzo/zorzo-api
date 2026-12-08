@@ -19,7 +19,13 @@ from pydantic import BaseModel, ConfigDict
 
 from rag_core.limits import Limits
 from rag_core.models_config import StageName, pinned_entry_id
-from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend, wait_out_cooldown
+from rag_core.services.gateway import (
+    RATE_LIMITED,
+    ModelGateway,
+    ModelsUnavailableError,
+    RequestSpend,
+    wait_out_cooldown,
+)
 
 # The judgments, each with its prompt `evals/prompts/<name>.md`, in the order the eval set version hashes.
 FAITHFULNESS = "faithfulness"
@@ -205,10 +211,10 @@ class EvalJudge:
                 )
                 break
             except ModelsUnavailableError as exc:
-                # Only a cooled entry is asked again: a reply that doesn't validate, a 5xx or a timeout that
-                # left none fails the judgment at once, one call as before (LLD 6.12 "Eval judge").
+                # Only an entry cooling for a 429 is asked again: a reply that doesn't validate, a 5xx, a
+                # timeout or a 401/404 cooldown fails the judgment at once (LLD 6.12 "Eval judge").
                 entry = pinned_entry_id(self.gateway.config, JUDGE_STAGE)
-                cooling = any(c.entry == entry for c in self.gateway.cooldowns())
+                cooling = any(c.entry == entry and c.status == RATE_LIMITED for c in self.gateway.cooldowns())
                 if (
                     attempt == JUDGE_ATTEMPTS - 1
                     or not cooling

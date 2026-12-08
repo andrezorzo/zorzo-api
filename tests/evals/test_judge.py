@@ -39,7 +39,8 @@ SLEEP_SLACK_S = 1.0  # the test's own time between the 429 and the wait
 
 class ScriptedRouter:
     """Answers each judge call by its script, in order (then `STATED`): "429" answers 429 and cools the
-    entry for `cooldown_s`, "500" fails without a cooldown. `cooled_off` ends the cooldown, as time would."""
+    entry for `cooldown_s`, "500" fails without a cooldown, "401" fails and cools it for
+    `cooldown_s`. `cooled_off` ends the cooldown, as time would."""
 
     def __init__(self, script: list[str], cooldown_s: float = RETRY_AFTER_S) -> None:
         self.script = list(script)
@@ -64,6 +65,9 @@ class ScriptedRouter:
             raise RateLimitedError()
         if step == "500":
             raise ProviderError("http 500")
+        if step == "401":
+            self._cooling[entry_id] = Cooldown("401", time.time(), self.cooldown_s)
+            raise ProviderError("http 401")
         return ChatResult(step, 10, 5, entry_id=entry_id)
 
     async def stream(
@@ -157,6 +161,16 @@ async def test_a_cooldown_past_the_wait_ends_the_attempts_at_once(waits: Waits) 
 
 async def test_a_failure_with_no_cooldown_is_never_asked_again(waits: Waits) -> None:
     router = waits.watch(ScriptedRouter(["500"]))
+    judge = _judge(router)
+    with pytest.raises(JudgeError, match="did not answer"):
+        await judge.correctness("Q?", "A.", ["A."])
+    assert router.calls == [JUDGE_ENTRY]
+    assert waits.seconds == []
+    assert judge.usage.prompts[CORRECTNESS].failures == 1
+
+
+async def test_a_cooldown_for_another_status_than_429_is_never_waited_out(waits: Waits) -> None:
+    router = waits.watch(ScriptedRouter(["401"]))
     judge = _judge(router)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
