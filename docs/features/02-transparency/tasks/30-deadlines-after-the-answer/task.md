@@ -1,6 +1,6 @@
 # 30: Deadlines after the answer
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor whose question reaches `answer` late still gets a verified answer in their language
 when one fits in the time left. Task 29 lowered `ANSWER_RESERVE` to 9 s, and its review found that the calls
@@ -25,8 +25,8 @@ Added after the breakdown, from task 29's review (owner's decision, 2026-12-08).
 
 **Blocked by:** 29 Latency of the paid route.
 
-- [ ] **AC1** · `repair` and the contract fallback run under `deadline − VERIFY_RESERVE`, so the judge after them
+- [x] **AC1** · `repair` and the contract fallback run under `deadline − VERIFY_RESERVE`, so the judge after them
   always gets its time or the run abstains before the call; tested with a fake clock.
-- [ ] **AC2** · Startup refuses an `ANSWER_RESERVE` not greater than `TIMEOUT_JUDGE`, or a `VERIFY_RESERVE` greater
+- [x] **AC2** · Startup refuses an `ANSWER_RESERVE` not greater than `TIMEOUT_JUDGE`, or a `VERIFY_RESERVE` greater
   than `TIMEOUT_JUDGE`, naming the values.
-- [ ] **AC3** · `docs/lld.md` records the new deadlines, through the `lld` skill's update mode.
+- [x] **AC3** · `docs/lld.md` records the new deadlines, through the `lld` skill's update mode.
