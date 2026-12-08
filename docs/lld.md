@@ -834,7 +834,11 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   is left, the run goes to search-only. After `answer`, the judge gets `min(TIMEOUT_JUDGE, time left)`; if
   verification can't finish, unverified claims are not published and the answer becomes an abstention with
   sources. Verification is never skipped (ADR 0006). `ANSWER_RESERVE` must hold `answer`, its verification, one
-  `repair` and a second verification at their measured p95 (F02-T29, 2026-12-08).
+  `repair` and a second verification at their measured p95 (F02-T29, 2026-12-08). After the draft, `repair`, the
+  contract fallback (the schema-bound call when the draft isn't the contract) and the language retry run to the
+  request's deadline less `VERIFY_RESERVE`, so the judge after them keeps its measured time; when that time is
+  already gone, the step makes no model call, as when the chain can't answer (F02-T30). The streamed draft runs
+  to the request's deadline.
 - **Failures by moment:** `route`, `assess` or `reformulate` failing on every entry, or `answer` failing
   before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`), with the
   passages already found or a retrieval of the raw question; too little time before `answer` is
@@ -930,7 +934,7 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   when it reads one of the domain's languages other than the answer language at or above
   `LANGUAGE_DETECT_MIN`, the answer stage is asked once more, with the same messages and one more user line
   naming the answer language, through the schema-bound call (no more tokens), within the time that leaves the
-  judge its `TIMEOUT_JUDGE`; that second answer is the one verified, whatever its language, unless it doesn't
+  judge `VERIFY_RESERVE` (6.3 "Deadlines propagate"); that second answer is the one verified, whatever its language, unless it doesn't
   come in time, abstains or has no claim, when the first one is. The retry has its own call name in the call
   record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers it (a short Portuguese
   claim reads as Spanish). The draft already sent is replaced by the checked claims, as after an extra object.
@@ -1812,7 +1816,8 @@ endpoints and per-environment switches.
 | `MAX_BODY_BYTES` | 8 KB | Request body, in Caddy and in the API | Caddyfile, `limits.yaml` |
 | `PING_INTERVAL` | 10 s | SSE heartbeat | `limits.yaml` |
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
-| `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
+| `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE` and longer than `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
+| `VERIFY_RESERVE` | 2 s | Time the calls after the draft leave the judge (section 6.3); `verify` p95 1.8 s measured on 2026-12-08 (F02-T29); must not exceed `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
 | `TIMEOUT_SEARCH_CORPUS` | 1.5 s | `search_corpus`, each attempt (F04-T02) | `limits.yaml` |
 | `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |
