@@ -39,9 +39,7 @@ from rag_core.evals.metrics import (
     StepTime,
     ToolCall,
     aggregate,
-    before_answer,
     citations_valid,
-    degraded_reasons,
     faithfulness,
     fault_misses,
     fault_outcome,
@@ -54,7 +52,7 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
-    step_latency,
+    step_report,
     step_times,
     stopped_elsewhere,
     tool_latency,
@@ -202,19 +200,8 @@ class RunReport:
             "stopped": self.stopped,
             "metrics": self.metrics,
             "judge": self.judge,
-            "step_latency": _step_latency(self.scores),
+            "step_latency": asdict(step_report(self.scores)),
         }
-
-
-def _step_latency(scores: Sequence[CaseScore]) -> dict[str, Any]:
-    """The summary's `step_latency` (F02-T29): each step's times, the time before `answer` and the cases per
-    `degraded` reason, without `faults` cases."""
-    answer = before_answer(scores)
-    return {
-        "steps": {step: asdict(latency) for step, latency in step_latency(scores).items()},
-        "before_answer": None if answer is None else asdict(answer),
-        "degraded": dict(sorted(degraded_reasons(scores).items())),
-    }
 
 
 @dataclass(frozen=True)
@@ -328,7 +315,6 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     inconsistencies: list[str] | None = None
     shown: bool | None = None
     route_model: str | None = None
-    spans: tuple[StepTime, ...] = ()
     for n, question in enumerate(case.questions, 1):
         sink, started = CollectingSink(), time.perf_counter()
         wiring.faults.follow(sink.open_stage)
@@ -356,7 +342,6 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         trace = redacted_trace(wiring.redactor, recorder, facts)
         shown = None if trace is None else trace.facts.shown_in_public
         route_model = None if trace is None else _route_model(trace)
-        spans = () if trace is None else step_times(trace.spans)
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
             continue
         traces.append(trace)
@@ -395,7 +380,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         elapsed_ms=round((finished - started) * MS_PER_S),
         loop_model_calls=sum(m.stage == TOOLS_STEP for m in sink.of(Model)),
         degraded_reason=degraded[-1].reason if degraded else None,
-        spans=spans,
+        spans=() if trace is None else step_times(trace.spans),  # the last turn's
     )
 
 
@@ -898,15 +883,13 @@ def report_lines(report: RunReport) -> list[str]:
         why = "; ".join(recovery.misses)
         lines.append(f"  fault: {s.dataset}/{s.case_id} ({s.lang}): {_fault_label(recovery.fault)}: {why}")
     for tool, t in tool_latency(report.scores).items():
-        lines.append(
-            f"  tool {tool}: {t.n} calls, p50 {t.p50} ms, p95 {t.p95} ms, max {t.max} ms,"
-            f" {t.unavailable} unavailable"
-        )
-    for step, latency in step_latency(report.scores).items():  # by step, never the question or the answer
+        lines.append(f"  tool {tool}: {t.n} calls, {_times(t)}, {t.unavailable} unavailable")
+    steps = step_report(report.scores)  # by step and reason, never the question or the answer
+    for step, latency in steps.steps.items():
         lines.append(f"  step {step}: {latency.n} spans, {_times(latency)}")
-    if (answer := before_answer(report.scores)) is not None:
-        lines.append(f"  before answer: {answer.n} cases, {_times(answer)}")
-    for reason, n in sorted(degraded_reasons(report.scores).items()):
+    if steps.before_answer is not None:
+        lines.append(f"  before answer: {steps.before_answer.n} cases, {_times(steps.before_answer)}")
+    for reason, n in steps.degraded.items():
         lines.append(f"  degraded {reason}: {n} cases")
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")

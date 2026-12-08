@@ -4,7 +4,7 @@ aggregate with each gated metric's target and verdict."""
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from rag_core.evals.config import Targets
@@ -489,10 +489,10 @@ class ToolLatency(Latency):
     unavailable: int
 
 
-def _latency(ms: Iterable[int]) -> Latency:
-    """The latency of a non-empty collection of times."""
+def _ranked(ms: Iterable[int]) -> tuple[int, int, int, int]:
+    """A non-empty collection of times as `Latency`'s numbers: how many, p50, p95 and longest."""
     ordered = sorted(ms)
-    return Latency(n=len(ordered), p50=_at_rank(ordered, P50), p95=_at_rank(ordered, P95), max=ordered[-1])
+    return len(ordered), _at_rank(ordered, P50), _at_rank(ordered, P95), ordered[-1]
 
 
 def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
@@ -506,8 +506,7 @@ def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
         times.setdefault(call.tool, []).append(call.ms)
         unavailable[call.tool] += call.status == "unavailable"
     return {
-        tool: ToolLatency(**asdict(_latency(ms)), unavailable=unavailable[tool])
-        for tool, ms in sorted(times.items())
+        tool: ToolLatency(*_ranked(ms), unavailable=unavailable[tool]) for tool, ms in sorted(times.items())
     }
 
 
@@ -517,23 +516,43 @@ def step_latency(scores: Sequence[CaseScore]) -> dict[str, Latency]:
     times: dict[str, list[int]] = {}
     for span in (t for s in scores if not s.is_fault_case for t in s.spans):
         times.setdefault(span.step, []).append(span.ms)
-    return {step: _latency(ms) for step, ms in sorted(times.items())}
+    return {step: Latency(*_ranked(ms)) for step, ms in sorted(times.items())}
 
 
 def before_answer(scores: Sequence[CaseScore]) -> Latency | None:
     """The time from each case's first span to its first `answer` span's start, over the cases outside
     `faults` with an `answer` span; None with none."""
-    offsets = [
-        min(t.offset_ms for t in answer)
+    firsts = (
+        min((t.offset_ms for t in s.spans if t.step == ANSWER_STEP), default=None)
         for s in scores
-        if not s.is_fault_case and (answer := [t for t in s.spans if t.step == ANSWER_STEP])
-    ]
-    return _latency(offsets) if offsets else None
+        if not s.is_fault_case
+    )
+    offsets = [offset for offset in firsts if offset is not None]
+    return Latency(*_ranked(offsets)) if offsets else None
 
 
 def degraded_reasons(scores: Sequence[CaseScore]) -> Counter[str]:
     """How many cases outside `faults` ended `degraded` for each reason (F02-T29)."""
     return Counter(s.degraded_reason for s in scores if not s.is_fault_case and s.degraded_reason is not None)
+
+
+@dataclass(frozen=True)
+class StepReport:
+    """What the report and the run's summary say of the steps (F02-T29), without `faults` cases: each step's
+    latency by name, the time before `answer` (None with no `answer` span) and the cases per `degraded`
+    reason, by reason."""
+
+    steps: dict[str, Latency]
+    before_answer: Latency | None
+    degraded: dict[str, int]
+
+
+def step_report(scores: Sequence[CaseScore]) -> StepReport:
+    return StepReport(
+        steps=step_latency(scores),
+        before_answer=before_answer(scores),
+        degraded=dict(sorted(degraded_reasons(scores).items())),
+    )
 
 
 def _faults_counted(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, FaultOutcome]]:
