@@ -3,7 +3,7 @@
   {% if live %}{% with run=live.run %}
   <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate with models=live.header.models %}models {{ models }}{% endblocktranslate %}</p>
   <p class="e-verdict"><span class="verdict {{ live.header.verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if live.header.failed_to_measure is not None %} · {% blocktranslate count total=live.header.failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
-  <p class="e-note">{% translate "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of it every night, on the live version and the models file visitors get, its paid model first so the free quota stays with visitors, so changes at the model providers show here first. With fewer questions, one miss weighs more, so the two can differ." %}</p>
+  <p class="e-note">{% translate "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of it every night, on the live version and the models visitors get, calling the paid model first so the free quota stays with visitors. With fewer questions, one miss weighs more, so the two can differ." %}</p>
   {% if live.stale %}<p class="e-note e-stale">{% blocktranslate with hours=live.stale_hours %}The newest nightly run is older than {{ hours }} hours: these results may be out of date.{% endblocktranslate %}</p>{% endif %}
   {% if live.rows %}
   <table class="e-table e-table--metrics e-table--live">

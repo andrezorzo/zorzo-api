@@ -1631,16 +1631,14 @@ OLDER_NIGHTLY_SHOWN = "2026-11-30 09:05"  # OLDER_NIGHTLY_AT, as the page would 
 # F02-T15: a nightly run calls the paid entries first, so the free quota stays with visitors.
 SENTENCE = (
     "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part "
-    "of it every night, on the live version and the models file visitors get, its paid model first so the "
-    "free quota stays with visitors, so changes at the model providers show here first. With fewer "
-    "questions, one miss weighs more, so the two can differ."
+    "of it every night, on the live version and the models visitors get, calling the paid model first so the "
+    "free quota stays with visitors. With fewer questions, one miss weighs more, so the two can differ."
 )
 SENTENCE_PT = (
     "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão "
-    "entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com o arquivo de "
-    "modelos que os visitantes recebem, com o modelo pago primeiro para que a cota gratuita fique com os "
-    "visitantes, então mudanças nos provedores de modelos aparecem aqui primeiro. Com menos perguntas, um "
-    "erro pesa mais, então as duas podem divergir."
+    "entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos "
+    "que os visitantes recebem, chamando primeiro o modelo pago para deixar a cota gratuita para os "
+    "visitantes. Com menos perguntas, um erro pesa mais, então as duas podem divergir."
 )
 NO_LIVE = "There are no live results yet."
 NO_LIVE_PT = "Ainda não há resultados ao vivo."
