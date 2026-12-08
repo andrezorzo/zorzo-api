@@ -3,12 +3,13 @@
 **Status:** to do
 
 **What to build:** A visitor who reads the site's footer or asks the agent about privacy learns which companies
-receive their question: Groq's and Google AI Studio's free tiers, and OpenRouter's paid model, with its daily cap,
-when those run out. Since task 14's chain order the free tiers are Groq's and Google's, and OpenRouter is the paid
-fallback only, but the footer still says "the free tiers of OpenRouter and Google", the privacy page ("Who answers
-the questions") still names Google and OpenRouter, and the site overview ("Answer models") still lists OpenRouter,
-Groq, NVIDIA NIM and Google AI Studio as free tiers. The corpus text is a new corpus version, so this task comes
-after task 15's full run (owner's decision, 2026-12-07; `docs/lld.md`, "Open questions", free-tier notice).
+receive their question: Groq's and Google AI Studio's free tiers, and OpenRouter's paid model, with its daily
+cap, when those run out. Since task 14's chain order the free tiers are Groq's and Google's, and OpenRouter is
+the paid fallback only, but the footer still says "the free tiers of OpenRouter and Google", the privacy page
+("Who answers the questions") still names Google and OpenRouter, and the site overview ("Answer models") still
+lists OpenRouter, Groq, NVIDIA NIM and Google AI Studio as free tiers. The corpus text is a new corpus version,
+so this task comes after task 15's full run (owner's decision, 2026-12-07; `docs/lld.md`, "Open questions",
+free-tier notice).
 
 **Decisions owned:**
 - The wording of the footer line and of the privacy page and site overview passages, in English and Portuguese.

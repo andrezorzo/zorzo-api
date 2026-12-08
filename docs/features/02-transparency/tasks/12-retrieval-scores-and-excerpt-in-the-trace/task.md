@@ -2,7 +2,12 @@
 
 **Status:** done
 
-**What to build:** The trace page shows, for each retrieved source, its vector similarity and its rerank score side by side, and a short excerpt of the passage, as the prototype does. Today each `retrieval` hit carries one `score` (the rerank score, or the fused score when no rerank level ran), so the stored trace and the SSE contract gain optional fields for the similarity and the excerpt, written by the API when it has them, and the trace page shows them when present. Older traces without the fields still render with the single score. Found while building task 01 (owner decision, 2026-12-01).
+**What to build:** The trace page shows, for each retrieved source, its vector similarity and its rerank score
+side by side, and a short excerpt of the passage, as the prototype does. Today each `retrieval` hit carries one
+`score` (the rerank score, or the fused score when no rerank level ran), so the stored trace and the SSE contract
+gain optional fields for the similarity and the excerpt, written by the API when it has them, and the trace page
+shows them when present. Older traces without the fields still render with the single score. Found while building
+task 01 (owner decision, 2026-12-01).
 
 **Decisions owned:**
 - The names and meaning of the new optional hit fields in the SSE v1 contract, and how long the excerpt is.

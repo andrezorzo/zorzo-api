@@ -2,7 +2,10 @@
 
 **Status:** done
 
-**What to build:** The owner takes any trace off the public pages in one action, without a deploy: a Django admin action "remove from public view", reachable only through the SSH tunnel, sets the removal and records who removed it. The removed trace answers 410 and leaves the recent questions list within the cache time. The admin also lists the hidden questions for the owner's private review.
+**What to build:** The owner takes any trace off the public pages in one action, without a deploy: a Django admin
+action "remove from public view", reachable only through the SSH tunnel, sets the removal and records who removed
+it. The removed trace answers 410 and leaves the recent questions list within the cache time. The admin also
+lists the hidden questions for the owner's private review.
 
 **Decisions owned:**
 - The Django admin setup (auth, staff user, the only allowed write).

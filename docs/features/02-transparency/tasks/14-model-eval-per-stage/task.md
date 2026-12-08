@@ -2,7 +2,14 @@
 
 **Status:** done
 
-**What to build:** A local eval run compares the free model candidates of each stage of the model gateway (route, which also serves assess and reformulate; answer; judge; rerank) on the datasets that exercise that stage, one candidate at a time, and measures what the stage is for (the right intent and refusal in route, faithful and cited answers in answer, correct verdicts in judge), plus latency and failures. The production chain order follows the result. The result is published on the site as a static, dated post in English and Portuguese, with the table per stage, the chosen order and why; each later round (a new provider such as Groq, a new free model) is a new post, and older posts stay as history. Until this task, the chain order comes from the probes of the free-chain bugfix (zorzo-api #86). Owner's decision, 2026-12-02.
+**What to build:** A local eval run compares the free model candidates of each stage of the model gateway (route,
+which also serves assess and reformulate; answer; judge; rerank) on the datasets that exercise that stage, one
+candidate at a time, and measures what the stage is for (the right intent and refusal in route, faithful and
+cited answers in answer, correct verdicts in judge), plus latency and failures. The production chain order
+follows the result. The result is published on the site as a static, dated post in English and Portuguese, with
+the table per stage, the chosen order and why; each later round (a new provider such as Groq, a new free model)
+is a new post, and older posts stay as history. Until this task, the chain order comes from the probes of the
+free-chain bugfix (zorzo-api #86). Owner's decision, 2026-12-02.
 
 **Decisions owned:**
 - Which datasets and metrics decide each stage, and how a candidate is pinned to one stage while the others stay fixed.
