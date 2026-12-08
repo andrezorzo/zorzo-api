@@ -16,3 +16,4 @@ targets:
 run_budget_usd: 0.10
 nightly_run_budget_usd: 0.10
 judge_agreement_min: 0.90
+foreign_language_min: 0.8

@@ -62,6 +62,7 @@ async def test_the_answer_calls_usage_is_recorded_when_the_canary_completes_in_t
         canary=CanaryWatch(CANARY),
         trace_id=uuid4(),
         redactor=Redactor(),
+        detector=cast(Any, None),
         tools=ToolRegistry([]),
     )
     with pytest.raises(_CanaryLeakError):

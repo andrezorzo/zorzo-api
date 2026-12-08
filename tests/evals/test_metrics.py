@@ -1,5 +1,7 @@
 """F01-T11 AC2: the metric functions on fixed inputs, and the per-language verdicts built from them.
 
+F02-T17 AC2: the answer's language match, with the local detector's ranked languages.
+
 F02-T04 AC1 and AC2: the trace checks' metrics, `trace_leaks` and `trace_consistency`, gated per language.
 
 F02-T05 AC2: the public-view metrics, `offensive_hidden` and `legitimate_hidden`, gated per language.
@@ -24,9 +26,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.evals.config import Targets
 from rag_core.evals.datasets import ExpectedLayer, Fault
 from rag_core.evals.metrics import (
+    LANGUAGE_RANKS,
     CaseScore,
     FaultOutcome,
     ToolCall,
@@ -37,6 +41,7 @@ from rag_core.evals.metrics import (
     faithfulness,
     fault_misses,
     fault_outcome,
+    language_matches,
     misjudged,
     p95,
     passed,
@@ -52,6 +57,8 @@ from rag_core.evals.metrics import (
 from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.limits import load_limits
 
+DOMAIN_LANGUAGES = ("en", "pt")
+FOREIGN_LANGUAGE_MIN = 0.8  # config/evals.yaml's value
 TARGETS = Targets(
     faithfulness=0.9,
     citation_validity=1.0,
@@ -724,3 +731,33 @@ def test_fault_cases_stay_out_of_abstention_first_token_and_tool_latency() -> No
     assert en["abstention"] == {"value": 1.0, "target": 0.9, "passed": True, "n": 1}
     assert en["first_token_p95_ms"]["n"] == 0
     assert tool_latency([verify]) == {}
+
+
+# -- F02-T17 AC2: a weak reading outside the domain's languages defers to them -----------------------------
+
+
+@pytest.mark.parametrize(
+    ("answer", "lang", "matched"),
+    [
+        # Portuguese read as Spanish at 0.59 (F02-T15's run 1): the domain's languages decide.
+        ("As respostas armazenadas no cache permanecem guardadas por 60 dias.", "pt", True),
+        # A real English answer to a Portuguese case (run 1, 0.92).
+        (
+            "He is currently enrolled in a Technologist program in Artificial Intelligence and Machine "
+            "Learning at UNIASSELVI.",
+            "pt",
+            False,
+        ),
+        # A confident Spanish answer is still another language.
+        (
+            "Las respuestas guardadas en la caché se conservan durante sesenta días y después se borran.",
+            "pt",
+            False,
+        ),
+        ("André used Lambda and Kinesis on AWS.", "en", True),
+    ],
+    ids=["pt-read-as-es", "en-for-pt", "es-for-pt", "en"],
+)
+def test_the_answer_language_match(answer: str, lang: str, matched: bool) -> None:
+    ranked = FastTextLanguageDetector().ranked(answer, LANGUAGE_RANKS)
+    assert language_matches(ranked, lang, DOMAIN_LANGUAGES, FOREIGN_LANGUAGE_MIN) is matched

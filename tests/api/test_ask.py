@@ -33,6 +33,7 @@ HANG_S = 60  # far past the deadline: only the deadline ends the wait
 CONTACT_LABELS = [o.label for o in load_domain("zorzo").contact]
 # Closer to `faq-pt` than to `faq-en`: with no language, the Portuguese twin is kept.
 CLOUD_PT = "Na nuvem ele trabalhou com quais serviços da AWS?"
+CLOUD_ES = "¿Con qué servicios de AWS trabajó él en la nube?"  # its standalone question routed as CLOUD_PT
 QUESTION = {
     "q": "Which AWS services has he used?",
     "session": "7b9e5c1e-6f0a-4a43-9a51-2d1f1c3b8a10",
@@ -351,7 +352,7 @@ def test_a_language_the_domain_doesnt_declare_keeps_the_mirrored_document_in_the
     fake.script_schema("RouteResult", Reply(json.dumps(route)))
     with TestClient(build_app(api_settings(mirrored_database), openrouter=fake)) as client:
         assert "faq-pt" in found_keys(client, mirrored_database, CLOUD_PT)  # the premise
-        stream = ask(client, {**QUESTION, "q": CLOUD_PT})
+        stream = ask(client, {**QUESTION, "q": CLOUD_ES})
     keys = doc_keys_by_chunk(mirrored_database)
     retrievals = stream.only("retrieval")
     assert retrievals

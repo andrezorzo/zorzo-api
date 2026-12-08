@@ -78,6 +78,7 @@ def agent_context(sink: Recorder, deadline_s: float = STALL_S) -> AgentContext:
         canary=CanaryWatch("canary"),
         trace_id=uuid4(),
         redactor=Redactor(),
+        detector=cast(Any, None),
         tools=ToolRegistry([]),
     )
 

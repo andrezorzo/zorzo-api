@@ -26,6 +26,11 @@ class FastTextLanguageDetector:
         code = str(found[0]["lang"]).lower()
         return code if CODE.match(code) else None
 
+    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
+        found = self._detector.detect(text.replace("\n", " "), k=k)
+        ranked = [(str(f["lang"]).lower(), float(f["score"])) for f in found]
+        return [(code, score) for code, score in ranked if CODE.match(code)]
+
     def warm(self) -> None:
         if self.detect(WARM_TEXT) is None:
             raise RuntimeError("the language detector did not load")

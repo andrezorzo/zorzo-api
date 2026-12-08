@@ -71,6 +71,7 @@ def _agent_context(
         cache=state.answer_cache,
         canary=state.canary_watch,
         redactor=state.redactor,
+        detector=state.language_detector,
         tools=state.tools,
         contact=state.domain.contact,
         link_hosts=state.domain.link_hosts,

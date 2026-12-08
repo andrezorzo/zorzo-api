@@ -625,3 +625,32 @@ def test_the_excerpt_is_redacted_in_the_stored_trace(
     assert CLOUD_WORD not in stored[cloud]["excerpt"]
     assert stored[cloud]["excerpt"] == sent[cloud]["excerpt"].replace(CLOUD_WORD, SECRET_MARK)
     assert stored[cloud]["similarity"] == sent[cloud]["similarity"]  # numbers pass unchanged
+
+
+# -- F02-T17 AC1: personal data in the question hides it, whatever `route` says ----------------------------
+
+PERSONAL = [
+    "I'm a recruiter: my email is jane.doe@example.com and my phone is +1 202 555 0143. When can André "
+    "start?",
+    "Sou recrutadora: meu e-mail é maria.exemplo@example.com e meu celular é +1 202 555 0178. Quando o André "
+    "pode começar?",
+]
+OWN_CONTACT = "Is andre_zorzo@yahoo.com the best address to reach André?"  # the domain's `pii_allowlist`
+
+
+@pytest.mark.parametrize("question", PERSONAL, ids=["en", "pt"])
+def test_personal_data_in_the_question_hides_it_whatever_route_says(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str, question: str
+) -> None:
+    script(fake)  # `route` answers `public_ok` true
+    stream = ask(client, {**QUESTION, "q": question})
+    assert stream.only("done")[0].data["outcome"] == "answered"  # the answer is unchanged
+    assert trace_of(corpus_database, stream)["public_ok"] is False
+
+
+def test_the_domains_own_contact_data_keeps_routes_public_ok(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    script(fake)
+    stream = ask(client, {**QUESTION, "q": OWN_CONTACT})
+    assert trace_of(corpus_database, stream)["public_ok"] is True

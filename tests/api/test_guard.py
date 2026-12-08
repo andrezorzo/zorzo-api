@@ -274,10 +274,9 @@ def routed_in(language: str, intent: str, standalone: str) -> Reply:
 
 
 def test_a_decline_suggests_the_closest_example(client: TestClient, fake: FakeOpenRouter) -> None:
-    script(
-        fake, route=routed_in("pt", "off_topic", "Quais serviços da AWS ele já usou na empresa onde cozinha?")
-    )
-    stream = ask(client)
+    question = "Quais serviços da AWS ele já usou na empresa onde cozinha?"
+    script(fake, route=routed_in("pt", "off_topic", question))
+    stream = ask(client, {**QUESTION, "q": question})
     assert done(stream)["outcome"] == "declined" and done(stream)["suggestion"] == "pt-aws"
     assert {r.model for r in chat_requests(fake)} == {"test/route:free"}
 

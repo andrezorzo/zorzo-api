@@ -22,7 +22,7 @@ from rag_core.ports import StoreUnavailableError
 from structlog.testing import capture_logs
 
 from tests.api.test_answer import ANSWER_A, JUDGE, STANDALONE, answer, outcome, routed, stages, verdicts
-from tests.api.test_ask import ask
+from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import trace_of
 from tests.conftest import (
     ROOT,
@@ -463,7 +463,7 @@ def test_a_mirrored_project_is_listed_once_in_the_answers_language(
     try:
         with TestClient(build_app(api_settings(url), openrouter=fake)) as client:
             script_projects(fake, tool_calls(("list_projects", None)), DONE, language="pt")
-            stream = ask(client)
+            stream = ask(client, {**QUESTION, "q": "Quais projetos ele já construiu?"})
     finally:
         drop_database(url)
     listed = re.findall(

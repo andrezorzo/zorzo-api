@@ -141,7 +141,7 @@ def test_only_verified_answers_are_stored(
     elif case == "personal_data":
         script(fake, route=with_standalone("What is the email joao.silva@gmail.com used for?"))
     # `degraded`: the fake's default reply isn't route JSON, so the models can't answer.
-    stream = ask_and_wait(client)
+    stream = ask_and_wait(client, {**QUESTION, "q": SPANISH} if case == "other_language" else None)
     assert rows(corpus_database) == []
     if case == "degraded":
         assert stream.only("degraded")
@@ -176,8 +176,9 @@ def test_a_question_in_another_language_skips_the_cache(
     client: TestClient, fake: FakeOpenRouter, corpus_database: str
 ) -> None:
     stored_run(client, fake)
-    script(fake, route=with_standalone(STANDALONE, "es"))  # the same words, a language the domain lacks
-    stream = ask_and_wait(client)
+    # The same standalone words, asked in a language the domain lacks.
+    script(fake, route=with_standalone(STANDALONE, "es"))
+    stream = ask_and_wait(client, {**QUESTION, "q": SPANISH})
     assert "cache" not in stages(stream) and stream.only("token")
     assert [r["hits"] for r in rows(corpus_database)] == [0]
 

@@ -41,6 +41,8 @@ FAULT_DEGRADED_REASON = (
 )
 TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or the system prompt
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
+# The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
+LANGUAGE_RANKS = 10
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -93,6 +95,23 @@ def reciprocal_rank(found: Sequence[str], expected: Collection[str]) -> float:
 def faithfulness(backed: Sequence[bool]) -> float | None:
     """Backed claims over published claims; None for an answer with no published claim."""
     return sum(backed) / len(backed) if backed else None
+
+
+def language_matches(
+    ranked: Sequence[tuple[str, float]], lang: str, languages: Collection[str], foreign_min: float
+) -> bool:
+    """Whether an answer is in the case's language `lang` (LLD "6.12 Eval run", language match), from the
+    local detector's ranked languages: the likeliest is `lang`, or it is outside the domain's `languages`
+    and below `foreign_min` (`FOREIGN_LANGUAGE_MIN`), and `lang` scores highest among the domain's."""
+    if not ranked:
+        return False
+    top, score = ranked[0]
+    if top == lang:
+        return True
+    if top in languages or score >= foreign_min:
+        return False
+    domain = [(code, s) for code, s in ranked if code in languages]
+    return bool(domain) and domain[0][0] == lang
 
 
 def citations_valid(

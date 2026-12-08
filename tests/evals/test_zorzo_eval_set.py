@@ -219,9 +219,10 @@ def test_every_zorzo_tools_case_is_the_one_the_owner_approved() -> None:
 
 
 # Written out from the F04-T06 plan ("Data change", approved by the owner), not read from the file: each
-# case's question, fault (kind and stage) and expected outcomes.
+# case's question, fault (kind and stage) and expected outcomes. The résumé questions are F02-T17's rewording,
+# approved by the owner in its plan.
 APPROVED_FAULTS = {
-    "en-timeout-resume": ("Give me a summary of André's résumé from start to finish.",
+    "en-timeout-resume": ("Open André's résumé and walk me through it from start to finish.",
                           ("tool_timeout", None), ("answered", "abstained")),
     "en-timeout-contact": ("How can I reach André about a job offer?", ("tool_timeout", None), ("answered",)),
     "en-empty-projects": ("Which projects is André building these days?", ("empty_result", None),
@@ -233,8 +234,8 @@ APPROVED_FAULTS = {
     "en-model-answer": ("What is prosa, and what can it do?", ("model_error", "answer"), ("degraded",)),
     "en-model-verify": ("Which AWS services has André built systems with?", ("model_error", "verify"),
                         ("abstained",)),
-    "pt-timeout-resume": ("Me dê um resumo do currículo do André, do começo ao fim.", ("tool_timeout", None),
-                          ("answered", "abstained")),
+    "pt-timeout-resume": ("Abra o currículo do André e me conte ele do começo ao fim.",
+                          ("tool_timeout", None), ("answered", "abstained")),
     "pt-timeout-contact": ("Como eu falo com o André sobre uma proposta de trabalho?", ("tool_timeout", None),
                            ("answered",)),
     "pt-empty-projects": ("Em quais projetos o André está trabalhando hoje em dia?", ("empty_result", None),
