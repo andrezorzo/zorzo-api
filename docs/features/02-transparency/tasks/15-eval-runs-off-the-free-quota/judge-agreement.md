@@ -30,5 +30,6 @@ The overall agreement, 0.936, is above `JUDGE_AGREEMENT_MIN` (0.90), so the judg
 **Disagreements (7 labels):** `faithfulness-pt-2` and `faithfulness-pt-4` (one claim each),
 `answer_relevancy-en-4` (one claim), `context_relevancy-en-4` (one passage), and `correctness-en-3`,
 `correctness-pt-3` and `correctness-pt-4`. The three correctness misses are all items labeled true whose claims
-state the expected fact but not all of it, or add a detail: the judge reads correctness more strictly than the
-owner. Correctness is a reported, not gated, metric (F03-T04), and n is 8, so this is recorded, not acted on.
+state the expected fact but not all of it (en-3 leaves out the business-hours overlap, pt-4 that both courses are
+in progress) or add a detail (pt-3, the team size); the judge likely reads correctness more strictly than the owner
+(the command prints no reasons). Correctness is a reported, not gated, metric (F03-T04), and n is 8, so this is recorded, not acted on.
