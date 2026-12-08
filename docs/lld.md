@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-07 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-08 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1389,8 +1389,12 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   against the run's budget ("Spend"); it was adopted once its agreement check reached
   `JUDGE_AGREEMENT_MIN` ("Judge agreement"; 0.936 on 2026-12-08). A model
   without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
-  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A judge
-  that fails, or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
+  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A call that
+  fails while the judge's entry is cooling (a 429, section 6.6) is asked again once the cooldown ends, up to
+  `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota):
+  the judge isn't latency-bound, and during a cooldown every call to its one entry fails at once (F02-T15's
+  first full run lost 78 of 285 judge calls that way). A judge that fails with no cooldown, or a reply that
+  doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
   judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
   `judge` stage of the models config is part of what is measured.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
@@ -1853,6 +1857,7 @@ endpoints and per-environment switches.
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
+| `JUDGE_ATTEMPTS` / `JUDGE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Attempts of an eval judge call that fails while its entry is cooling, and the longest cooldown a new attempt waits out (section 6.12 "Eval judge") | Code (`rag_core/evals/judge.py`) |
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry, called first with `EVAL_PAID_FIRST`, and a paid eval judge (owner's decisions, 2026-12-02, when it was 0, and 2026-12-07); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `EVAL_PAID_FIRST` | On (owner's decision, 2026-12-07; F02-T15) | An eval run calls each stage's paid entry first (section 6.12, "Spend"), so the free quotas stay with visitors; off, it walks the chain's order | `config/evals.yaml` |
