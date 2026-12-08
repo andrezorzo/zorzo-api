@@ -1,6 +1,6 @@
 # 17: Gated misses of the paid route
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor gets the same guarantees whichever model answers. Since task 15, eval runs call
 the paid `gpt-oss-120b` on OpenRouter first, and the first full run on that route (task 15's `eval-run.md`,

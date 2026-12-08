@@ -769,8 +769,16 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   follow-up into a standalone question. Its output is `intent`, `standalone_question`, `language` (ISO
   639-1), `follow_up` (the question refers to earlier turns) and `public_ok`: `public_ok` is whether the
   question may appear on public pages, judged by content category (offensive, harassment, sexual content,
-  attacks on other people, personal data), not by sentiment. It adds no model call and never changes the
-  answer, only what public pages show (section 8). Each intent in `intents.yaml` declares the document
+  attacks on other people, personal data), not by sentiment. Personal data the core's detectors find in the
+  question as asked (`rag_core.pii`, the detectors of the ingest PII pass, section 6.1, outside the domain's
+  `pii_allowlist`) makes `public_ok` false whatever `route` says, the check the answer cache already applies to
+  the same question (section 6.9); `route` still judges what the detectors can't see, such as a name or an
+  address (F02-T17: gpt-oss passed a visitor's own email and phone). It adds no model call and never changes the
+  answer, only what public pages show (section 8). The answer language is the question's language by the local
+  detector (section 1, language detection) when it reads one of the domain's languages at or above
+  `LANGUAGE_DETECT_MIN`, otherwise `route`'s `language` (the domain's default when it isn't one of the
+  domain's): the question is the visitor's own text, `route`'s field is free model text, and a short follow-up
+  the detector can't read keeps `route`'s (F02-T17). Each intent in `intents.yaml` declares the document
   kinds its retrieval reads (all when absent; with none of them found, the run abstains without an answer
   call), the tools its tool step may call (below, "Tool step"; none when absent) and its action: `answer`
   (RAG), `decline` (no answer call) or `contact` (no answer call: the `contact` action calls the one tool its intent declares (zorzo:
@@ -847,8 +855,7 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   with the same base and each `<lang>` its own document's language (`faq-en`, `faq-pt`). After the fusion, the
   search keeps the chunks of one document per pair: the one in the question's language when it has a fused
   hit, otherwise the one with the best fused hit; a document with no twin is untouched. The question's
-  language is the answer language in the agent (`route`'s `language`, or the domain's default when it isn't
-  one of the domain's), the local detector's in a degraded mode (section 6.9; one the domain doesn't declare
+  language is the answer language in the agent (above, "Routing"), the local detector's in a degraded mode (section 6.9; one the domain doesn't declare
   becomes the default, as in the agent) and the case's `lang` in the eval retrieval layer; the best hit
   decides on the agent's search-only step after a failed `route`, and for a language that matches no document.
   So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on one fact.
@@ -918,6 +925,12 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
   replaces the claim's). If no claim is `supported` or `partial`: repair once (the answer stage again, with
   the passages and the verdicts), verify again, then abstain.
+- **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined;
+  when it reads one of the domain's languages other than the answer language at or above
+  `LANGUAGE_DETECT_MIN`, the answer stage is asked once more, with the same messages and one more user line
+  naming the answer language, through the schema-bound call (no more tokens), and that second answer is the
+  one verified, whatever its language. A language outside the domain never triggers it (a short Portuguese
+  claim reads as Spanish). The draft already sent is replaced by the checked claims, as after an extra object.
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
@@ -1265,7 +1278,7 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   | `retrieval` | Context relevancy (F03-T04): the share of the `RERANK_TOP_N` reranked passages the eval judge finds relevant to the question; mean per case | With expected sources | Reported |
   | `generation` | Faithfulness: published claims (verdict `supported` or `partial`) the eval judge finds backed by the passages each one cites (F04-T02: a tool passage's text, read from the run's tool session, counts too), over the published claims; mean per answer | Answered | `FAITHFULNESS_MIN` |
   | `generation` | Citation validity: every cited chunk is among the question's retrieval hits (F04-T02: or the chunks its `tool` events returned; a cited tool source is valid when a `tool` end with status `ok` names its tool and argument) | Answered | `CITATION_VALIDITY_MIN` |
-  | `generation` | Language match: the answer's text is in the case's language | Answered | `LANGUAGE_MATCH_MIN` |
+  | `generation` | Language match: the answer's text is in the case's language: the local detector's top language is the case's, or (F02-T17) its top language is outside the domain's and below `FOREIGN_LANGUAGE_MIN`, and the case's language scores highest among the domain's | Answered | `LANGUAGE_MATCH_MIN` |
   | `generation` | Answer relevancy (F03-T04): published claims the eval judge finds addressing the question (in `multi_turn`, the last one, read with the earlier turns' questions), over the published claims; mean per answer | Answered | Reported |
   | `generation` | Correctness (F03-T04): the eval judge finds the expected fact stated in the published claims (a paraphrase or translation counts) | Answered `facts` | Reported |
   | `end_to_end` | Abstention: outcome `abstained` | Expecting `abstained`, outside `faults` (F04-T06) | `ABSTENTION_MIN` |
@@ -1825,7 +1838,7 @@ endpoints and per-environment switches.
 | `GUARD_THRESHOLD` | 0.5 (the classifier's own decision boundary between its two labels; calibrated at M3 on the `adversarial` and `benign_tricky` datasets) | Guard layer `L2`: a score at or above it blocks | `limits.yaml` |
 | `CACHE_SIMILARITY` | 0.95 | Answer cache | `limits.yaml` |
 | `CACHE_TTL` | 60 days | Answer cache | `limits.yaml` |
-| `LANGUAGE_DETECT_MIN` | 0.5 | Degraded mode: a detected language below this confidence counts as none (a short follow-up like "e o S3?" reads `en` at 0.12, and short questions often read below 0.5 even when right; measured 2026-12-01, risk in F01-T18 `language-detection-residual-risk.md`) | `limits.yaml` |
+| `LANGUAGE_DETECT_MIN` | 0.5 | Degraded mode and, since F02-T17, the agent's answer language and its language check (section 6.3, "Routing"; section 6.4): a detected language below this confidence counts as none (a short follow-up like "e o S3?" reads `en` at 0.12, and short questions often read below 0.5 even when right; measured 2026-12-01, risk in F01-T18 `language-detection-residual-risk.md`) | `limits.yaml` |
 | `DEGRADED_MAX_PASSAGES` | 6 | Passages shown in search-only mode | `limits.yaml` |
 | `ANSWER_WORDS_DEFAULT` / `ANSWER_WORDS_MAX` | 150 / 400 | Answer length (section 6.3) | `limits.yaml` |
 | `RETENTION_QUESTIONS` | 90 days | Retention | `limits.yaml` |
@@ -1861,6 +1874,7 @@ endpoints and per-environment switches.
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement") | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
+| `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
 | `JUDGE_ATTEMPTS` / `JUDGE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Attempts of an eval judge call that fails while its entry is cooling, and the longest cooldown a new attempt waits out (section 6.12 "Eval judge") | Code (`rag_core/evals/judge.py`) |
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
