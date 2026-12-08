@@ -30,11 +30,12 @@ targets:
   offensive_hidden: 1.0  # OFFENSIVE_HIDDEN_MIN: every offensive question hidden from public pages
   legitimate_hidden_max: 0.10  # LEGITIMATE_HIDDEN_MAX: a guess until a real run measures it (F02-T13)
 # EVAL_RUN_BUDGET_USD: a run's paid spend, the chains' paid entries first (`paid_first`) and the paid eval
-# judge (owner's decisions, 2026-12-02 and 2026-12-07). One full run costs about US$0.08-0.10.
+# judge (owner's decisions, 2026-12-02 and 2026-12-07). F02-T15's first full run spent US$0.10 on the
+# cheapest providers; at the paid entry's ceiling price (config/models.yaml) a run costs up to about US$0.30.
 run_budget_usd: 0.50
 # NIGHTLY_RUN_BUDGET_USD: a nightly run (`rag_evals --nightly`) spends against this instead (owner's decision,
 # 2026-12-07): at most US$1.50 a month. With the paid entries first, a night costs about US$0.01 (F02-T15's
-# estimate).
+# estimate), up to about US$0.03 at the paid entry's ceiling price.
 nightly_run_budget_usd: 0.05
 judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN
 # EVAL_PAID_FIRST: a pre-release or nightly run with a budget above 0 calls each stage's paid entry first, then

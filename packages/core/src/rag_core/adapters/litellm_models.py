@@ -254,7 +254,9 @@ class LiteLLMModels:
 def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None) -> dict[str, Any]:
     """LiteLLM's model string and endpoint for an entry; a rerank is a Cohere-style `/rerank` on the base
     URL. An entry's `reasoning_effort` goes with them: the Router merges a deployment's params into each
-    call's arguments, and LiteLLM passes the field on to an OpenRouter or OpenAI-compatible endpoint."""
+    call's arguments, and LiteLLM passes the field on to an OpenRouter or OpenAI-compatible endpoint. An
+    entry's `sort` asks OpenRouter for its fastest provider that charges at most the entry's price and takes
+    every field of the call (structured outputs included), in the body's `provider` field."""
     base = provider.base_url.rstrip("/")
     if stage == "rerank":
         return {"model": f"cohere/{entry.model}", "api_base": f"{base}/rerank", "api_key": key or KEYLESS}
@@ -262,6 +264,16 @@ def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None)
     params: dict[str, Any] = {"model": model, "api_base": base, "api_key": key or KEYLESS}
     if entry.params is not None and entry.params.reasoning_effort is not None:
         params["reasoning_effort"] = entry.params.reasoning_effort
+    if entry.params is not None and entry.params.sort is not None:
+        price = entry.price
+        assert price is not None  # the config refuses a sort without a price
+        params["extra_body"] = {
+            "provider": {
+                "sort": entry.params.sort,
+                "max_price": {"prompt": price.input_per_mtok, "completion": price.output_per_mtok},
+                "require_parameters": True,
+            }
+        }
     return params
 
 

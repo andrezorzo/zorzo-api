@@ -36,11 +36,15 @@ class Price(BaseModel):
 
 class EntryParams(BaseModel):
     """What an entry's calls add (F02-T14): `reasoning_effort`, passed to the provider, so a model that
-    reasons by default can answer within `max_tokens`; `json_mode`, JSON mode asked instead of a schema."""
+    reasons by default can answer within `max_tokens`; `json_mode`, JSON mode asked instead of a schema;
+    `sort`, on a paid OpenRouter entry, OpenRouter's fastest provider at or under the entry's price
+    (F02-T15)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     reasoning_effort: str | None = Field(default=None, min_length=1)
     json_mode: bool = False
+    # Left out of the dump when absent, so a file without it keeps its `model_config_version`.
+    sort: Literal["throughput", "latency"] | None = Field(default=None, exclude_if=lambda sort: sort is None)
 
 
 class Entry(BaseModel):
@@ -56,6 +60,8 @@ class Entry(BaseModel):
     def _paid_has_price(self) -> Self:
         if self.paid and self.price is None:
             raise ValueError(f"paid entry {self.model} needs a price")
+        if self.params is not None and self.params.sort is not None and self.price is None:
+            raise ValueError(f"entry {self.model} sorts its providers under a price it doesn't have")
         return self
 
 
@@ -141,6 +147,9 @@ class ModelsConfig(BaseModel):
             for entry in stage.chain:
                 if entry.provider not in self.providers:
                     raise ValueError(f"stage {name} uses unknown provider {entry.provider}")
+                sorted_ = entry.params is not None and entry.params.sort is not None
+                if sorted_ and self.providers[entry.provider].kind != "openrouter":
+                    raise ValueError(f"stage {name}: only an OpenRouter entry sorts its providers")
             paid = [i for i, e in enumerate(stage.chain) if e.paid]
             if name == "rerank" and paid:
                 raise ValueError("stage rerank can't have a paid entry")
