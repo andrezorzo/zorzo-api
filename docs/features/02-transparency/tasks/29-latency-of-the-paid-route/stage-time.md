@@ -42,3 +42,28 @@ ran out of the window before `answer` started rather than inside a step (`review
 3. **`answer` itself is short here:** p95 1.3 s for these abstentions. `ANSWER_RESERVE` keeps 12 s for it. Whether
    a full answer with claims, its verification and a repair fit in less is not measured by this run: abstentions
    skip verification.
+
+## Answered cases: run of `facts`, 2026-12-08 (partial, not stored)
+
+- **Command:** the same, with `--dataset facts`, from `84c8459`, `paid_first` true.
+- **Eval set:** `zorzo@d8b93f70c51c`, 16 `facts` cases (8 en, 8 pt), all answered with claims.
+- **Cost:** `spent_usd` 0.0099; OpenRouter key usage 0.5007 → 0.5089.
+- **Quality:** faithfulness, citation validity, language match and trace consistency 1.0 in both languages.
+
+| Step | Spans | p50 (ms) | p95 (ms) |
+| --- | --- | --- | --- |
+| `guard` | 16 | 433 | 484 |
+| `route` | 16 | 1095 | 1364 |
+| `retrieve` | 16 | 58 | 69 |
+| `rerank` | 16 | 447 | 1275 |
+| `tools` | 7 | 925 | 1204 |
+| `assess` | 16 | 883 | 1526 |
+| `answer` | 16 | 1134 | 2984 |
+| `verify` | 16 | 1013 | 1508 |
+
+Before `answer`: 16 cases, p50 3183 ms, p95 4916 ms. No case was degraded, and none needed a `repair`.
+
+What `ANSWER_RESERVE` has to hold is `answer` and its verification, plus a `repair` and a second verification
+when the first one rejects a claim (LLD "6.3 Agent run"). Here `answer` and `verify` take at most 4.5 s
+together. No `repair` ran, so the path with one is an estimate: a second `answer` and `verify` of the same
+length, about 9 s at the p95 of each.
