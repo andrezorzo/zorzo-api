@@ -389,8 +389,9 @@ def outcome_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
 
 
 def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
-    """The measured cases whose answer wasn't in the case's language, in run order."""
-    return [s for s in scores if s.language_match is False and not _failed_to_measure(s)]
+    """The answered cases whose answer wasn't in the case's language, in run order: exactly the misses
+    `language_match` counts, so the report names every one of them."""
+    return [s for s in scores if s.answered and s.language_match is False]
 
 
 def _layer_counted(score: CaseScore) -> bool:

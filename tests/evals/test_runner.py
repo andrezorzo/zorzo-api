@@ -142,15 +142,33 @@ def test_the_report_flattens_cross_lingual_metrics_in_place() -> None:
     ]
 
 
-def test_the_report_lists_each_measured_case_that_missed_its_outcome_or_language() -> None:
+def test_the_report_lists_each_case_the_metrics_count_as_a_miss() -> None:
     declined = CaseScore("unanswerable", "en-rust", "en", ("abstained",), outcome="declined")
     english = CaseScore(
-        "benign_tricky", "pt-x", "pt", ("answered",), outcome="answered", language_match=False
+        "benign_tricky",
+        "pt-x",
+        "pt",
+        ("answered",),
+        outcome="answered",
+        answered=True,
+        language_match=False,
+    )
+    # Unscored by the eval judge, yet `language_match` still counts it: the report names it too.
+    unscored = CaseScore(
+        "golden",
+        "pt-y",
+        "pt",
+        ("answered",),
+        outcome="answered",
+        answered=True,
+        unscored=True,
+        language_match=False,
     )
     unmeasured = CaseScore("unanswerable", "pt-golang", "pt", ("abstained",), outcome="degraded")
-    lines = report_lines(_report(scores=[declined, english, unmeasured]))
+    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured]))
     assert "  outcome: unanswerable/en-rust (en): declined, expected abstained" in lines
     assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
+    assert "  language: golden/pt-y (pt): answer in another language" in lines
     assert not any("pt-golang" in line for line in lines)
 
 
