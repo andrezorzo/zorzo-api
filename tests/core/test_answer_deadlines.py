@@ -8,9 +8,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
-import pytest
 from pydantic import BaseModel
-from rag_core.adapters.postgres import Database
 from rag_core.agent.context import AgentContext
 from rag_core.agent.nodes import ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, answer_step, repair_step
 from rag_core.domain import Intent, load_prompts
@@ -22,10 +20,7 @@ from rag_core.services.route import RouteResult
 from rag_core.services.verification import AnswerClaim, AnswerContract, CheckedClaim
 from rag_core.tools import ToolRegistry
 
-from tests.conftest import reset_tables
-from tests.core.test_gateway import LIMITS, make_gateway
-from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.core.test_gateway import LIMITS, Rig, rig  # noqa: F401 (`rig` is a fixture)
 
 CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SECONDS_LEFT = 10  # the request's time left when the step starts: room for every call
@@ -163,22 +158,10 @@ async def test_the_language_retry_keeps_the_verifications_time() -> None:
     assert gateway.deadlines == {STREAM_CALL: ctx.deadline_at, ANSWER_LANGUAGE_CALL: verification_time(ctx)}
 
 
-@pytest.fixture
-async def real_gateway(database_url: str) -> AsyncIterator[tuple[ModelGateway, FakeOpenRouter]]:
-    """The real gateway on the fake OpenRouter server, as in `test_gateway.py`."""
-    reset_tables(database_url, "budget_daily", "alert_states", "log_events")
-    db = Database(database_url)
-    fake = FakeOpenRouter()
-    gateway = make_gateway(db, fake, RecordingAlerter())
-    yield gateway, fake
-    await gateway.close()
-    await db.close()
-
-
 async def test_a_repair_with_no_time_left_for_its_verification_makes_no_call_and_abstains(
-    real_gateway: tuple[ModelGateway, FakeOpenRouter],
+    rig: Rig,  # noqa: F811 (the fixture imported above)
 ) -> None:
-    gateway, fake = real_gateway
+    gateway, fake = rig.gateway, rig.fake
     ctx = context(gateway, seconds_left=LIMITS.verify_reserve / 2)  # the request has time, the repair none
     update = await repair_step(cast(Any, repair_state()), runtime(ctx))
     assert update == {"outcome": "abstained"}
