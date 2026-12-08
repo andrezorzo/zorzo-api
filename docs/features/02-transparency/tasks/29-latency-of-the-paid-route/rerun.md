@@ -40,3 +40,15 @@ The time before `answer` grew because the runs that used to be cut at 8 s now go
 - **Not latency:** `faults/en-model-answer` ("What is prosa, and what can it do?") was declined by the route,
   so its `answer` fault was never reached (en `recovered` 0.875). Task 17's rerun recorded the same decline
   (`17-gated-misses-of-the-paid-route/rerun.md`, "New misses"); task 15's full run decides.
+
+## Answered cases at 9 s: run of `facts`, 2026-12-08 (partial, not stored)
+
+The review of the fix asked for the answered path at the new reserve (owner's decision, 2026-12-08).
+
+- **Command:** the same, with `--dataset facts`, from `5e8045d` (`ANSWER_RESERVE` 9 s), `paid_first` true.
+- **Cost:** `spent_usd` 0.0121; OpenRouter key usage 0.5287 → 0.5440 (US$0.015, with the review's agents
+  making no paid calls).
+- **Result:** 16 cases answered, none `degraded`, no `repair`. Faithfulness, citation validity, language match
+  and trace consistency 1.0 in both languages, as at 12 s.
+- **Times:** `answer` p95 2257 ms, `verify` p95 1821 ms; before `answer` p50 3590 ms, p95 6050 ms, so `answer`
+  started with at least 14 s left and the reserve never bound. First-token p95 8.3 s (en) and 6.2 s (pt).
