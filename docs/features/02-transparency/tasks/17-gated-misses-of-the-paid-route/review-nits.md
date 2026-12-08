@@ -17,3 +17,8 @@ Recorded from the simplify and code-review reviews (2026-12-08), for a later cle
 | `packages/core/src/rag_core/agent/nodes.py` (`_asked_in_language`) | No test cuts the retry at its deadline (the judge's time kept). | A test with the retry hanging past `deadline_at − TIMEOUT_JUDGE` under a short deadline, the first answer published. |
 | `packages/core/src/rag_core/agent/nodes.py` (`_asked_in_language`) | A retry skipped or cut for time leaves no log saying the language check didn't run. | A `language_retry_skipped` log when the call returns None. |
 | `packages/core/src/rag_core/agent/nodes.py` (`answer_step`) | The language check runs on an abstained contract that still carries claims, paying a call for an abstention that the retry may turn into an answer. | Check only when `not answer.abstained`. |
+| `packages/core/src/rag_core/agent/nodes.py` (`ANSWER_LANGUAGE_CALL`) | No test checks that the language retry is recorded as `answer_language`. | Assert the gateway's call record names it after a retry, as `tests/core/test_gateway.py` does for `STREAM_CALL`. |
+| `apps/evals/src/rag_evals/probe.py` (`probe_problems`) | A language retry cut at the core's own deadline is recorded as a `timeout` and counts toward `PROBE_FAILURE_MAX`. | Leave `answer_language` cuts out of the probe's failure share. |
+| `tests/api/test_answer.py` | `test_a_second_answer_that_abstains_keeps_the_first` also covers a second answer with no claim. | Rename it to say both. |
+| `docs/lld.md` (6.4, "Language check") | One line of the paragraph runs past the wrap width. | Rewrap. |
+
