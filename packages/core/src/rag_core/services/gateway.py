@@ -62,6 +62,9 @@ MAX_COST_OVER_ESTIMATE = 2
 SHUTDOWN_DRAIN_S = 6.0
 STREAM_CALL = "answer"  # a streamed answer's call record name; a schema-bound call's is its caller's
 OK: Final = "ok"  # a call record's outcome when the entry answered, and validly
+# A caller waiting out a cooldown (`wait_out_cooldown`) sleeps this much past its end, so the Router's own
+# expiry (set a moment later) has passed when it asks again.
+COOLDOWN_MARGIN_S = 1.0
 
 
 class Why(StrEnum):
@@ -850,6 +853,21 @@ class ModelGateway:
             )
         except StoreUnavailableError as exc:
             log.error("budget_settle_failed", error=str(exc))
+
+
+async def wait_out_cooldown(gateway: ModelGateway, entry: str, max_wait_s: float) -> bool:
+    """Waits out `entry`'s cooldown (an entry id), as the gateway last read it, when it ends within
+    `max_wait_s`; True at once when none is active, False without waiting when it ends later (a day's quota).
+    For a caller that isn't latency-bound (the probe, the eval judge) and asks the entry again after it."""
+    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
+    if until is None:
+        return True
+    wait_s = (until - gateway.clock()).total_seconds()
+    if wait_s > max_wait_s:
+        return False
+    if wait_s + COOLDOWN_MARGIN_S > 0:
+        await asyncio.sleep(wait_s + COOLDOWN_MARGIN_S)
+    return True
 
 
 def estimate_tokens(chars: int) -> int:
