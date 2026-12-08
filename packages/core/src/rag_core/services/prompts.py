@@ -14,6 +14,9 @@ from rag_core.services.gateway import estimate_tokens
 # An opening or closing `passage` tag in a passage's text, spaces and case allowed: the `<` of each gets a
 # space, so the text can't close its own tag or open another one (LLD "6.4 Answer contract and verification").
 _PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage)", re.IGNORECASE)
+LANGUAGE_RETRY = (
+    "Your answer was not in `{language}`. Write it again only in `{language}`, with the same JSON."
+)
 
 
 def _system(template: str, slots: Mapping[str, str]) -> str:
@@ -49,6 +52,13 @@ def repair_messages(
     """The `repair` call's messages: its template embeds the filled answer prompt (`$answer_prompt`)."""
     slots = _answer_slots(language=language, passages=passages, limits=limits)
     return messages(template, user, answer_prompt=_system(answer_template, slots))
+
+
+def language_retry_messages(answer: Sequence[dict[str, str]], language: str) -> list[dict[str, str]]:
+    """The answer's messages with one more user line naming its language: the answer asked again when its
+    claims read in another of the domain's languages (LLD "6.4 Answer contract and verification", "Language
+    check")."""
+    return [*answer, {"role": "user", "content": LANGUAGE_RETRY.format(language=language)}]
 
 
 def passages_text(passages: Sequence[Passage]) -> str:

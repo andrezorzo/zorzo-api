@@ -20,16 +20,18 @@ class FastTextLanguageDetector:
         self._detector = LangDetector(LangDetectConfig(model=MODEL, max_input_length=None))
 
     def detect(self, text: str, min_score: float = 0.0) -> str | None:
-        found = self._detector.detect(text.replace("\n", " "), k=1)  # fastText reads one line
-        if not found or float(found[0]["score"]) < min_score:
+        found = self._read(text, 1)
+        if not found or found[0][1] < min_score:
             return None
-        code = str(found[0]["lang"]).lower()
+        code = found[0][0]
         return code if CODE.match(code) else None
 
     def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
-        found = self._detector.detect(text.replace("\n", " "), k=k)
-        ranked = [(str(f["lang"]).lower(), float(f["score"])) for f in found]
-        return [(code, score) for code, score in ranked if CODE.match(code)]
+        return [(code, score) for code, score in self._read(text, k) if CODE.match(code)]
+
+    def _read(self, text: str, k: int) -> list[tuple[str, float]]:
+        found = self._detector.detect(text.replace("\n", " "), k=k)  # fastText reads one line
+        return [(str(f["lang"]).lower(), float(f["score"])) for f in found]
 
     def warm(self) -> None:
         if self.detect(WARM_TEXT) is None:

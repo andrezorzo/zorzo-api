@@ -106,12 +106,9 @@ def language_matches(
     if not ranked:
         return False
     top, score = ranked[0]
-    if top == lang:
-        return True
-    if top in languages or score >= foreign_min:
-        return False
-    domain = [(code, s) for code, s in ranked if code in languages]
-    return bool(domain) and domain[0][0] == lang
+    if top == lang or top in languages or score >= foreign_min:
+        return top == lang
+    return next((code for code, _ in ranked if code in languages), None) == lang
 
 
 def citations_valid(

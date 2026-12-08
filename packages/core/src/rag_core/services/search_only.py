@@ -17,6 +17,7 @@ from rag_core.ports import ActiveCorpus, Embedder, LanguageDetector, Reranker, T
 from rag_core.services import retrieval
 from rag_core.services.answer_cache import AnswerCacheService, end_with_hit
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.language import detected_language
 from rag_core.services.stream import emit_degraded, end_with_error, stage
 from rag_core.services.verification import publishable
 from rag_core.units import MS_PER_S
@@ -123,17 +124,6 @@ def _searched_in(lang: str | None, languages: Sequence[str]) -> str | None:
     if lang is None or not languages or lang in languages:
         return lang
     return languages[0]
-
-
-def detected_language(detector: LanguageDetector, text: str, min_score: float) -> str | None:
-    """The text's language by the local detector, or None when it can't tell, is below `min_score` or fails.
-    In a degraded mode the cache lookup is then a miss and the search keeps a mirrored document by its best
-    hit; in the agent, `route`'s language stands (LLD "6.3 Agent run", "Routing")."""
-    try:
-        return detector.detect(text, min_score)
-    except Exception as exc:
-        log.warning("language_detection_failed", error=type(exc).__name__)
-        return None
 
 
 async def _served_from_cache(

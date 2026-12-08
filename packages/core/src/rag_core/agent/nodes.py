@@ -22,14 +22,15 @@ from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
 from rag_core.services.guard import CanaryScan, check_input
+from rag_core.services.language import detected_language
 from rag_core.services.prompts import (
     answer_messages,
+    language_retry_messages,
     messages,
     passages_text,
     repair_messages,
 )
 from rag_core.services.route import RouteResult, route
-from rag_core.services.search_only import detected_language
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
 from rag_core.services.verification import (
@@ -61,11 +62,6 @@ LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
 # The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
 ANSWER_CONTRACT_CALL = "answer_contract"
-# The line the answer is asked again with when its claims read in another of the domain's languages (LLD "6.4
-# Answer contract and verification", "Language check").
-LANGUAGE_RETRY = (
-    "Your answer was not in `{language}`. Write it again only in `{language}`, with the same JSON."
-)
 
 
 class _CanaryLeakError(Exception):
@@ -350,8 +346,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
             if isinstance(answer, AnswerContract) and _in_another_language(answer, language, ctx):
-                retry = [*prompt, {"role": "user", "content": LANGUAGE_RETRY.format(language=language)}]
-                answer = await _ask_contract(retry, ctx) or answer
+                answer = await _ask_contract(language_retry_messages(prompt, language), ctx) or answer
         except ModelsUnavailableError:
             return _no_answer(ctx)
     if answer == LEAKED:
