@@ -381,6 +381,18 @@ def api_settings(url: str, domain: str = "zorzo", **overrides: object) -> ApiSet
     return ApiSettings(**{**values, **overrides})  # type: ignore[arg-type]
 
 
+# A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
+# reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
+JUDGE_SHARE_OF_RESERVE = 0.5
+
+
+def answer_reserve(seconds: float) -> dict[str, object]:
+    """The limits of a short `ANSWER_RESERVE`: the judge's timeout and the verification's reserve within
+    it."""
+    judge = seconds * JUDGE_SHARE_OF_RESERVE
+    return {"answer_reserve": seconds, "timeout_judge": judge, "verify_reserve": judge}
+
+
 # Most tests ask many questions from one client: limits high enough that they never apply. The gate tests
 # pass their own, small ones.
 ROOMY_LIMITS = {

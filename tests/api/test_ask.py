@@ -15,6 +15,7 @@ from rag_core.limits import Limits
 
 from tests.conftest import (
     QUESTION_PT,
+    answer_reserve,
     api_settings,
     build_app,
     create_migrated_database,
@@ -248,7 +249,7 @@ def hung_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Stream:
         {
             **app.state.limits.model_dump(),
             "request_deadline": HUNG_DEADLINE_S,
-            "answer_reserve": HUNG_RESERVE_S,
+            **answer_reserve(HUNG_RESERVE_S),
             "ping_interval": FAST_PING_S,
         }
     )

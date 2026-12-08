@@ -26,6 +26,7 @@ from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import trace_of
 from tests.conftest import (
     ROOT,
+    answer_reserve,
     api_settings,
     build_app,
     create_migrated_database,
@@ -242,7 +243,7 @@ NOTHING_FOUND = "zyxwvut qqqq"  # retrieves no passage: every document a tool op
 SITE_QUESTION = "hybrid search rerank cross-encoder retrieval verification claims judge"
 # The tool step's deadline (the steps before `answer` less one `route` call) passes about a second in, while
 # a `route` call alone could take two: the deadline, not the call's own limit, ends a hung turn.
-DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, "answer_reserve": 3, "timeout_route": 2}
+DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, **answer_reserve(3), "timeout_route": 2}
 
 
 def script_from(fake: FakeOpenRouter, standalone: str, *turns: Reply | str) -> None:

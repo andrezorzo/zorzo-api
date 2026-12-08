@@ -32,6 +32,7 @@ retention_logs: 1209600  # seconds (14 days)
 retention_retired_versions: 2592000  # seconds (30 days); retired and rejected corpus versions
 retention_defense_events: 7776000  # seconds (90 days); covers the 30-day view of /dash/defenses
 answer_reserve: 9  # seconds left before `answer` starts, or the run goes search-only
+verify_reserve: 2  # seconds the calls after the draft leave the judge (verify p95 1.8 s, F02-T29)
 max_reformulate: 1
 max_repair: 1
 recursion_limit: 13  # LangGraph backstop: the longest path (a tool intent's) plus one; reaching it is a bug
