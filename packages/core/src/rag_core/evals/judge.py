@@ -18,7 +18,7 @@ from typing import Any, Protocol, cast
 from pydantic import BaseModel, ConfigDict
 
 from rag_core.limits import Limits
-from rag_core.models_config import StageName, entry_id
+from rag_core.models_config import StageName, pinned_entry_id
 from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend, wait_out_cooldown
 
 # The judgments, each with its prompt `evals/prompts/<name>.md`, in the order the eval set version hashes.
@@ -196,25 +196,25 @@ class EvalJudge:
             {"role": "system", "content": self.prompts[judgment]},
             {"role": "user", "content": user},
         ]
-        entry = entry_id(JUDGE_STAGE, self.gateway.config.stage(JUDGE_STAGE).chain[0])
         spend = RequestSpend(self.limits.request_cost_cap_usd)  # a 429 costs nothing: the cap bounds them all
-        for attempt in range(1, JUDGE_ATTEMPTS + 1):
+        for attempt in range(JUDGE_ATTEMPTS):
             deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
             try:
                 completion = await self.gateway.complete(
                     JUDGE_STAGE, messages, schema=schema, deadline_at=deadline_at, spend=spend
                 )
+                break
             except ModelsUnavailableError as exc:
-                last = attempt == JUDGE_ATTEMPTS
-                if last or not await wait_out_cooldown(self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S):
+                entry = pinned_entry_id(self.gateway.config, JUDGE_STAGE)
+                if attempt == JUDGE_ATTEMPTS - 1 or not await wait_out_cooldown(
+                    self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S
+                ):
                     counted.failures += 1
                     raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc
-                continue
-            counted.tokens_in += completion.usage.tokens_in
-            counted.tokens_out += completion.usage.tokens_out
-            try:
-                return read(cast(S, completion.parsed))
-            except JudgeError:
-                counted.failures += 1
-                raise
-        raise AssertionError("unreachable: the last attempt returns or raises")
+        counted.tokens_in += completion.usage.tokens_in
+        counted.tokens_out += completion.usage.tokens_out
+        try:
+            return read(cast(S, completion.parsed))
+        except JudgeError:
+            counted.failures += 1
+            raise

@@ -46,7 +46,7 @@ from rag_core.evals.stage import (
     parse_candidate,
     probe_entry,
 )
-from rag_core.models_config import entry_id
+from rag_core.models_config import pinned_entry_id
 from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway, wait_out_cooldown
 from rag_core.services.verification import AnswerContract
 
@@ -128,7 +128,7 @@ def checked_datasets(stage: CandidateStage) -> tuple[str, ...]:
 
 def candidate_key(config: RunConfig, stage: CandidateStage) -> str:
     """The candidate's entry id: the pinned stage holds it alone."""
-    return entry_id(stage, config.models.stage(stage).chain[0])
+    return pinned_entry_id(config.models, stage)
 
 
 def check_probe_cases(config: RunConfig) -> None:
