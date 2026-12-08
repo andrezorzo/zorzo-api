@@ -393,9 +393,14 @@ domain pieces, not ports (section 6.5).
   reported cost is read, or `openai` for any other OpenAI-compatible endpoint) and `stages`, exactly `route`, `rerank`, `answer` and `judge`, each with
   `max_tokens` and an ordered `chain` of `{provider, model}` entries; a paid entry has `paid: true` and
   `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). An entry may also have `params`,
-  passed to its call: only `reasoning_effort` and `json_mode` are allowed, and any other
+  passed to its call: only `reasoning_effort`, `json_mode` and `sort` are allowed, and any other
   key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
-  the loaded config, they change `model_config_version`. Only `rerank` may have an empty
+  the loaded config, they change `model_config_version`. `sort` (`throughput` or `latency`) is allowed only on
+  an entry with a `price` whose provider's kind is `openrouter`, or the app doesn't start: each call then asks
+  OpenRouter for its fastest provider by that order among those charging at most the entry's price and taking
+  every field of the call (structured outputs included), so the price is a ceiling the budget estimate holds.
+  The paid entry sorts by `throughput` because its cheapest providers made F02-T15's first eval run end answers
+  degraded for time. Only `rerank` may have an empty
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
   calls of the graph map onto these stages (`assess` and `reformulate` to `route`, `repair` to `answer`).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
