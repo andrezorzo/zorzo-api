@@ -13,8 +13,6 @@ from typing import Any
 
 import psycopg
 import pytest
-from rag_core.adapters.litellm_models import FAILS_BEFORE_COOLDOWN
-from rag_core.evals.judge import JUDGE_ATTEMPTS
 
 from tests.evals.conftest import EVAL_JUDGE, Ran, StageDomain, run_command
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -42,13 +40,6 @@ LENIENT = {
 }
 LENIENT_BY_LANGUAGE = {"en": (6, 8), "pt": (5, 7)}
 LENIENT_OVERALL = (11, 15)
-MISS = Reply("Every claim looks fine.")  # a reply that doesn't validate: the gateway asks it once more
-# A judge call whose every attempt fails: each attempt a schema miss (two replies), or 500s up to the last
-# that doesn't cool the entry (a cooldown would make the next item wait it out), then schema misses.
-EVERY_ATTEMPT_MISSES: tuple[Behavior, ...] = (MISS,) * 2 * JUDGE_ATTEMPTS
-ERRORS_THEN_MISSES: tuple[Behavior, ...] = ("error",) * FAILS_BEFORE_COOLDOWN + (MISS,) * 2 * (
-    JUDGE_ATTEMPTS - FAILS_BEFORE_COOLDOWN
-)
 
 
 def fake_judge(fake: FakeOpenRouter, *, lenient: bool = False, cost: float | None = None) -> None:
@@ -129,12 +120,12 @@ def test_an_agreement_below_judge_agreement_min_exits_1(
     assert "agreement: passed" in passing.output
 
 
-@pytest.mark.parametrize("failure", [ERRORS_THEN_MISSES, EVERY_ATTEMPT_MISSES])
+@pytest.mark.parametrize("failure", [("error",), (Reply("Every claim looks fine."),) * 2])
 def test_a_judge_call_that_fails_or_doesnt_validate_fails_the_check_naming_the_item(
     db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain, failure: tuple[Behavior, ...]
 ) -> None:
     fake_judge(fake)
-    fake.script(EVAL_JUDGE, *failure)  # the first item's call, every attempt of it
+    fake.script(EVAL_JUDGE, *failure)  # the first item's call (a schema miss is retried once)
 
     ran, result = agreement(db, fake, tmp_path, stage_domain)
 

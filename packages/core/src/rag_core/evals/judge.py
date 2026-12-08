@@ -28,8 +28,8 @@ CONTEXT_RELEVANCY = "context_relevancy"
 CORRECTNESS = "correctness"
 JUDGMENTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
 JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
-# The judge isn't latency-bound: a call its entry failed (a 429 cools the entry, and every call during the
-# cooldown fails at once) is asked again, up to this many attempts in all, ...
+# The judge isn't latency-bound: a call that failed with its entry cooling (a 429 cools the entry, and every
+# call during the cooldown fails at once) is asked again, up to this many attempts in all, ...
 JUDGE_ATTEMPTS = 3
 # ... each after waiting out the entry's cooldown, up to this long; a longer one (a day's quota) ends them.
 JUDGE_COOLDOWN_WAIT_MAX_S = 120
@@ -184,11 +184,11 @@ class EvalJudge:
     async def _ask[S: BaseModel, T](
         self, judgment: str, payload: dict[str, Any], schema: type[S], read: Callable[[S], T]
     ) -> T:
-        """One judgment, counted once under its name, and its verdict read from the reply. A call the judge's
-        entry fails is asked again, up to `JUDGE_ATTEMPTS` in all, each after waiting out the entry's
-        cooldown (`JUDGE_COOLDOWN_WAIT_MAX_S`), with a fresh deadline and the one spend. Raises `JudgeError`
-        when every attempt fails, its reply doesn't validate (the gateway's schema miss) or `read` finds it
-        incomplete; `read`'s is never asked again."""
+        """One judgment, counted once under its name, and its verdict read from the reply. A call that fails
+        with the judge's entry cooling (a 429) is asked again, up to `JUDGE_ATTEMPTS` in all, each after
+        waiting out the cooldown (`JUDGE_COOLDOWN_WAIT_MAX_S`), with a fresh deadline and the one spend.
+        Raises `JudgeError` when the judge fails with no cooldown, every attempt fails, or `read` finds
+        the reply incomplete (never asked again)."""
         counted = self.usage.prompts[judgment]
         counted.calls += 1
         user = json.dumps(payload, ensure_ascii=False)
@@ -196,7 +196,7 @@ class EvalJudge:
             {"role": "system", "content": self.prompts[judgment]},
             {"role": "user", "content": user},
         ]
-        spend = RequestSpend(self.limits.request_cost_cap_usd)  # a 429 costs nothing: the cap bounds them all
+        spend = RequestSpend(self.limits.request_cost_cap_usd)  # one cap over every attempt
         for attempt in range(JUDGE_ATTEMPTS):
             deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
             try:
@@ -205,9 +205,14 @@ class EvalJudge:
                 )
                 break
             except ModelsUnavailableError as exc:
+                # Only a cooled entry is asked again: a reply that doesn't validate, a 5xx or a timeout that
+                # left none fails the judgment at once, one call as before (LLD 6.12 "Eval judge").
                 entry = pinned_entry_id(self.gateway.config, JUDGE_STAGE)
-                if attempt == JUDGE_ATTEMPTS - 1 or not await wait_out_cooldown(
-                    self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S
+                cooling = any(c.entry == entry for c in self.gateway.cooldowns())
+                if (
+                    attempt == JUDGE_ATTEMPTS - 1
+                    or not cooling
+                    or not await wait_out_cooldown(self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S)
                 ):
                     counted.failures += 1
                     raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc

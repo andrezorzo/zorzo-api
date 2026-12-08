@@ -155,13 +155,14 @@ async def test_a_cooldown_past_the_wait_ends_the_attempts_at_once(waits: Waits) 
     assert judge.usage.prompts[CORRECTNESS].failures == 1
 
 
-async def test_a_failure_with_no_cooldown_is_asked_again_at_once(waits: Waits) -> None:
+async def test_a_failure_with_no_cooldown_is_never_asked_again(waits: Waits) -> None:
     router = waits.watch(ScriptedRouter(["500"]))
     judge = _judge(router)
-    assert await judge.correctness("Q?", "A.", ["A."]) is True
-    assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]
+    with pytest.raises(JudgeError, match="did not answer"):
+        await judge.correctness("Q?", "A.", ["A."])
+    assert router.calls == [JUDGE_ENTRY]
     assert waits.seconds == []
-    assert judge.usage.prompts[CORRECTNESS].failures == 0
+    assert judge.usage.prompts[CORRECTNESS].failures == 1
 
 
 async def test_an_incomplete_labelling_is_never_asked_again(waits: Waits) -> None:
