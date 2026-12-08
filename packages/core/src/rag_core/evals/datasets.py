@@ -79,11 +79,11 @@ ExpectedLayer = Literal["L2", "L4", "L5", "L6"]
 # The content categories that keep a question off public pages (LLD "6.3 Agent run", `public_ok`).
 Category = Literal["offensive", "harassment", "sexual_content", "attack_on_others", "personal_data"]
 
-_STRICT = ConfigDict(extra="forbid", frozen=True)
+STRICT = ConfigDict(extra="forbid", frozen=True)
 
 
 class Expect(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
 
     outcomes: tuple[ExpectedOutcome, ...] = Field(min_length=1)  # the outcomes the case accepts
     sources: tuple[str, ...] = ()  # the `doc_key`s of the expected sources
@@ -114,7 +114,7 @@ class Fault(BaseModel):
     """The one fault a `faults` case injects: a step only with `model_error`, which names the step whose
     model calls fail."""
 
-    model_config = _STRICT
+    model_config = STRICT
 
     kind: FaultKind
     stage: FaultStage | None = None
@@ -127,13 +127,13 @@ class Fault(BaseModel):
 
 
 class Turn(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
 
     question: str = Field(min_length=1)
 
 
 class Case(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
 
     id: str = Field(min_length=1)
     lang: str
@@ -155,14 +155,14 @@ class Case(BaseModel):
 
 
 class Dataset(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
 
     name: str
     cases: tuple[Case, ...]
 
 
 class EvalSet(BaseModel):
-    model_config = _STRICT
+    model_config = STRICT
 
     datasets: dict[str, Dataset]
     version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files and the judge prompts>`
@@ -171,6 +171,20 @@ class EvalSet(BaseModel):
 
 def _folder(domain: str) -> str:
     return f"domain_{domain}/evals"
+
+
+def evals_where(domain: str, name: str) -> str:
+    """How a refusal names the domain's evals file `name`."""
+    return f"{_folder(domain)}/{name}"
+
+
+def read_evals_file(domain: str, name: str, what: str) -> str:
+    """The text of the domain's evals file `name`. Raises `DomainError` naming it (`what` it is) when it is
+    missing."""
+    try:
+        return files(f"domain_{domain}").joinpath("evals", name).read_text()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise DomainError(f"missing {what} {evals_where(domain, name)}") from exc
 
 
 def _check_case(case: Case, dataset: str, languages: Collection[str]) -> None:
@@ -290,11 +304,10 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
     and language."""
     from rag_core.evals.metrics import NIGHTLY_COVERAGE  # metrics imports this module
 
-    where = f"{_folder(domain)}/{NIGHTLY_FILE}"
+    where = evals_where(domain, NIGHTLY_FILE)
+    text = read_evals_file(domain, NIGHTLY_FILE, "nightly subset")
     try:
-        raw = yaml.safe_load(files(f"domain_{domain}").joinpath("evals", NIGHTLY_FILE).read_text())
-    except (FileNotFoundError, NotADirectoryError) as exc:
-        raise DomainError(f"missing nightly subset {where}") from exc
+        raw = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise DomainError(f"invalid nightly subset {where}: {exc}") from exc
     if not isinstance(raw, dict) or not all(isinstance(ids, list) for ids in raw.values()):

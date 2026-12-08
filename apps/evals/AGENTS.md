@@ -19,11 +19,15 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | The nightly run (LLD "6.12 Eval run", "Nightly run"): the domain's nightly subset (`evals/nightly.yaml`) on the active version with the API's models file, stored as a `nightly` run, never linked; opens or closes `eval_regression`. `--version`, `--models`, `--dataset`, `--layer` and the stage options (`--stage`, `--candidate`, `--results`) are refused with it. On the VPS, `infra/systemd/zorzo-nightly-eval.timer` runs it (installed only at deploy time) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=… uv run python -m rag_evals --nightly [--pause <s>]`, or `docker compose -f infra/compose.yaml run --rm evals --nightly` |
 | Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone, plus, through the graph's own steps, every call of the stage's schema they didn't reach, in each language; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
 | Stage-candidate run (F02-T14): the probe, then only the stage's datasets with the candidate alone in its stage (no paid entry), the other stages on the models file's chains; writes the results file, stores nothing | add `--stage <stage> --candidate <provider>/<model> --results <file>` (all three; no `--dataset` or `--layer`; `--pause` and `--models` apply) |
+| The eval judge's agreement check (LLD "6.12 Eval run", "Judge agreement"): the eval config's judge over the domain's judge sample (`evals/judge_sample.yaml`, labeled by the owner), one call per item, reserved against `run_budget_usd`; writes nothing (`DATABASE_URL` must be set, never opened). Another judge is checked through `EVALS_FILE`. Its result is written to the judge's `agreement` in `config/evals.yaml` | `set -a; . infra/.env; set +a; APP_ENV=local DOMAIN=zorzo DATABASE_URL=… MODELS_FILE=config/models.yaml uv run python -m rag_evals.agreement` (the judge's provider comes from the models file) |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
 `{"summary": {...}}` (run_kind, `pre_release` or `nightly`; version, eval set, cases, partial, passed,
-stopped, metrics, judge, stored, run_id, linked). It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
+stopped, metrics, judge, `paid_first`, the order the run used, `spent_usd`, its settled paid spend, agent and
+eval judge, then stored, run_id, linked). With `paid_first` in the eval config (`EVAL_PAID_FIRST`) and a budget
+above 0, a pre-release, partial or nightly run calls each stage's paid entry first, then the free ones in the
+chain's order; a stage-candidate run and the probe keep the chain's order. It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
 stopped, an expected source missing from the version (before any model call) or any other failure.
 
 The probe prints a line per call to the entry (call, language, `valid` or `FAIL <kind>`, tokens, seconds) and
@@ -39,28 +43,46 @@ the models config the run loads (a round's candidates come in a round file, `--m
 entry must be an entry of it, free or paid (a paid one is probed as paid, with its price, under
 `run_budget_usd`). Either takes that entry's params, and its provider's key must be set.
 
+The agreement check prints a line per item on stderr (id, language, judgment, `matched <m>/<n>` or
+`FAIL <reason>`, never the item's text), the agreement per judgment and per language with `n`, the overall
+agreement and `agreement: passed`, `agreement: FAILED (<value> < <min>)`, `agreement: FAILED (<k> items
+failed: <ids>)` or `agreement: stopped: <reason>` (the budget); then one line `{"agreement": {...}}` (judge,
+sample, overall, n, by_judgment, by_language, min, passed, spent_usd, failed). It exits 0 when every item was
+judged and the overall agreement is at least `judge_agreement_min`, and 1 otherwise. It refuses to start, before
+any model call, on a sample with a null label, not `labeled_by_owner`, a repeated id, an unknown judgment or
+field, an empty list, an undeclared language or a judgment missing in a language; and, as the eval command, on
+the judge's provider without its key or, in production, an NVIDIA provider.
+
 ## Costs
 
-- `config/evals.yaml` can spend real money: `run_budget_usd` is 0.50, so the chains' paid entry covers the free
-  entries' 429s up to that cap (owner's decision, 2026-12-02), and the eval judge is Groq's free Qwen
-  (`GROQ_API_KEY`, required in any environment: without it the command refuses to start). The run's paid
-  spend comes from the production OpenRouter key's credit. A run with the production
+- `config/evals.yaml` spends real money: `paid_first` is on, so a run calls each stage's paid entry first (the
+  free entries answer only its failures), up to `run_budget_usd` (0.50; about US$0.08-0.10 a full run), and the
+  eval judge is OpenRouter's paid Mistral Small 24B (`OPENROUTER_API_KEY`, required in any environment, by the
+  eval command and the agreement check: without it they refuse to start), owner's decisions of 2026-12-02 and
+  2026-12-07. The run's paid spend comes from the production OpenRouter key's credit. A run with the production
   models file (`APP_ENV=production`, or `--models config/models.yaml`) still uses the free quotas shared with
-  visitors (OpenRouter's: about 50 requests a day without account credit, about 1,000 only after it; Google AI
+  visitors when a paid entry fails or its budget runs out (OpenRouter's: about 50 requests a day without account credit, about 1,000 only after it; Google AI
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
-- A nightly run spends against `nightly_run_budget_usd` (US$0.05) instead of `run_budget_usd`, on the free
-  quotas visitors share: by hand it needs the owner's go-ahead like any run with the production models file;
-  with the local profile and a local eval judge (`EVALS_FILE`) it spends nothing. In production it refuses to
+- A nightly run spends against `nightly_run_budget_usd` (US$0.05, about US$0.01 a night with the paid entries
+  first) instead of `run_budget_usd`: by hand it needs the owner's go-ahead like any run with the production
+  models file; with the local profile and a local eval judge (`EVALS_FILE`) it spends nothing. In production it refuses to
   start without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; locally its alert is a log line.
 - The probe and the stage-candidate runs of F02-T14's round use the production keys and the free quotas
-  shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage never
-  calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend up to `run_budget_usd` per run on theirs. Any other run with
+  shared with visitors; the owner approved the round's runs once (2026-12-03). A stage-candidate run's stage
+  never calls a paid entry (a probe of a paid entry spends up to `run_budget_usd`); the other stages may spend
+  up to `run_budget_usd` per run on theirs, and its judged cases call the paid eval judge, so a stage-candidate
+  run is never free: it spends from `run_budget_usd`. The probe never calls the eval judge. Any other run with
   production keys needs his go-ahead.
+- With the paid eval judge, the eval command (pre-release, stage-candidate or nightly) and the agreement check
+  refuse to start, before any model call, when the run's budget (`run_budget_usd`, or `nightly_run_budget_usd`
+  with `--nightly`) is 0: the first judged call would stop the run (owner's decision, 2026-12-07).
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
-  model (`EVALS_FILE`), nor with `--layer retrieval` on the local profile (embedder and local reranker, plus
-  the eval judge for context relevancy: Groq's free tier with `config/evals.yaml`).
+  model (`EVALS_FILE`); `--layer retrieval` on the local profile calls only the embedder, the local reranker
+  and the eval judge for context relevancy (the paid judge with `config/evals.yaml`).
+- The agreement check calls the eval judge once per sample item (32 for zorzo's, well under US$0.01 with the
+  paid judge, reserved against `run_budget_usd`): with the production key it needs the owner's go-ahead.
 - Tests use the fake provider server and the fake embedder, reranker and classifier: no real call.
 
 ## Practices

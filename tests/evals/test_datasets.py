@@ -11,14 +11,21 @@ layers a run in process can end at; any other value, or the field in another dat
 F04-T05 AC1 and AC3: a `tools` case names the tools it may call (`tools_allowed`), those it must call
 (`tools_required`) and the argument a call must carry (`args`); a broken format, or the fields in another
 dataset, stops the harness, and the eval set version covers `tools.yaml`.
+
+F02-T15 AC1: the judge sample (`evals/judge_sample.yaml`) the agreement check reads stops the command on a
+missing label, a sample not labeled by the owner, a repeated id, an undeclared language or a judgment missing
+in a language.
 """
 
 import json
 import re
-from typing import get_args
+from collections.abc import Callable
+from typing import Any, get_args
 
 import pytest
+import yaml
 from rag_core.domain import DomainError
+from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set, load_nightly
 from rag_core.events import GuardLayer
 
@@ -521,3 +528,95 @@ def test_a_missing_nightly_subset_stops_the_harness(make_domain: DomainFactory) 
     eval_set = load_eval_set(name, LANGUAGES)
     with pytest.raises(DomainError, match=r"missing nightly subset .*nightly\.yaml"):
         load_nightly(name, eval_set, LANGUAGES)
+
+
+# -- F02-T15: the judge sample -----------------------------------------------------------------------------
+
+
+def _sample_item(judgment: str, lang: str) -> dict[str, object]:
+    """A labeled item of `judgment` in `lang`, with the inputs the contract names."""
+    item: dict[str, object] = {"id": f"{judgment}-{lang}", "lang": lang, "judgment": judgment}
+    if judgment == "faithfulness":
+        item["claims"] = [{"claim": "He works remotely.", "passages": ["He works remotely from Brazil."],
+                           "label": True}]  # fmt: skip
+    elif judgment == "answer_relevancy":
+        item.update(question="Where does he work?", claims=[{"claim": "He works remotely.", "label": True}])
+    elif judgment == "context_relevancy":
+        item.update(
+            question="Where does he work?", passages=[{"passage": "He lives in Brazil.", "label": False}]
+        )
+    else:
+        item.update(
+            question="Where does he work?", expected="Remotely.", claims=["He works remotely."], label=True
+        )
+    return item
+
+
+def _sample(**changes: object) -> dict[str, Any]:
+    """A valid labeled sample, one item per judgment per language, with `changes` applied to its mapping."""
+    items = [_sample_item(j, lang) for j in JUDGE_PROMPTS for lang in LANGUAGES]
+    return {"labeled_by_owner": True, "items": items, **changes}
+
+
+def _sample_domain(make_domain: DomainFactory, name: str, sample: dict[str, Any]) -> str:
+    return make_domain(name, {"evals__judge_sample.yaml": yaml.safe_dump(sample, allow_unicode=True)})
+
+
+def test_a_labeled_judge_sample_loads(make_domain: DomainFactory) -> None:
+    sample, version = load_judge_sample(_sample_domain(make_domain, "sample_ok", _sample()), LANGUAGES)
+    assert re.fullmatch(r"[0-9a-f]{12}", version)
+    assert [(i.id, i.lang, i.judgment) for i in sample.items] == [
+        (f"{j}-{lang}", lang, j) for j in JUDGE_PROMPTS for lang in LANGUAGES
+    ]
+
+
+def _without_label(items: list[dict[str, object]]) -> list[dict[str, object]]:
+    first = dict(items[0])
+    first["claims"] = [{"claim": "He works remotely.", "passages": ["He works remotely."], "label": None}]
+    return [first, *items[1:]]
+
+
+def _items() -> list[dict[str, object]]:
+    return [_sample_item(j, lang) for j in JUDGE_PROMPTS for lang in LANGUAGES]
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        (lambda s: {**s, "items": _without_label(s["items"])}, r"faithfulness-en.*claims\[0\].*label"),
+        (lambda s: {**s, "labeled_by_owner": False}, "labeled_by_owner"),
+        (lambda s: {**s, "items": [*s["items"], s["items"][0]]}, "repeated id 'faithfulness-en'"),
+        (lambda s: {**s, "items": [*s["items"], {**s["items"][0], "id": "x", "lang": "es"}]}, "'es'"),
+        (lambda s: {**s, "items": [i for i in s["items"] if i["id"] != "correctness-pt"]}, "correctness.*pt"),
+        (lambda s: {**s, "items": [*s["items"], {**s["items"][0], "id": "y", "judgment": "tone"}]}, "tone"),
+        (lambda s: {**s, "items": [*s["items"], {**s["items"][0], "id": "z", "note": "?"}]}, "note"),
+        (lambda s: {**s, "items": []}, "items"),
+    ],
+    ids=["missing-label", "not-owner", "repeated-id", "language", "uncovered", "judgment", "field", "empty"],
+)
+def test_a_bad_judge_sample_stops_the_command(
+    make_domain: DomainFactory,
+    request: pytest.FixtureRequest,
+    change: Callable[[dict[str, Any]], dict[str, Any]],
+    named: str,
+) -> None:
+    package = "sample_bad_" + request.node.callspec.id.replace("-", "_")
+    name = _sample_domain(make_domain, package, change(_sample()))
+    with pytest.raises(DomainError, match=rf"(?s)judge_sample\.yaml.*{named}"):
+        load_judge_sample(name, LANGUAGES)
+
+
+def test_an_unlabeled_draft_reads_but_doesnt_load(make_domain: DomainFactory) -> None:
+    """Claude drafts the sample with every label null and `labeled_by_owner` false: its shape is checked, but
+    nobody can measure the drafter's guesses as the owner's labels."""
+    draft = _sample(labeled_by_owner=False, items=_without_label(_items()))
+    name = _sample_domain(make_domain, "sample_draft", draft)
+    sample, _ = load_judge_sample(name, LANGUAGES, require_labels=False)
+    assert len(sample.items) == len(JUDGE_PROMPTS) * len(LANGUAGES)
+    with pytest.raises(DomainError, match="labeled_by_owner"):
+        load_judge_sample(name, LANGUAGES)
+
+
+def test_a_missing_judge_sample_stops_the_command(make_domain: DomainFactory) -> None:
+    with pytest.raises(DomainError, match=r"missing judge sample .*judge_sample\.yaml"):
+        load_judge_sample(make_domain("sample_missing"), LANGUAGES)

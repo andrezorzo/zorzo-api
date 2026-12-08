@@ -3,8 +3,9 @@ stage's chain.
 
 The gateway walks the chain: each free entry not cooling down, through the LiteLLM Router (timeouts and
 cooldowns: LLD "6.6 Circuit breaker"); then the paid entry, if its estimate fits in what the day and the
-request have left (LLD "6.2 Daily budget"): reserved in Postgres before the call, settled after it. Every
-call runs under the caller's deadline; an exhausted chain raises `ModelsUnavailableError`.
+request have left (LLD "6.2 Daily budget"): reserved in Postgres before the call, settled after it. An eval
+run's gateway may walk the paid entry first, then the free ones (`paid_first`, LLD "6.12 Eval run", "Spend").
+Every call runs under the caller's deadline; an exhausted chain raises `ModelsUnavailableError`.
 """
 
 import asyncio
@@ -17,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Final, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 import structlog
 from langchain_core.utils.json import parse_json_markdown
@@ -61,13 +62,16 @@ MAX_COST_OVER_ESTIMATE = 2
 SHUTDOWN_DRAIN_S = 6.0
 STREAM_CALL = "answer"  # a streamed answer's call record name; a schema-bound call's is its caller's
 OK: Final = "ok"  # a call record's outcome when the entry answered, and validly
+# A caller waiting out a cooldown (`wait_out_cooldown`) sleeps this much past its end, so the Router's own
+# expiry (set a moment later) has passed when it asks again.
+COOLDOWN_MARGIN_S = 1.0
 
 
 class Why(StrEnum):
     """Why an entry didn't answer. The first four are what the trace records (`Completion.fallback_reason`);
-    not here: `budget` and `request_cap`, the reasons for skipping the paid entry, which is last in the chain,
-    so no later entry answers with them (see the plan's AC5). `OUT_OF_TIME` ends the walk: nothing answers
-    after it."""
+    not here: `budget` and `request_cap`, the reasons for skipping the paid entry. It is last in the chain, so
+    no later entry answers with them (see F01-T13's plan, AC5); a paid-first walk skipping it never tried it,
+    so it gives no reason either (F02-T15). `OUT_OF_TIME` ends the walk: nothing answers after it."""
 
     COOLING_DOWN = "cooling_down"
     RATE_LIMITED = "rate_limited"
@@ -183,7 +187,9 @@ class _Outcome:
 
     completion: Completion | None = None
     failed: bool = False
-    reason: Why = Why.FAILED  # why this entry didn't answer, when it didn't
+    # Why this entry didn't answer, when it didn't: None for a paid entry that wasn't called (no paid entry,
+    # no time, or its reservation didn't fit), so it gives the next entry no fallback reason.
+    reason: Why | None = Why.FAILED
 
 
 @dataclass
@@ -208,9 +214,12 @@ class ModelGateway:
         limits: Limits,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         record_calls: bool = False,
+        paid_first: bool = False,
     ) -> None:
         """`record_calls` keeps a record of every request to an entry, in memory, for `stats`: an eval run's
-        gateway sets it; the API's doesn't, so its memory stays bounded."""
+        gateway sets it; the API's doesn't, so its memory stays bounded. `paid_first` walks each stage's paid
+        entry first, then the free ones in the chain's order: only an eval run's gateway sets it (LLD "6.12
+        Eval run", "Spend"); the API's walks the free entries first."""
         self.config = config
         self.models = models
         self.budget = budget
@@ -230,6 +239,7 @@ class ModelGateway:
         self.cooldowns_changed = asyncio.Event()
         self._background = BackgroundTasks()
         self._calls: list[CallRecord] | None = [] if record_calls else None
+        self.paid_first = paid_first
 
     # -- operations ---------------------------------------------------------------------------------------
 
@@ -249,6 +259,11 @@ class ModelGateway:
         chain = self.config.stage(stage)
         await self._note_cooldowns()
         why: Why | None = None
+        if self.paid_first:
+            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
+            if isinstance(paid, Completion):
+                return paid
+            why = paid
         for entry in chain.free:
             for _ in range(ATTEMPTS_PER_FREE_ENTRY):
                 if (skip := self._skip(stage, entry, deadline_at)) is not None:
@@ -275,26 +290,10 @@ class ModelGateway:
                     return replace(completion, fallback_reason=why)
             else:  # the entry's attempts all ended in the model's miss: that is why the next entry is called
                 why = Why.FAILED
-        reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
-        if reservation is not None:
-            paid = await self._paid_call(
-                reservation,
-                call,
-                self.models.complete(
-                    entry_id(stage, reservation.entry),
-                    messages,
-                    max_tokens=chain.max_tokens,
-                    schema=json_schema,
-                    timeout=self._time_for(stage, deadline_at),
-                ),
-                deadline_at,
-            )
-            if paid is not None:
-                result, started = paid
-                cost = await self._settle_success(reservation, result)
-                completion = self._answered(stage, reservation.entry, call, result, schema, cost, started)
-                if completion is not None:
-                    return replace(completion, fallback_reason=why)
+        if not self.paid_first:
+            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
+            if isinstance(paid, Completion):
+                return replace(paid, fallback_reason=why)
         raise ModelsUnavailableError(stage)
 
     async def stream(
@@ -318,6 +317,14 @@ class ModelGateway:
         chain = self.config.stage(stage)
         await self._note_cooldowns()
         why: Why | None = None
+        if self.paid_first:
+            outcome = _Outcome()
+            async for text in self._stream_paid(stage, messages, deadline_at, spend, valid, outcome):
+                yield text
+            if outcome.completion is not None:
+                yield outcome.completion
+                return
+            why = outcome.reason
         for entry in chain.free:
             for _ in range(ATTEMPTS_PER_FREE_ENTRY):
                 if (skip := self._skip(stage, entry, deadline_at)) is not None:
@@ -345,22 +352,10 @@ class ModelGateway:
                     break
             else:  # the entry's attempts all ended in the model's miss
                 why = Why.FAILED
-        reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
-        if reservation is not None:
-            chunks = self.models.stream(
-                entry_id(stage, reservation.entry),
-                messages,
-                max_tokens=chain.max_tokens,
-                timeout=self._time_for(stage, deadline_at),
-            )
+        if not self.paid_first:
             outcome = _Outcome()
-            try:
-                async for text in self._relay(
-                    stage, reservation.entry, chunks, deadline_at, outcome, reservation, valid
-                ):
-                    yield text
-            finally:
-                await self._note_cooldowns()
+            async for text in self._stream_paid(stage, messages, deadline_at, spend, valid, outcome):
+                yield text
             if outcome.completion is not None:
                 yield replace(outcome.completion, fallback_reason=why)
                 return
@@ -556,20 +551,91 @@ class ModelGateway:
         usage = Usage(result.tokens_in, result.tokens_out)
         outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
 
+    async def _complete_paid(
+        self,
+        stage: StageName,
+        messages: list[dict[str, str]],
+        schema: type[BaseModel] | None,
+        json_schema: dict[str, Any] | None,
+        deadline_at: float,
+        spend: RequestSpend,
+        call: str,
+    ) -> Completion | Why | None:
+        """The paid entry's answer (`complete`'s; `json_schema`: `schema`'s), or why it didn't answer: None
+        when it wasn't called (no paid entry, no time, or its reservation didn't fit), so it gives the next
+        entry no fallback reason."""
+        chain = self.config.stage(stage)
+        reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
+        if not isinstance(reservation, _Reservation):
+            return reservation
+        paid = await self._paid_call(
+            reservation,
+            call,
+            self.models.complete(
+                entry_id(stage, reservation.entry),
+                messages,
+                max_tokens=chain.max_tokens,
+                schema=json_schema,
+                timeout=self._time_for(stage, deadline_at),
+            ),
+            deadline_at,
+        )
+        if isinstance(paid, Why):
+            return paid
+        result, started = paid
+        cost = await self._settle_success(reservation, result)
+        completion = self._answered(stage, reservation.entry, call, result, schema, cost, started)
+        return Why.FAILED if completion is None else completion
+
+    async def _stream_paid(
+        self,
+        stage: StageName,
+        messages: list[dict[str, str]],
+        deadline_at: float,
+        spend: RequestSpend,
+        valid: Callable[[str], bool] | None,
+        outcome: _Outcome,
+    ) -> AsyncIterator[str]:
+        """Yields the paid entry's streamed text (`stream`'s) and records in `outcome` its completion, or why
+        it didn't answer (`_Outcome.reason`; a model's miss keeps `FAILED`). A failure after the first token
+        raises `ModelsUnavailableError`."""
+        reservation = await self._paid_reservation(stage, messages, deadline_at, spend)
+        if not isinstance(reservation, _Reservation):
+            outcome.reason = reservation
+            return
+        chunks = self.models.stream(
+            entry_id(stage, reservation.entry),
+            messages,
+            max_tokens=self.config.stage(stage).max_tokens,
+            timeout=self._time_for(stage, deadline_at),
+        )
+        try:
+            async for text in self._relay(
+                stage, reservation.entry, chunks, deadline_at, outcome, reservation, valid
+            ):
+                yield text
+        finally:
+            await self._note_cooldowns()
+
     async def _paid_reservation(
         self, stage: StageName, messages: list[dict[str, str]], deadline_at: float, spend: RequestSpend
-    ) -> _Reservation | None:
-        """The paid entry's reservation, when the stage has one, time is left and it isn't cooling down."""
+    ) -> _Reservation | Why | None:
+        """The paid entry's reservation, when the stage has one, time is left and it isn't cooling down;
+        otherwise `COOLING_DOWN` when it is cooling down (as a free entry's skip reports it), else None
+        (no paid entry, no time, or its reservation didn't fit: not tried, so no fallback reason)."""
         paid = self.config.stage(stage).paid
-        if paid is None or self._skip(stage, paid, deadline_at) is not None:
+        if paid is None:
             return None
+        if (skip := self._skip(stage, paid, deadline_at)) is not None:
+            return skip if skip is Why.COOLING_DOWN else None
         return await self._reserve(stage, paid, _prompt_chars(messages), spend)
 
     async def _paid_call(
         self, reservation: _Reservation, name: str, call: Awaitable[ChatResult], deadline_at: float
-    ) -> tuple[ChatResult, float] | None:
-        """Await the paid call (`name`: its call record's); settle and record it on failure (None) and leave
-        the success to the caller, with when the call started (`time.perf_counter`), for its record."""
+    ) -> tuple[ChatResult, float] | Why:
+        """Await the paid call (`name`: its call record's); settle and record it on failure (why it failed)
+        and leave the success to the caller, with when the call started (`time.perf_counter`), for its
+        record."""
         started = time.perf_counter()
         try:
             async with asyncio.timeout_at(deadline_at):
@@ -578,7 +644,7 @@ class ModelGateway:
             await self._settle_failure(reservation, exc)
             if isinstance(exc, ProviderError | TimeoutError):
                 self._failed(reservation.stage, exc, entry=reservation.entry, call=name, started=started)
-                return None
+                return _reason(exc)
             raise
         finally:
             await self._note_cooldowns()
@@ -787,6 +853,21 @@ class ModelGateway:
             )
         except StoreUnavailableError as exc:
             log.error("budget_settle_failed", error=str(exc))
+
+
+async def wait_out_cooldown(gateway: ModelGateway, entry: str, max_wait_s: float) -> bool:
+    """Waits out `entry`'s cooldown (an entry id), as the gateway last read it, when it ends within
+    `max_wait_s`; True at once when none is active, False without waiting when it ends later (a day's quota).
+    For a caller that isn't latency-bound (the probe, the eval judge) and asks the entry again after it."""
+    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
+    if until is None:
+        return True
+    wait_s = (until - gateway.clock()).total_seconds()
+    if wait_s > max_wait_s:
+        return False
+    if wait_s + COOLDOWN_MARGIN_S > 0:
+        await asyncio.sleep(wait_s + COOLDOWN_MARGIN_S)
+    return True
 
 
 def estimate_tokens(chars: int) -> int:

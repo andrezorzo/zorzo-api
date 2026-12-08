@@ -557,6 +557,114 @@ async def test_the_request_cap_stops_the_paid_entry(rig: Rig) -> None:
     assert rig.spent_today() == 0.0
 
 
+# -- F02-T15 AC2: an eval run's paid-first gateway ----------------------------------------------------------
+
+
+@dataclass
+class PaidFirst:
+    """An eval run's gateway with `paid_first` on, its run budget and the fake."""
+
+    gateway: ModelGateway
+    budget: RunBudget
+    fake: FakeOpenRouter
+
+    def deadline(self) -> float:
+        return asyncio.get_running_loop().time() + 10
+
+    async def complete(self, spend: float = LIMITS.request_cost_cap_usd) -> Completion:
+        return await self.gateway.complete(
+            "answer", MESSAGES, deadline_at=self.deadline(), spend=RequestSpend(spend)
+        )
+
+
+@pytest.fixture
+async def paid_first() -> AsyncIterator[PaidFirst]:
+    fake = FakeOpenRouter()
+    budget = RunBudget(1.0, "EVAL_RUN_BUDGET_USD")
+    gateway = build_run_gateway(
+        served(CONFIG, fake), {"openrouter": "test-key"}, LIMITS, budget, paid_first=True
+    )
+    yield PaidFirst(gateway, budget, fake)
+    await gateway.close()
+
+
+async def test_a_paid_first_gateway_calls_the_paid_entry_first(paid_first: PaidFirst) -> None:
+    result = await paid_first.complete()
+    assert (result.model, result.fallback_reason) == (PAID, None)
+    assert result.cost_usd > 0 and paid_first.budget.spent == pytest.approx(result.cost_usd)
+    assert paid_first.fake.models_called() == [PAID]
+
+
+@pytest.mark.parametrize(("failure", "reason"), [("rate_limited", "rate_limited"), ("error", "failed")])
+async def test_a_paid_first_gateway_falls_to_the_free_entries_in_order_when_it_fails(
+    paid_first: PaidFirst, failure: str, reason: str
+) -> None:
+    paid_first.fake.script(PAID, failure)
+    paid_first.fake.script(A, "error")
+    result = await paid_first.complete()
+    assert (result.model, result.fallback_reason) == (B, "failed")
+    assert paid_first.fake.models_called() == [PAID, A, B]
+    paid_first.fake.requests.clear()
+    paid_first.fake.script(PAID, failure)
+    result = await paid_first.complete()
+    if failure == "rate_limited":  # the 429 cooled the paid entry: skipped, the first free entry answers
+        assert (result.model, result.fallback_reason, paid_first.fake.models_called()) == (
+            A,
+            "cooling_down",
+            [A],
+        )
+    else:
+        assert (result.model, result.fallback_reason, paid_first.fake.models_called()) == (
+            A,
+            reason,
+            [PAID, A],
+        )
+
+
+async def test_a_paid_first_stream_falls_to_the_free_entries_only_before_the_first_token(
+    paid_first: PaidFirst,
+) -> None:
+    async def stream() -> list[str | Completion]:
+        return [
+            p
+            async for p in paid_first.gateway.stream(
+                "answer", MESSAGES, deadline_at=paid_first.deadline(), spend=RequestSpend(0.01)
+            )
+        ]
+
+    *_, first = await stream()
+    assert isinstance(first, Completion) and (first.model, first.fallback_reason) == (PAID, None)
+    paid_first.fake.script(PAID, "error")
+    *_, second = await stream()
+    assert isinstance(second, Completion) and (second.model, second.fallback_reason) == (A, "failed")
+    paid_first.fake.script(PAID, "break_after_first_token")
+    with pytest.raises(ModelsUnavailableError):
+        await stream()
+    assert paid_first.fake.models_called() == [PAID, PAID, A, PAID]  # no fallback after the first token
+
+
+@pytest.mark.parametrize("skipped", ["run_budget", "request_cap"])
+async def test_a_paid_first_gateway_whose_paid_reservation_doesnt_fit_calls_the_free_entries(
+    paid_first: PaidFirst, skipped: str
+) -> None:
+    if skipped == "run_budget":
+        paid_first.budget.cap = 0.0
+    result = await paid_first.complete(spend=0.0 if skipped == "request_cap" else LIMITS.request_cost_cap_usd)
+    assert (result.model, result.fallback_reason) == (A, None)  # not tried: no fallback reason
+    assert paid_first.fake.models_called() == [A]
+    # The run's budget refusing a paid call stops the run after its case; the request cap doesn't.
+    assert (paid_first.budget.reached is not None) is (skipped == "run_budget")
+
+
+async def test_the_apis_gateway_walks_the_free_entries_first(rig: Rig) -> None:
+    result = await rig.complete()
+    assert (result.model, rig.fake.models_called()) == (A, [A])
+    rig.fake.script(A, "error")
+    rig.fake.script(B, "error")
+    assert (await rig.complete()).model == PAID
+    assert rig.fake.models_called() == [A, A, B, PAID]
+
+
 # -- the remote rerank (AC4 through the route, in tests/api) ------------------------------------------------
 
 

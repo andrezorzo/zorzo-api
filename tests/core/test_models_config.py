@@ -66,6 +66,8 @@ SPREAD_STAGES: tuple[StageName, ...] = (
     "judge",
 )  # rerank's production chain is empty (local only)
 PAID_THEN_FREE = f"{PAID}\n{FREE}"
+# The paid entry, asking OpenRouter for its fastest provider under the entry's price.
+PAID_SORTED = PAID.replace("paid: true,", "paid: true, params: {sort: throughput},")
 
 
 def write(tmp_path: Path, text: str, name: str = "models.yaml") -> Path:
@@ -167,6 +169,50 @@ async def test_an_entrys_params_reach_the_call(tmp_path: Path, kind: str) -> Non
     # An entry without params is called as before: no reasoning field, the schema as structured output.
     assert "reasoning_effort" not in without.body
     assert without.body["response_format"]["type"] == "json_schema"
+
+
+async def test_a_sorted_paid_entry_asks_openrouter_for_the_fastest_provider_under_its_price(
+    tmp_path: Path,
+) -> None:
+    fake = FakeOpenRouter()
+    text = VALID.replace(PAID, PAID_SORTED).replace(
+        'base_url: "https://openrouter.ai/api/v1", ', f'base_url: "{fake.serve()}", kind: openrouter, '
+    )
+    config = load_models(write(tmp_path, text))
+    free, paid = config.stage("answer").chain
+    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
+    fake.script("a/answer", Reply('{"ok": true}'))
+    fake.script("a/answer:free", Reply('{"ok": true}'))
+    schema = Probe.model_json_schema()
+    message = [{"role": "user", "content": "hi"}]
+    try:
+        await models.complete(entry_id("answer", paid), message, max_tokens=5, schema=schema, timeout=5)
+        await models.complete(entry_id("answer", free), message, max_tokens=5, schema=schema, timeout=5)
+    finally:
+        await models.close()
+    sorted_call, plain_call = fake.requests
+    # The entry's price is the most OpenRouter may charge, and only a provider that takes every field answers.
+    assert sorted_call.body["provider"] == {
+        "sort": "throughput",
+        "max_price": {"prompt": 0.1, "completion": 0.4},
+        "require_parameters": True,
+    }
+    assert "provider" not in plain_call.body
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A free entry has no price to cap the provider with.
+        VALID.replace(ROUTE_FREE, ROUTE_FREE.replace("}]", ", params: {sort: throughput}}]")),
+        # Only OpenRouter picks among providers.
+        VALID.replace(PAID, PAID_SORTED).replace("https://openrouter.ai/api/v1", "https://other.example/v1"),
+        VALID.replace(PAID, PAID_SORTED.replace("sort: throughput", "sort: price")),  # not a speed order
+    ],
+)
+def test_a_sort_is_refused_off_a_paid_openrouter_entry(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
+        load_models(write(tmp_path, text))
 
 
 @pytest.mark.parametrize(

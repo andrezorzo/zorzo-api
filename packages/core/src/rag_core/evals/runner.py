@@ -100,6 +100,7 @@ LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has n
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 TOOLS_STEP = "tools"  # the tool step's `stage`, whose `model` events count against `MAX_LOOP_MODEL_CALLS`
+SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
 
 E = TypeVar("E", bound=StreamEvent)
 

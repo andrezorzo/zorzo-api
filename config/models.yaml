@@ -6,12 +6,15 @@
 # Google's gemma-4-31b-it) are out. gpt-oss can't turn reasoning off, so it runs at `low`; Groq's Qwen answers
 # in JSON mode without reasoning, as measured. Google's entries go through its OpenAI-compatible endpoint
 # (`openai/<model>` on that base URL); its free tier lets Google use the content to improve its products, and
-# the site's privacy page must say so. The paid entry is OpenRouter's gpt-oss-120b at its public price of
-# 2026-12-04, measured on every stage on 2026-12-04 and 2026-12-05 (the record above). The rerank chain is empty
-# (only the local cross-encoder runs): OpenRouter's Nemotron rerank answered 422. NVIDIA's hosted trial is for
+# the site's privacy page must say so. The paid entry is OpenRouter's gpt-oss-120b, measured on every stage on
+# 2026-12-04 and 2026-12-05 (the record above). Its price is a ceiling, not the cheapest provider's:
+# OpenRouter sends each call to the fastest provider charging at most that price (`sort`), since the cheapest
+# ones made F02-T15's first eval run end answers degraded for time; at OpenRouter's prices of 2026-12-08 the
+# ceiling keeps Groq and Cerebras (US$0.33+ per Mtok in) out. The rerank chain is empty (only the local
+# cross-encoder runs): OpenRouter's Nemotron rerank answered 422. NVIDIA's hosted trial is for
 # testing only, never production (ADR 0017).
 providers:
-  groq:  # the chains' first entries and the eval judge (config/evals.yaml), on one key
+  groq:  # the chains' first entries
     base_url: https://api.groq.com/openai/v1
     key_env: GROQ_API_KEY
   google:
@@ -28,8 +31,9 @@ stages:
       - {provider: groq, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}}
       - {provider: groq, model: "qwen/qwen3.8-27b", params: {reasoning_effort: none, json_mode: true}}
       - {provider: google, model: "gemini-3.5-flash-lite"}
-      - {provider: openrouter, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}, paid: true,
-         price: {input_per_mtok: 0.030, output_per_mtok: 0.187}}
+      - {provider: openrouter, model: "openai/gpt-oss-120b", paid: true,
+         params: {reasoning_effort: low, sort: throughput},
+         price: {input_per_mtok: 0.10, output_per_mtok: 0.50}}
   rerank:
     max_tokens: 1  # a rerank call writes no text
     chain: []
@@ -40,8 +44,9 @@ stages:
       - {provider: groq, model: "openai/gpt-oss-20b", params: {reasoning_effort: low}}
       - {provider: google, model: "gemini-3.1-flash-lite"}
       - {provider: groq, model: "qwen/qwen3.8-27b", params: {reasoning_effort: none, json_mode: true}}
-      - {provider: openrouter, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}, paid: true,
-         price: {input_per_mtok: 0.030, output_per_mtok: 0.187}}
+      - {provider: openrouter, model: "openai/gpt-oss-120b", paid: true,
+         params: {reasoning_effort: low, sort: throughput},
+         price: {input_per_mtok: 0.10, output_per_mtok: 0.50}}
   judge:  # verify
     max_tokens: 300
     chain:
@@ -49,5 +54,6 @@ stages:
       - {provider: google, model: "gemini-3.1-flash-lite"}
       - {provider: groq, model: "openai/gpt-oss-20b", params: {reasoning_effort: low}}
       - {provider: groq, model: "qwen/qwen3.8-27b", params: {reasoning_effort: none, json_mode: true}}
-      - {provider: openrouter, model: "openai/gpt-oss-120b", params: {reasoning_effort: low}, paid: true,
-         price: {input_per_mtok: 0.030, output_per_mtok: 0.187}}
+      - {provider: openrouter, model: "openai/gpt-oss-120b", paid: true,
+         params: {reasoning_effort: low, sort: throughput},
+         price: {input_per_mtok: 0.10, output_per_mtok: 0.50}}

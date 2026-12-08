@@ -152,6 +152,16 @@ def check_provider(
         raise ConfigError(f"{provider.key_env} is required for {role} (provider {name})")
 
 
+def check_judge_budget(config: RunConfig) -> None:
+    """A paid eval judge needs a budget above 0 for the run's kind (`EVAL_RUN_BUDGET_USD`, or a nightly
+    run's `NIGHTLY_RUN_BUDGET_USD`): with 0, its first judged call would stop the run, after the agent had
+    already spent the free quota (owner's decision, 2026-12-07, LLD "6.12 Eval run", "Spend"). Raises
+    `ConfigError` naming the budget."""
+    cap, name = config.evals.budget(config.run_kind)
+    if config.evals.judge.paid and cap <= 0:
+        raise ConfigError(f"the eval judge is paid and {name} is 0")
+
+
 @dataclass(frozen=True)
 class Started:
     """What a command checked before the database, the embedder or any model."""
@@ -173,8 +183,9 @@ def start(
 ) -> Started:
     """A command's start-up: the settings, with `nightly` both Telegram values in production (a regression
     must not go unheard: LLD "6.12 Eval run", "Nightly run"), and the config (`lookup` and `nightly`:
-    `read_config`'s), the command's own `check` of it, then the keys, the eval judge's provider (with `judge`)
-    and the pinned entry's. Exits 1 naming the refusal (`prog`: refusing to start, or to run)."""
+    `read_config`'s), with `judge` the eval judge's budget (`check_judge_budget`), the command's own `check`
+    of it, then the keys, the eval judge's provider (with `judge`) and the pinned entry's. Exits 1 naming the
+    refusal (`prog`: refusing to start, or to run)."""
     try:
         settings = EvalSettings()  # type: ignore[call-arg]
         configure_logging(settings.app_env, settings.log_level)
@@ -183,10 +194,12 @@ def start(
         config = read_config(
             settings, models_file, candidate, lookup=lookup, nightly=nightly
         )  # before any write or model call
+        if judge:
+            check_judge_budget(config)
         if check is not None:
             check(config)
     except (ValidationError, DomainError, ValueError, ConfigError, yaml.YAMLError, OSError) as exc:
-        _refuse(prog, "start", exc)
+        refuse(prog, "start", exc)
     try:
         keys = provider_keys(config.models, settings.provider_keys(), settings.app_env)
         if judge:
@@ -198,7 +211,7 @@ def start(
                 config.models, pinned.provider, keys, settings.app_env, f"the {stage} stage's entry"
             )
     except ConfigError as exc:
-        _refuse(prog, "run", exc)
+        refuse(prog, "run", exc)
     return Started(settings, config, keys)
 
 
@@ -230,10 +243,11 @@ def finish(prog: str, main: Coroutine[Any, Any, int]) -> NoReturn:
     try:
         sys.exit(asyncio.run(main))
     except ConfigError as exc:
-        _refuse(prog, "run", exc)
+        refuse(prog, "run", exc)
 
 
-def _refuse(prog: str, what: str, exc: Exception) -> NoReturn:
+def refuse(prog: str, what: str, exc: Exception) -> NoReturn:
+    """Prints why the command refuses to `what` (start, run) and exits 1."""
     print(f"{prog}: refusing to {what}: {exc}", file=sys.stderr)
     sys.exit(1)
 
@@ -259,7 +273,7 @@ async def active_version(db: Database, config: RunConfig) -> int | None:
 @dataclass(frozen=True)
 class Run:
     """An open run: its corpus version, its gateways (the agent's, which records every call, and the eval
-    judge's), its wiring, its store and its database (a nightly run's alerts)."""
+    judge's), its wiring, its store, its database (a nightly run's alerts) and its budget (its paid spend)."""
 
     version: int
     gateway: ModelGateway
@@ -267,6 +281,17 @@ class Run:
     wiring: EvalWiring
     store: PgEvalStore
     db: Database
+    budget: RunBudget
+
+
+def run_budget(config: RunConfig) -> RunBudget:
+    """The run's budget in memory: `EVAL_RUN_BUDGET_USD`, or a nightly run's `NIGHTLY_RUN_BUDGET_USD`."""
+    return RunBudget(*config.evals.budget(config.run_kind))
+
+
+def build_judge_gateway(config: RunConfig, keys: Mapping[str, str | None], budget: RunBudget) -> ModelGateway:
+    """The eval judge's gateway: its one pinned entry, reserving against the run's `budget`; no database."""
+    return build_run_gateway(config.judge_models, keys, config.limits, budget)
 
 
 @asynccontextmanager
@@ -276,9 +301,13 @@ async def open_run(
     keys: Mapping[str, str | None],
     version: int | None,
     layers: Collection[Layer],
+    *,
+    paid_first: bool,
 ) -> AsyncIterator[Run]:
-    """The run on corpus version `version` (None: the active one, a nightly run's), closed on exit. Raises
-    `VersionRefusedError` before any model call when the version can't be evaluated or none is active."""
+    """The run on corpus version `version` (None: the active one, a nightly run's), closed on exit;
+    `paid_first`: the agent's gateway calls each stage's paid entry first (the eval judge's has one entry).
+    Raises `VersionRefusedError` before any model call when the version can't be evaluated or none is
+    active."""
     db = Database(settings.database_url)
     gateways: list[ModelGateway] = []
     try:
@@ -291,18 +320,20 @@ async def open_run(
         problem = await version_problem(db, config, version, embedder.tag)
         if problem is not None:
             raise VersionRefusedError(problem)
-        budget = RunBudget(*config.evals.budget(config.run_kind))
+        budget = run_budget(config)
         # The faults a `faults` case injects, in this process (F04-T06): around the agent's router only, never
         # the eval judge's, and around each tool of the registry. Disarmed, they pass everything through, so a
         # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
         faults = FaultSwitch()
-        gateway = build_run_gateway(config.models, keys, config.limits, budget, wrap_router=faults.router)
-        judge_gateway = build_run_gateway(config.judge_models, keys, config.limits, budget)
+        gateway = build_run_gateway(
+            config.models, keys, config.limits, budget, wrap_router=faults.router, paid_first=paid_first
+        )
+        judge_gateway = build_judge_gateway(config, keys, budget)
         gateways += [gateway, judge_gateway]
         wiring = await build_wiring(
             settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )
-        yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db)
+        yield Run(version, gateway, judge_gateway, wiring, PgEvalStore(db), db, budget)
     finally:
         for gw in gateways:
             await gw.close()

@@ -1087,8 +1087,8 @@ msgstr "Perguntas feitas enquanto a avaliação simula uma falha: uma ferramenta
 msgid "Live results"
 msgstr "Resultados ao vivo"
 
-msgid "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of it every night, on the live version and the models visitors get that day, so changes at the model providers show here first. With fewer questions, one miss weighs more, so the two can differ."
-msgstr "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos que os visitantes recebem naquele dia, então mudanças nos provedores de modelos aparecem aqui primeiro. Com menos perguntas, um erro pesa mais, então as duas podem divergir."
+msgid "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part of it every night, on the live version and the models visitors get, calling the paid model first so the free quota stays with visitors. With fewer questions, one miss weighs more, so the two can differ."
+msgstr "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos que os visitantes recebem, chamando primeiro o modelo pago para deixar a cota gratuita para os visitantes. Com menos perguntas, um erro pesa mais, então as duas podem divergir."
 
 #, python-format
 msgid "The newest nightly run is older than %(hours)s hours: these results may be out of date."

@@ -21,9 +21,9 @@ entries. Owner's decision, 2026-12-07.
 
 **Blocked by:** 14 Model eval per stage.
 
-- [ ] **AC1** · The eval judge runs on a model outside Groq's free quota, and its agreement check against the
+- [x] **AC1** · The eval judge runs on a model outside Groq's free quota, and its agreement check against the
   owner's labels is recorded in the task folder.
-- [ ] **AC2** · Pre-release and nightly eval runs call the paid entry first in every stage, within their run budgets;
+- [x] **AC2** · Pre-release and nightly eval runs call the paid entry first in every stage, within their run budgets;
   the production chains keep task 14's order.
 - [ ] **AC3** · A full eval run with this setup is recorded in the task folder, in the format of task 14's
   `eval-run.md`, with its time and cost; the candidate version is activated only if it passes (moved from task 14's

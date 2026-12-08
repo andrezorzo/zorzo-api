@@ -46,8 +46,8 @@ from rag_core.evals.stage import (
     parse_candidate,
     probe_entry,
 )
-from rag_core.models_config import entry_id
-from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway
+from rag_core.models_config import pinned_entry_id
+from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway, wait_out_cooldown
 from rag_core.services.verification import AnswerContract
 
 from rag_evals.wiring import (
@@ -86,7 +86,6 @@ PROBE_FORCE_ATTEMPTS = 3
 # A forced call asked again waits out the entry's cooldown first (a 429's `Retry-After`, else
 # `BREAKER_COOLDOWN`), up to this long; a longer one (a day's quota) ends the attempts.
 PROBE_COOLDOWN_WAIT_MAX_S = 120
-COOLDOWN_MARGIN_S = 1.0  # past the cooldown's end, so the Router's own expiry (set a moment later) has passed
 PROG = "rag-evals probe"  # how its refusals start
 ANSWERED = frozenset({OK, "schema_miss"})  # the model wrote text, valid or not
 # Every call of each stage's schema, which the probe asks in every language (LLD "Configuration").
@@ -129,7 +128,7 @@ def checked_datasets(stage: CandidateStage) -> tuple[str, ...]:
 
 def candidate_key(config: RunConfig, stage: CandidateStage) -> str:
     """The candidate's entry id: the pinned stage holds it alone."""
-    return entry_id(stage, config.models.stage(stage).chain[0])
+    return pinned_entry_id(config.models, stage)
 
 
 def check_probe_cases(config: RunConfig) -> None:
@@ -198,7 +197,7 @@ async def run_probe(
                 question = next(case.questions[0] for _, case in selected if case.lang == lang)
                 for _ in range(PROBE_FORCE_ATTEMPTS):
                     missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
-                    if not missing or not await _cooled_down(gateway, entry):
+                    if not missing or not await wait_out_cooldown(gateway, entry, PROBE_COOLDOWN_WAIT_MAX_S):
                         break
                     if await ask(lang, _force_missing(missing, question, wiring)):
                         return False
@@ -242,19 +241,6 @@ def _probe_call(lang: str, record: CallRecord) -> ProbeCall:
         tokens_out=record.tokens_out,
         seconds=round(record.seconds, SECONDS_DECIMALS),
     )
-
-
-async def _cooled_down(gateway: ModelGateway, entry: str) -> bool:
-    """Waits out `entry`'s cooldown when it ends within `PROBE_COOLDOWN_WAIT_MAX_S`; False when it doesn't."""
-    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
-    if until is None:
-        return True
-    wait_s = (until - gateway.clock()).total_seconds()
-    if wait_s > PROBE_COOLDOWN_WAIT_MAX_S:
-        return False
-    if wait_s + COOLDOWN_MARGIN_S > 0:
-        await asyncio.sleep(wait_s + COOLDOWN_MARGIN_S)
-    return True
 
 
 def probe_problems(
@@ -327,7 +313,10 @@ def _line(call: ProbeCall, record: CallRecord) -> str:
 async def _main(args: argparse.Namespace, started: Started) -> int:
     config = started.config
     try:
-        async with open_run(started.settings, config, started.keys, args.version, PROBE_LAYERS) as run:
+        # The probe measures the entry it pins, in the chain's order (F02-T15).
+        async with open_run(
+            started.settings, config, started.keys, args.version, PROBE_LAYERS, paid_first=False
+        ) as run:
             repeat = args.repeat or default_repeat(args.entry)
             probe = await probe_candidate(
                 config, run, args.version, args.stage, PROBE_DATASETS, repeat=repeat

@@ -13,7 +13,10 @@ F04-T05 AC1: every zorzo `tools` case is the one the owner approved, and the eva
 F04-T06 AC1: every zorzo `faults` case is the one the owner approved.
 
 F03-T05 AC1: zorzo's nightly subset is the one the owner approved, and covers every gated metric in each
-language."""
+language.
+
+F02-T15 AC1: zorzo's judge sample covers each judgment in each language and every item is labeled, and the
+production eval judge draws on no free quota. AC2: the production eval config calls the paid entries first."""
 
 from collections import Counter
 from collections.abc import Iterator
@@ -21,15 +24,18 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from rag_core.evals.agreement import load_judge_sample
+from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, load_eval_set, load_nightly
 from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
+from rag_core.models_config import STAGES, load_models
 
 from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import FakeOpenRouter
 
 REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
-EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
     "golden": 20,
@@ -281,3 +287,40 @@ def test_zorzos_nightly_subset_covers_every_gated_metric_in_each_language() -> N
     assert {name: set(ids) for name, ids in subset.items()} == APPROVED_NIGHTLY
     by_lang = Counter(case_id[:2] for ids in subset.values() for case_id in ids)
     assert by_lang == {"en": 13, "pt": 13}
+
+
+# Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
+JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
+SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
+CONTEXT_PASSAGES = 6  # RERANK_TOP_N
+MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
+
+
+def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:
+    # Raises on an uncovered judgment or language; the labels are the owner's, checked below.
+    sample, _ = load_judge_sample("zorzo", LANGUAGES, require_labels=False)
+    counts = Counter((item.judgment, item.lang) for item in sample.items)
+    assert counts == {
+        (j, lang): SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE for j in JUDGMENTS for lang in LANGUAGES
+    }
+    for item in sample.items:
+        if item.judgment == "context_relevancy":
+            assert len(item.passages) == CONTEXT_PASSAGES, item.id
+        elif item.judgment != "correctness":
+            assert MIN_CLAIMS <= len(item.claims) <= MAX_CLAIMS, item.id
+
+
+def test_every_item_of_zorzos_judge_sample_is_labeled_by_the_owner() -> None:
+    load_judge_sample("zorzo", LANGUAGES)  # raises on a null label or labeled_by_owner not true
+
+
+def test_the_production_eval_judge_draws_on_no_free_quota() -> None:
+    judge = load_eval_config(ROOT / "config" / "evals.yaml").judge
+    models = load_models(ROOT / "config" / "models.yaml")
+    assert judge.paid and judge.price is not None
+    held = {e.model for stage in STAGES for e in models.stage(stage).chain}
+    assert judge.model not in held  # it never judges its own answers, nor shares a chain's quota
+
+
+def test_the_production_eval_config_has_paid_first_on() -> None:
+    assert load_eval_config(ROOT / "config" / "evals.yaml").paid_first is True

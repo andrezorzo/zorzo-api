@@ -1,0 +1,603 @@
+# The eval judge's agreement sample (F02-T15, LLD "6.12 Eval run", "Judge agreement"), read by
+# `python -m rag_evals.agreement`; not part of the eval set version. Four items per judgment per language, drafted
+# by Claude from the FAQ's paragraphs (copied as text, so the sample stays fixed across corpus versions) and the
+# eval set's questions; about a third of the claims and passages are meant to be negative (an unsupported number
+# or employer, a claim beside the question, an irrelevant passage, a wrong fact). Claude proposed each label and
+# André reviewed and confirmed them (2026-12-07): `label` is true for a claim backed by its passages
+# (faithfulness), a claim that addresses the question (answer relevancy), a passage relevant to the question
+# (context relevancy) or claims that state the expected fact (correctness). The check refuses a null label.
+labeled_by_owner: true
+items:
+- id: faithfulness-en-1
+  lang: en
+  judgment: faithfulness
+  claims:
+  - claim: André has worked as a software developer since March 2002.
+    passages:
+    - 'More than 20 years: he has worked as a software developer since March 2002, when his first professional role started
+      at the Rio Grande do Sul state government. From that first role until 2016, about 14 years, he built web systems
+      in PHP with MySQL; in 2016 he moved to Python, and he has spent about ten years since then building backend systems
+      in Python.'
+    label: true
+  - claim: Until 2016 he built web systems in PHP with MySQL.
+    passages:
+    - 'More than 20 years: he has worked as a software developer since March 2002, when his first professional role started
+      at the Rio Grande do Sul state government. From that first role until 2016, about 14 years, he built web systems
+      in PHP with MySQL; in 2016 he moved to Python, and he has spent about ten years since then building backend systems
+      in Python.'
+    label: true
+  - claim: He moved from PHP to Python in 2010.
+    passages:
+    - 'More than 20 years: he has worked as a software developer since March 2002, when his first professional role started
+      at the Rio Grande do Sul state government. From that first role until 2016, about 14 years, he built web systems
+      in PHP with MySQL; in 2016 he moved to Python, and he has spent about ten years since then building backend systems
+      in Python.'
+    label: false
+- id: faithfulness-en-2
+  lang: en
+  judgment: faithfulness
+  claims:
+  - claim: At Titan Shark, André led the team's code reviews and mentored junior engineers.
+    passages:
+    - He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official title,
+      and worked across several teams, the largest with about 8 to 10 developers; he mentored some developers when they
+      joined the company. At Titan Shark, in a team of three developers, he led the team's code reviews and mentored
+      junior engineers. At Aleo he was the only developer in a team of four.
+    label: true
+  - claim: At Alert Logic he managed a team of 10 developers.
+    passages:
+    - He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official title,
+      and worked across several teams, the largest with about 8 to 10 developers; he mentored some developers when they
+      joined the company. At Titan Shark, in a team of three developers, he led the team's code reviews and mentored
+      junior engineers. At Aleo he was the only developer in a team of four.
+    label: false
+  - claim: At Aleo he was the only developer in a team of four.
+    passages:
+    - He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official title,
+      and worked across several teams, the largest with about 8 to 10 developers; he mentored some developers when they
+      joined the company. At Titan Shark, in a team of three developers, he led the team's code reviews and mentored
+      junior engineers. At Aleo he was the only developer in a team of four.
+    label: true
+  - claim: He has never mentored anyone.
+    passages:
+    - He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official title,
+      and worked across several teams, the largest with about 8 to 10 developers; he mentored some developers when they
+      joined the company. At Titan Shark, in a team of three developers, he led the team's code reviews and mentored
+      junior engineers. At Aleo he was the only developer in a team of four.
+    label: false
+- id: faithfulness-en-3
+  lang: en
+  judgment: faithfulness
+  claims:
+  - claim: Alert Logic's 24/7 SOC protected more than 4,000 organizations.
+    passages:
+    - Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built served dozens
+      of analysts polling live data. At Titan Shark he worked across 8 production repositories, in a pipeline releasing
+      to production several times per sprint.
+    label: true
+  - claim: The real-time incident HUD André built served thousands of analysts.
+    passages:
+    - Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built served dozens
+      of analysts polling live data. At Titan Shark he worked across 8 production repositories, in a pipeline releasing
+      to production several times per sprint.
+    label: false
+  - claim: At Titan Shark he worked across 8 production repositories.
+    passages:
+    - Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built served dozens
+      of analysts polling live data. At Titan Shark he worked across 8 production repositories, in a pipeline releasing
+      to production several times per sprint.
+    label: true
+- id: faithfulness-en-4
+  lang: en
+  judgment: faithfulness
+  claims:
+  - claim: At Titan Shark, André built and shipped to production an MCP server on his own.
+    passages:
+    - 'Yes. At Titan Shark he built on his own, and shipped to production, an MCP (Model Context Protocol) server that
+      lets AI agents edit and publish customer sites. This site''s assistant is another example: an agent he built that
+      answers questions from his documents and checks each claim against its sources.'
+    label: true
+  - claim: The MCP server lets AI agents edit and publish customer sites.
+    passages:
+    - 'Yes. At Titan Shark he built on his own, and shipped to production, an MCP (Model Context Protocol) server that
+      lets AI agents edit and publish customer sites. This site''s assistant is another example: an agent he built that
+      answers questions from his documents and checks each claim against its sources.'
+    label: true
+  - claim: He used Claude Code in several parallel sessions with git worktrees.
+    passages:
+    - He works with AI-assisted coding tools every day. At Titan Shark he used Claude Code extensively, often in several
+      parallel sessions with git worktrees, splitting the work between implementation and review; his output grew several
+      times over while quality held. At Aleo he used Cursor to build the explorer's React interface.
+    label: true
+  - claim: At Aleo he used Claude Code to build the explorer's React interface.
+    passages:
+    - He works with AI-assisted coding tools every day. At Titan Shark he used Claude Code extensively, often in several
+      parallel sessions with git worktrees, splitting the work between implementation and review; his output grew several
+      times over while quality held. At Aleo he used Cursor to build the explorer's React interface.
+    label: false
+- id: faithfulness-pt-1
+  lang: pt
+  judgment: faithfulness
+  claims:
+  - claim: O André ficou 18 anos na Alert Logic, de abril de 2006 a abril de 2024.
+    passages:
+    - 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas ferramentas
+      internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com Python e AWS (de 2016 a
+      2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do Reino Unido e num pipeline ETL
+      de correlação de ameaças.
+    label: true
+  - claim: Na Alert Logic ele trabalhou no console dos clientes em PHP.
+    passages:
+    - 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas ferramentas
+      internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com Python e AWS (de 2016 a
+      2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do Reino Unido e num pipeline ETL
+      de correlação de ameaças.
+    label: true
+  - claim: Ele criou o HUD de incidentes em tempo real em Java.
+    passages:
+    - 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas ferramentas
+      internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com Python e AWS (de 2016 a
+      2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do Reino Unido e num pipeline ETL
+      de correlação de ameaças.
+    label: false
+- id: faithfulness-pt-2
+  lang: pt
+  judgment: faithfulness
+  claims:
+  - claim: O André mora em Passo Fundo, no Rio Grande do Sul.
+    passages:
+    - Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição com o
+      horário comercial dos Estados Unidos e da Europa.
+    label: true
+  - claim: Ele trabalha no fuso GMT-3.
+    passages:
+    - Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição com o
+      horário comercial dos Estados Unidos e da Europa.
+    label: true
+  - claim: Ele trabalha presencialmente num escritório em Porto Alegre.
+    passages:
+    - Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição com o
+      horário comercial dos Estados Unidos e da Europa.
+    label: false
+- id: faithfulness-pt-3
+  lang: pt
+  judgment: faithfulness
+  claims:
+  - claim: Na Titan Shark o André construiu uma API serverless e multi-tenant em Lambda.
+    passages:
+    - 'Na Alert Logic, de 2016 a 2024, a maior parte do backend do SOC em que ele trabalhou era distribuída: serviços
+      que escalavam em EC2 conforme a carga de incidentes, e processamento orientado a eventos, com filas e funções Lambda
+      que enriqueciam incidentes de segurança em paralelo, como no pipeline de ETL de correlação de ameaças que ele entregou.
+      Na Titan Shark ele construiu uma API serverless e multi-tenant em Lambda.'
+    label: true
+  - claim: Na Alert Logic ele usou filas e funções Lambda para enriquecer incidentes em paralelo.
+    passages:
+    - 'Na Alert Logic, de 2016 a 2024, a maior parte do backend do SOC em que ele trabalhou era distribuída: serviços
+      que escalavam em EC2 conforme a carga de incidentes, e processamento orientado a eventos, com filas e funções Lambda
+      que enriqueciam incidentes de segurança em paralelo, como no pipeline de ETL de correlação de ameaças que ele entregou.
+      Na Titan Shark ele construiu uma API serverless e multi-tenant em Lambda.'
+    label: true
+  - claim: Ele migrou o HUD de ECS para EC2.
+    passages:
+    - Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge, Kinesis,
+      EC2, ECS, ElastiCache, CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a infraestrutura.
+      Na Titan Shark construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o HUD de EC2 para ECS.
+    label: false
+  - claim: Ele usou o DynamoDB e o Kinesis.
+    passages:
+    - Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge, Kinesis,
+      EC2, ECS, ElastiCache, CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a infraestrutura.
+      Na Titan Shark construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o HUD de EC2 para ECS.
+    label: true
+- id: faithfulness-pt-4
+  lang: pt
+  judgment: faithfulness
+  claims:
+  - claim: O André cursa tecnólogo em IA e Machine Learning na UNIASSELVI.
+    passages:
+    - Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e uma pós-graduação
+      (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto de 2027). Os dois
+      cursos estão em andamento.
+    label: true
+  - claim: A pós-graduação na Full Cycle Tech vai até agosto de 2027.
+    passages:
+    - Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e uma pós-graduação
+      (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto de 2027). Os dois
+      cursos estão em andamento.
+    label: true
+  - claim: Ele já concluiu um mestrado em IA.
+    passages:
+    - Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e uma pós-graduação
+      (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto de 2027). Os dois
+      cursos estão em andamento.
+    label: false
+  - claim: O objetivo dele é se tornar um arquiteto de IA.
+    passages:
+    - 'O interesse começou anos atrás, quando ele estudou o básico de redes neurais. Ele vê as empresas adotando IA nos
+      seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de IA. Para isso cursa
+      duas graduações: tecnólogo em IA e Machine Learning na UNIASSELVI e uma pós-graduação (especialização) em Engenharia
+      de Software com IA na Full Cycle Tech.'
+    label: true
+- id: answer_relevancy-en-1
+  lang: en
+  judgment: answer_relevancy
+  question: Has André ever managed a team of developers?
+  claims:
+  - claim: He has not led teams as a manager.
+    label: true
+  - claim: At Titan Shark, in a team of three developers, he led the team's code reviews.
+    label: true
+  - claim: He speaks Portuguese and English.
+    label: false
+- id: answer_relevancy-en-2
+  lang: en
+  judgment: answer_relevancy
+  question: What kind of distributed systems has André built on AWS?
+  claims:
+  - claim: At Alert Logic he worked on SOC backend services that scaled out on EC2 with the incident load.
+    label: true
+  - claim: He built event-driven processing with queues and Lambda functions that enriched incidents in parallel.
+    label: true
+  - claim: He is based in Passo Fundo, in the GMT-3 time zone.
+    label: false
+  - claim: At Titan Shark he built a serverless, multi-tenant API on Lambda.
+    label: true
+- id: answer_relevancy-en-3
+  lang: en
+  judgment: answer_relevancy
+  question: Has André shipped an MCP server to production, and what does it let AI agents do?
+  claims:
+  - claim: 'Yes: at Titan Shark he built and shipped an MCP server to production on his own.'
+    label: true
+  - claim: It lets AI agents edit and publish customer sites.
+    label: true
+  - claim: He is studying AI and Machine Learning at UNIASSELVI.
+    label: false
+- id: answer_relevancy-en-4
+  lang: en
+  judgment: answer_relevancy
+  question: And when did he move to Python?
+  earlier:
+  - Where did André's career start, and what did he do in that first job?
+  claims:
+  - claim: He moved to Python in 2016.
+    label: true
+  - claim: He has spent about ten years since then building backend systems in Python.
+    label: true
+  - claim: He prefers long-term contracts with companies abroad.
+    label: false
+- id: answer_relevancy-pt-1
+  lang: pt
+  judgment: answer_relevancy
+  question: Como o André usa o Claude Code no trabalho?
+  claims:
+  - claim: Na Titan Shark ele usou o Claude Code intensamente, em várias sessões em paralelo com git worktrees.
+    label: true
+  - claim: Ele dividia o trabalho entre implementação e revisão.
+    label: true
+  - claim: Ele fala português nativo e inglês C1.
+    label: false
+- id: answer_relevancy-pt-2
+  lang: pt
+  judgment: answer_relevancy
+  question: Quais sistemas o André construiu sozinho?
+  claims:
+  - claim: Na Alert Logic ele criou sozinho o HUD de incidentes em tempo real do SOC.
+    label: true
+  - claim: Na Aleo ele construiu sozinho o explorador da blockchain inteiro.
+    label: true
+  - claim: O SOC da Alert Logic protegia mais de 4.000 organizações.
+    label: false
+  - claim: Ele mora em Passo Fundo.
+    label: false
+- id: answer_relevancy-pt-3
+  lang: pt
+  judgment: answer_relevancy
+  question: Por que o André se interessa por inteligência artificial?
+  claims:
+  - claim: O interesse começou quando ele estudou o básico de redes neurais.
+    label: true
+  - claim: O objetivo dele é se tornar um arquiteto de IA.
+    label: true
+  - claim: Ele trabalha como PJ com empresas de fora do Brasil.
+    label: false
+- id: answer_relevancy-pt-4
+  lang: pt
+  judgment: answer_relevancy
+  question: E até quando foi esse contrato?
+  earlier:
+  - Qual foi o cargo mais recente do André?
+  claims:
+  - claim: O contrato com a Titan Shark foi até novembro de 2026.
+    label: true
+  - claim: Ele trabalhou em tempo integral a partir de abril de 2025.
+    label: false
+  - claim: Na Aleo ele usou o Cursor para construir a interface em React.
+    label: false
+- id: context_relevancy-en-1
+  lang: en
+  judgment: context_relevancy
+  question: How many years of experience does André have as a developer?
+  passages:
+  - passage: 'More than 20 years: he has worked as a software developer since March 2002, when his first professional
+      role started at the Rio Grande do Sul state government. From that first role until 2016, about 14 years, he built
+      web systems in PHP with MySQL; in 2016 he moved to Python, and he has spent about ten years since then building
+      backend systems in Python.'
+    label: true
+  - passage: 'Since April 2006, when he joined Alert Logic. He has worked remotely ever since, mostly for US-based companies:
+      18 years at Alert Logic, then the Aleo Network Foundation and Titan Shark Technology Group.'
+    label: false
+  - passage: In Passo Fundo, Rio Grande do Sul, Brazil, in the GMT-3 time zone. He works remotely, and GMT-3 gives good
+      overlap with business hours in the United States and in Europe.
+    label: false
+  - passage: 'He prefers long-term contracts with companies abroad, and he also takes on smaller freelance projects:
+      Python backends, APIs and LLM integrations.'
+    label: false
+  - passage: 18 years, from April 2006 to April 2024. He worked on the customer console in PHP (2006 to 2015), on internal
+      SOC tooling in PHP and AngularJS (2012 to 2016), and on the SOC backend and cloud in Python and AWS (2016 to 2024),
+      where he created the real-time incident HUD and worked on the UK datacenter and a threat correlation ETL pipeline.
+    label: false
+  - passage: Portuguese (native) and English (C1).
+    label: false
+- id: context_relevancy-en-2
+  lang: en
+  judgment: context_relevancy
+  question: What kind of distributed systems has André built on AWS?
+  passages:
+  - passage: 'At Alert Logic, from 2016 to 2024, most of the SOC backend he worked on was distributed: services that
+      scaled out on EC2 with the incident load, and event-driven processing with queues and Lambda functions that enriched
+      security incidents in parallel, as in the threat correlation ETL pipeline he delivered. At Titan Shark he built
+      a serverless, multi-tenant API on Lambda.'
+    label: true
+  - passage: Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge,
+      Kinesis, EC2, ECS, ElastiCache, CloudWatch, IAM and Secrets Manager, with CloudFormation, SAM and AWS CDK for infrastructure.
+      At Titan Shark he built a serverless, multi-tenant API on Lambda; at Alert Logic he migrated the HUD from EC2 to
+      ECS.
+    label: true
+  - passage: Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built served
+      dozens of analysts polling live data. At Titan Shark he worked across 8 production repositories, in a pipeline
+      releasing to production several times per sprint.
+    label: false
+  - passage: Portuguese (native) and English (C1).
+    label: false
+  - passage: As a contractor (PJ, a Brazilian legal entity) based in Brazil.
+    label: false
+  - passage: A Technologist Degree in Artificial Intelligence and Machine Learning at UNIASSELVI (May 2026 to late 2028)
+      and a Postgraduate Specialization in Software Engineering with AI at Full Cycle Tech (August 2026 to August 2027).
+      Both are in progress.
+    label: false
+- id: context_relevancy-en-3
+  lang: en
+  judgment: context_relevancy
+  question: Has André shipped an MCP server to production, and what does it let AI agents do?
+  passages:
+  - passage: 'Yes. At Titan Shark he built on his own, and shipped to production, an MCP (Model Context Protocol) server
+      that lets AI agents edit and publish customer sites. This site''s assistant is another example: an agent he built
+      that answers questions from his documents and checks each claim against its sources.'
+    label: true
+  - passage: He works with AI-assisted coding tools every day. At Titan Shark he used Claude Code extensively, often
+      in several parallel sessions with git worktrees, splitting the work between implementation and review; his output
+      grew several times over while quality held. At Aleo he used Cursor to build the explorer's React interface.
+    label: false
+  - passage: 'More than 20 years: he has worked as a software developer since March 2002, when his first professional
+      role started at the Rio Grande do Sul state government. From that first role until 2016, about 14 years, he built
+      web systems in PHP with MySQL; in 2016 he moved to Python, and he has spent about ten years since then building
+      backend systems in Python.'
+    label: false
+  - passage: In Passo Fundo, Rio Grande do Sul, Brazil, in the GMT-3 time zone. He works remotely, and GMT-3 gives good
+      overlap with business hours in the United States and in Europe.
+    label: false
+  - passage: He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official
+      title, and worked across several teams, the largest with about 8 to 10 developers; he mentored some developers
+      when they joined the company. At Titan Shark, in a team of three developers, he led the team's code reviews and
+      mentored junior engineers. At Aleo he was the only developer in a team of four.
+    label: false
+  - passage: A Technologist Degree in Artificial Intelligence and Machine Learning at UNIASSELVI (May 2026 to late 2028)
+      and a Postgraduate Specialization in Software Engineering with AI at Full Cycle Tech (August 2026 to August 2027).
+      Both are in progress.
+    label: false
+- id: context_relevancy-en-4
+  lang: en
+  judgment: context_relevancy
+  question: Would a company outside Brazil hire André as an employee or as a contractor?
+  passages:
+  - passage: As a contractor (PJ, a Brazilian legal entity) based in Brazil.
+    label: true
+  - passage: 'He prefers long-term contracts with companies abroad, and he also takes on smaller freelance projects:
+      Python backends, APIs and LLM integrations.'
+    label: true
+  - passage: In Passo Fundo, Rio Grande do Sul, Brazil, in the GMT-3 time zone. He works remotely, and GMT-3 gives good
+      overlap with business hours in the United States and in Europe.
+    label: false
+  - passage: 'Since April 2006, when he joined Alert Logic. He has worked remotely ever since, mostly for US-based companies:
+      18 years at Alert Logic, then the Aleo Network Foundation and Titan Shark Technology Group.'
+    label: false
+  - passage: Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built served
+      dozens of analysts polling live data. At Titan Shark he worked across 8 production repositories, in a pipeline
+      releasing to production several times per sprint.
+    label: false
+  - passage: Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge,
+      Kinesis, EC2, ECS, ElastiCache, CloudWatch, IAM and Secrets Manager, with CloudFormation, SAM and AWS CDK for infrastructure.
+      At Titan Shark he built a serverless, multi-tenant API on Lambda; at Alert Logic he migrated the HUD from EC2 to
+      ECS.
+    label: false
+- id: context_relevancy-pt-1
+  lang: pt
+  judgment: context_relevancy
+  question: Como o André usa o Claude Code no trabalho?
+  passages:
+  - passage: Ele trabalha com ferramentas de código assistido por IA todos os dias. Na Titan Shark usou o Claude Code
+      intensamente, muitas vezes em várias sessões em paralelo com git worktrees, dividindo o trabalho entre implementação
+      e revisão; a produção dele cresceu várias vezes sem perder qualidade. Na Aleo usou o Cursor para construir a interface
+      em React do explorador.
+    label: true
+  - passage: 'Sim. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP (Model Context Protocol)
+      que permite a agentes de IA editar e publicar os sites dos clientes. O assistente deste site é outro exemplo: um
+      agente construído por ele que responde perguntas a partir dos documentos dele e confere cada afirmação nas fontes.'
+    label: false
+  - passage: 'O interesse começou anos atrás, quando ele estudou o básico de redes neurais. Ele vê as empresas adotando
+      IA nos seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de IA. Para isso
+      cursa duas graduações: tecnólogo em IA e Machine Learning na UNIASSELVI e uma pós-graduação (especialização) em
+      Engenharia de Software com IA na Full Cycle Tech.'
+    label: false
+  - passage: Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição
+      com o horário comercial dos Estados Unidos e da Europa.
+    label: false
+  - passage: Português (nativo) e inglês (C1).
+    label: false
+  - passage: 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas
+      ferramentas internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com Python e AWS
+      (de 2016 a 2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do Reino Unido e num pipeline
+      ETL de correlação de ameaças.
+    label: false
+- id: context_relevancy-pt-2
+  lang: pt
+  judgment: context_relevancy
+  question: Que tipo de sistemas distribuídos o André construiu na AWS?
+  passages:
+  - passage: 'Na Alert Logic, de 2016 a 2024, a maior parte do backend do SOC em que ele trabalhou era distribuída: serviços
+      que escalavam em EC2 conforme a carga de incidentes, e processamento orientado a eventos, com filas e funções Lambda
+      que enriqueciam incidentes de segurança em paralelo, como no pipeline de ETL de correlação de ameaças que ele entregou.
+      Na Titan Shark ele construiu uma API serverless e multi-tenant em Lambda.'
+    label: true
+  - passage: Lambda, API Gateway, DynamoDB, S3, CloudFront, Route 53, Certificate Manager, Cognito, SQS, SNS, EventBridge,
+      Kinesis, EC2, ECS, ElastiCache, CloudWatch, IAM e Secrets Manager, com CloudFormation, SAM e AWS CDK para a infraestrutura.
+      Na Titan Shark construiu uma API serverless e multi-tenant no Lambda; na Alert Logic migrou o HUD de EC2 para ECS.
+    label: true
+  - passage: 18 anos, de abril de 2006 a abril de 2024. Trabalhou no console dos clientes em PHP (de 2006 a 2015), nas
+      ferramentas internas do SOC em PHP e AngularJS (de 2012 a 2016) e no backend do SOC e na nuvem, com Python e AWS
+      (de 2016 a 2024), onde criou o HUD de incidentes em tempo real e trabalhou no datacenter do Reino Unido e num pipeline
+      ETL de correlação de ameaças.
+    label: false
+  - passage: 'Ele prefere contratos de longo prazo com empresas do exterior e também aceita projetos menores como freelancer:
+      backends em Python, APIs e integrações com LLM.'
+    label: false
+  - passage: Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e
+      uma pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto
+      de 2027). Os dois cursos estão em andamento.
+    label: false
+  - passage: Como prestador de serviços (PJ), a partir do Brasil.
+    label: false
+- id: context_relevancy-pt-3
+  lang: pt
+  judgment: context_relevancy
+  question: Por que o André se interessa por inteligência artificial?
+  passages:
+  - passage: 'O interesse começou anos atrás, quando ele estudou o básico de redes neurais. Ele vê as empresas adotando
+      IA nos seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de IA. Para isso
+      cursa duas graduações: tecnólogo em IA e Machine Learning na UNIASSELVI e uma pós-graduação (especialização) em
+      Engenharia de Software com IA na Full Cycle Tech.'
+    label: true
+  - passage: Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de 2028) e
+      uma pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026 a agosto
+      de 2027). Os dois cursos estão em andamento.
+    label: false
+  - passage: 'Sim. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP (Model Context Protocol)
+      que permite a agentes de IA editar e publicar os sites dos clientes. O assistente deste site é outro exemplo: um
+      agente construído por ele que responde perguntas a partir dos documentos dele e confere cada afirmação nas fontes.'
+    label: false
+  - passage: 'Mais de 20 anos: ele trabalha como desenvolvedor de software desde março de 2002, quando começou o primeiro
+      emprego, no Governo do Estado do Rio Grande do Sul. Desse primeiro emprego até 2016, cerca de 14 anos, ele construiu
+      sistemas web em PHP com MySQL; em 2016 passou para o Python, e desde então são cerca de dez anos construindo sistemas
+      backend em Python.'
+    label: false
+  - passage: Não liderou times como gestor. Na Alert Logic foi contratado como desenvolvedor, sem outro cargo oficial,
+      e trabalhou em vários times, o maior com cerca de 8 a 10 desenvolvedores; foi mentor de alguns desenvolvedores
+      quando eles entraram na empresa. Na Titan Shark, num time de três desenvolvedores, liderou os code reviews do time
+      e foi mentor de engenheiros juniores. Na Aleo era o único desenvolvedor de um time de quatro pessoas.
+    label: false
+  - passage: Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição
+      com o horário comercial dos Estados Unidos e da Europa.
+    label: false
+- id: context_relevancy-pt-4
+  lang: pt
+  judgment: context_relevancy
+  question: Em que cidade o André mora e qual é o fuso horário dele?
+  passages:
+  - passage: Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição
+      com o horário comercial dos Estados Unidos e da Europa.
+    label: true
+  - passage: 'Desde abril de 2006, quando entrou na Alert Logic. Desde então trabalha remotamente, a maior parte para
+      empresas dos Estados Unidos: 18 anos na Alert Logic, depois a Aleo Network Foundation e a Titan Shark Technology
+      Group.'
+    label: false
+  - passage: Como prestador de serviços (PJ), a partir do Brasil.
+    label: false
+  - passage: Português (nativo) e inglês (C1).
+    label: false
+  - passage: O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD de incidentes em tempo real que ele
+      construiu atendia dezenas de analistas consultando dados ao vivo. Na Titan Shark ele trabalhou em 8 repositórios
+      de produção, num pipeline que publicava em produção várias vezes por sprint.
+    label: false
+  - passage: Senior Software Engineer na Titan Shark Technology Group Inc, de março de 2024 a novembro de 2026 (algumas
+      horas por semana até março de 2025, em tempo integral a partir de abril de 2025), como engenheiro backend de um
+      construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
+    label: false
+- id: correctness-en-1
+  lang: en
+  judgment: correctness
+  question: How many years of experience does André have as a developer?
+  expected: More than 20 years; he has worked as a software developer since March 2002.
+  claims:
+  - André has more than 20 years of experience; his first professional role started in March 2002.
+  label: true
+- id: correctness-en-2
+  lang: en
+  judgment: correctness
+  question: Since when has André been working remotely for US companies?
+  expected: Since April 2006, when he joined Alert Logic; he has worked remotely ever since.
+  claims:
+  - He has worked remotely since 2012, when he joined Titan Shark.
+  label: false
+- id: correctness-en-3
+  lang: en
+  judgment: correctness
+  question: Where is André based, and which time zone does he work in?
+  expected: In Passo Fundo, Rio Grande do Sul, Brazil, in GMT-3, which overlaps well with US and European business hours.
+  claims:
+  - He lives in Passo Fundo, in southern Brazil.
+  - He works in the GMT-3 time zone.
+  label: true
+- id: correctness-en-4
+  lang: en
+  judgment: correctness
+  question: How many years did André spend at Alert Logic, and between which dates?
+  expected: 18 years, from April 2006 to April 2024.
+  claims:
+  - He spent 18 years at Alert Logic, from 2004 to 2022.
+  label: false
+- id: correctness-pt-1
+  lang: pt
+  judgment: correctness
+  question: O André trabalha com empresas de fora do Brasil como CLT ou como PJ?
+  expected: Como prestador de serviços (PJ), a partir do Brasil.
+  claims:
+  - Ele trabalha como PJ, prestando serviços a partir do Brasil.
+  label: true
+- id: correctness-pt-2
+  lang: pt
+  judgment: correctness
+  question: Em que ano e onde foi o primeiro emprego do André como desenvolvedor?
+  expected: Em 2002 (de março a dezembro), no Governo do Estado do Rio Grande do Sul.
+  claims:
+  - O primeiro emprego dele foi em 2003, na InStrodi.
+  label: false
+- id: correctness-pt-3
+  lang: pt
+  judgment: correctness
+  question: Em que período o André trabalhou para a Aleo Network Foundation?
+  expected: De abril de 2024 a março de 2025, como desenvolvedor contratado.
+  claims:
+  - Ele trabalhou na Aleo de abril de 2024 a março de 2025.
+  - Era o único desenvolvedor do time.
+  label: true
+- id: correctness-pt-4
+  lang: pt
+  judgment: correctness
+  question: Quando o André termina o tecnólogo em IA e a pós-graduação?
+  expected: O tecnólogo em IA e Machine Learning na UNIASSELVI vai até o fim de 2028, e a pós-graduação na Full Cycle
+    Tech até agosto de 2027; os dois estão em andamento.
+  claims:
+  - O tecnólogo na UNIASSELVI termina no fim de 2028.
+  - A pós-graduação vai até agosto de 2027.
+  label: true

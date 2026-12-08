@@ -64,9 +64,17 @@ def test_a_pause_below_zero_or_not_a_finite_number_is_refused(text: str) -> None
 
 
 @asynccontextmanager
-async def _open_run(*args: Any) -> AsyncIterator[Any]:
+async def _open_run(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
     """The run's database, gateways and wiring, stubbed."""
-    yield SimpleNamespace(version=VERSION, gateway=None, judge_gateway=None, wiring=None, store=None, db=None)
+    yield SimpleNamespace(
+        version=VERSION,
+        gateway=SimpleNamespace(paid_first=False),
+        judge_gateway=None,
+        wiring=None,
+        store=None,
+        db=None,
+        budget=SimpleNamespace(spent=0.0),
+    )
 
 
 def _stub_command(
@@ -107,8 +115,8 @@ def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch
     config: Any = SimpleNamespace(
         domain=SimpleNamespace(languages={"en": "english"}), judge_models=None, limits=None,
         models=SimpleNamespace(providers={"p": KEYLESS}),
-        evals=SimpleNamespace(run_budget_usd=0, judge=SimpleNamespace(
-            name="p/m", provider="p")),
+        evals=SimpleNamespace(run_budget_usd=0, paid_first=False, judge=SimpleNamespace(
+            name="p/m", provider="p", paid=False), budget=lambda kind: (0, "EVAL_RUN_BUDGET_USD")),
         eval_set=None, model_config_version="c", nightly=None, run_kind="pre_release",
     )  # fmt: skip
     settings: Any = SimpleNamespace(app_env="local", log_level="INFO", database_url="", provider_keys=dict)
@@ -159,7 +167,7 @@ def test_the_command_refuses_a_judge_without_its_key_before_any_setup(
     keys: dict[str, str | None] = {
         p.key_env: "test-key" for p in MODELS.providers.values() if p.key_env is not None
     }
-    config: Any = SimpleNamespace(models=MODELS, evals=evals)
+    config: Any = SimpleNamespace(models=MODELS, evals=evals, run_kind="pre_release")
     settings: Any = SimpleNamespace(
         app_env="local", log_level="INFO", database_url="", provider_keys=lambda: keys | {key_env: None}
     )

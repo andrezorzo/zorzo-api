@@ -25,7 +25,7 @@ from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
-from tests.evals.conftest import FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
+from tests.evals.conftest import EVAL_JUDGE, FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
@@ -59,12 +59,14 @@ def _stage_run(
     candidate: str,
     source: Path = FIXTURE_CORPUS,
     evals: Mapping[str, object] | None = None,
+    models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
 ) -> tuple[Any, Path]:
     version = ingest(db, tmp_path, source)
     results = tmp_path / "results" / f"{stage}.json"
     ran = run_command(
         db, fake, tmp_path, domain, "--version", str(version),
         "--stage", stage, "--candidate", candidate, "--results", str(results), evals=evals,
+        models_file=models_file,
     )  # fmt: skip
     return ran, results
 
@@ -243,3 +245,38 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
     for _, case in stage_domain.cases:
         assert not any(question in text for question in case.questions), case.id
     assert "André" not in text
+
+
+def test_a_stage_candidate_run_keeps_the_chains_order_in_its_fixed_stages(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """F02-T15 AC2: `paid_first` covers pre-release and nightly runs only; a round's fixed stages keep the
+    free entries first, so a stage-candidate run spends nothing while they answer."""
+    Script(fake, stage_domain.cases)
+    ran, results = _stage_run(
+        db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}",
+        evals={"paid_first": True}, models_file=ROOT / "tests/fixtures/models.paid-first.test.yaml",
+    )  # fmt: skip
+    assert ran.code == 0, ran.output
+    called = fake.models_called()
+    assert {"test/answer-a:free", "test/judge:free"} <= set(called)
+    assert not {"test/answer-paid", "test/judge-paid", "test/route-paid"} & set(called)
+    summary = ran.line("summary")
+    assert (summary["paid_first"], summary["spent_usd"]) == (False, 0.0)
+    assert results.exists()
+
+
+def test_a_stage_candidate_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """F02-T15 review (owner's decision, 2026-12-07): its judged cases would stop at the first judge call."""
+    paid_judge = {"provider": "openrouter", "model": EVAL_JUDGE, "max_tokens": 200,
+                  "structured_outputs": False, "paid": True,
+                  "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0}}  # fmt: skip
+    ran, results = _stage_run(
+        db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free",
+        evals={"judge": paid_judge, "run_budget_usd": 0.0},
+    )  # fmt: skip
+    assert ran.code == 1, ran.output
+    assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output
+    assert fake.requests == [] and not results.exists()

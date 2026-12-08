@@ -121,11 +121,13 @@ def build_run_gateway(
     limits: Limits,
     budget: Budget,
     wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
+    paid_first: bool = False,
 ) -> ModelGateway:
     """An eval run's gateway (LLD "6.12 Eval run", spend): paid calls reserve against the run's `budget`,
     cooldowns and alerts go to the log only, never to `log_events`, `alert_states` or Telegram. It records
     every call for its per-call stats (`ModelGateway.stats`): a run is bounded, so its records are.
-    `wrap_router`, when given, wraps the router the gateway calls (the faults the eval injects, F04-T06)."""
+    `wrap_router`, when given, wraps the router the gateway calls (the faults the eval injects, F04-T06).
+    `paid_first` walks each stage's paid entry first, then the free ones (`EVAL_PAID_FIRST`, F02-T15)."""
     from rag_core.adapters.alerts import LogAlerter, LogAlertStore
     from rag_core.adapters.event_log import LogEventLog
 
@@ -139,6 +141,7 @@ def build_run_gateway(
         LogEventLog(),
         record_calls=True,
         wrap_router=wrap_router,
+        paid_first=paid_first,
     )
 
 
@@ -153,6 +156,7 @@ def _gateway(
     *,
     record_calls: bool = False,
     wrap_router: Callable[[ModelRouter], ModelRouter] | None = None,
+    paid_first: bool = False,
 ) -> ModelGateway:
     from rag_core.adapters.litellm_models import LiteLLMModels
     from rag_core.services.alerts import Alerts
@@ -166,6 +170,7 @@ def _gateway(
         event_log,
         limits,
         record_calls=record_calls,
+        paid_first=paid_first,
     )
 
 

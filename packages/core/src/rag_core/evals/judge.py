@@ -18,8 +18,14 @@ from typing import Any, Protocol, cast
 from pydantic import BaseModel, ConfigDict
 
 from rag_core.limits import Limits
-from rag_core.models_config import StageName
-from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend
+from rag_core.models_config import StageName, pinned_entry_id
+from rag_core.services.gateway import (
+    RATE_LIMITED,
+    ModelGateway,
+    ModelsUnavailableError,
+    RequestSpend,
+    wait_out_cooldown,
+)
 
 # The judgments, each with its prompt `evals/prompts/<name>.md`, in the order the eval set version hashes.
 FAITHFULNESS = "faithfulness"
@@ -28,6 +34,11 @@ CONTEXT_RELEVANCY = "context_relevancy"
 CORRECTNESS = "correctness"
 JUDGMENTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
 JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
+# The judge isn't latency-bound: a call that failed with its entry cooling (a 429 cools the entry, and every
+# call during the cooldown fails at once) is asked again, up to this many attempts in all, ...
+JUDGE_ATTEMPTS = 3
+# ... each after waiting out the entry's cooldown, up to this long; a longer one (a day's quota) ends them.
+JUDGE_COOLDOWN_WAIT_MAX_S = 120
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -179,9 +190,11 @@ class EvalJudge:
     async def _ask[S: BaseModel, T](
         self, judgment: str, payload: dict[str, Any], schema: type[S], read: Callable[[S], T]
     ) -> T:
-        """One judge call, counted under its judgment, and its verdict read from the reply. Raises
-        `JudgeError` when the judge fails, its reply doesn't validate (the gateway's schema miss) or `read`
-        finds it incomplete."""
+        """One judgment, counted once under its name, and its verdict read from the reply. A call that fails
+        with the judge's entry cooling (a 429) is asked again, up to `JUDGE_ATTEMPTS` in all, each after
+        waiting out the cooldown (`JUDGE_COOLDOWN_WAIT_MAX_S`), with a fresh deadline and the one spend.
+        Raises `JudgeError` when the judge fails with no cooldown, every attempt fails, or `read` finds
+        the reply incomplete (never asked again)."""
         counted = self.usage.prompts[judgment]
         counted.calls += 1
         user = json.dumps(payload, ensure_ascii=False)
@@ -189,18 +202,30 @@ class EvalJudge:
             {"role": "system", "content": self.prompts[judgment]},
             {"role": "user", "content": user},
         ]
-        deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
-        spend = RequestSpend(self.limits.request_cost_cap_usd)
+        spend = RequestSpend(self.limits.request_cost_cap_usd)  # one cap over every attempt
+        for attempt in range(JUDGE_ATTEMPTS):
+            deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
+            try:
+                completion = await self.gateway.complete(
+                    JUDGE_STAGE, messages, schema=schema, deadline_at=deadline_at, spend=spend
+                )
+                break
+            except ModelsUnavailableError as exc:
+                # Only an entry cooling for a 429 is asked again: a reply that doesn't validate, a 5xx, a
+                # timeout or a 401/404 cooldown fails the judgment at once (LLD 6.12 "Eval judge").
+                entry = pinned_entry_id(self.gateway.config, JUDGE_STAGE)
+                cooling = any(c.entry == entry and c.status == RATE_LIMITED for c in self.gateway.cooldowns())
+                if (
+                    attempt == JUDGE_ATTEMPTS - 1
+                    or not cooling
+                    or not await wait_out_cooldown(self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S)
+                ):
+                    counted.failures += 1
+                    raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc
+        counted.tokens_in += completion.usage.tokens_in
+        counted.tokens_out += completion.usage.tokens_out
         try:
-            completion = await self.gateway.complete(
-                JUDGE_STAGE, messages, schema=schema, deadline_at=deadline_at, spend=spend
-            )
-            counted.tokens_in += completion.usage.tokens_in
-            counted.tokens_out += completion.usage.tokens_out
             return read(cast(S, completion.parsed))
-        except ModelsUnavailableError as exc:
-            counted.failures += 1
-            raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc
         except JudgeError:
             counted.failures += 1
             raise

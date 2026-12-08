@@ -30,6 +30,7 @@ from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS
 from rag_core.evals.runner import (
     LAYERS,
+    SPENT_DECIMALS,
     Layer,
     MissingSourcesError,
     RunReport,
@@ -85,7 +86,9 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     settings, config = started.settings, started.config
     layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
     try:
-        async with open_run(settings, config, started.keys, args.version, layers) as run:
+        async with open_run(
+            settings, config, started.keys, args.version, layers, paid_first=_paid_first(args, config)
+        ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
             report = await run_eval(
@@ -117,9 +120,19 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
         # request (the prompt, a key fragment); a traceback would print it.
         log.error("eval_failed", error=type(exc).__name__)
         return 1
-    _emit(report, run_id, linked)
+    _emit(report, run, run_id, linked)
     finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
     return 0 if finished else 1
+
+
+def _paid_first(args: argparse.Namespace, config: RunConfig) -> bool:
+    """Whether the run calls each stage's paid entry first (LLD "6.12 Eval run", "Spend"): a pre-release,
+    partial or nightly run with `EVAL_PAID_FIRST` and a budget above 0. A budget of 0 keeps the chain's order,
+    so it never spends; a stage-candidate run keeps it in its fixed stages."""
+    if not config.evals.paid_first or args.stage:
+        return False
+    cap, _ = config.evals.budget(config.run_kind)
+    return cap > 0
 
 
 async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: int | None) -> None:
@@ -133,11 +146,19 @@ async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: 
         await alerter.close()
 
 
-def _emit(report: RunReport, run_id: int | None = None, linked: bool = False) -> None:
-    """The report on stderr, then the summary line on stdout."""
+def _emit(report: RunReport, run: Run, run_id: int | None = None, linked: bool = False) -> None:
+    """The report on stderr, then the summary line on stdout, with the order the run's gateway used and the
+    run's settled paid spend, agent and eval judge."""
     for line in report_lines(report):
         print(line, file=sys.stderr)
-    summary = {**report.summary(), "stored": run_id is not None, "run_id": run_id, "linked": linked}
+    summary = {
+        **report.summary(),
+        "paid_first": run.gateway.paid_first,
+        "spent_usd": round(run.budget.spent, SPENT_DECIMALS),
+        "stored": run_id is not None,
+        "run_id": run_id,
+        "linked": linked,
+    }
     print(json.dumps({"summary": summary}), flush=True)
 
 
@@ -161,7 +182,7 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     if probe.stopped and reached is not None:  # a probe cut by the budget measured nothing of the candidate's
         log.error("eval_stopped", reason=reached)
         stopped = RunReport(config.eval_set.version, args.version, partial=True, stopped=reached)
-        _emit(stopped)
+        _emit(stopped, run)
         return 1
     if not probe.result.passed:
         write_results(args.results, _results(args, config, probe, probe.stats.entry(entry)))
@@ -171,7 +192,7 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
         await asyncio.sleep(args.pause)
     start = run.gateway.call_count()
     report = await run_eval(config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause)
-    _emit(report)
+    _emit(report, run)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's
         return 1
     stats = run.gateway.stats(since=start).entry(entry)
