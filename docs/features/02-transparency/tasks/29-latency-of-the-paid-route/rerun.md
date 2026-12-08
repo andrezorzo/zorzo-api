@@ -46,8 +46,7 @@ The time before `answer` grew because the runs that used to be cut at 8 s now go
 The review of the fix asked for the answered path at the new reserve (owner's decision, 2026-12-08).
 
 - **Command:** the same, with `--dataset facts`, from `5e8045d` (`ANSWER_RESERVE` 9 s), `paid_first` true.
-- **Cost:** `spent_usd` 0.0121; OpenRouter key usage 0.5287 → 0.5440 (US$0.015, with the review's agents
-  making no paid calls).
+- **Cost:** `spent_usd` 0.0121; OpenRouter key usage 0.5287 → 0.5440 (US$0.015).
 - **Result:** 16 cases answered, none `degraded`, no `repair`. Faithfulness, citation validity, language match
   and trace consistency 1.0 in both languages, as at 12 s.
 - **Times:** `answer` p95 2257 ms, `verify` p95 1821 ms; before `answer` p50 3590 ms, p95 6050 ms, so `answer`
