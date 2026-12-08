@@ -346,7 +346,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
             if isinstance(answer, AnswerContract) and _in_another_language(answer, language, ctx):
-                answer = await _ask_contract(language_retry_messages(prompt, language), ctx) or answer
+                answer = await _asked_in_language(answer, prompt, language, ctx)
         except ModelsUnavailableError:
             return _no_answer(ctx)
     if answer == LEAKED:
@@ -379,6 +379,26 @@ async def _answer_contract(
     if answer is None:
         answer = await _ask_contract(prompt, ctx)
     return answer
+
+
+async def _asked_in_language(
+    first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext
+) -> AnswerContract:
+    """The answer asked once more in its language (LLD "6.4 Answer contract and verification", "Language
+    check"), within the time that leaves verification its judge's timeout. The first answer stays when the
+    second can't come in time, abstains or has no claim: a verifiable answer is never lost to its language."""
+    again = cast(
+        AnswerContract | None,
+        await ctx.call(
+            "answer",
+            "answer",
+            language_retry_messages(prompt, language),
+            AnswerContract,
+            deadline_at=ctx.deadline_at - ctx.limits.timeout_judge,
+            call=ANSWER_CONTRACT_CALL,
+        ),
+    )
+    return first if again is None or again.abstained or not again.claims else again
 
 
 async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:

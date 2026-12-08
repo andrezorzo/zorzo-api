@@ -423,3 +423,11 @@ def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     assert fake.models_called().count(ANSWER_A) == 1
     assert [c["text"] for c in claims(stream)] == [CLAIM_READ_AS_SPANISH[0][0]]
+
+
+def test_a_second_answer_that_abstains_keeps_the_first(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", answer([], abstained=True))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
+    assert outcome(stream) == "answered"

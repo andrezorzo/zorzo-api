@@ -928,8 +928,10 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined;
   when it reads one of the domain's languages other than the answer language at or above
   `LANGUAGE_DETECT_MIN`, the answer stage is asked once more, with the same messages and one more user line
-  naming the answer language, through the schema-bound call (no more tokens), and that second answer is the
-  one verified, whatever its language. A language outside the domain never triggers it (a short Portuguese
+  naming the answer language, through the schema-bound call (no more tokens), within the time that leaves the
+  judge its `TIMEOUT_JUDGE`; that second answer is the one verified, whatever its language, unless it doesn't
+  come in time, abstains or has no claim, when the first one is (a verifiable answer is never lost to its
+  language). A language outside the domain never triggers it (a short Portuguese
   claim reads as Spanish). The draft already sent is replaced by the checked claims, as after an extra object.
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only

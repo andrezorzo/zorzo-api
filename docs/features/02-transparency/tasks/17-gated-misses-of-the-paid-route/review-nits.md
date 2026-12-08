@@ -1,6 +1,6 @@
 # F02-T17 review nits
 
-Recorded from the simplify review (2026-12-08), for a later cleanup task.
+Recorded from the simplify and code-review reviews (2026-12-08), for a later cleanup task.
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
@@ -11,3 +11,7 @@ Recorded from the simplify review (2026-12-08), for a later cleanup task.
 | `packages/core/src/rag_core/agent/nodes.py`, `packages/core/src/rag_core/evals/runner.py` | The claims' texts are joined with a space in `_in_another_language` and in the runner's generation row. | A `claims_text(claims)` helper in `rag_core.services.verification`. |
 | `packages/core/src/rag_core/evals/runner.py` (`EvalWiring`) | `foreign_language_min` and `languages` travel as two fields of `EvalWiring` used only by the language match. | One `LanguageMatch(languages, foreign_min)` value on the wiring. |
 | `domains/zorzo/src/domain_zorzo/evals/faults.yaml` | Rewording the résumé cases makes the fault reachable, but a production question worded as a summary may still skip `get_document` on the paid route, which no case measures. | A `tools` case with the summary wording expecting `get_document`. |
+| `packages/core/src/rag_core/adapters/language.py` (`ranked`) | `ranked` drops readings whose code isn't two or three lowercase letters, so a confident top reading with such a code leaves the next one as the top, and the eval's language match never sees its score. | Rank over the unfiltered readings: a code outside the domain counts as foreign with its real score. |
+| `packages/core/src/rag_core/agent/nodes.py` (`repair_step`) | A repaired answer isn't language-checked: the repair could write in the other domain language and be published so. | Run the same check and single retry on the repair, or say in LLD 6.4 that the check covers only the first answer. |
+| `packages/core/src/rag_core/agent/nodes.py` (`_asked_in_language`) | The language retry is recorded under `answer_contract`, the name of the fallback after a stream that isn't the contract, so the call record mixes them. | Its own call name, such as `answer_language`. |
+| `tests/core/test_graph.py`, `tests/core/test_stream_draft.py` | The hand-built contexts pass `detector=None`, so the detector call fails and is logged and swallowed in every route and answer step there. | A small stub detector returning None. |
