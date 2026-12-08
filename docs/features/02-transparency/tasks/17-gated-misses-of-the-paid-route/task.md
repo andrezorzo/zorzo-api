@@ -37,4 +37,4 @@ measurement.
   the reason recorded.
 - [ ] **AC4** · Every abstention case that fails to abstain without ending `degraded` has its cause fixed; the
   cases rerun on the paid route, with the run's cost recorded in the task folder.
-- [ ] **AC5** · `docs/lld.md` records any rule the fixes change, through the `lld` skill's update mode.
+- [x] **AC5** · `docs/lld.md` records any rule the fixes change, through the `lld` skill's update mode.
