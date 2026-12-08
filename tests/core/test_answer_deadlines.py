@@ -21,6 +21,7 @@ from rag_core.services.verification import AnswerClaim, AnswerContract, CheckedC
 from rag_core.tools import ToolRegistry
 
 from tests.core.test_gateway import LIMITS, Rig, rig  # noqa: F401 (`rig` is a fixture)
+from tests.fakes.openrouter import Reply
 
 CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SECONDS_LEFT = 10  # the request's time left when the step starts: room for every call
@@ -42,6 +43,7 @@ PORTUGUESE = AnswerContract(
 )
 NOT_THE_CONTRACT = "He builds data pipelines."  # a draft that isn't the contract's JSON
 USAGE = Usage(1, 1)
+STREAM_MODEL = "test/answer-a:free"  # the answer chain's first entry, which gets the streamed draft
 
 
 class Recorder:
@@ -166,3 +168,27 @@ async def test_a_repair_with_no_time_left_for_its_verification_makes_no_call_and
     update = await repair_step(cast(Any, repair_state()), runtime(ctx))
     assert update == {"outcome": "abstained"}
     assert fake.requests == []
+
+
+async def test_a_contract_fallback_that_fails_with_time_left_is_the_models_failing() -> None:
+    gateway = RecordingGateway(draft=NOT_THE_CONTRACT)  # the fallback gets no contract back
+    ctx = context(gateway)
+    update = await answer_step(cast(Any, answer_state()), runtime(ctx))
+    assert update == {"degraded": "models_unavailable"}
+
+
+async def test_a_contract_fallback_past_its_deadline_makes_no_call_and_ends_cut_by_the_deadline(
+    rig: Rig,  # noqa: F811 (the fixture imported above)
+) -> None:
+    gateway, fake = rig.gateway, rig.fake
+    ctx = context(gateway)
+
+    def draft_until_only_the_judges_time_is_left(body: dict[str, Any]) -> Reply:
+        # The draft takes the time: once it ends, the request has less than `VERIFY_RESERVE` left.
+        ctx.deadline_at = asyncio.get_running_loop().time() + LIMITS.verify_reserve / 2
+        return Reply(NOT_THE_CONTRACT)
+
+    fake.respond(STREAM_MODEL, draft_until_only_the_judges_time_is_left)
+    update = await answer_step(cast(Any, answer_state()), runtime(ctx))
+    assert update == {"degraded": "deadline"}
+    assert [request.body.get("stream") for request in fake.requests] == [True]  # the draft's request only

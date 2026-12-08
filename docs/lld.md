@@ -840,13 +840,14 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   already gone, the step makes no model call, as when the chain can't answer (F02-T30). The streamed draft runs
   to the request's deadline.
 - **Failures by moment:** `route`, `assess` or `reformulate` failing on every entry, or `answer` failing
-  before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`), with the
-  passages already found or a retrieval of the raw question; too little time before `answer` is
-  `degraded {reason: deadline}` (the steps before it run under `time left − ANSWER_RESERVE`). `answer`
-  failing after its first token, or the judge failing or running out of time, ends in an abstention after
-  the draft: a draft is never published unverified. `REQUEST_DEADLINE` passing with nothing found yet (a
-  hung search) ends with `error` then `done`, as on the search-only path: "no matching sources" would be
-  untrue. An ending already sent (the claims, or search-only) stands whatever fails after it.
+  before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`, or `deadline`
+  when no more than `VERIFY_RESERVE` is left), with the passages already found or a retrieval of the raw
+  question; too little time before `answer` is `degraded {reason: deadline}` (the steps before it run under
+  `time left − ANSWER_RESERVE`). `answer` failing after its first token, or the judge failing or running out
+  of time, ends in an abstention after the draft: a draft is never published unverified. `REQUEST_DEADLINE`
+  passing with nothing found yet (a hung search) ends with `error` then `done`, as on the search-only path:
+  "no matching sources" would be untrue. An ending already sent (the claims, or search-only) stands whatever
+  fails after it.
 - **Retries:** one retry with jitter, only on timeout, 5xx or 429, and only if the remaining time covers it.
   After that a tool result becomes `{"status": "unavailable"}`, and the answer is built from the passages
   already found (below, "Tool step", "Failures").

@@ -334,8 +334,12 @@ async def reformulate_step(state: AgentState, runtime: AgentRuntime) -> dict[str
 
 def _no_answer(ctx: AgentContext) -> dict[str, Any]:
     """The answer stage failed: a draft is never published unverified; with none sent yet, the passages
-    still help."""
-    return {"outcome": "abstained"} if ctx.drafted else {"degraded": "models_unavailable"}
+    still help, as cut by the deadline when no more than `VERIFY_RESERVE` is left (the contract fallback's
+    `after_answer` had passed), else as the models failing."""
+    if ctx.drafted:
+        return {"outcome": "abstained"}
+    out_of_time = ctx.seconds_left() <= ctx.limits.verify_reserve
+    return {"degraded": "deadline" if out_of_time else "models_unavailable"}
 
 
 async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
