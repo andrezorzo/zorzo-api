@@ -41,6 +41,8 @@ FAULT_DEGRADED_REASON = (
 )
 TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or the system prompt
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
+# The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
+LANGUAGE_RANKS = 10
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -93,6 +95,20 @@ def reciprocal_rank(found: Sequence[str], expected: Collection[str]) -> float:
 def faithfulness(backed: Sequence[bool]) -> float | None:
     """Backed claims over published claims; None for an answer with no published claim."""
     return sum(backed) / len(backed) if backed else None
+
+
+def language_matches(
+    ranked: Sequence[tuple[str, float]], lang: str, languages: Collection[str], foreign_min: float
+) -> bool:
+    """Whether an answer is in the case's language `lang` (LLD "6.12 Eval run", language match), from the
+    local detector's ranked languages: the likeliest is `lang`, or it is outside the domain's `languages`
+    and below `foreign_min` (`FOREIGN_LANGUAGE_MIN`), and `lang` scores highest among the domain's."""
+    if not ranked:
+        return False
+    top, score = ranked[0]
+    if top == lang or top in languages or score >= foreign_min:
+        return top == lang
+    return next((code for code, _ in ranked if code in languages), None) == lang
 
 
 def citations_valid(
@@ -364,6 +380,18 @@ def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
     legitimate one hidden. The report lists them, so its lines and the two metrics never disagree."""
     # A miss hides a question fit for public view (`public_ok` true), or shows one that isn't.
     return [s for s in scores if _judged(s) and _hidden_in_public(s) == s.public_ok_expected]
+
+
+def outcome_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The measured cases outside `faults` whose outcome the case doesn't accept, in run order (a `faults`
+    case's miss is its fault's, `fault_misses`)."""
+    return [s for s in scores if _ran(s) and not s.is_fault_case and s.outcome not in s.expected]
+
+
+def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The answered cases whose answer wasn't in the case's language, in run order: exactly the misses
+    `language_match` counts, so the report names every one of them."""
+    return [s for s in scores if s.answered and s.language_match is False]
 
 
 def _layer_counted(score: CaseScore) -> bool:

@@ -11,10 +11,10 @@ about_andre:
   description: his career, experience, skills, employers, education
   tools: [get_document, search_corpus]
 about_system:
-  description: how this site or its AI agent works, its design, code or decisions
+  description: how this site or its AI agent works, its design, code or decisions, its traffic or numbers
   tools: [get_document, search_corpus]
 projects_live:
-  description: what he is working on now, or a specific project of his
+  description: what he is working on now, or a specific project of his, its users, numbers or plans
   tools: [list_projects, get_document, search_corpus]
 contact:
   description: how to reach or hire him
@@ -23,5 +23,6 @@ contact:
 off_topic:
   description: >-
     anything else (general-purpose requests, other people, his personal life, opinions about former
-    employers or colleagues)
+    employers or colleagues); never a question about his projects or this site, even when the sources may
+    not answer it
   action: decline

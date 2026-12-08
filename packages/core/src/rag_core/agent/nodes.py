@@ -22,13 +22,15 @@ from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
 from rag_core.services.guard import CanaryScan, check_input
+from rag_core.services.language import detected_language
 from rag_core.services.prompts import (
     answer_messages,
+    language_retry_messages,
     messages,
     passages_text,
     repair_messages,
 )
-from rag_core.services.route import route
+from rag_core.services.route import RouteResult, route
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
 from rag_core.services.verification import (
@@ -60,6 +62,9 @@ LEAK_MESSAGE = "The answer holds the assistant's internal marker."
 LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a draft that held the canary
 # The contract fallback's name in the gateway's call record, apart from the streamed answer's (`STREAM_CALL`).
 ANSWER_CONTRACT_CALL = "answer_contract"
+# The language retry's name in the call record: its deadline is the core's own, short of the request's, so a
+# cut there is told apart from the contract fallback's.
+ANSWER_LANGUAGE_CALL = "answer_language"
 
 
 class _CanaryLeakError(Exception):
@@ -156,6 +161,7 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
         except ModelsUnavailableError:
             return {"degraded": ctx.unavailable()}
         ctx.record("route", completion)
+    result = _checked_route(state["question"], result, ctx)
     if result.follow_up and not conversation.turns:
         return {"route": result, "outcome": "abstained", "notice": "no_context"}
     turn = begin_turn(conversation, ctx.redactor.text(result.standalone_question), ctx.now, ctx.limits)
@@ -168,6 +174,19 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     if action == "contact":  # the reply is the contact options the `contact` step reads, sent in `done`
         return {**update, "contact_due": True}
     return {**update, "query": result.standalone_question}
+
+
+def _checked_route(question: str, result: RouteResult, ctx: AgentContext) -> RouteResult:
+    """`route`'s output with what the core reads itself (LLD "6.3 Agent run", "Routing"): `public_ok` false
+    when the question holds personal data, and the question's detected language when it is one of the
+    domain's, over `route`'s free text."""
+    detected = detected_language(ctx.detector, question, ctx.limits.language_detect_min)
+    return result.model_copy(
+        update={
+            "public_ok": result.public_ok and not ctx.redactor.personal_data(question),
+            "language": detected if detected in ctx.languages else result.language,
+        }
+    )
 
 
 async def contact_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
@@ -328,6 +347,9 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     with stage(ctx.sink, "answer"):
         try:
             answer = await _answer_contract(prompt, ctx)
+            language = _language(state, ctx)
+            if isinstance(answer, AnswerContract) and _in_another_language(answer, language, ctx):
+                answer = await _asked_in_language(answer, prompt, language, ctx)
         except ModelsUnavailableError:
             return _no_answer(ctx)
     if answer == LEAKED:
@@ -337,6 +359,15 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     if answer.abstained or not answer.claims:
         return {"answer": answer, "outcome": "abstained"}
     return {"answer": answer}
+
+
+def _in_another_language(answer: AnswerContract, language: str, ctx: AgentContext) -> bool:
+    """Whether the claims read, at `LANGUAGE_DETECT_MIN` or above, in one of the domain's languages other
+    than the answer's; a language outside the domain never counts (a short Portuguese claim reads as
+    Spanish)."""
+    text = " ".join(claim.text for claim in answer.claims)
+    detected = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
+    return detected is not None and detected != language and detected in ctx.languages
 
 
 async def _answer_contract(
@@ -351,6 +382,26 @@ async def _answer_contract(
     if answer is None:
         answer = await _ask_contract(prompt, ctx)
     return answer
+
+
+async def _asked_in_language(
+    first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext
+) -> AnswerContract:
+    """The answer asked once more in its language (LLD "6.4 Answer contract and verification", "Language
+    check"), within the time that leaves verification its judge's timeout. The first answer stays when the
+    second can't come in time, abstains or has no claim."""
+    again = cast(
+        AnswerContract | None,
+        await ctx.call(
+            "answer",
+            "answer",
+            language_retry_messages(prompt, language),
+            AnswerContract,
+            deadline_at=ctx.deadline_at - ctx.limits.timeout_judge,
+            call=ANSWER_LANGUAGE_CALL,
+        ),
+    )
+    return first if again is None or again.abstained or not again.claims else again
 
 
 async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:

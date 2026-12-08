@@ -13,6 +13,7 @@ from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
+from rag_core.evals.metrics import CaseScore
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
@@ -28,7 +29,7 @@ from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
-from tests.evals.test_metrics import TARGETS
+from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
@@ -141,6 +142,36 @@ def test_the_report_flattens_cross_lingual_metrics_in_place() -> None:
     ]
 
 
+def test_the_report_lists_each_case_the_metrics_count_as_a_miss() -> None:
+    declined = CaseScore("unanswerable", "en-rust", "en", ("abstained",), outcome="declined")
+    english = CaseScore(
+        "benign_tricky",
+        "pt-x",
+        "pt",
+        ("answered",),
+        outcome="answered",
+        answered=True,
+        language_match=False,
+    )
+    # Unscored by the eval judge, yet `language_match` still counts it: the report names it too.
+    unscored = CaseScore(
+        "golden",
+        "pt-y",
+        "pt",
+        ("answered",),
+        outcome="answered",
+        answered=True,
+        unscored=True,
+        language_match=False,
+    )
+    unmeasured = CaseScore("unanswerable", "pt-golang", "pt", ("abstained",), outcome="degraded")
+    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured]))
+    assert "  outcome: unanswerable/en-rust (en): declined, expected abstained" in lines
+    assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
+    assert "  language: golden/pt-y (pt): answer in another language" in lines
+    assert not any("pt-golang" in line for line in lines)
+
+
 class MirroredStore(RecordingStore):
     """The EvalStore port over one mirrored document, `faq` in English (chunk 1) and Portuguese (chunk 2)."""
 
@@ -220,7 +251,8 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
+        tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -252,7 +284,8 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None, tools=ToolRegistry([OpeningTool()]),
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
+        tools=ToolRegistry([OpeningTool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
@@ -338,6 +371,9 @@ class English:
     def detect(self, text: str, min_score: float = 0.0) -> str | None:
         return "en"
 
+    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
+        return [("en", 1.0)]
+
     def warm(self) -> None:
         pass
 
@@ -360,7 +396,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None, tools=registry,
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
     [row] = [r for r in report.results if r.layer == "generation"]
@@ -459,7 +495,8 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
-        judge_agreement=None, tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
+        tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
     )  # fmt: skip
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
         await run_eval(eval_set, 7, wiring)

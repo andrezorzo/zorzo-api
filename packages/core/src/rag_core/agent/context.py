@@ -17,6 +17,7 @@ from rag_core.ports import (
     DefenseLog,
     Embedder,
     InjectionClassifier,
+    LanguageDetector,
     Reranker,
     SearchHit,
     TraceSink,
@@ -60,6 +61,9 @@ class AgentContext:
     # What a remembered turn passes before it is stored: the stored trace's redactor, with the domain's
     # allowlist and the app's secrets (LLD "6.3 Agent run"). Required: a default would drop both silently.
     redactor: Redactor
+    # The local language detector: the question's language over `route`'s, and the answer's check (LLD "6.3
+    # Agent run", "Routing"; "6.4 Answer contract and verification", "Language check").
+    detector: LanguageDetector
     tools: ToolRegistry  # the domain's tools, which an intent's tool step calls (LLD "6.5 Tools")
     contact: Sequence[ContactOption] = ()  # the domain's contact options, sent on every `done`
     link_hosts: Sequence[str] = ()  # the hosts a claim may link to; with none, no link is allowed
@@ -163,6 +167,7 @@ class AgentServices:
     cache: AnswerCaching
     canary: CanaryWatch
     redactor: Redactor
+    detector: LanguageDetector
     tools: ToolRegistry
     contact: Sequence[ContactOption]
     link_hosts: Sequence[str]
@@ -192,6 +197,7 @@ class AgentServices:
             canary=self.canary,
             trace_id=trace_id,
             redactor=self.redactor,
+            detector=self.detector,
             tools=self.tools,
             contact=self.contact,
             link_hosts=self.link_hosts,

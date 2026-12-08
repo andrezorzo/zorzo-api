@@ -77,6 +77,9 @@ class EvalConfig(BaseModel):
     run_budget_usd: float = Field(ge=0)  # `EVAL_RUN_BUDGET_USD`: the run's paid spend
     nightly_run_budget_usd: float = Field(ge=0)  # `NIGHTLY_RUN_BUDGET_USD`: a nightly run's, in its place
     judge_agreement_min: float = Field(ge=0, le=1)  # `JUDGE_AGREEMENT_MIN`
+    # `FOREIGN_LANGUAGE_MIN`: an answer read below this in a language outside the domain's is scored by the
+    # domain languages' scores (LLD "6.12 Eval run", language match).
+    foreign_language_min: float = Field(ge=0, le=1)
     # `EVAL_PAID_FIRST`: a pre-release or nightly run with a budget above 0 calls each stage's paid entry
     # first, then the free ones in the chain's order (LLD "6.12 Eval run", "Spend").
     paid_first: bool = False

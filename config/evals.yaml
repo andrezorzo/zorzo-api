@@ -38,6 +38,10 @@ run_budget_usd: 0.50
 # estimate), up to about US$0.03 at the paid entry's ceiling price.
 nightly_run_budget_usd: 0.05
 judge_agreement_min: 0.90  # JUDGE_AGREEMENT_MIN
+# FOREIGN_LANGUAGE_MIN: an answer the local detector reads below this in a language outside the domain's is
+# scored by the domain languages' scores (F02-T17): a Portuguese answer read as Spanish at 0.59 matches, the
+# real English answers to Portuguese cases read 0.89 and 0.92 (F02-T15's run 1).
+foreign_language_min: 0.8
 # EVAL_PAID_FIRST: a pre-release or nightly run with a budget above 0 calls each stage's paid entry first, then
 # the free ones in the chain's order, so the free quota stays with visitors (owner's decision, 2026-12-07,
 # F02-T15). The models file doesn't change, so a run's `model_config_version` stays the API's.

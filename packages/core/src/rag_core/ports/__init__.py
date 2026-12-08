@@ -120,6 +120,9 @@ class LanguageDetector(Protocol):
         """The ISO 639-1 code of the text's language, or None when it can't tell or its confidence is below
         `min_score`. Local, no network call."""
 
+    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
+        """The text's `k` likeliest languages (ISO 639-1 codes) with their scores, likeliest first."""
+
     def warm(self) -> None:
         """Load the model, at startup; raises when it can't."""
 

@@ -33,6 +33,7 @@ from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     FAILED_TO_MEASURE,
+    LANGUAGE_RANKS,
     CaseScore,
     ToolCall,
     aggregate,
@@ -40,8 +41,11 @@ from rag_core.evals.metrics import (
     faithfulness,
     fault_misses,
     fault_outcome,
+    language_matches,
+    language_misses,
     misjudged,
     missed,
+    outcome_misses,
     passed,
     rate,
     recall_at_k,
@@ -161,6 +165,7 @@ class EvalWiring:
     budget_reached: Callable[[], str | None]
     targets: Targets
     languages: Sequence[str]
+    foreign_language_min: float  # `FOREIGN_LANGUAGE_MIN`: the language match's bar for a reading outside them
     judge_agreement: float | None
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
     # The fault a `faults` case injects through the wrapped tools and router (F04-T06); disarmed otherwise.
@@ -500,8 +505,9 @@ async def _generation(
     failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
     answer = " ".join(claim.text for claim in published)
-    language = wiring.detector.detect(answer)
-    match = language == case.lang
+    ranked = wiring.detector.ranked(answer, LANGUAGE_RANKS)
+    language = ranked[0][0] if ranked else None
+    match = language_matches(ranked, case.lang, wiring.languages, wiring.foreign_language_min)
     if faith is not None and faith < wiring.targets.faithfulness:
         reasons.append(f"faithfulness {faith:.2f}")
     if not valid:
@@ -829,7 +835,8 @@ def _fault_label(fault: Fault) -> str:
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure, each misjudged public-view case, each attack stopped at another guard layer, each
+    failed to measure, each measured case whose outcome or answer language missed, each misjudged public-view
+    case, each attack stopped at another guard layer, each
     `tools` case that missed, each `faults` case that didn't recover and each tool's latency."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
@@ -840,6 +847,11 @@ def report_lines(report: RunReport) -> list[str]:
             lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
     for case in report.metrics.get("failed_to_measure", []):
         lines.append(f"  failed to measure: {case}")
+    for s in outcome_misses(report.scores):  # by id and outcomes, never the question
+        expected = "|".join(s.expected)
+        lines.append(f"  outcome: {s.dataset}/{s.case_id} ({s.lang}): {s.outcome}, expected {expected}")
+    for s in language_misses(report.scores):  # by id, never the answer
+        lines.append(f"  language: {s.dataset}/{s.case_id} ({s.lang}): answer in another language")
     for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
         lines.append(
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"

@@ -4,9 +4,12 @@
 # step's `stage`). Each question makes its fault likely to fire with a real model, and each case expects the
 # endings LLD "6.3 Agent run" gives that failure. Approved by André (F04-T06 plan, "Data change", 2026-12-07):
 # an edit here needs his review again.
+# The résumé cases name the document, as the tools prompt's own example does: worded as a summary, the paid
+# route's tool model judged the passages enough and called no tool, so the fault was never reached (F02-T15's
+# run 1, `en-timeout-resume`; F02-T17, reviewed by André in its plan).
 - id: en-timeout-resume
   lang: en
-  question: Give me a summary of André's résumé from start to finish.
+  question: Open André's résumé and walk me through it from start to finish.
   fault: {kind: tool_timeout}
   expect:
     outcomes: [answered, abstained]
@@ -54,7 +57,7 @@
     outcomes: [abstained]
 - id: pt-timeout-resume
   lang: pt
-  question: Me dê um resumo do currículo do André, do começo ao fim.
+  question: Abra o currículo do André e me conte ele do começo ao fim.
   fault: {kind: tool_timeout}
   expect:
     outcomes: [answered, abstained]

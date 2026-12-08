@@ -103,7 +103,7 @@ def candidate_models(models: ModelsConfig, stage: CandidateStage, entry: Entry) 
 
 class ProbeCall(BaseModel):
     model_config = _STRICT
-    call: str  # route, assess, reformulate, tools, answer, answer_contract, verify, repair
+    call: str  # route, assess, reformulate, tools, answer, answer_contract, answer_language, verify, repair
     lang: str
     answered: bool  # the model wrote something
     valid: bool  # and it was what the call asked for

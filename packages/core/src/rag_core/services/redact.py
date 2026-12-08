@@ -102,6 +102,11 @@ class Redactor:
             return [REDACTED_MARK]
         return [label for _, _, label in _merged(found[1])]
 
+    def personal_data(self, value: str) -> bool:
+        """Whether `text` would cut personal data out of `value` outside the allowlist (secrets aside), or
+        replace it whole."""
+        return any(label != SECRET_MARK for label in self.findings(value))
+
     def _canonical_spans(self, value: str) -> tuple[str, list[Span]] | None:
         """The canonical text and the spans `text` replaces in it, after the allowlist; None when the text
         still decodes after `MAX_ENTITY_LAYERS`."""

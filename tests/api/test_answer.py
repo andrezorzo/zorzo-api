@@ -5,6 +5,7 @@ apart by their output schema; the answer streams its JSON; the judge returns ver
 """
 
 import json
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -349,3 +350,88 @@ def test_a_draft_after_prose_streams_and_is_the_published_answer(
     assert "".join(e.data["text"] for e in stream.only("token")).startswith("André used Lambda")
     assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
     assert fake.models_called().count(ANSWER_A) == 1  # read as streamed: no second answer call
+
+
+# -- F02-T17 AC2: the answer language is the question's, and an answer in another one is asked again -------
+
+QUESTION_PT = "Quais serviços da AWS o André já usou em produção?"
+CLAIMS_PT = [("O André usou Lambda e Kinesis na AWS.", [1]), ("Ele construiu pipelines serverless.", [1, 2])]
+# Portuguese the local detector reads as Spanish at low confidence (F02-T17's diagnosis): never asked again.
+CLAIM_READ_AS_SPANISH = [("As respostas armazenadas no cache permanecem guardadas por 60 dias.", [1])]
+
+
+def answer_language_asked(fake: FakeOpenRouter) -> list[str]:
+    """The language each answer request's system prompt asks for, in order."""
+    asked = []
+    for request in fake.requests:
+        if request.model == ANSWER_A:
+            found = re.search(r"Answer only in the language `(\w+)`", request.body["messages"][0]["content"])
+            assert found is not None
+            asked.append(found.group(1))
+    return asked
+
+
+def schema_title(body: dict[str, Any]) -> str | None:
+    title: str | None = body.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("title")
+    return title
+
+
+def test_the_questions_detected_language_overrides_routes(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="en"), draft=answer(CLAIMS_PT))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert answer_language_asked(fake) == ["pt"]
+    assert [c["text"] for c in claims(stream)] == [CLAIMS_PT[0][0], CLAIMS_PT[1][0]]
+
+
+def test_a_question_the_detector_cant_read_keeps_routes_language(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    ask(client, {**QUESTION, "q": "e o S3?"})  # reads `en` far below `LANGUAGE_DETECT_MIN`
+    assert answer_language_asked(fake) == ["pt"]
+
+
+def test_an_answer_in_another_domain_language_is_asked_again_once(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", answer(CLAIMS_PT))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    retry = [r for r in fake.requests if schema_title(r.body) == "AnswerContract"]
+    assert len(retry) == 1
+    assert "pt" in retry[0].body["messages"][-1]["content"]  # the line naming the answer language
+    assert [c["text"] for c in claims(stream)] == [CLAIMS_PT[0][0], CLAIMS_PT[1][0]]
+    assert outcome(stream) == "answered"
+
+
+def test_the_second_answer_is_published_whatever_its_language(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", answer(CLAIMS))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
+
+
+def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(
+        fake,
+        route=routed(standalone=QUESTION_PT, language="pt"),
+        draft=answer(CLAIM_READ_AS_SPANISH),
+        judge=verdicts((0, "supported")),
+    )
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert fake.models_called().count(ANSWER_A) == 1
+    assert [c["text"] for c in claims(stream)] == [CLAIM_READ_AS_SPANISH[0][0]]
+
+
+@pytest.mark.parametrize("second", [answer([], abstained=True), answer([])], ids=["abstained", "no-claim"])
+def test_a_second_answer_that_abstains_keeps_the_first(
+    client: TestClient, fake: FakeOpenRouter, second: Reply
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", second)
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert len([r for r in fake.requests if schema_title(r.body) == "AnswerContract"]) == 1
+    assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
+    assert outcome(stream) == "answered"
