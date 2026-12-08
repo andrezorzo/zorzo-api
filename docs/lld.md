@@ -833,7 +833,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `asyncio.timeout`, so it is really cancelled. Before `answer`, the reserve is `ANSWER_RESERVE`; if less time
   is left, the run goes to search-only. After `answer`, the judge gets `min(TIMEOUT_JUDGE, time left)`; if
   verification can't finish, unverified claims are not published and the answer becomes an abstention with
-  sources. Verification is never skipped (ADR 0006).
+  sources. Verification is never skipped (ADR 0006). `ANSWER_RESERVE` must hold `answer`, its verification, one
+  `repair` and a second verification at their measured p95 (F02-T29, 2026-12-08).
 - **Failures by moment:** `route`, `assess` or `reformulate` failing on every entry, or `answer` failing
   before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`), with the
   passages already found or a retrieval of the raw question; too little time before `answer` is
@@ -1395,9 +1396,10 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   the case doesn't accept, by id, language, outcome and accepted outcomes, and each answered case whose answer
   the language match counts as a miss, by id and language, never the question or the answer (F02-T17). Then,
   over the last turn's spans of every case but `faults` (a hung call isn't a slow step), per step: the number of
-  spans and their p50, p95 and longest time; the time from the turn's first span to `answer`'s start (p50, p95);
-  and how many cases ended `degraded` for each reason. The run's summary carries the same as `step_latency`
-  (planned, F02-T29).
+  spans and their p50, p95 and longest time, leaving out refused and memoized tool calls, and how many cases the
+  deadline cut in that step (a cut step leaves no span, so its time isn't ranked); the time from the turn's first
+  span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
+  carries the same as `step_latency` (F02-T29).
 - **Pass:** every gated metric meets its target in every language, no case outside `faults` ended `degraded`
   or `error` (in `faults` that is the measured result, "Faults" above), no case went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; F03-T05), is stored
@@ -1810,7 +1812,7 @@ endpoints and per-environment switches.
 | `MAX_BODY_BYTES` | 8 KB | Request body, in Caddy and in the API | Caddyfile, `limits.yaml` |
 | `PING_INTERVAL` | 10 s | SSE heartbeat | `limits.yaml` |
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
-| `ANSWER_RESERVE` | 12 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
+| `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE`, checked at startup | `limits.yaml` |
 | `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
 | `TIMEOUT_SEARCH_CORPUS` | 1.5 s | `search_corpus`, each attempt (F04-T02) | `limits.yaml` |
 | `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |

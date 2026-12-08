@@ -1,6 +1,6 @@
 # 29: Latency of the paid route
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor gets an answer, not a search-only fallback, when the paid `gpt-oss-120b` on
 OpenRouter answers first. Task 15's run 1 and task 17's rerun (`17-gated-misses-of-the-paid-route/rerun.md`)
@@ -25,10 +25,10 @@ it, so that task 15's full run can pass gates that fail on time alone (owner's d
 
 **Blocked by:** 17.
 
-- [ ] **AC1** · The time each stage takes on the paid route is measured, and the record in the task folder
+- [x] **AC1** · The time each stage takes on the paid route is measured, and the record in the task folder
   names where the time goes.
-- [ ] **AC2** · Abstention cases no longer end `degraded` for time on the paid route; the cases rerun, with the
+- [x] **AC2** · Abstention cases no longer end `degraded` for time on the paid route; the cases rerun, with the
   run's cost recorded in the task folder.
-- [ ] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
+- [x] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
   the reason recorded (moved from task 17's AC3, owner's decision, 2026-12-08).
-- [ ] **AC4** · `docs/lld.md` records any value or rule the fix changes, through the `lld` skill's update mode.
+- [x] **AC4** · `docs/lld.md` records any value or rule the fix changes, through the `lld` skill's update mode.

@@ -1,8 +1,10 @@
 """F01-T11 AC2 and AC3: what the run stores, and the leak check, at the runner's interface; F04-T02 AC1 (owner
 decision 4): the generation layer reads what the tools returned; F04-T05 AC1: a `tools` case naming a tool or
-argument the registry doesn't have stops the run before any model call."""
+argument the registry doesn't have stops the run before any model call; F02-T29 AC1: the report lists each
+step's latency, the time before `answer` and the degraded reasons."""
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,7 +15,7 @@ from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
-from rag_core.evals.metrics import CaseScore
+from rag_core.evals.metrics import CaseScore, StepTime
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
@@ -170,6 +172,85 @@ def test_the_report_lists_each_case_the_metrics_count_as_a_miss() -> None:
     assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
     assert "  language: golden/pt-y (pt): answer in another language" in lines
     assert not any("pt-golang" in line for line in lines)
+
+
+def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None:
+    answered = CaseScore(
+        "golden",
+        "en-a",
+        "en",
+        ("answered",),
+        outcome="answered",
+        spans=(StepTime("route", 900, 0), StepTime("answer", 3_000, 1_000)),
+    )
+    late = CaseScore(
+        "golden",
+        "pt-a",
+        "pt",
+        ("answered",),
+        outcome="answered",
+        spans=(StepTime("route", 2_900, 0), StepTime("answer", 2_000, 8_100)),
+    )
+    cut = CaseScore(
+        "unanswerable",
+        "en-x",
+        "en",
+        ("abstained",),
+        outcome="degraded",
+        spans=(StepTime("route", 3_000, 0),),
+        degraded_reason="deadline",
+        cut=("tools",),
+    )
+    # The deadline cut `route` itself: it left no span.
+    unrouted = CaseScore(
+        "unanswerable",
+        "pt-x",
+        "pt",
+        ("abstained",),
+        outcome="degraded",
+        degraded_reason="deadline",
+        cut=("route",),
+    )
+    hung = CaseScore(
+        "faults",
+        "en-hung",
+        "en",
+        ("answered",),
+        outcome="degraded",
+        spans=(StepTime("route", 9_999, 0),),
+        degraded_reason="models_unavailable",
+        cut=("tools",),
+    )
+    report = _report(scores=[answered, late, cut, unrouted, hung])
+    lines = report_lines(report)
+    expected = [
+        "  step answer: 2 spans, p50 2000 ms, p95 3000 ms, max 3000 ms",
+        "  step route: 3 spans, p50 2900 ms, p95 3000 ms, max 3000 ms, 1 cut",
+        "  step tools: 0 spans, 1 cut",
+        "  before answer: 2 cases, p50 1000 ms, p95 8100 ms, max 8100 ms",
+        "  degraded deadline: 2 cases",
+    ]
+    at = lines.index(expected[0])
+    assert lines[at : at + len(expected)] == expected
+    assert not any("models_unavailable" in line for line in lines)
+    summary = report.summary()["step_latency"]
+    assert summary == {
+        "steps": {
+            "answer": {"n": 2, "p50": 2000, "p95": 3000, "max": 3000, "cut": 0},
+            "route": {"n": 3, "p50": 2900, "p95": 3000, "max": 3000, "cut": 1},
+            "tools": {"n": 0, "p50": None, "p95": None, "max": None, "cut": 1},
+        },
+        "before_answer": {"n": 2, "p50": 1000, "p95": 8100, "max": 8100},
+        "degraded": {"deadline": 2},
+    }
+    assert json.loads(json.dumps(summary)) == summary
+
+
+def test_a_run_with_no_spans_reports_no_step_latency() -> None:
+    report = _report(scores=[CaseScore("golden", "en-a", "en", ("answered",), outcome="answered")])
+    timed = ("  step ", "  before answer", "  degraded ")
+    assert not any(line.startswith(timed) for line in report_lines(report))
+    assert report.summary()["step_latency"] == {"steps": {}, "before_answer": None, "degraded": {}}
 
 
 class MirroredStore(RecordingStore):
