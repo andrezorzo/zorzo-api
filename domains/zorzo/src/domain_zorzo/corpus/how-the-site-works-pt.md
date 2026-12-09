@@ -121,5 +121,5 @@ nome não pode ser detectado, então uma pergunta assim fica fora das páginas p
 
 Um job noturno apaga o que venceu, e o banco tem backup toda noite num bucket separado do R2, com um teste de
 restauração por mês; o corpus e os dados do cérebro não precisam de backup, porque saem do repositório. O
-LangSmith guarda o trace completo de cada resposta, com os dados pessoais mascarados, por 14 dias, e o Postgres guarda uma cópia pública
-com dados removidos, que o André pode ocultar.
+LangSmith guarda o trace completo de cada resposta, limpo do mesmo jeito, por 14 dias, e o Postgres guarda uma
+cópia pública com dados removidos, que o André pode ocultar.

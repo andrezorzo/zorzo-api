@@ -120,5 +120,5 @@ question stays off public pages.
 
 A nightly job deletes what has expired, and the database is backed up nightly to a separate R2 bucket, with a
 monthly restore test; the corpus and the brain data need no backup, since they are rebuilt from the repository.
-LangSmith keeps each answer's full trace, with personal data masked, for 14 days, and Postgres keeps a redacted
-public copy that André can take off public view.
+LangSmith keeps each answer's full trace, scrubbed the same way, for 14 days, and Postgres keeps a redacted public
+copy that André can take off public view.
