@@ -17,7 +17,8 @@ import pytest
 from rag_core.adapters.answer_cache import LOOKUP
 from rag_core.adapters.pgvector_store import to_vector
 
-from tests.dashboard.conftest import page_client, visible_text
+from tests.conftest import bind_dashboard, create_migrated_database, drop_database
+from tests.dashboard.conftest import PLAIN_STATIC_STORAGE, visible_text
 
 # The seeds of the plan's AC2: one day past each window (`RETENTION_QUESTIONS` 90 days, `CACHE_TTL` 60 days),
 # and both snapshot sources every 15 minutes for 30 days.
@@ -145,10 +146,23 @@ def explained(url: str, statement: str) -> set[str]:
 
 
 @pytest.fixture
+def db() -> Iterator[str]:
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture
 def client(db: str, tmp_path: Path) -> Iterator[Any]:
-    """The page client, bound to the test's own database."""
-    with page_client(db, tmp_path) as bound:
-        yield bound
+    """Django's test client bound to the test's own database, with production's DEBUG off and the plain
+    static storage, as on the evals page."""
+    bind_dashboard(db)
+    from django.conf import settings
+    from django.test import Client, override_settings
+
+    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
+    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=tmp_path):
+        yield Client()
 
 
 def test_the_retention_steps_and_the_newest_snapshot_reads_use_the_new_indexes(client: Any, db: str) -> None:

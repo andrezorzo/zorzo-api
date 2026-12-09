@@ -5,6 +5,7 @@ limit, so a test never lands on the boundary.
 """
 
 import subprocess
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,10 +17,18 @@ from langgraph.checkpoint.base import empty_checkpoint
 from rag_core.adapters.postgres import checkpoint_setup_connection, open_checkpoint_pool
 from rag_core.agent import memory
 
+from tests.conftest import create_migrated_database, drop_database
 from tests.dashboard.conftest import LIMITS, ROOT, run_dashboard
 
 MARGIN_S = 600  # seconds between a seeded row and its limit; well under the shortest window (SESSION_TTL)
 HOUR_S = 3600
+
+
+@pytest.fixture
+def db() -> Iterator[str]:
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
 
 
 def run_retention(url: str, **env: str) -> subprocess.CompletedProcess[str]:
