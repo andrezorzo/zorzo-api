@@ -21,8 +21,8 @@ variable "site_repo_name" {
   default     = "zorzo-site"
 }
 
-# Provisional until F05-T05 sets WAF_RATE_LIMIT (docs/lld.md section 9): high enough that a page load and
-# a few questions never come near it, low enough that a flood stops.
+# 20 is provisional: F05-T05 sets WAF_RATE_LIMIT (docs/lld.md section 9) from one page load's requests on
+# /api, /dash and /data, dashboard assets included.
 variable "waf_rate_limit" {
   description = "Requests per IP per 10 s on the edge function's paths (/api, /dash, /data) before Cloudflare blocks; provisional until F05-T05 sets WAF_RATE_LIMIT."
   type        = number

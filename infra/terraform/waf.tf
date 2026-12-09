@@ -42,10 +42,15 @@ check "free_managed_ruleset_id" {
 
 # The Free plan's one rate limiting rule: it matches only on the path, counts by IP (cf.colo.id is required
 # alongside it) over a fixed 10 s period and blocks for 10 s. It covers every path that runs the edge
-# function, the same prefixes as zorzo-site's public/_routes.json (/api/*, /dash/*, /data/*, which Pages
-# matches as ^/api(/.*)?$ and so on, bare prefix included), because every Function invocation counts against
-# the Free Workers quota (owner's decision, 2026-12-09). eq, or and starts_with() are case-sensitive like
-# Pages' routing; the Free plan restricts the fields (path) and the matches operator, not these.
+# function, the same prefixes as zorzo-site's public/_routes.json (/api/*, /dash/*, /data/*, bare prefix
+# included), because every Function invocation counts against the Free Workers quota (owner's decision,
+# 2026-12-09).
+# - How production Pages matches those prefixes (case, bare prefix) is unverified: only the local runtime was
+#   read (wrangler's pages-dev-util). It is probed after the first apply, in the AC5 record.
+# - It covers only the zorzo.dev.br zone: *.pages.dev hosts run the same Function outside the WAF (accepted,
+#   in the task's residual-risk.md).
+# - eq, or and starts_with() were checked in Cloudflare's docs as allowed on Free (the plan limits the fields
+#   to the path and the matches operator); the first apply is the test that confirms it.
 resource "cloudflare_ruleset" "rate_limit" {
   zone_id     = cloudflare_zone.site.id
   name        = "Edge function rate limit"
