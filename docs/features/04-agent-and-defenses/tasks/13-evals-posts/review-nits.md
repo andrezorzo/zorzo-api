@@ -1,0 +1,32 @@
+# F04-T13 review nits
+
+Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review findings").
+
+## Simplify (2026-12-09)
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `tests/ingest/test_corpus_values.py:86-96` | `_none` and `_every` are near-identical writers for one fixed value each; `_none` compares to a bare `0` where `_every` uses the named `ALL`. | One count-word writer (0 → no/nenhum, 1 → every/todas as) with named constants. |
+| `tests/ingest/test_corpus_values.py:163-169` | Rows read `TRACE_LEAKS_TARGET`, `TRACE_CONSISTENCY_TARGET` and `RECOVERED_MIN` from `rag_core.evals.metrics`, so gated targets have two sources and `Stated.owner` widens to `object`. | Move those targets into `EvalTargets` in `config/evals.yaml` (a `rag_core` change, for its own task). |
+| `tests/ingest/test_corpus_values.py` | Every stated number is a prose sentence plus a template row in each language. | Value markers in the corpus rendered or checked from the config (ingest change, own task). |
+| `tests/ingest/test_corpus_posts.py:~154` | `pipeline.py:169` is a hand-kept line number; the anchor check catches drift but each edit above it breaks the row. | Symbol-based references (`path::name`), a change to the shared mechanism. |
+| `tests/evals/test_zorzo_eval_set.py:41` | The golden size comment keeps a history of which task added which case. | Drop the history. |
+
+## Code review high (2026-12-09)
+
+Five important findings. Four were fixed in `ccfc37a` (a case that failed to measure still shows in Failures; a
+missed expected source fails the retrieval row; the page hides by André's expected label; the round posts aren't
+corpus documents). The fifth: with `site-evals` gone, no document has kind `site_doc`, but `search_corpus`
+`choices()` offers every domain kind, so the tool step can pick the empty kind and spend a call. André's decision
+(2026-12-09): keep the neutral label in this task, and a new task makes `choices()` offer only the kinds the
+corpus version has. The `reviewed_by_owner: false` finding is expected until André's review (AC2). The LLD
+pointer below is done by this task's records commit, not left for cleanup.
+
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `evals-pre-release-and-nightly-runs-{en,pt}.md`, "Spend" | "Eval runs call each step's paid model first" reads as every eval run; LLD "6.12", "Spend": only with `EVAL_PAID_FIRST` on and a budget above 0, and stage-candidate runs and the probe (part 7) keep the chain's order. | "Pre-release and nightly runs call…". |
+| `evals-reading-the-evals-page-{en,pt}.md`, "A case that failed to measure" | "Only for an older run… an attack that ended at no layer gets no mark": an attack without an expected layer gets no mark either (`apps/dashboard/pages/defenses.py:221`, LLD "Defenses figures"). | Drop "Only", or add the no-expected-layer case. |
+| `evals-the-eval-set-{en,pt}.md`, "The eval set" | The accepted outcomes list (answer, abstention, decline, block) leaves out `degraded`, which a `faults` case may expect (LLD "6.12", "Eval set"). | Add "or, in `faults`, a degraded answer". |
+| `evals-layers-and-metrics-{en,pt}.md`, "Tools, defense layers and faults" | "Tool use" and "Expected layer" aren't labels `/dash/evals` shows (`eval_catalog.py`: Tool correctness, No forbidden tool, Within the tool limit, Tool argument correctness; Stopped at the expected / another layer), against the plan's "the post and the page use the same names". | Name the page's labels in each paragraph. |
+| `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). |
