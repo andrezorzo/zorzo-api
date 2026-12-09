@@ -86,7 +86,7 @@ checks and rate limits, the injection classifier, passages marked as data, read-
 and grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
 session. Paid calls are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is
 counted before the next. A block is counted before any model call, so an attack costs nothing.
-The Django admin is reached only through an SSH tunnel, never through the public edge, and secrets live only in
+The Django admin is reached only through an SSH tunnel, and secrets live only in
 the environment, never in the repository, the traces or the logs.
 
 # When things fail

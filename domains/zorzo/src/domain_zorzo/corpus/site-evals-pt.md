@@ -5,7 +5,7 @@ kind: site_doc
 lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-12-02
+updated: 2026-12-09
 reviewed_by_owner: true
 ---
 # Como este site funciona — evals, versões do corpus e o gate de ativação
@@ -44,9 +44,9 @@ exatamente uma versão ativa, e uma candidata rejeitada nunca serve respostas. U
 depois que a concordância dele com respostas rotuladas pelo André atinge um limite definido, para a
 qualidade nunca ser medida com régua nova e modelos novos ao mesmo tempo.
 
-Depois da ativação, a ingestão publica no S3, num caminho com hash, os dados do corpus que o front usa (cada
+Depois da ativação, a ingestão publica no R2, num caminho com hash, os dados do corpus que o front usa (cada
 chunk com a sua posição 3D, tirada do embedding), e assim o cérebro acende os mesmos chunks que a API serve,
-sem deploy do front.
+sem build do site.
 
 ## No pull request
 

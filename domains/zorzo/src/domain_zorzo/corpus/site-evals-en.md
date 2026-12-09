@@ -5,7 +5,7 @@ kind: site_doc
 lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
-updated: 2026-12-02
+updated: 2026-12-09
 reviewed_by_owner: true
 ---
 # How this site works — evals, corpus versions and the activation gate
@@ -44,8 +44,8 @@ accepted only after its agreement with answers labeled by André reaches a set t
 never measured with a new ruler and new models at the same time.
 
 After activation, the ingest publishes the corpus data the front needs (each chunk with its 3D position
-from its embedding) to S3 under a hashed path, so the brain lights the same chunks the API serves without a
-front deploy.
+from its embedding) to R2 under a hashed path, so the brain lights the same chunks the API serves without a
+site build.
 
 ## In the pull request
 
