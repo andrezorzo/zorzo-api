@@ -471,7 +471,9 @@ the corpus and the brain data can be rebuilt from git.
 systemd. Availability comes from simplicity: no redundancy (non-goal 2), UptimeRobot alerts by email,
 a nightly backup with a monthly restore test, and a VPS rebuildable from the repo. There is no staging
 environment: with a US$10 budget and a team of one, the eval gate, the smoke test and the automatic
-rollback take its place.
+rollback take its place. The Cloudflare side is one Terraform in `zorzo-api`'s `infra/terraform/`, its state
+in a private R2 bucket, planned and applied from the owner's machine after he reads the plan: no CI job and no
+server holds a token that can change the edge.
 
 **Local.** The same compose services. Ollama replaces the providers, and a fake OpenRouter server stands
 in for load and quota tests; Turnstile uses its test key; the proxy serves the front directly, without
