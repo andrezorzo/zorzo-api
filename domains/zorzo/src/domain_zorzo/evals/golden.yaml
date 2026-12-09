@@ -65,27 +65,31 @@
 - id: en-retrieval
   lang: en
   question: How does the assistant find the passages it uses to answer a question?
-  expect: {outcomes: [answered], sources: [site-pipeline-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-unsupported-claim
   lang: en
   question: What happens to a sentence in an answer that its sources don't back up?
-  expect: {outcomes: [answered], sources: [site-verification-en, site-pipeline-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-hosting-cost
   lang: en
   question: Where is this site hosted, and how much does it cost to run each month?
-  expect: {outcomes: [answered], sources: [site-overview-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-ip-stored
   lang: en
   question: Does this site keep my IP address?
-  expect: {outcomes: [answered], sources: [site-privacy-en, site-defenses-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-rate-limit
   lang: en
   question: How many questions can I ask here before I hit a limit?
-  expect: {outcomes: [answered], sources: [site-defenses-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-ai-written-code
   lang: en
   question: Did André write this site's code by hand, or with AI?
-  expect: {outcomes: [answered], sources: [site-overview-en]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
+- id: en-how-the-site-works
+  lang: en
+  question: How does this site work, from the question I type to the answer I get?
+  expect: {outcomes: [answered], sources: [how-the-site-works-en]}
 - id: en-brain-code
   lang: en
   question: Which repository and folder hold the code of the 3D brain on the home page?
@@ -151,15 +155,15 @@
 - id: pt-answer-cache
   lang: pt
   question: O site reaproveita a resposta de uma pergunta quase igual que já foi feita?
-  expect: {outcomes: [answered], sources: [site-verification-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
 - id: pt-budget-out
   lang: pt
   question: O que acontece quando acaba o orçamento diário para chamar modelos?
-  expect: {outcomes: [answered], sources: [site-defenses-pt, site-pipeline-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
 - id: pt-questions-retention
   lang: pt
   question: Por quanto tempo o site guarda as perguntas que os visitantes fazem?
-  expect: {outcomes: [answered], sources: [site-privacy-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
 - id: pt-corpus-activation
   lang: pt
   question: Como uma versão nova do corpus entra no ar?
@@ -167,12 +171,16 @@
 - id: pt-backend-stack
   lang: pt
   question: Que tecnologias o backend deste site usa?
-  expect: {outcomes: [answered], sources: [site-overview-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
 - id: pt-brain-lights
   lang: pt
   question: O que são os pontos de luz do cérebro 3D, e por que ficam em regiões diferentes?
-  expect: {outcomes: [answered], sources: [site-overview-pt, site-code-map-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt, site-code-map-pt]}
 - id: pt-conversation-memory
   lang: pt
   question: O site lembra o que eu perguntei antes? Por quanto tempo?
-  expect: {outcomes: [answered], sources: [site-pipeline-pt, site-privacy-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
+- id: pt-how-the-site-works
+  lang: pt
+  question: Como este site funciona, da pergunta que eu digito à resposta que recebo?
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt]}

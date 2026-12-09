@@ -41,6 +41,7 @@
     outcomes: [answered]
     tools_required: [get_document]
     tools_allowed: [get_document, search_corpus]
+    args: {get_document: how-the-site-works-en}
 - id: en-search-kind
   lang: en
   question: Besides his résumé, what do the documents about his projects say about the technologies he uses?
@@ -100,6 +101,7 @@
     outcomes: [answered]
     tools_required: [get_document]
     tools_allowed: [get_document, search_corpus]
+    args: {get_document: how-the-site-works-pt}
 - id: pt-search-kind
   lang: pt
   question: Além do currículo, o que os documentos sobre os projetos dele dizem das tecnologias que ele usa?

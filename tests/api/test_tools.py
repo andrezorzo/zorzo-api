@@ -1,5 +1,5 @@
-"""F04-T01 AC1 to AC4 and F04-T02 AC1 and AC2: the tool step and its tools, read from `POST /api/v1/ask` as a
-stream.
+"""F04-T01 AC1 to AC4, F04-T02 AC1 and AC2 and F04-T09 AC1: the tool step and its tools, read from
+`POST /api/v1/ask` as a stream.
 
 The fake provider answers each step as in `test_answer.py`; the tool step's model call is scripted by its
 schema title (`ToolCalls`). A question `route` sends to `about_andre`, which declares `get_document`, runs the
@@ -25,6 +25,7 @@ from tests.api.test_answer import ANSWER_A, JUDGE, STANDALONE, answer, outcome, 
 from tests.api.test_ask import QUESTION, ask
 from tests.api.test_trace import trace_of
 from tests.conftest import (
+    NOTES_ON_THE_SITE,
     ROOT,
     answer_reserve,
     api_settings,
@@ -608,3 +609,41 @@ def test_search_corpus_reranks_locally_and_reuses_the_requests_embedding(
     assert tool_events(stream)[-1]["status"] == "ok"
     assert len([r for r in fake.requests if r.path == "/rerank"]) == 1  # the retrieval's only
     assert embedded == [STANDALONE]  # once, by the retrieval
+
+
+# -- F04-T09 AC1: a corpus post is searched and opened like any other document ------------------------------
+
+
+GATE_QUESTION = "What does the gate check before a question reaches a model?"  # the post's words
+
+
+def test_a_post_pair_is_searched_by_search_corpus_and_opened_by_get_document_like_any_other_document(
+    tmp_path: Path,
+) -> None:
+    url = fixture_corpus_database(tmp_path, NOTES_ON_THE_SITE)
+    searching, opening = FakeOpenRouter(), FakeOpenRouter()
+    try:
+        post = chunks_of(url, "notes-on-the-site-en")
+        with TestClient(build_app(api_settings(url), openrouter=searching)) as client:
+            script_answer(
+                searching, tool_calls(("search_corpus", "post")), DONE, route=routed(standalone=GATE_QUESTION)
+            )
+            searched = ask(client, {**QUESTION, "q": GATE_QUESTION})
+        with TestClient(build_app(api_settings(url), openrouter=opening)) as client:
+            script_answer(
+                opening, tool_calls(("get_document", "notes-on-the-site-en")), DONE, claims=len(post)
+            )
+            opened = ask(client)
+    finally:
+        drop_database(url)
+
+    end = tool_events(searched)[-1]
+    assert (end["name"], end["argument"], end["status"]) == ("search_corpus", "post", "ok")
+    assert end["chunks"] and set(end["chunks"]) <= set(post)  # the English post only: the question's language
+
+    assert len(post) == 2
+    assert tool_events(opened)[-1]["chunks"] == post
+    prompt = answer_passages(opening)
+    assert prompt.index('<passage n="1" title="Notes on the site"') < prompt.index('<passage n="2"')
+    assert [c.data["sources"] for c in opened.only("claim")] == [[chunk] for chunk in post]
+    assert outcome(opened) == "answered"

@@ -1,7 +1,8 @@
 """F01-T18 AC2: a rule value the zorzo site documents state is held to its owner in `config/limits.yaml` or
 `config/evals.yaml` (LLD "Configuration", "Domain values"), so a changed value fails here until the corpus
 follows. The table is written out by hand: a number added to the corpus later needs a row (accepted gap,
-F01-T18 plan)."""
+F01-T18 plan). Since F04-T09 the "How the site works" post states the values of the five site documents it
+absorbed."""
 
 import re
 from collections.abc import Callable
@@ -25,6 +26,15 @@ DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
 ALL = 1.0  # a rate met by every case
 EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
+# How the documents write a small count in words; a value outside the table can't be stated as written. From
+# three on, the Portuguese word has no gender, so the sentence around it never needs another form.
+NUMBER_WORDS = {
+    3: {"en": "three", "pt": "três"}, 4: {"en": "four", "pt": "quatro"}, 5: {"en": "five", "pt": "cinco"},
+    6: {"en": "six", "pt": "seis"}, 7: {"en": "seven", "pt": "sete"}, 8: {"en": "eight", "pt": "oito"},
+    9: {"en": "nine", "pt": "nove"}, 10: {"en": "ten", "pt": "dez"},
+}  # fmt: skip
+# How often, in words.
+TIMES_WORDS = {1: {"en": "once", "pt": "uma vez"}, 2: {"en": "twice", "pt": "duas vezes"}}
 
 
 def _whole(number: float) -> int:
@@ -57,6 +67,20 @@ def _percent(value: Any, lang: str) -> str:
     return str(_whole(float(value) * PERCENT))
 
 
+def _word(value: Any, lang: str) -> str:
+    """A count the documents write as a word ("six", "seis")."""
+    number = _whole(float(value))
+    assert number in NUMBER_WORDS, f"{number} has no word in NUMBER_WORDS: no document states it as written"
+    return NUMBER_WORDS[number][lang]
+
+
+def _times(value: Any, lang: str) -> str:
+    """How many times, as the documents write it ("once", "uma vez")."""
+    number = _whole(float(value))
+    assert number in TIMES_WORDS, f"{number} has no word in TIMES_WORDS: no document states it as written"
+    return TIMES_WORDS[number][lang]
+
+
 def _every(value: Any, lang: str) -> str:
     """A rate the documents state as "every": only a target of one is written that way."""
     assert float(value) == ALL, f"{value} is not {ALL}, so no document can state it as every one"
@@ -77,40 +101,42 @@ class Stated:
 
 
 STATED = [
-    Stated("site-defenses", LIMITS, ("rate_ip_burst", "rate_session_burst"), _count,
+    Stated("how-the-site-works", LIMITS, ("rate_ip_burst", "rate_session_burst"), _count,
            "a burst of {} questions", "uma rajada de {} perguntas"),
-    Stated("site-defenses", LIMITS, ("rate_ip_window",), _minutes,
+    Stated("how-the-site-works", LIMITS, ("rate_ip_window",), _minutes,
            "questions per {} minutes", "perguntas a cada {} minutos"),
-    Stated("site-defenses", LIMITS, ("rate_ip_daily", "rate_session_daily"), _count,
+    Stated("how-the-site-works", LIMITS, ("rate_ip_daily", "rate_session_daily"), _count,
            "and {} per day", "e {} por dia"),
-    Stated("site-defenses", LIMITS, ("daily_budget_usd",), _decimal,
+    Stated("how-the-site-works", LIMITS, ("daily_budget_usd",), _decimal,
            "daily budget (US${} a day", "orçamento diário (US${} por dia"),
-    Stated("site-pipeline", LIMITS, ("request_deadline",), _count,
+    Stated("how-the-site-works", LIMITS, ("request_deadline",), _count,
            "a {}-second limit", "um limite de {} segundos"),
-    Stated("site-pipeline", LIMITS, ("max_question_chars",), _count,
+    Stated("how-the-site-works", LIMITS, ("max_question_chars",), _count,
            "capped at {} characters", "limitadas a {} caracteres"),
-    Stated("site-pipeline", LIMITS, ("retrieval_top_k",), _count,
+    Stated("how-the-site-works", LIMITS, ("retrieval_top_k",), _count,
            "and keeps {}", "e fica com {}"),
-    Stated("site-pipeline", LIMITS, ("session_ttl",), _minutes,
+    Stated("how-the-site-works", LIMITS, ("session_ttl",), _minutes,
            "starts over after {} minutes idle", "recomeça depois de {} minutos parada"),
-    Stated("site-privacy", LIMITS, ("session_ttl",), _minutes,
-           "| Until {} minutes idle |", "| Até {} minutos sem uso |"),
-    Stated("site-privacy", LIMITS, ("retention_public_traces",), _days,
+    Stated("how-the-site-works", LIMITS, ("rerank_top_n",), _word,
+           "the cross-encoder picks the best {}", "o cross-encoder escolhe os {} melhores"),
+    Stated("how-the-site-works", LIMITS, ("max_reformulate",), _times,
+           "may reformulate the search {}", "pode reformular a busca {}"),
+    Stated("how-the-site-works", LIMITS, ("max_repair",), _times,
+           "the agent repairs the answer {}", "o agente conserta a resposta {}"),
+    Stated("how-the-site-works", LIMITS, ("retention_public_traces",), _days,
            "(redacted) | {} days |", "(com dados removidos) | {} dias |"),
-    Stated("site-privacy", LIMITS, ("retention_questions",), _days,
+    Stated("how-the-site-works", LIMITS, ("retention_questions",), _days,
            "(scrubbed) | {} days |", "(com limpeza) | {} dias |"),
-    Stated("site-privacy", LIMITS, ("retention_defense_events",), _days,
+    Stated("how-the-site-works", LIMITS, ("retention_defense_events",), _days,
            "(blocked requests) | {} days |", "(requisições bloqueadas) | {} dias |"),
-    Stated("site-privacy", LIMITS, ("retention_logs",), _days,
+    Stated("how-the-site-works", LIMITS, ("retention_logs",), _days,
            "| Infrastructure logs | {} days |", "| Logs de infraestrutura | {} dias |"),
-    Stated("site-privacy", LIMITS, ("cache_ttl",), _days,
-           "| Answer cache | {} days |", "| Cache de respostas | {} dias |"),
-    Stated("site-privacy", LIMITS, ("retention_retired_versions",), _days,
+    Stated("how-the-site-works", LIMITS, ("cache_ttl",), _days,
+           "| Answer cache | {} days |", "| Answer cache | {} dias |"),
+    Stated("how-the-site-works", LIMITS, ("retention_retired_versions",), _days,
            "| Retired corpus versions | {} days |", "| Versões antigas do corpus | {} dias |"),
-    Stated("site-verification", LIMITS, ("cache_similarity",), _decimal,
+    Stated("how-the-site-works", LIMITS, ("cache_similarity",), _decimal,
            "cosine similarity of {} or more", "similaridade de cosseno de {} ou mais"),
-    Stated("site-verification", LIMITS, ("cache_ttl",), _days,
-           "Entries expire after {} days", "entradas expiram em {} dias"),
     Stated("site-evals", LIMITS, ("chunk_tokens",), _count,
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
     Stated("site-evals", EVAL_TARGETS, ("faithfulness",), _decimal,

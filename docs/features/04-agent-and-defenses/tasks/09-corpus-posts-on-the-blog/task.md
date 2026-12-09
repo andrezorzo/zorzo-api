@@ -1,6 +1,6 @@
 # 09: Corpus posts on the blog
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reads "How the site works" on the site's blog, in English or Portuguese, and the agent answers questions about the site from the same text, citing it. The post is one Markdown file per language in zorzo-api's corpus (a `<doc_key>-<lang>` pair, like the other corpus documents), drafted by Claude and reviewed by André, and its blog page is generated from that file by zorzo-site's blog tool, never copied by hand. A page may show images kept in zorzo-site; the corpus text stays text. Posts may form a short series read in order. This task delivers the mechanism with its first post; F04-T10 to F04-T13 add the others (spec "Corpus posts on the blog").
 
@@ -16,12 +16,12 @@
 
 **Blocked by:** F02-T14 Model eval per stage: its blog in zorzo-site (branch `feature/f02-t14-blog`), merged first; F05-T01 Site built by Astro, so the posts are built by Astro from the start (owner's decision, 2026-12-08).
 
-- [ ] **AC1** · A corpus document pair marked as a post is ingested, searched by `search_corpus` and opened by `get_document` like any other document; documents not marked as posts ingest, search and render on the site exactly as before.
-- [ ] **AC2** · zorzo-site's Astro build writes one static page per post from the zorzo-api corpus file, in both languages, with no copy of the post's text kept in zorzo-site; a build on a changed corpus file writes the changed page.
-- [ ] **AC3** · The site build refuses a post whose file lacks `reviewed_by_owner: true`, as the ingest does, so an unreviewed post reaches neither the agent nor the blog.
-- [ ] **AC4** · A post page can show an image stored in zorzo-site; the corpus file holds no image reference the agent could cite, and no passage or citation of the post carries an image.
-- [ ] **AC5** · Posts of one series show their series name and link to the previous and next post in order, in both languages.
-- [ ] **AC6** · "How the site works" (EN and PT) is drafted by Claude from the HLD, the LLD and the code, reviewed by André (`reviewed_by_owner: true`, the review recorded in this task folder), and is on the blog index.
-- [ ] **AC7** · A golden eval case per language asks how the site works and expects "How the site works" among its sources; the eval run passes it.
-- [ ] **AC8** · The `site_doc` documents the post absorbs, per the owner's answer, are removed from the corpus or kept, and eval cases that cite a removed document are updated.
-- [ ] **AC9** · zorzo-api LLD "6.1" and "3. Configuration", "Domain values", record how a document is marked as a post; zorzo-site LLD "7. Blog" records corpus posts, series and images.
+- [x] **AC1** · A corpus document pair marked as a post is ingested, searched by `search_corpus` and opened by `get_document` like any other document; documents not marked as posts ingest, search and render on the site exactly as before.
+- [x] **AC2** · zorzo-site's Astro build writes one static page per post from the zorzo-api corpus file, in both languages, with no copy of the post's text kept in zorzo-site; a build on a changed corpus file writes the changed page.
+- [x] **AC3** · The site build refuses a post whose file lacks `reviewed_by_owner: true`, as the ingest does, so an unreviewed post reaches neither the agent nor the blog.
+- [x] **AC4** · A post page can show an image stored in zorzo-site; the corpus file holds no image reference the agent could cite, and no passage or citation of the post carries an image.
+- [x] **AC5** · Posts of one series show their series name and link to the previous and next post in order, in both languages.
+- [x] **AC6** · "How the site works" (EN and PT) is drafted by Claude from the HLD, the LLD and the code, reviewed by André (`reviewed_by_owner: true`, the review recorded in this task folder), and is on the blog index.
+- [x] **AC7** · A golden eval case per language asks how the site works and expects "How the site works" among its sources; the eval run passes it.
+- [x] **AC8** · The `site_doc` documents the post absorbs, per the owner's answer, are removed from the corpus or kept, and eval cases that cite a removed document are updated.
+- [x] **AC9** · zorzo-api LLD "6.1" and "3. Configuration", "Domain values", record how a document is marked as a post; zorzo-site LLD "7. Blog" records corpus posts, series and images.

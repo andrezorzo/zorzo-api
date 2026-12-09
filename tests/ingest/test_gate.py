@@ -1,5 +1,6 @@
 """F01-T02 AC1: the gate's PII pass, front matter parsing and secret scan, each in isolation; F01-T14 AC1 and
-AC3: the kinds and languages a document may declare come from the domain; F04-T02 AC1: a project's status."""
+AC3: the kinds and languages a document may declare come from the domain; F04-T02 AC1: a project's status;
+F04-T09 AC4 and AC5: no image in a document's text, and a post's series and part."""
 
 import time
 from pathlib import Path
@@ -352,3 +353,53 @@ async def test_the_kinds_and_languages_come_from_the_domain(tmp_path: Path) -> N
     other = DomainConfig(name="other", languages={"es": "spanish"}, document_kinds=("manual",))
     documents, problems = await check(tmp_path, NoSecrets(), other)
     assert problems == [] and documents[0].meta.kind == "manual" and documents[0].meta.lang == "es"
+
+
+# -- F04-T09 AC5: a series needs its part and a part its series --------------------------------------------
+
+
+def test_a_series_and_its_part_are_read() -> None:
+    meta, _ = parse("---\n" + VALID + "series: A fixture series\npart: 2\n---\nbody\n")
+    assert (meta.series, meta.part) == ("A fixture series", 2)
+    assert parse("---\n" + VALID + "---\nbody\n")[0].series is None
+
+
+@pytest.mark.parametrize(
+    ("fields", "missing"),
+    [("series: A fixture series\n", "part"), ("part: 1\n", "series")],
+    ids=["series without part", "part without series"],
+)
+def test_a_series_needs_its_part_and_a_part_its_series(fields: str, missing: str) -> None:
+    with pytest.raises(FrontMatterError, match=rf"^invalid front matter \({missing}\)$"):
+        parse("---\n" + VALID + fields + "---\nbody\n")
+
+
+@pytest.mark.parametrize("part", ["0", "-1"])
+def test_a_part_below_one_is_refused(part: str) -> None:
+    with pytest.raises(FrontMatterError, match=r"\(part\)"):
+        parse("---\n" + VALID + f"series: A fixture series\npart: {part}\n---\nbody\n")
+
+
+def test_an_empty_series_name_is_refused() -> None:
+    with pytest.raises(FrontMatterError, match=r"\(series\)"):
+        parse("---\n" + VALID + "series: ''\npart: 1\n---\nbody\n")
+
+
+# -- F04-T09 AC4: the corpus stays text --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "image",
+    ["![The gate](gate.png)", "![The gate][gate]\n\n[gate]: gate.png", '<IMG src="gate.png" alt="The gate">'],
+    ids=["inline", "reference", "tag"],
+)
+async def test_an_image_in_a_documents_text_is_a_finding(tmp_path: Path, image: str) -> None:
+    (tmp_path / "doc.md").write_text(document() + "\nText.\n\n" + image + "\n")
+    _, [problem] = await check(tmp_path, NoSecrets(), ZORZO)
+    assert (problem.file, problem.rule) == ("doc.md", "image in the text (the corpus stays text)")
+
+
+async def test_a_link_and_a_bang_in_prose_are_no_image(tmp_path: Path) -> None:
+    (tmp_path / "doc.md").write_text(document() + "\nWow! [The gate](https://zorzo.dev.br/) and <imgs>.\n")
+    _, problems = await check(tmp_path, NoSecrets(), ZORZO)
+    assert problems == []
