@@ -6,7 +6,7 @@ lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-the-site-works/
 updated: 2026-12-09
-reviewed_by_owner: false
+reviewed_by_owner: true
 ---
 # What the site is
 

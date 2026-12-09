@@ -5,7 +5,7 @@ kind: site_doc
 lang: pt
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api
-updated: 2026-11-28
+updated: 2026-12-09
 reviewed_by_owner: true
 ---
 # Como este site funciona — mapa do código
@@ -18,8 +18,8 @@ do build do zorzo-site, e uma mudança no corpus mergeada no zorzo-api dispara e
 
 ## zorzo-api: o backend
 
-Um workspace uv com um pacote núcleo compartilhado e três aplicações, cada uma com a sua imagem, rodando com
-docker compose numa VPS alcançada só por um Cloudflare Tunnel.
+Um workspace uv com um pacote núcleo compartilhado e quatro aplicações, em três imagens (o job de evals roda na
+imagem da API), rodando com docker compose numa VPS alcançada só por um Cloudflare Tunnel.
 
 | Pasta | O que tem lá |
 | --- | --- |

@@ -5,7 +5,7 @@ kind: site_doc
 lang: en
 authority: 2
 source_url: https://github.com/andrezorzo/zorzo-api
-updated: 2026-11-28
+updated: 2026-12-09
 reviewed_by_owner: true
 ---
 # How this site works — code map
@@ -18,8 +18,8 @@ come from the zorzo-site build, and a corpus change merged in zorzo-api starts t
 
 ## zorzo-api: the backend
 
-A uv workspace with one shared core package and three apps, each with its own image, run with docker compose on
-one VPS that is reached only through a Cloudflare Tunnel.
+A uv workspace with one shared core package and four apps, built into three images (the evals job runs on the
+API's), run with docker compose on one VPS that is reached only through a Cloudflare Tunnel.
 
 | Folder | What lives there |
 | --- | --- |
