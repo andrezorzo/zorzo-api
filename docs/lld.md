@@ -637,25 +637,25 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
 
-**FAQ and career narrative on the site** (existing, F02-T02). They are not published data: `zorzo-site` copies them
-into `index.html` as static sections, `#faq` and `#narrative`, with a tool of its own run by hand and committed
-(zorzo-site LLD, "Corpus sections"), so the site keeps its no-build rule (F02 spec, "FAQ and career narrative
-on the site"). The rules the tool keeps, whatever its code:
+**FAQ and career narrative on the site** (existing, F02-T02; built by Astro, F05-T01). They are not published
+data: the site's build reads them from zorzo-api at `main` and renders them into the home page in each language
+as static sections, `#faq` and `#narrative` (zorzo-site LLD, "Corpus sections"; ADR 0021). The rules the build
+keeps, whatever its code:
 
-- It reads the `en` and `pt` files of each document from the domain's `corpus/` folder and refuses the whole
-  run when a file lacks `reviewed_by_owner: true`, has unreadable front matter, or declares another `lang`, so
-  the site never shows text the ingest would refuse (section 6.1).
+- It reads the `en` and `pt` files of each document from the domain's `corpus/` folder and fails when a file
+  lacks `reviewed_by_owner: true`, has unreadable front matter, or declares another `lang`, so the site never
+  shows text the ingest would refuse (section 6.1).
 - The output is the Markdown's text, always escaped, inside headings, paragraphs, lists, emphasis, tables and
   links; any other construct keeps only its text. A link stays a link only when it is `http` or `https` to one
   of the domain's `link_hosts` or a subdomain of one (section 3, "Configuration"); any other link keeps only
   its text.
-- A changed file reaches the page only with a site PR. The tool's check mode, run by `zorzo-site`'s CI against
-  zorzo-api's `main`, fails when the committed sections differ from the corpus files.
-- A link to a section carries the language as `?lang=<en|pt>`, which the site reads before the first paint:
-  `https://zorzo.dev.br/?lang=pt#faq`.
+- Each built page records the zorzo-api commit it read. A changed file reaches the site with the next site
+  build, which a merge to the domain folder starts (HLD flow 6.4).
+- A link to a section carries the language in its path: `https://zorzo.dev.br/pt/#faq`. The older form,
+  `https://zorzo.dev.br/?lang=pt#faq`, keeps working through the root's script ("Interface language").
 - The FAQ and narrative documents' `source_url` is their section's link in the document's own language
   (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's citations and `/dash/sources`
-  open the text on the site. Visitors get it with the next active corpus version (F02-T13's full eval run).
+  open the text on the site; the next edit to those files moves them to the path form.
 
 ## 6. States and rules
 
@@ -1579,14 +1579,15 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `done` after an answer, abstention, decline or search-only reply | The contact options of `done.contact`, in their order; with the field missing or empty, the link to the page's contact section |
   | `error` | Generic message with the trace link |
 
-- **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
-  toggle saves the choice in `localStorage`. Alteração `planned` (ADR 0021): the language comes from the URL,
-  English at `/` and Portuguese under `/pt/`, one language per page with `hreflang` alternates; the toggle is a
-  link to the same page in the other language, which also saves the choice; a script at `/` sends a visitor
-  whose saved choice is Portuguese, or with none and a browser asking for it, to `/pt/`. The answer's language follows the question (HLD
-  "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the interface language, so
-  the trace opens in the language the visitor reads the site in. So does the block message's link
-  (`/dash/defenses?lang=<en|pt>`; F04-T08); a language switch redraws the block message in the new language, link included.
+- **Interface language:** the URL picks it (ADR 0021): English at `/` and Portuguese under `/pt/`, one language
+  per page with `hreflang` alternates, and the interface text the scripts draw takes the page's `lang`. The
+  switch is a link to the same page in the other language, which also saves the choice in `localStorage`; a
+  script at `/` sends a visitor whose saved choice is Portuguese, or with none and a browser asking for it, to
+  `/pt/`, and `?lang=<en|pt>` at `/` overrides both without saving (so `/?lang=pt#faq` opens `/pt/#faq`).
+  Switching loads the other page, so nothing on screen is redrawn in place. The answer's language follows the
+  question (HLD "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the page's
+  language, so the trace opens in the language the visitor reads the site in. So does the block message's link
+  (`/dash/defenses?lang=<en|pt>`; F04-T08).
 
 ### Dashboard pages
 
