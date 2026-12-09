@@ -29,10 +29,10 @@ free-tier notice).
 
 - [ ] **AC1** · The footer (zorzo-site), in English and Portuguese, names Groq's and Google's free tiers and
   OpenRouter's paid model with a daily cap; zorzo-site's privacy e2e test checks the new text.
-- [ ] **AC2** · The privacy page (corpus `site-privacy-en.md` and `-pt.md`, "Who answers the questions") names
-  Groq, Google AI Studio and OpenRouter, says which is free and which is paid, and keeps what Google may do with
-  what its free tier receives (ADR 0017); the site overview's "Answer models" (EN and PT) matches the chain in
-  `config/models.yaml`.
+- [ ] **AC2** · The "How the site works" post (corpus `how-the-site-works-en.md` and `-pt.md`, F04-T09), in its
+  passage on who answers the questions, names Groq, Google AI Studio and OpenRouter, says which is free and which
+  is paid, and keeps what Google may do with what its free tier receives (ADR 0017); its passage on the answer
+  models (EN and PT) matches the chain in `config/models.yaml`.
 - [ ] **AC3** · The corpus change is ingested as a new corpus version, and that version is activated only after a
   pre-release eval run passes, recorded in the task folder in the format of task 15's `eval-run.md`, with its time
   and cost.
