@@ -21,6 +21,8 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Where each piece of code lives, and why | The corpus post "Understanding the code" (planned, F04-T10) |
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
+| Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (planned, F05-T02) |
+| Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (planned, F05-T02) |
 | Architecture and its reasons | [hld.md](hld.md) |
 | Decisions with their reasons | `docs/adr/`, indexed in section 11 here and in the HLD |
 | Scope and audience | [product-brief.md](product-brief.md) |
@@ -191,6 +193,13 @@ domain pieces, not ports (section 6.5).
   `/api/*` to the API and `/dash/*` to the dashboard's public process, nothing else. The Tunnel's hostname sits
   behind Cloudflare Access, which lets through only requests carrying the edge function's service token, so
   nothing behind it repeats the check (ADR 0018, 0019). `planned`
+  The edge function runs only for `/api/*`, `/dash/*` and `/data/*`, each prefix bare too (`/api`), through its
+  `_routes.json`; every other path is a static file, which never counts against the Workers quota. A route not
+  wired yet answers `503` with the body of section "Errors" (`unavailable`, `trace_id` null) and
+  `Cache-Control: no-store`, which the front reads as offline (F05-T02). The project's `*.pages.dev` hostnames
+  (its own and every preview) are outside the zone, so the WAF never sees them: the function forwards `/api/*`
+  and `/dash/*` to the Tunnel only when the request's host is `zorzo.dev.br`, and answers `503` on any other
+  host (F05-T03 wires it).
 - **Client IP:** read from `CloudFront-Viewer-Address` (`ip:port`), which CloudFront sets; the origin
   secret keeps anyone else from reaching the API with it. Without the header, the socket peer when
   `APP_ENV=local`; in production the request is refused with `503 unavailable` and an `error` log, since
@@ -650,7 +659,8 @@ keeps, whatever its code:
   of the domain's `link_hosts` or a subdomain of one (section 3, "Configuration"); any other link keeps only
   its text.
 - Each built page records the zorzo-api commit it read. A changed file reaches the site with the next site
-  build, which a merge to the domain folder starts (HLD flow 6.4).
+  build, which a merge to the domain folder starts (HLD flow 6.4): the workflow `site-rebuild.yml` runs on a
+  push to `main` touching `domains/zorzo/src/domain_zorzo/**` and calls the Pages deploy hook (F05-T02).
 - A link to a section carries the language in its path: `https://zorzo.dev.br/pt/#faq`. The older form,
   `https://zorzo.dev.br/?lang=pt#faq`, keeps working through the root's script ("Interface language").
 - The FAQ and narrative documents' `source_url` is their section's link in the document's own language
@@ -1911,7 +1921,7 @@ endpoints and per-environment switches.
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
-| `WAF_RATE_LIMIT` | A definir: a count per 10 s per IP, the only window of Cloudflare's Free plan (was 300 requests per 5 min on CloudFront) | WAF on `/api/*` | Terraform |
+| `WAF_RATE_LIMIT` | A definir: a count per 10 s per IP, the only window of Cloudflare's Free plan (was 300 requests per 5 min on CloudFront); until F05-T05 sets it, the Terraform carries a provisional 20, marked as such | WAF on `/api/*` | Terraform |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
 
 **Environment variables**
@@ -1946,6 +1956,10 @@ endpoints and per-environment switches.
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
 | `R2_DATA_WRITER_*`, `DATA_BUCKET`, `R2_ENDPOINT` | ingest | Writes `data/` and the manifest | secret / env file |
 | `R2_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
+| `CLOUDFLARE_API_TOKEN` | terraform | The token `terraform plan` and `apply` use; its scopes are listed in `infra/AGENTS.md` (F05-T02) | secret, on the owner's machine only (`infra/terraform/.env`), never on the VPS or in CI |
+| `TF_VAR_account_id` | terraform | The Cloudflare account the edge lives in | `infra/terraform/.env` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3` | terraform | An R2 token scoped to the state bucket, and R2's S3 endpoint, read by Terraform's `s3` backend | secret / `infra/terraform/.env` |
+| `PAGES_DEPLOY_HOOK_URL` | `site-rebuild.yml` workflow | The Pages project's deploy hook: a POST starts a build of `zorzo-site`'s `main`, and nothing else | GitHub Actions secret of `zorzo-api` |
 | `GITHUB_TOKEN` (optional, read-only) | ingest | Repo fetch at ingest (HLD "4. System context"): a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit | secret |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end | secret / env file |
 | `DASH_ADMIN` | dashboard | `on` serves only the owner's admin under `/dash/admin/` (the admin process); unset or anything else serves only the public pages | env file |
@@ -1965,7 +1979,9 @@ What replaces each production service is in the HLD ("Deployment and environment
   cross-encoder runs; no key is needed.
 - **Addresses:** services reach each other by compose name (`http://ollama:11434`, `postgres:5432`); tools run
   from the host use `localhost`. Both come from settings.
-- **Edge pieces that don't exist locally:** no Tunnel, Access or edge function; the client IP comes from the
+- **Edge pieces that don't exist locally:** no Tunnel or Access; the edge function runs locally only in
+  `zorzo-site`'s edge tests, in Pages' local runtime (`wrangler pages dev`), while its `npm run serve`
+  forwards `/api/*` and `/dash/*` itself (F05-T02); the client IP comes from the
   socket when the edge's header is absent; Turnstile uses Cloudflare's test keys (always
   pass, always fail), which the tests also use. The always-pass test secret accepts any token, not only the
   dummy one the test site keys produce.

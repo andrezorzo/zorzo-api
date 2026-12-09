@@ -1,6 +1,6 @@
 # 02: Edge on Cloudflare with the static site
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor opens `zorzo.dev.br` over HTTPS and gets the Astro site from Cloudflare Pages, in either language; questions show the offline state, since no backend is wired yet. The edge is code: a Terraform with the Cloudflare provider holds the zone, DNS, the WAF, the Pages project with its custom domain, and the edge function's routes, which answer `503` until later tasks fill them in. A pull request on zorzo-site gets a preview, and a corpus change merged in zorzo-api rebuilds the site through the deploy hook (spec "The edge").
 
