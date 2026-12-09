@@ -124,8 +124,9 @@ adds it there.
 
 ## Secrets, costs and dependencies
 
-- **Secrets:** API keys live in `infra/.env` (load with `set -a; . infra/.env`). Never print or log a key;
-  check only that it is set.
+- **Secrets:** API keys live in `infra/.env` (load with `set -a; . infra/.env`), except Terraform's, which
+  live in `infra/terraform/.env` on the owner's machine because `infra/.env` becomes the VPS's env file.
+  Never print or log a key; check only that it is set.
 - **Costs:** make no billable API call (a paid model, a paid service) unless the owner asks for it. Tests and
   local runs use the fakes.
 - **Dependencies:** before writing infrastructure (a client, retry, breaker, queue, cache), look for a
