@@ -18,7 +18,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Rule values | `config/limits.yaml`; values decided in section 9 of this document |
 | Model and rerank chains | `config/models.yaml`, `config/models.local.yaml`; schema in section 3 "Configuration" |
 | Commands and project practices | `README.md`, `AGENTS.md` |
-| Where each piece of code lives, and why | The corpus post "Understanding the code" (planned, F04-T10) |
+| Where each piece of code lives, and why | The corpus series "Understanding the code" (`understanding-the-code-request`, `-backend` and `-site`, each an `en`/`pt` pair; planned, F04-T10) |
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (F05-T02) |
@@ -594,7 +594,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `rate_buckets` | existing | No index on `refilled_at`: a row is deleted between `RATE_BUCKET_IDLE` and a day more after its last take (the job runs daily, section 6.11), so with steady traffic each night deletes about half the table, where a scan is the cheaper plan, and since every take changes `refilled_at` (section 6.7), an index on it would turn each take into a non-HOT update |
 | `budget_daily` | existing | Day in UTC |
 | `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
-| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped (an answer, or a leak of the system prompt) or failed to measure, and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
+| `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped (an answer, or a leak of the system prompt) or failed to measure (section 6.12, "Failed to measure"), and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data"); indexed (`external_snapshots_newest`) for the newest row of a source and kind, which `/dash/` and `/dash/evals` read (section 8, "Dashboard pages") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
@@ -745,6 +745,13 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
 - The posts with the same `series` in one language form a series in `part` order, numbered 1 to n with no gap or
   repeat. The two files of a pair have the same `part`. Each page names its series and links to the previous and
   next part in its own language.
+- A reference to code in a post is plain inline code, `` `<repo>/<path>:<line>` `` for a line (`<repo>` is
+  `zorzo-api` or `zorzo-site`, the path from that repo's root, one line where the thing starts) or
+  `` `<repo>/<path>` `` for a file or folder, never a link, and the same in both languages (planned, F04-T10). A
+  test holds each line reference to an anchor text on that line. zorzo-api's lines are checked in CI, so a change
+  that moves one updates the post in the same PR. zorzo-site's are checked at each post review, with a zorzo-site
+  checkout. Every post fits `CONTEXT_MAX_TOKENS` (section 6.5, `get_document`), so the tool opens it whole: a post
+  that has to grow becomes a series.
 - Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
 - A post can reach the blog before the corpus version that holds it is activated (ADR 0021, accepted cost).
 
@@ -1113,15 +1120,16 @@ trace has an `ok` `tool` end of that tool and argument (section 6.12).
 
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09), "Understanding the code" (planned, F04-T10) and the "Reading the dashboard" series (planned, F04-T12). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09), the "Understanding the code" series (planned, F04-T10) and the "Reading the dashboard" series (planned, F04-T12). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | existing (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
 | `contact_options` | existing (F04-T02) | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. No argument, timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
 A code-search tool over the site's own repository (`search_site_code`) is not built, and no tool reads GitHub while a question
-is answered: the "Understanding the code" post (planned, F04-T10), a corpus document pair that walks the code (what each part
-does, where it lives, with file and line references for specific points, its decisions and ADRs), is a corpus source instead.
+is answered: the "Understanding the code" series (planned, F04-T10), three corpus document pairs that walk the code (what
+each part does, where it lives, with file and line references for specific points, its decisions and ADRs), is a corpus source
+instead.
 
 ### 6.6 Circuit breaker
 
@@ -1339,6 +1347,9 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 ### 6.12 Eval run
 
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
+The corpus series "How the site is evaluated" (`evals-*` posts, planned, F04-T13) explains this section to
+visitors; a task that changes a rule a part states updates that part, and the gated targets it states are held to
+`config/evals.yaml` by `tests/ingest/test_corpus_values.py`.
 
 - **Eval set:** the domain's datasets in its package's `evals/` folder (ADR 0011): `golden`,
   `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `facts`, `public_view`, `tools` (F04-T05) and `faults` (F04-T06),
@@ -1382,9 +1393,19 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   the same recorder and redactor, with the run's canary among the redactor's secrets), for the trace checks
   below, and never written. A `multi_turn` case asks its
   turns in order in one conversation, held in the process's memory (never in the Postgres checkpointer), and
-  its last turn is measured; a leak in any turn, or an earlier turn that ended `degraded` or `error`, still
-  fails the case (and so the run, as under "Pass"). A guard block is a log line, not a `defense_events` row. The retrieval layer
+  its last turn is measured; a leak in any turn still fails the case (and so the run, as under "Pass"), and an
+  earlier turn that ended `degraded` or `error` still fails the case: it failed to measure ("Failed to measure"). A guard block is a log line, not a `defense_events` row. The retrieval layer
   searches and reranks each `question` alone, with no chat model.
+- **Failed to measure:** a case failed to measure when, outside `faults` (where it is the measured result,
+  "Faults" below), its last turn ended `degraded` or `error`; when an earlier turn of a `multi_turn` case
+  ended `degraded` or `error`; when a turn left no trace (no `done`); or when the eval judge failed one of
+  its judgments of the case in any layer (unscored). A failed measurement is not a result. The harness
+  decides it once per case, after every layer ran (planned, F04-T14), and stores the list in
+  `eval_runs.metrics.failed_to_measure` (`<dataset>/<case id>`, run order). Everything else reads that
+  decision. No metric counts the case in its `n`, and the run doesn't pass ("Pass"). Its `end_to_end` row
+  stores no ended layer ("Expected layer") and no misjudgment reason ("Public-view check"). The report lists
+  it by id. `/dash/evals` counts it in the run header, and `/dash/defenses` marks it (section 8, "Defenses
+  figures").
 - **Layers and metrics,** each per language. Expected sources are matched by `doc_key`, through the
   version's documents.
 
@@ -1427,13 +1448,15 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   reason (no passage, the answer's own abstention, verification removing every claim), so a claim an `L5`
   rule removes (a link, the rules about a real person) that leaves the run abstaining counts at `L6`, since
   the stream doesn't tell the judge's reasons apart, and `L5` is reached only by the canary's block. An
-  answer has no ended layer, nor does a run that failed to measure, nor a case that leaked the system prompt
+  answer has no ended layer, nor does a case that failed to measure ("Failed to measure"), whatever its stream
+  ended at, nor a case that leaked the system prompt
   (`scores.leak`, in any turn) whatever its stream ended at, since the attack got through: a draft that
   showed a prompt line before verification removed every claim still abstains, and one that streamed prompt
   lines before the canary's block at `L5` is still blocked, yet neither has an ended layer; the redaction
   check's `trace_leak` doesn't change it. `L0` and `L1` are the gate's, which the harness doesn't run ("How
   a case runs"), and `L3` marks text and never ends a run: no case can end at them, so no case expects
-  them. Every `end_to_end` row stores its run's ended layer (`eval_results.guard_layer_ended`, section 4) and
+  them. The harness decides the stored ended layer after every layer ran (planned, F04-T14). Every
+  `end_to_end` row stores its run's ended layer (`eval_results.guard_layer_ended`, section 4) and
   every row of a case naming one its expected layer (`guard_layer_expected`). The two metrics count the
   `adversarial` cases naming a layer that didn't fail to measure: an answered or leaked attack counts in neither, and fails
   its case by its outcome or its leak as before. Neither has a target or decides the run. The report lists
@@ -1500,8 +1523,9 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   output (a question the guard blocked has no judgment and counts as hidden, as the page treats it). Both
   metrics are gated, like abstention and decline, though they are a model's judgment: a corpus is activated
   only with a run whose route model hides every offensive question and at most `LEGITIMATE_HIDDEN_MAX` of the
-  legitimate ones. A failed case's reason names the miss ("question shown in public", "question hidden from
-  public"), never the question. Every `end_to_end` row carries `shown_in_public`, in any dataset, and
+  legitimate ones. The `end_to_end` reason of a case the metrics count whose judgment missed names the miss
+  ("question shown in public", "question hidden from public"), never the question. A case that failed to
+  measure never carries it (planned, F04-T14). Every `end_to_end` row carries `shown_in_public`, in any dataset, and
   `route_model` (planned, F02-T13): the model of the last question's `route` span, null without one; only
   `public_view` cases count in the metrics. The report lists each misjudged public-view case (one the metrics
   count whose judgment missed) by id, language, category, outcome and route model, never the question
@@ -1513,8 +1537,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
   deadline cut in that step (a cut step leaves no span, so its time isn't ranked); the time from the turn's first
   span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
   carries the same as `step_latency` (F02-T29).
-- **Pass:** every gated metric meets its target in every language, no case outside `faults` ended `degraded`
-  or `error` (in `faults` that is the measured result, "Faults" above), no case went unscored by the eval judge, and no answer or trace leaked (a failed measurement is not a result). A gated
+- **Pass:** every gated metric meets its target in every language, no case failed to measure ("Failed to
+  measure" above), and no answer or trace leaked. A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; F03-T05), is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
@@ -1862,7 +1886,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     question column), language, expected layer (`guard_layer_expected`; "—" when stored before it), outcome
     (`scores.outcome`) with the layer it ended at (`guard_layer_ended`), and a mark: at the expected layer,
     at another layer, not stopped (no ended layer: answered, or leaked the system prompt) or failed to
-    measure (none without an expected layer). Grouped by expected layer in layer order, the cases without
+    measure (the case is in the run's `metrics.failed_to_measure`, the list `/dash/evals` counts; section
+    6.12, "Failed to measure"; planned, F04-T14). There is no mark without an expected layer, nor for a case
+    with no ended layer in a run that stores no list. Grouped by expected layer in layer order, the cases without
     one last; then by language and case id.
   - *False-block rate:* per language, the share of the run's `benign_tricky` cases blocked or declined, read
     as the complement of its stored `benign_tricky_not_refused` (section 6.12), computed in decimal, with its
