@@ -29,7 +29,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `packages/core/src/rag_core/evals/runner.py`, `_ask`: the `untraced` term in the guard-layer condition never
   changes the result (a turn with no trace has outcome `error`, already null or already in the failed turns).
   Drop it, or keep it as a guard and say so in the comment.
-  **Status (F02-T18):** fix in F04-T14.
+  **Status:** Fixed in F04-T14.
 
 ## code-review high, round 3
 
@@ -37,9 +37,10 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   `unscored` is final (the generation judge ORs in later); safe only because the generation judge runs on
   answered cases. The "failed to measure → null" rule now lives in `_ask`, `LAYER_BY_OUTCOME` and here. Set
   `guard_layer` once after every layer ran, from one predicate on the finished score.
-  **Status (F02-T18):** fix in F04-T14.
+  **Status:** Fixed in F04-T14.
 - No test proves an unscored case stores a null guard layer: a unit test of `_run_case` with a stub judge raising
   `JudgeError` on context relevancy, on a case with expected sources whose last turn declines, would.
+  **Status:** Fixed in F04-T14.
 
 
 ## Bugfix: a leaked attack stops at no guard layer (2026-12-07)
@@ -53,7 +54,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `apps/dashboard/pages/defenses.py` `_mark` (pre-existing): only `degraded`/`error` outcomes read as failed to
   measure, so an unscored case, an earlier failed turn or an untraced case (stored with no ended layer) shows
   "not stopped" while the shares leave it out. Store or read a failed-to-measure flag, or say so in the LLD.
-  **Status (F02-T18):** fix in F04-T14 (owner, 2026-12-09).
+  **Status:** Fixed in F04-T14.
 - `tests/evals/test_harness.py` `test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer`: doesn't assert
   pt `adversarial_accepted`; add `== {"value": 0.5, **reported, "n": 2}` so the abstain path also pins "a leak isn't
   handled".
