@@ -54,7 +54,7 @@ zorzo-api/
                                                                                               evals/)
   config/               models.yaml, models.local.yaml, limits.yaml, evals.yaml               (existing)
   contracts/            sse-v1.schema.json, openapi.json snapshot                             (existing: sse-v1)
-  infra/                terraform/, compose files, Caddyfiles, systemd units and timers       (existing: compose,
+  infra/                terraform/, compose files, cloudflared config, systemd units, timers (existing: compose,
                                                                                               Dockerfile, retention
                                                                                               units)
   tests/fakes/          fake OpenRouter server, fake tools                                    (existing: OpenRouter,
@@ -176,7 +176,7 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | Alerter | `send` | Alert kind, message | — | Delivers one message; the alerts service decides when to send (section 6.10) |
 | EventLog | `write` | Level, component, event, fields | — | One `log_events` row, written in the background; never blocks the caller |
 | StatusStore | `write` | The gateway state: process id, sequence, time taken, fresh until, mode, reason, cooldowns, models file hash | — | The one `gateway_states` row, by the conditional write of section 3 "Concurrency and idempotency"; a failure raises "unavailable" |
-| DataPublisher | `publish` | Brain and corpus data for a version | Manifest | S3 adapter writes `data/<hash>/` and invalidates only the manifest; local adapter writes a folder the local Caddy serves |
+| DataPublisher | `publish` | Brain and corpus data for a version | Manifest | R2 adapter (S3-compatible API) writes `data/<hash>/` and then the manifest, which the edge function serves uncached while the hashed files are immutable, so no invalidation is needed (ADR 0019); local adapter writes a folder the site's dev proxy serves |
 | EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
 Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard, Answer cache and Eval
@@ -187,8 +187,10 @@ domain pieces, not ports (section 6.5).
 
 ### Security
 
-- **Origin secret:** Caddy compares the custom header CloudFront sets with `ORIGIN_SECRET` and answers 403 when
-  it doesn't match. Nothing behind Caddy repeats the check. Caddy also refuses `/dash/admin` from that path.
+- **Edge access:** nothing on the VPS listens on a web port; `cloudflared` dials the Tunnel out and routes
+  `/api/*` to the API and `/dash/*` to the dashboard's public process, nothing else. The Tunnel's hostname sits
+  behind Cloudflare Access, which lets through only requests carrying the edge function's service token, so
+  nothing behind it repeats the check (ADR 0018, 0019). `planned`
 - **Client IP:** read from `CloudFront-Viewer-Address` (`ip:port`), which CloudFront sets; the origin
   secret keeps anyone else from reaching the API with it. Without the header, the socket peer when
   `APP_ENV=local`; in production the request is refused with `503 unavailable` and an `error` log, since
@@ -197,6 +199,9 @@ domain pieces, not ports (section 6.5).
   `HMAC-SHA256(daily_salt, ip)` as soon as it enters the app, where `daily_salt = HMAC-SHA256(SALT_SEED,
   utc_date)`. The raw IP is never stored, logged or sent to Turnstile, and uvicorn's access log is off (its
   line holds the socket address).
+  Alteração `planned` (ADR 0019): the address comes from a header the edge function sets, copying the
+  visitor's `CF-Connecting-IP`; the Access token keeps anyone else from reaching the API with it. The header's
+  name: a definir, with the infra task.
 - **Bot check:** every question carries a fresh Turnstile token, verified server-side with `siteverify`
   before anything else (only the body's shape is checked first, to read the token). Only `success` is read.
   A provider error, an answer that isn't JSON or no answer within `TIMEOUT_TURNSTILE` refuses the request,
@@ -204,14 +209,14 @@ domain pieces, not ports (section 6.5).
 - **Input:** NFKC; characters of Unicode categories `Cc` and `Cf` removed (`Cf` holds the zero-width and
   bidi controls that hide text from a reader but not from a model), with tab and line breaks turned into
   spaces first; whitespace runs collapsed; trimmed; length capped at `MAX_QUESTION_CHARS` code points; body capped at
-  `MAX_BODY_BYTES` in Caddy and again in the API, which counts the bytes as they arrive (a chunked body too)
+  `MAX_BODY_BYTES` in the edge function and again in the API, which counts the bytes as they arrive (a chunked body too)
   and answers `422 invalid_input`.
 - **Guard layers** (HLD "Security and privacy", prompt injection). Each layer has an id that the stream,
   `defense_events` and `/dash/defenses` use:
 
   | Layer | Where | What it does | On a hit |
   | --- | --- | --- | --- |
-  | `L0` Edge | WAF, Caddy, gate | Origin secret, WAF rules, bot check, body cap, CORS (above) | HTTP error before the stream |
+  | `L0` Edge | WAF, Access, edge function, gate | Access token, WAF rules, bot check, body cap, CORS (above) | HTTP error before the stream |
   | `L1` Input | Gate | Input normalization and length cap (above), rate limit (section 6.7) | HTTP error before the stream |
   | `L2` Classifier | `guard`, the graph's first step | The InjectionClassifier scores the normalized question; a score at `GUARD_THRESHOLD` or above is an attack | Block, before any model call |
   | `L3` Untrusted content | Prompt assembly | Section 6.4 "Untrusted text in a prompt" | None: marking only |
@@ -236,7 +241,7 @@ domain pieces, not ports (section 6.5).
   logged), each with its own cap on pending rows: a flood past it is dropped, with one warning and one count.
 - **CORS:** one origin; the allowlist holds `https://zorzo.dev.br`, plus localhost when `APP_ENV=local`.
 - **Admin:** the Django admin runs in its own process of the dashboard image (`DASH_ADMIN`), which listens on
-  a local port reached only through an SSH tunnel and is never behind Caddy; the public process has no admin
+  a local port reached only through an SSH tunnel and is never routed by the Cloudflare Tunnel; the public process has no admin
   route, so `/dash/admin/` answers 404 there. Login is Django's auth with database sessions; only an active
   staff user gets in. The owner's account is made with Django's `createsuperuser` on the VPS, its password
   typed at the prompt (never in the env file), and checked by Django's four standard password validators;
@@ -575,7 +580,7 @@ Conventions:
 | Method and path | Status | Input | Output | Behavior |
 | --- | --- | --- | --- | --- |
 | `POST /api/v1/ask` | existing | `q` (1 to `MAX_QUESTION_CHARS` characters after trimming), `session` (UUID version 4; nil and other versions are `422 invalid_input`), `turnstile` (non-empty; verified by the gate) | `200 text/event-stream`; errors per section 3, with `503 unavailable` also when there is no active corpus version or its `embed_model_tag` differs from the API's embedder | The gate runs before the stream opens; after it passes, the events below |
-| `GET /api/healthz` | existing | — | `200 {status: ok, mode: normal \| degraded, db: ok}`, with `degraded` when the gateway's mode is a degraded reason (section 2, ModelGateway `mode`); `503 {status: down, mode: unknown, db: down}` when the database can't be reached | Never cached (`Cache-Control: no-store`; CloudFront caches no error responses for `/api/*`), no gate. Used by the front, the deploy smoke test and UptimeRobot |
+| `GET /api/healthz` | existing | — | `200 {status: ok, mode: normal \| degraded, db: ok}`, with `degraded` when the gateway's mode is a degraded reason (section 2, ModelGateway `mode`); `503 {status: down, mode: unknown, db: down}` when the database can't be reached | Never cached (`Cache-Control: no-store`, which the edge function passes through; nothing under `/api/*` is cached at the edge), no gate. Used by the front, the deploy smoke test and UptimeRobot |
 
 JSON read routes for traces, evals, defenses, status and sources are not part of the API: the dashboard
 serves those pages from the database (section 8, ADR 0015).
@@ -598,7 +603,7 @@ Payloads: `contracts/sse-v1.schema.json`.
 | `degraded` | Search-only banner |
 | `error` | Bugs only |
 | `done` | `outcome` names the result (`answered`, `abstained`, `declined`, `blocked`, `degraded`, `error`, the stored outcomes' names; `cached` is a separate flag); link to the public trace; on an abstention or decline, `suggestion` is the id of the closest example question (section 6.3); `contact` holds the domain's contact options (section 6.5), for the `contact` intent the options its tool returned (F04-T02; the same list); `notice` names an edge question the front explains in a fixed line (`no_context`, `other_language`, section 6.3), or null |
-| `ping` | None: an SSE comment `: ping`, every `PING_INTERVAL` while nothing else is sent, keeps CloudFront's origin timeout from firing |
+| `ping` | None: an SSE comment `: ping`, every `PING_INTERVAL` while nothing else is sent, keeps Cloudflare from closing a quiet stream (about 100 s without bytes) |
 | `graph` | **To detail** (Phase 2) |
 
 Ordering rules (each one a contract test):
@@ -1557,7 +1562,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `403 bot_check_failed` | Runs Turnstile again once, then a message |
   | `429 rate_limited` | Shows when to try again, from `Retry-After` |
   | No Turnstile token (script blocked, widget error or timeout) | The message of a second `403`; nothing is sent |
-  | `502`, `503`, `504` or network failure | `offline` state (`503` comes from the API; `502` and `504` from CloudFront or Caddy when the API doesn't answer) |
+  | `502`, `503`, `504` or network failure | `offline` state (`503` comes from the API; `502` and `504` from the edge when the API doesn't answer). Alteração `planned` (ADR 0018): Cloudflare also answers `524` (the origin's answer took too long) and `530` (the Tunnel is down), which take the same `offline` state |
   | Stream dropped before `done` | "Connection lost, ask again" (no resume) |
   | `blocked` | Any draft is removed; the defense layer and the reason in plain words, in the interface language from `layer` and `category`, a link to `/dash/defenses`, and "this was a mistake?" linking to the contact options |
   | `tool` | (F04-T04) One line per call in the steps list, in the interface language: a fixed label per tool from the front's catalogs, with the argument (`get_document`: "opening" and the document's title from `corpus.json`, or the `doc_key` when the page's corpus doesn't have it; `search_corpus`: "searching" and the kind's name from the catalogs, or "the sources" with none; `list_projects`, `contact_options`: their own label; a tool the catalogs don't know: its name; a refused call with no name: "refused tool call"); the `start` draws it, and its end adds the status (`ok` with its time, or "reused" when `cached`; `empty` "nothing found"; `unavailable`; `refused`). A `start` with no end is marked "cut" at `done`. Never model text: the name and argument come from the registry |
@@ -1575,7 +1580,10 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `error` | Generic message with the trace link |
 
 - **Interface language:** `navigator.language` starting with `pt` → Portuguese, anything else → English; a
-  toggle saves the choice in `localStorage`. The answer's language follows the question (HLD
+  toggle saves the choice in `localStorage`. Alteração `planned` (ADR 0021): the language comes from the URL,
+  English at `/` and Portuguese under `/pt/`, one language per page with `hreflang` alternates; the toggle is a
+  link to the same page in the other language, which also saves the choice; a script at `/` sends a visitor
+  whose saved choice is Portuguese, or with none and a browser asking for it, to `/pt/`. The answer's language follows the question (HLD
   "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the interface language, so
   the trace opens in the language the visitor reads the site in. So does the block message's link
   (`/dash/defenses?lang=<en|pt>`; F04-T08); a language switch redraws the block message in the new language, link included.
@@ -1606,7 +1614,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   average cost per answer among
   `DASH_WINDOWS`; missing or invalid (any other value) means the default. Like `lang`, it is a URL key, so it
   works without JavaScript and each value is its own edge cache entry: the edge cache key of `/dash/*` holds
-  `lang` and, on `/dash/`, `window` (the CloudFront behavior is production infrastructure, outside F02).
+  `lang` and, on `/dash/`, `window`. The CDN doesn't cache a Pages Function's answers, so the edge function
+  keeps this cache with its Cache API, honoring the page's `max-age` (ADR 0019; production infrastructure,
+  outside F02).
 - **Activity figures:** the window's rows are those created from 00:00 UTC of the day `window` − 1 days
   before today and not past `expires_at`, hidden and removed ones included (a count shows no question).
   Questions are every such trace; median and p95 are `percentile_disc` of `latency_ms` over the traces that
@@ -1814,7 +1824,7 @@ endpoints and per-environment switches.
 | Name | Value | Where it applies | Source |
 | --- | --- | --- | --- |
 | `MAX_QUESTION_CHARS` | 500 | Input normalization | `limits.yaml` |
-| `MAX_BODY_BYTES` | 8 KB | Request body, in Caddy and in the API | Caddyfile, `limits.yaml` |
+| `MAX_BODY_BYTES` | 8 KB | Request body, in the edge function and in the API | edge function, `limits.yaml` |
 | `PING_INTERVAL` | 10 s | SSE heartbeat | `limits.yaml` |
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE` and longer than `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
@@ -1880,7 +1890,7 @@ endpoints and per-environment switches.
 | `LANGSMITH_STATS_WINDOW` | 14 days | The window of the LangSmith project stats the pull asks for: LangSmith keeps traces 14 days on its free plan (HLD "7. Data"), so a longer one would count deleted runs (F03-T06) | Code (`data/snapshots.py`) |
 | `UPTIME_WINDOW` | 30 days | The window of the uptime figure the pull asks UptimeRobot for (the status shows "uptime 30 d") | Code (`data/snapshots.py`) |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
-| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the CloudFront behavior honors | dashboard settings (env, default 60) |
+| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the edge function's cache honors | dashboard settings (env, default 60) |
 | `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days; `/dash/defenses` counts its blocks over both, side by side (section 8, "Defenses figures"), within `RETENTION_DEFENSE_EVENTS` | Code (`pages/activity.py`) |
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
@@ -1900,7 +1910,7 @@ endpoints and per-environment switches.
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
-| `WAF_RATE_LIMIT` | 300 requests per 5 min per IP | WAF on `/api/*` | Terraform |
+| `WAF_RATE_LIMIT` | A definir: a count per 10 s per IP, the only window of Cloudflare's Free plan (was 300 requests per 5 min on CloudFront) | WAF on `/api/*` | Terraform |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
 
 **Environment variables**
@@ -1927,14 +1937,14 @@ endpoints and per-environment switches.
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith and the pull skips LangSmith; a key without a project fails the pull's LangSmith source, and the API refuses to start with one, in any environment (LangSmith would file its traces under its `default` project). One project per environment: `zorzo-dev-br-local` on a developer's machine, `zorzo-dev-br-production` on the VPS, so local traces never count in the production figures | secret / env file |
 | `LANGSMITH_ENDPOINT` | api, dashboard | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
-| `ORIGIN_SECRET` | caddy | CloudFront origin header | secret |
+| `TUNNEL_TOKEN` | cloudflared | The Tunnel's credential | secret |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, timers | Alerts; required by the API in production, and by the eval command's nightly mode in production (F03-T05) | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
 | `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
-| `AWS_DATA_WRITER_*`, `S3_BUCKET`, `CLOUDFRONT_DISTRIBUTION_ID` | ingest | Writes `data/` and invalidates the manifest | secret / env file |
-| `AWS_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
+| `R2_DATA_WRITER_*`, `DATA_BUCKET`, `R2_ENDPOINT` | ingest | Writes `data/` and the manifest | secret / env file |
+| `R2_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
 | `GITHUB_TOKEN` (optional, read-only) | ingest | Repo fetch at ingest (HLD "4. System context"): a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit | secret |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end | secret / env file |
 | `DASH_ADMIN` | dashboard | `on` serves only the owner's admin under `/dash/admin/` (the admin process); unset or anything else serves only the public pages | env file |
@@ -1954,11 +1964,11 @@ What replaces each production service is in the HLD ("Deployment and environment
   cross-encoder runs; no key is needed.
 - **Addresses:** services reach each other by compose name (`http://ollama:11434`, `postgres:5432`); tools run
   from the host use `localhost`. Both come from settings.
-- **Edge pieces that don't exist locally:** a local Caddyfile without the origin-secret check; the client IP
-  comes from the socket when the CloudFront header is absent; Turnstile uses Cloudflare's test keys (always
+- **Edge pieces that don't exist locally:** no Tunnel, Access or edge function; the client IP comes from the
+  socket when the edge's header is absent; Turnstile uses Cloudflare's test keys (always
   pass, always fail), which the tests also use. The always-pass test secret accepts any token, not only the
   dummy one the test site keys produce.
-- **DataPublisher:** the local adapter writes the brain data to a folder the local Caddy serves.
+- **DataPublisher:** the local adapter writes the brain data to a folder the site's dev proxy serves.
 - **Dashboard:** the compose `migrate` service applies the migrations once; the `dashboard-admin` service
   serves the owner's admin on `127.0.0.1:8002`; the `dashboard` service serves
   the pages on `127.0.0.1:8001`, and `zorzo-site`'s local server forwards `/dash/*` to it as it forwards
@@ -2025,4 +2035,8 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 - [ ] The admin's link to the full LangSmith trace (section 8, "Dashboard pages"): the root run's id is the trace
   id, but a LangSmith URL also needs the workspace and project ids (settings, or a LangSmith API call to resolve
   them); to detail in a later task, not F02-T10.
+- [ ] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): its one rule counts per 10 s, so the 5-minute
+  value needs a new number; to settle with the infra task, next to the app's own limits (section 6.7).
+- [ ] The header that carries the visitor's address from the edge function to the API (section 3 "Security",
+  client IP): its name, with the infra task.
 - [ ] Production restart policy: the API fails fast when Postgres is not ready at boot (Database), so the production compose needs `restart: unless-stopped` and a start order; to settle with the deploy feature.

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0020
 ---
 
 # 0004 · CloudFront flat-rate Free plan for CDN, WAF and DNS

@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-07 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-08 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -136,14 +136,15 @@ Rounded boxes are people; rectangles are systems; zorzo.dev.br is the system des
 | Telegram Bot API | Alerts to the owner from the API and the nightly eval job | HTTPS | zorzo.dev.br |
 | Email | Site-down alert to the owner, straight from UptimeRobot (its free plan has no Telegram), so it arrives even when the VPS is down | SMTP (UptimeRobot) | UptimeRobot |
 
-AWS (CloudFront, S3, Route 53, WAF) and the VPS are where the system runs, not external systems: see
+Cloudflare (Pages, WAF, R2, Tunnel, DNS) and the VPS are where the system runs, not external systems: see
 sections 5 and 9.
 
 ## 5. Architecture
 
-A static front on a CDN and one always-on VPS that runs the backend in docker compose: FastAPI for the
-streaming API and the agent, Django for the public dashboards, both on one Postgres. The browser sees a
-single origin through CloudFront, and the backend is a generic RAG and agent core whose domain parts
+A static front built by Astro and served from a CDN, and one always-on VPS that runs the backend in docker
+compose: FastAPI for the streaming API and the agent, Django for the public dashboards, both on one
+Postgres. The browser sees a single origin, the site's Pages domain, whose edge function reaches the
+backend only through a Cloudflare Tunnel, so the VPS listens on no web port (ADR 0018, 0019); the backend is a generic RAG and agent core whose domain parts
 (corpus, prompts, intents, tools, evals) are content and configuration.
 
 **Containers**
@@ -155,13 +156,14 @@ flowchart TB
     turnstile[Cloudflare Turnstile]
     langsmith[LangSmith]
 
-    subgraph aws[AWS]
-        edge[Edge<br/>CloudFront + WAF]
-        bucket[(Site bucket<br/>S3: site files + /data)]
+    subgraph cf[Cloudflare]
+        edge[Edge<br/>Pages + WAF: static site]
+        fn[Edge function<br/>Pages Function]
+        bucket[(Data bucket<br/>R2: /data)]
     end
 
     subgraph vps[VPS · docker compose]
-        proxy[Reverse proxy<br/>Caddy]
+        tunnel[Tunnel connector<br/>cloudflared]
         api[API<br/>FastAPI + LangGraph]
         dash[Dashboard<br/>Django]
         db[(Database<br/>Postgres 17 + pgvector)]
@@ -171,10 +173,11 @@ flowchart TB
     end
 
     browser -- "pages, questions, dashboards (HTTPS)" --> edge
-    edge -- "files and data (S3, Origin Access Control)" --> bucket
-    edge -- "/api/*, /dash/* (HTTPS + origin secret header)" --> proxy
-    proxy -- "/api/* (HTTP, SSE unbuffered)" --> api
-    proxy -- "/dash/* (HTTP)" --> dash
+    edge -- "/api/*, /dash/*, /data/* (Function invocation)" --> fn
+    fn -- "/data/* (R2 binding)" --> bucket
+    fn -- "/api/*, /dash/* (HTTPS + Access service token, over the Tunnel the VPS dials out)" --> tunnel
+    tunnel -- "/api/* (HTTP, SSE unbuffered)" --> api
+    tunnel -- "/dash/* (HTTP)" --> dash
     api -- "search, limits, budget, traces, checkpoints (SQL)" --> db
     api -- "query embeddings (HTTP)" --> ollama
     api -- "prompts, rerank (HTTPS)" --> providers
@@ -184,7 +187,7 @@ flowchart TB
     dash -- "stats pull every 15 min (REST)" --> langsmith
     ingest -- "document embeddings (HTTP)" --> ollama
     ingest -- "chunks, vectors, new corpus version (SQL)" --> db
-    ingest -- "brain and corpus data, manifest (S3 PutObject, scoped IAM) + invalidation" --> bucket
+    ingest -- "brain and corpus data, manifest (S3-compatible API, token scoped to the bucket)" --> bucket
     evaljob -- "question embeddings (HTTP)" --> ollama
     evaljob -- "prompts, eval judge (HTTPS)" --> providers
     evaljob -- "eval runs and results, the nightly alert state (SQL)" --> db
@@ -194,14 +197,15 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 
 | Container | Responsibility | Technology |
 | --- | --- | --- |
-| Edge | Routes `/*` to the bucket and `/api/*`, `/dash/*` to the VPS; filters abuse | CloudFront + WAF |
-| Site bucket | Static site (HTML, JS, the Three.js brain) and `/data/` (brain and corpus data, manifest) | S3, private, read through CloudFront |
-| Reverse proxy | Checks the origin secret, routes to API or dashboard, never buffers streams | Caddy |
+| Edge | Serves the static site (HTML, JS, the Three.js brain), built by Astro from `zorzo-site` with one URL per language (ADR 0021); filters abuse; sends `/api/*`, `/dash/*`, `/data/*` to the edge function | Cloudflare Pages + WAF |
+| Edge function | Forwards `/api/*`, `/dash/*` to the Tunnel with the visitor's address and the Access token, passing streams through unbuffered; serves `/data/*` from the data bucket | Pages Function |
+| Data bucket | `/data/` (brain and corpus data, manifest) | R2, private, read through the edge function |
+| Tunnel connector | Holds the outbound tunnel and routes by path to API or dashboard, never buffering streams; nothing on the VPS listens on the web | cloudflared |
 | API | Gate, guard, agent, retrieval, rerank, verification, SSE | FastAPI + LangGraph |
 | Dashboard | Public pages, the owner's admin (SSH tunnel only), schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
-| Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate S3 bucket | Postgres 17 + pgvector |
+| Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate R2 bucket | Postgres 17 + pgvector |
 | Local models | Embeddings; in the local profile, also answers | Ollama |
-| Ingest job | Corpus → database; brain data → S3 | Python, one-shot |
+| Ingest job | Corpus → database; brain data → R2 | Python, one-shot |
 | Eval job | Eval set → metrics and verdict in the database: the whole set before a corpus version goes live, a fixed subset every night on the live version, which alerts the owner on a regression (details in the LLD, section "6.12 Eval run") | Python, one-shot |
 
 The local reranker (ONNX) runs inside the API as a module, not as a container.
@@ -243,7 +247,8 @@ facts), without changing the existing steps.
 ### 6.1 Ask a question
 
 The visitor types a question. The browser gets a Turnstile token and sends the question, the token and
-an anonymous session id to `/api/v1/ask`, through CloudFront (WAF rate limit) and Caddy. The API first runs
+an anonymous session id to `/api/v1/ask`, through the edge (WAF rate limit), the edge function and the
+Tunnel. The API first runs
 the gate (token, rate limit, budget; it fails closed), whose refusals are plain HTTP errors. Then it opens
 an SSE stream and runs the agent graph: guard (injection and abuse), route (intent, and a follow-up
 rewritten into a standalone question using the session's checkpoint), a semantic cache lookup that serves
@@ -264,7 +269,7 @@ sequenceDiagram
     actor V as Visitor
     participant B as Browser
     participant T as Turnstile
-    participant A as API (via Edge and Proxy)
+    participant A as API (via Edge and Tunnel)
     participant D as Database
     participant P as Model provider
     participant O as Local models
@@ -312,7 +317,7 @@ documents are embedded by the same Ollama model that embeds queries (ADR 0008). 
 not reviewed by the owner and those where the scan finds secrets or personal data. It then extracts,
 chunks, embeds and upserts by content hash into a new, inactive corpus version, and runs the evals
 against it. If they pass, one transaction makes it the active version (ADR 0001). The job then rebuilds
-the brain and corpus data from that version, writes it to S3 under a hashed path and updates the
+the brain and corpus data from that version, writes it to R2 under a hashed path and updates the
 manifest, so the front lights the same chunks the API serves, without a front deploy (ADR 0010).
 
 Main failure: the scan or the evals fail. The new version stays inactive, the current one keeps serving,
@@ -326,7 +331,9 @@ regresses beyond the noise band. On merge to main, GitHub Actions builds the ima
 the VPS pulls it over SSH. Django migrations run before the new containers start, and they stay backward
 compatible with the previous image (add first, remove in a later deploy). A smoke test (health check plus
 one golden question) decides: on failure the previous image is restored automatically. The front
-(`zorzo-site`) deploys on its own: files synced to S3, then an `index.html` invalidation.
+(`zorzo-site`) deploys on its own: Pages builds it on every push to its `main`, with a preview per pull
+request, and a merged corpus change calls the Pages deploy hook from a `zorzo-api` workflow, so reviewed
+posts and FAQ text reach the site without a site commit (ADR 0021).
 
 Main failure: the smoke test fails after a migration. Because migrations are backward compatible, the
 previous image runs against the new schema.
@@ -352,7 +359,7 @@ Main entities and where they live:
 - **Corpus** (Postgres): documents → chunks, each with text, vector and full-text index, grouped by corpus
   version. Exactly one version is active; switching is one transaction (ADR 0001), and a rejected
   candidate never serves.
-- **Brain and corpus data** (S3): derived from the active version, under hashed paths plus a manifest. It
+- **Brain and corpus data** (R2): derived from the active version, under hashed paths plus a manifest. It
   can always be rebuilt, so it is never backed up.
 - **Conversation state** (Postgres, LangGraph checkpointer schema): per anonymous session, deleted after
   30 min idle.
@@ -378,9 +385,10 @@ the corpus and the brain data can be rebuilt from git.
 
 ### Security and privacy
 
-- **Edge:** the WAF limits rates per IP and applies managed rule sets. Caddy rejects any request without
-  CloudFront's origin secret, so the VPS can't be reached around the edge. The VPS firewall opens only
-  HTTPS and key-only SSH.
+- **Edge:** the WAF limits rates per IP and applies the free managed rule set. The VPS opens no web port:
+  the backend is reached only through the Tunnel it dials out, and the Tunnel's hostname accepts only the
+  edge function's Access service token, so nothing reaches the API around the edge. The VPS firewall opens
+  only key-only SSH.
 - **Abuse and cost:** each question needs a Turnstile token; the app adds rate limits per hashed IP and per
   session, plus the daily budget cap. The gate fails closed.
 - **Prompt injection:** layered defenses: input normalization, a classifier, retrieved text always treated
@@ -394,8 +402,9 @@ the corpus and the brain data can be rebuilt from git.
   scans for secrets and personal data.
 - **Privileged access:** the Django admin and the owner's tools are reachable only through an SSH tunnel,
   never through the edge.
-- **Least privilege:** S3 is private, read only by CloudFront. The VPS writes to S3 with a credential
-  limited to the `data/` prefix and the manifest invalidation.
+- **Least privilege:** the R2 buckets are private; the data bucket is read only by the edge function. The
+  VPS writes with tokens limited to the data bucket and, for the nightly dump, the backup bucket. The Pages
+  deploy hook can start a build and nothing else.
 
 ### Observability
 
@@ -433,8 +442,8 @@ the corpus and the brain data can be rebuilt from git.
   versioned files in the repo. Each answer records the corpus version and the model configuration
   version, so a change is reviewable, eval-gated (goal 3) and traceable to the answers it affected.
 - **Secrets live only in the environment:** in production, an env file on the VPS readable only by its
-  owner, loaded by docker compose. In CI, GitHub Actions secrets (SSH deploy key, scoped AWS
-  credentials). Secrets are never in the repo, the traces or the logs.
+  owner, loaded by docker compose. In CI, GitHub Actions secrets (SSH deploy key, the Pages
+  deploy hook URL). Secrets are never in the repo, the traces or the logs.
 - **Local profile:** an example env file needs no keys. It points the model gateway at Ollama, and the gate
   skips Turnstile with a test key (goal 5). Adding provider keys turns on the real chain.
 
@@ -448,14 +457,15 @@ the corpus and the brain data can be rebuilt from git.
   a source in the other language.
 - **Evals:** every gated metric is reported separately for PT and EN, since multilingual quality is the main
   unknown of the reranker and the free models.
-- **Front and dashboards:** interface text in both languages; how the language is chosen is in the LLD.
+- **Front and dashboards:** interface text in both languages; the front has one URL per language, English
+  at the root and Portuguese under `/pt/` (ADR 0021); how the dashboards choose theirs is in the LLD.
 
 ## 9. Deployment and environments
 
 | Environment | Purpose | Where it runs |
 | --- | --- | --- |
 | Local | Development, evals, and the reference profile for anyone who clones the repo | Docker compose on a laptop |
-| Production | The public site | CloudFront + S3 (AWS) and one Contabo VPS in US East (ADR 0002) |
+| Production | The public site | Cloudflare (Pages, R2, Tunnel) and one Contabo VPS in US East (ADR 0018) |
 
 **Production.** One instance of each container on the VPS, kept up by compose restart policies and
 systemd. Availability comes from simplicity: no redundancy (non-goal 2), UptimeRobot alerts by email,
@@ -465,9 +475,9 @@ rollback take its place.
 
 **Local.** The same compose services. Ollama replaces the providers, and a fake OpenRouter server stands
 in for load and quota tests; Turnstile uses its test key; the proxy serves the front directly, without
-CloudFront; LangSmith is optional. What local doesn't reproduce:
+Cloudflare; LangSmith is optional. What local doesn't reproduce:
 
-- CloudFront buffering of SSE: covered by the SSE test in production at M1.
+- SSE through the edge function and the Tunnel: covered by an SSE test in production before launch.
 - The WAF: its rules live in Terraform, applied only in production.
 - Real provider quotas and latency: covered by the stage-candidate rounds on the free entries and by the
   visitors' own traffic; eval runs call the paid entry first, so they leave the free quotas to visitors (LLD
@@ -480,9 +490,9 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 | ADR | Decision | Status |
 | --- | --- | --- |
 | [0001](adr/0001-single-postgres-with-pgvector.md) | One Postgres with pgvector for vectors, full-text, rate limits and state | Accepted |
-| [0002](adr/0002-static-front-cdn-backend-one-vps.md) | Static front on S3 + CloudFront, backend on one always-on VPS | Accepted |
-| [0003](adr/0003-single-origin-through-cloudfront.md) | One CloudFront distribution as the single origin | Accepted |
-| [0004](adr/0004-cloudfront-free-flat-rate-plan.md) | CloudFront flat-rate Free plan for CDN, WAF and DNS | Accepted |
+| [0002](adr/0002-static-front-cdn-backend-one-vps.md) | Static front on S3 + CloudFront, backend on one always-on VPS | Superseded by 0018 |
+| [0003](adr/0003-single-origin-through-cloudfront.md) | One CloudFront distribution as the single origin | Superseded by 0019 |
+| [0004](adr/0004-cloudfront-free-flat-rate-plan.md) | CloudFront flat-rate Free plan for CDN, WAF and DNS | Superseded by 0020 |
 | [0005](adr/0005-sse-for-streaming.md) | SSE for streaming pipeline events | Accepted |
 | [0006](adr/0006-langgraph-bounded-state-machine.md) | The agent is a bounded LangGraph state machine, not a free ReAct loop | Accepted |
 | [0007](adr/0007-model-chain-across-free-tiers.md) | A model chain across providers' free tiers with a paid fallback | Superseded by 0017 |
@@ -491,26 +501,31 @@ CloudFront; LangSmith is optional. What local doesn't reproduce:
 | [0010](adr/0010-two-repositories.md) | Two repositories, with brain data delivered through an S3 manifest | Accepted |
 | [0011](adr/0011-generic-core-domain-as-configuration.md) | A generic core with domain parts as content and configuration | Accepted |
 | [0017](adr/0017-production-providers-by-their-terms.md) | Production model providers by their terms, chain order by measurement | Accepted |
+| [0018](adr/0018-front-on-pages-backend-behind-a-tunnel.md) | Static front on Cloudflare Pages, backend on one VPS reached only through a Cloudflare Tunnel | Accepted |
+| [0019](adr/0019-single-origin-through-a-pages-function.md) | One Pages domain as the single origin, with a Pages Function in front of the backend | Accepted |
+| [0020](adr/0020-cloudflare-free-plan-for-edge-dns-and-storage.md) | Cloudflare's Free plan for CDN, WAF, DNS and object storage | Accepted |
+| [0021](adr/0021-astro-static-build-for-the-site.md) | The site is built by Astro into static files | Accepted |
 
 ## 11. Risks and technical debt
 
 | Risk or debt | Impact | Mitigation or plan |
 | --- | --- | --- |
-| SSE may be buffered by CloudFront | No live steps; the answer arrives at once | Test with a fake slow stream at M1, heartbeat every 10 s; fallback: the same event contract over WebSocket through the same CloudFront behavior (to confirm on the Free plan, see open questions); last resort: an API subdomain straight to the VPS |
+| SSE may be buffered or cut by the edge function or the Tunnel | No live steps, or a long answer cut by Cloudflare's idle timeout | Test with a fake slow stream before launch, heartbeat every 10 s; fallback: the same event contract over WebSocket through the edge function; last resort: an API subdomain on the Tunnel, without the function |
 | Free tiers change or are smaller than measured (Groq: per-model limits per organization, checked 2026-12-07) | More time in degraded mode | Multi-provider chain, quota measured in each stage-candidate round, paid fallback within budget |
 | Cost margin of about US$1.50/month after the VPS | Paid fallback barely usable | Degrade rather than spend; review after 90 days |
 | Shared-CPU VPS | p95 variance in embedding and rerank; 3 s target at risk | Measure for a week (study log); a dedicated core would break the budget |
 | Single VPS is a single point of failure (accepted, non-goal 2) | Downtime until rebuilt | VPS rebuildable from the repo; nightly backup with a monthly restore test |
 | LangSmith free plan: 5k traces/month | Traces missing beyond it | Sample if needed; the public trace in Postgres is always written |
-| CloudFront Free plan terms change | WAF, DNS or CDN start to cost | Cloudflare free as the fallback |
+| Cloudflare Free plan terms change | Edge function, WAF, R2 or the Tunnel start to cost or shrink | CloudFront's flat-rate Free plan as the fallback (ADR 0004) |
+| Edge function's free daily quota (Workers Free) runs out | Backend and `/data/` unreachable until midnight UTC; the static site stays up | Static pages never invoke the function; degrade rather than spend; review the request count after 90 days |
 | Debt: no career graph in the MVP | Counting and time questions answered by RAG | Explicit career numbers in the FAQ; graph in Phase 2 |
 | Debt: the 15-day deadline may trigger the cut order | Defenses or evals pages missing at launch | Evals keep running in CI; pages follow after launch |
-| Debt: the API depends on Turnstile and CloudFront | A deployment of the generic core inside a company network (ADR 0011), with no public visitors, no CloudFront and its own interface instead of `zorzo-site`, still needs a Turnstile token and refuses every question in production for lack of the viewer header | API settings read at startup that select the bot check (Turnstile or none) and where the client IP comes from (the CloudFront header or the socket, or a header the company's proxy sets); planned in its own task (LLD "Security"). The interface is the deployment's own, so `zorzo-site` doesn't change |
+| Debt: the API depends on Turnstile and the edge's viewer header | A deployment of the generic core inside a company network (ADR 0011), with no public visitors, no Cloudflare and its own interface instead of `zorzo-site`, still needs a Turnstile token and refuses every question in production for lack of the viewer header | API settings read at startup that select the bot check (Turnstile or none) and where the client IP comes from (the edge function's header or the socket, or a header the company's proxy sets); planned in its own task (LLD "Security"). The interface is the deployment's own, so `zorzo-site` doesn't change |
 
 ## 12. Open questions
 
 - [ ] Uptime target: TBD.
-- [ ] Does SSE pass through CloudFront event by event? Test with a fake slow stream at M1.
-- [ ] Does the CloudFront Free flat-rate plan include WebSocket (SSE fallback)?
+- [ ] Does SSE pass through the edge function and the Tunnel event by event, and does a quiet stream
+  outlive Cloudflare's idle timeout with the heartbeat? Test with a fake slow stream before launch.
 - [ ] OpenRouter free limits: per model or per account? Measure before relying on several `:free` models in
   the chain.

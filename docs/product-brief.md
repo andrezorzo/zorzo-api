@@ -142,9 +142,9 @@ to build.
 | Solo maintainer with limited time; code written through AI skills (people) | Every part documented (HLD, LLD); André must be able to explain each part before it ships |
 | Deadline: 15 days for the full MVP, launch on 2026-12-04 (business) | If the date is at risk, cut in this order: defenses page → evals page (evals keep running) → agent with tools (direct answers with sources stay) |
 
-**Dependencies:** OpenRouter and other providers' free tiers (Groq, NVIDIA NIM, Google AI Studio); AWS
-(CloudFront free plan, S3, Route 53); Contabo (server); LangSmith free plan; Cloudflare Turnstile (bot
-check); Registro.br (domain); GitHub. Any of their free plans or terms can change.
+**Dependencies:** OpenRouter and other providers' free tiers (Groq, NVIDIA NIM, Google AI Studio); Cloudflare
+free plan (Pages, Tunnel, R2, DNS, WAF, Turnstile bot check); Contabo (server); LangSmith free plan;
+Registro.br (domain); GitHub. Any of their free plans or terms can change.
 
 **Assumptions:** the four hypotheses in "Problem and context", not validated yet.
 
