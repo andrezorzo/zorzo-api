@@ -16,6 +16,6 @@
 
 - [ ] **AC1** · `zorzo.dev.br` and `zorzo.dev.br/pt/` serve the built site over HTTPS with a valid certificate, after the owner delegates the name servers at Registro.br (recorded in this task folder).
 - [ ] **AC2** · `terraform plan` on a clean checkout shows no change against the live zone; the owner reviewed the first plan (recorded in this task folder).
-- [ ] **AC3** · Requests to `/api/*`, `/dash/*` and `/data/*` invoke the edge function and get `503`; every other path is served as a static file without invoking it (tested in the local Pages runtime), and the front shows its offline state.
+- [x] **AC3** · Requests to `/api/*`, `/dash/*` and `/data/*` invoke the edge function and get `503`; every other path is served as a static file without invoking it (tested in the local Pages runtime), and the front shows its offline state.
 - [ ] **AC4** · A pull request on zorzo-site gets a preview URL; a push to its `main` deploys; a change merged to zorzo-api's domain folder calls the deploy hook and the next deploy records that zorzo-api commit.
 - [ ] **AC5** · The WAF has the Free Managed Ruleset on and one rate limiting rule on every path that runs the edge function (`/api`, `/dash` and `/data`, bare or with a path below; owner's decision, 2026-12-09) at a provisional value, marked as such until 05 sets `WAF_RATE_LIMIT`.
