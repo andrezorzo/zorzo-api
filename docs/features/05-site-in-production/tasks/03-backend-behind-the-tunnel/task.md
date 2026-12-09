@@ -1,6 +1,6 @@
 # 03: Backend live behind the Tunnel
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor asks a question on `zorzo.dev.br` and watches the steps and the answer stream live from the production backend; traces and dashboard pages open on the same address. The VPS runs the production compose with `cloudflared`, opens no web port, and answers only requests the edge function sends with its Access token; each visitor is counted by their own address (spec "The backend behind the Tunnel").
 

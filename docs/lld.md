@@ -22,6 +22,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (planned, F05-T02) |
+| VPS provisioning and the production stack | `infra/provision.sh`, `infra/compose.production.yaml`, `infra/systemd/`, and `infra/AGENTS.md` (planned, F05-T03) |
 | Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (planned, F05-T02) |
 | Architecture and its reasons | [hld.md](hld.md) |
 | Decisions with their reasons | `docs/adr/`, indexed in section 11 here and in the HLD |
@@ -189,28 +190,47 @@ domain pieces, not ports (section 6.5).
 
 ### Security
 
-- **Edge access:** nothing on the VPS listens on a web port; `cloudflared` dials the Tunnel out and routes
-  `/api/*` to the API and `/dash/*` to the dashboard's public process, nothing else. The Tunnel's hostname sits
-  behind Cloudflare Access, which lets through only requests carrying the edge function's service token, so
-  nothing behind it repeats the check (ADR 0018, 0019). `planned`
+- **Edge access:** nothing on the VPS listens on a public port: the production compose publishes only the
+  admin's port, on `127.0.0.1` (Docker's published ports skip the host firewall, so no other is published), and
+  the firewall lets in only SSH, key only. `cloudflared` dials the Tunnel out. The Tunnel's ingress, kept in
+  Terraform, answers on one hostname, `backend.zorzo.dev.br`: `/dash/admin` and below `404`, then `/api` and
+  below to the API, `/dash` and below to the dashboard's public process, and anything else `404`. The hostname
+  sits behind Cloudflare Access, which lets through only requests carrying the edge function's service token
+  (`CF-Access-Client-Id`, `CF-Access-Client-Secret`) and answers `401` to any other. `cloudflared` also refuses a
+  request without Access's signed token for that application, so a mistake in the Access policy doesn't open
+  the origin; the apps don't repeat the check (ADR 0018, 0019; F05-T03). `planned`
   The edge function runs only for `/api/*`, `/dash/*` and `/data/*`, each prefix bare too (`/api`), through its
   `_routes.json`; every other path is a static file, which never counts against the Workers quota. A route not
   wired yet answers `503` with the body of section "Errors" (`unavailable`, `trace_id` null) and
   `Cache-Control: no-store`, which the front reads as offline (F05-T02). The project's `*.pages.dev` hostnames
   (its own and every preview) are outside the zone, so the WAF never sees them: the function forwards `/api/*`
-  and `/dash/*` to the Tunnel only when the request's host is `zorzo.dev.br`, and answers `503` on any other
-  host (F05-T03 wires it).
-- **Client IP:** read from `CloudFront-Viewer-Address` (`ip:port`), which CloudFront sets; the origin
-  secret keeps anyone else from reaching the API with it. Without the header, the socket peer when
-  `APP_ENV=local`; in production the request is refused with `503 unavailable` and an `error` log, since
-  behind Caddy every visitor would share one bucket. An IPv6 address is reduced to its `/64` prefix (one
+  and `/dash/*` to the Tunnel only when the request's host is `zorzo.dev.br` (`SITE_HOST`), and answers `503`
+  on any other host. When it forwards (F05-T03), it keeps the method, the path and the body, and:
+  - sends only the request headers `Accept`, `Accept-Language` and `Content-Type`, plus the Access token from
+    its production secrets and the visitor's address (client IP, below); cookies, `Authorization` and every
+    other header stay behind. Without the token secrets it answers `503` and sends nothing;
+  - refuses a request body over `MAX_BODY_BYTES` with `422 invalid_input` (the body of section "Errors",
+    `trace_id` null), counting the bytes as they arrive, so a body without `Content-Length` too; a body within
+    the cap is forwarded whole;
+  - passes the response through as it arrives: status and headers unchanged, the body as a stream, so the SSE
+    events reach the visitor one by one (the `ping` heartbeat of section 5 "Stream events" keeps a quiet stream
+    open); a visitor who leaves cancels the forwarded request;
+  - answers `502` with the "Errors" body when the Tunnel's hostname can't be reached, and passes Cloudflare's
+    own `524` and `530` through (section 8 "Front against the API");
+  - keeps the `/dash/*` edge cache (section 8 "Dashboard pages").
+- **Client IP:** read from the `Visitor-IP` header, a bare address with no port, which the edge function sets
+  from the visitor's `CF-Connecting-IP`, replacing any `Visitor-IP` the visitor sent; the Access token keeps
+  anyone else from reaching the API with it (F05-T03). The API doesn't read `CF-Connecting-IP` itself: on the
+  function's request to the Tunnel's hostname, Cloudflare sets it for that request, to the Worker's own address
+  when Cloudflare treats the request as coming from another zone, or to a value the function can rewrite when
+  it treats it as the same zone, and only a header the function alone writes is what the token vouches for.
+  Without the header, the socket peer when `APP_ENV=local`; in production the request is refused with
+  `503 unavailable` and an `error` log, since behind `cloudflared` every visitor would share one bucket; a value
+  that isn't an address is refused anywhere. An IPv6 address is reduced to its `/64` prefix (one
   subscriber usually holds a whole `/64`); an IPv4 address is kept whole. The result is turned into
   `HMAC-SHA256(daily_salt, ip)` as soon as it enters the app, where `daily_salt = HMAC-SHA256(SALT_SEED,
   utc_date)`. The raw IP is never stored, logged or sent to Turnstile, and uvicorn's access log is off (its
   line holds the socket address).
-  Alteração `planned` (ADR 0019): the address comes from a header the edge function sets, copying the
-  visitor's `CF-Connecting-IP`; the Access token keeps anyone else from reaching the API with it. The header's
-  name: a definir, with the infra task.
 - **Bot check:** every question carries a fresh Turnstile token, verified server-side with `siteverify`
   before anything else (only the body's shape is checked first, to read the token). Only `success` is read.
   A provider error, an answer that isn't JSON or no answer within `TIMEOUT_TURNSTILE` refuses the request,
@@ -218,8 +238,8 @@ domain pieces, not ports (section 6.5).
 - **Input:** NFKC; characters of Unicode categories `Cc` and `Cf` removed (`Cf` holds the zero-width and
   bidi controls that hide text from a reader but not from a model), with tab and line breaks turned into
   spaces first; whitespace runs collapsed; trimmed; length capped at `MAX_QUESTION_CHARS` code points; body capped at
-  `MAX_BODY_BYTES` in the edge function and again in the API, which counts the bytes as they arrive (a chunked body too)
-  and answers `422 invalid_input`.
+  `MAX_BODY_BYTES` in the edge function and again in the API, each counting the bytes as they arrive (a chunked
+  body too) and answering `422 invalid_input`.
 - **Guard layers** (HLD "Security and privacy", prompt injection). Each layer has an id that the stream,
   `defense_events` and `/dash/defenses` use:
 
@@ -1534,7 +1554,11 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
 | Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
-| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); the units are installed on the VPS only at deploy time |
+| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed by provisioning but enabled only at launch, F05-T05, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
+
+The provisioning script (`infra/provision.sh`, F05-T03) installs every unit in `infra/systemd/` on the VPS,
+gives each service a drop-in that sets `COMPOSE_FILE` to the production compose file, enables every timer, and
+removes a `zorzo-*` unit the folder no longer holds; a task adds a background process by adding its units there.
 
 ## 8. Client
 
@@ -1572,7 +1596,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `403 bot_check_failed` | Runs Turnstile again once, then a message |
   | `429 rate_limited` | Shows when to try again, from `Retry-After` |
   | No Turnstile token (script blocked, widget error or timeout) | The message of a second `403`; nothing is sent |
-  | `502`, `503`, `504` or network failure | `offline` state (`503` comes from the API; `502` and `504` from the edge when the API doesn't answer). Alteração `planned` (ADR 0018): Cloudflare also answers `524` (the origin's answer took too long) and `530` (the Tunnel is down), which take the same `offline` state |
+  | `502`, `503`, `504`, `524`, `530` or network failure | `offline` state: `503` comes from the API, or from the edge function on a route or host it doesn't forward; `502` from the edge function when the Tunnel's hostname can't be reached; `504`, `524` (the origin's answer took too long) and `530` (the Tunnel is down) from Cloudflare (section 3 "Security", edge access) |
   | Stream dropped before `done` | "Connection lost, ask again" (no resume) |
   | `blocked` | Any draft is removed; the defense layer and the reason in plain words, in the interface language from `layer` and `category`, a link to `/dash/defenses`, and "this was a mistake?" linking to the contact options |
   | `tool` | (F04-T04) One line per call in the steps list, in the interface language: a fixed label per tool from the front's catalogs, with the argument (`get_document`: "opening" and the document's title from `corpus.json`, or the `doc_key` when the page's corpus doesn't have it; `search_corpus`: "searching" and the kind's name from the catalogs, or "the sources" with none; `list_projects`, `contact_options`: their own label; a tool the catalogs don't know: its name; a refused call with no name: "refused tool call"); the `start` draws it, and its end adds the status (`ok` with its time, or "reused" when `cached`; `empty` "nothing found"; `unavailable`; `refused`). A `start` with no end is marked "cut" at `done`. Never model text: the name and argument come from the registry |
@@ -1626,8 +1650,11 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `DASH_WINDOWS`; missing or invalid (any other value) means the default. Like `lang`, it is a URL key, so it
   works without JavaScript and each value is its own edge cache entry: the edge cache key of `/dash/*` holds
   `lang` and, on `/dash/`, `window`. The CDN doesn't cache a Pages Function's answers, so the edge function
-  keeps this cache with its Cache API, honoring the page's `max-age` (ADR 0019; production infrastructure,
-  outside F02).
+  keeps this cache with its Cache API (ADR 0019; F05-T03). The key, and the URL the function forwards, is the
+  path with only `lang` and `window` kept, in that order, so no other parameter can split an entry or reach the
+  dashboard. Only a `GET` answer whose `Cache-Control` is `public` with a `max-age` above zero, and that sets
+  no cookie, is stored, for that `max-age`, so the public process's plain-text 404 never is. Each Cloudflare
+  data center keeps its own copy.
 - **Activity figures:** the window's rows are those created from 00:00 UTC of the day `window` − 1 days
   before today and not past `expires_at`, hidden and removed ones included (a count shows no question).
   Questions are every such trace; median and p95 are `percentile_disc` of `latency_ms` over the traces that
@@ -1835,7 +1862,7 @@ endpoints and per-environment switches.
 | Name | Value | Where it applies | Source |
 | --- | --- | --- | --- |
 | `MAX_QUESTION_CHARS` | 500 | Input normalization | `limits.yaml` |
-| `MAX_BODY_BYTES` | 8 KB | Request body, in the edge function and in the API | edge function, `limits.yaml` |
+| `MAX_BODY_BYTES` | 8 KB | Request body, in the edge function and in the API | `zorzo-site`'s `edge/backend.js`, `limits.yaml` |
 | `PING_INTERVAL` | 10 s | SSE heartbeat | `limits.yaml` |
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE` and longer than `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
@@ -1929,7 +1956,7 @@ endpoints and per-environment switches.
 | Variable | Project | Meaning | Production source |
 | --- | --- | --- | --- |
 | `APP_ENV` | all | `local` or `production`; missing means `production` | env file |
-| `HOST`, `PORT` | api | Bind address (default `127.0.0.1`) and port (default 8000) | env file |
+| `HOST`, `PORT` | api | Bind address (default `127.0.0.1`) and port (default 8000); the production compose sets `0.0.0.0`, reachable only on the compose network | env file |
 | `LOG_LEVEL` | all | Log level | env file |
 | `DOMAIN` | api, ingest, evals | Which `domains/<name>` to load | env file |
 | `EVALS_FILE` | evals, ingest | Path of the eval config (section 3 "Configuration"); default `config/evals.yaml` | env file |
@@ -1948,7 +1975,10 @@ endpoints and per-environment switches.
 | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith and the pull skips LangSmith; a key without a project fails the pull's LangSmith source, and the API refuses to start with one, in any environment (LangSmith would file its traces under its `default` project). One project per environment: `zorzo-dev-br-local` on a developer's machine, `zorzo-dev-br-production` on the VPS, so local traces never count in the production figures | secret / env file |
 | `LANGSMITH_ENDPOINT` | api, dashboard | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
-| `TUNNEL_TOKEN` | cloudflared | The Tunnel's credential | secret |
+| `TUNNEL_TOKEN` | cloudflared | The Tunnel's credential, from `terraform output -raw tunnel_token` (F05-T03) | secret (VPS env file) |
+| `ACCESS_CLIENT_ID`, `ACCESS_CLIENT_SECRET` | edge function | The Access service token it sends to the Tunnel's hostname (section 3 "Security"), from `terraform output`, set with `wrangler pages secret put` in the production environment only | Pages project secret |
+| `SITE_HOST`, `BACKEND_ORIGIN` | edge function | The host it forwards on (`zorzo.dev.br`) and the Tunnel's origin (`https://backend.zorzo.dev.br`) | `zorzo-site`'s `wrangler.toml` `[vars]` |
+| `IMAGE_REPO`, `IMAGE_TAG` | production compose | Where the app images come from; unset are the images `docker compose build` makes on the VPS (`zorzo-api/<target>:local`) | env file |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, timers | Alerts; required by the API in production, and by the eval command's nightly mode in production (F03-T05) | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
@@ -1958,10 +1988,11 @@ endpoints and per-environment switches.
 | `R2_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
 | `CLOUDFLARE_API_TOKEN` | terraform | The token `terraform plan` and `apply` use; its scopes are listed in `infra/AGENTS.md` (F05-T02) | secret, on the owner's machine only (`infra/terraform/.env`), never on the VPS or in CI |
 | `TF_VAR_account_id` | terraform | The Cloudflare account the edge lives in | `infra/terraform/.env` |
+| `TF_VAR_access_team_name` | terraform | The account's Zero Trust team name, which `cloudflared`'s Access check needs | `infra/terraform/.env` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3` | terraform | An R2 token scoped to the state bucket, and R2's S3 endpoint, read by Terraform's `s3` backend | secret / `infra/terraform/.env` |
 | `PAGES_DEPLOY_HOOK_URL` | `site-rebuild.yml` workflow | The Pages project's deploy hook: a POST starts a build of `zorzo-site`'s `main`, and nothing else | GitHub Actions secret of `zorzo-api` |
 | `GITHUB_TOKEN` (optional, read-only) | ingest | Repo fetch at ingest (HLD "4. System context"): a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit | secret |
-| `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end | secret / env file |
+| `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end; the public process's is the Tunnel's hostname | secret / env file |
 | `DASH_ADMIN` | dashboard | `on` serves only the owner's admin under `/dash/admin/` (the admin process); unset or anything else serves only the public pages | env file |
 | `DASH_CACHE_TTL` | dashboard | `max-age` of the `/dash/*` pages, in seconds (section 8, "Dashboard pages") | env file |
 | `OLLAMA_KEEP_ALIVE` | ollama | `-1`: model stays loaded | env file |
@@ -2053,7 +2084,13 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   id, but a LangSmith URL also needs the workspace and project ids (settings, or a LangSmith API call to resolve
   them); to detail in a later task, not F02-T10.
 - [ ] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): its one rule counts per 10 s, so the 5-minute
-  value needs a new number; to settle with the infra task, next to the app's own limits (section 6.7).
-- [ ] The header that carries the visitor's address from the edge function to the API (section 3 "Security",
-  client IP): its name, with the infra task.
-- [ ] Production restart policy: the API fails fast when Postgres is not ready at boot (Database), so the production compose needs `restart: unless-stopped` and a start order; to settle with the deploy feature.
+  value needs a new number; to settle with the infra task, next to the app's own limits (section 6.7). The Free
+  rule matches only on the path, so it may also count the edge function's request to the Tunnel's hostname, a
+  same-zone subrequest: F05-T03 measures whether a visitor's request counts once or twice, and F05-T05 sets the
+  value with that factor.
+- [x] The header that carries the visitor's address from the edge function to the API: `Visitor-IP` (F05-T03;
+  section 3 "Security", client IP).
+- [x] Production restart policy: every long-running service of the production compose has `restart: unless-stopped`,
+  so after a reboot, when Docker starts them without the compose order, an API that failed fast on a Postgres
+  not yet ready starts again; on `up`, `migrate` runs once Postgres is healthy and the API and the dashboard wait
+  for it (F05-T03).
