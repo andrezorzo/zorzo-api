@@ -535,17 +535,16 @@ def test_the_growing_tables_have_their_indexes(database_url: str) -> None:
     assert covering == []
 
 
-# F02-T31's migration, the one before it, and the tables it indexes. The test pins both, so a later
-# migration never runs inside it.
-WITH_INDEXES = "0014"
+# The migration before F02-T31's, and the tables it indexes.
 BEFORE_INDEXES = "0013"
 INDEXED_TABLES = ("questions_log", "answer_cache", "external_snapshots")
 
 
-def _migrate(url: str, target: str) -> None:
-    """`manage.py migrate data <target>`, as `tests/conftest.py` runs the migrations."""
+def _migrate(url: str, *target: str) -> None:
+    """Runs `manage.py migrate` on the database `url`, with the given app and migration as its target, if
+    any."""
     subprocess.run(
-        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", "data", target, "--noinput"],
+        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", *target, "--noinput"],
         check=True,
         env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local"},
         capture_output=True,
@@ -587,19 +586,18 @@ def _write_rows(url: str, tag: str) -> None:
 def test_the_index_migration_applies_over_the_current_schema_and_reverses_cleanly() -> None:
     url = create_migrated_database()
     try:
-        _migrate(url, WITH_INDEXES)
         _write_rows(url, "before")
         migrated, rows = _indexes(url), _rows(url)
         new = {(name, definition) for name, definition in migrated if name in GROWING_TABLE_INDEXES}
         assert new == set(GROWING_TABLE_INDEXES.items())
 
-        _migrate(url, BEFORE_INDEXES)
+        _migrate(url, "data", BEFORE_INDEXES)
         assert _indexes(url) == migrated - new
         assert _rows(url) == rows
 
         _write_rows(url, "at 0013")
         rows = _rows(url)
-        _migrate(url, WITH_INDEXES)
+        _migrate(url)
         assert _indexes(url) == migrated
         assert _rows(url) == rows
     finally:
