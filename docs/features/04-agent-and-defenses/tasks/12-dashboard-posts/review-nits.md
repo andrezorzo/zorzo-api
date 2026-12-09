@@ -24,3 +24,21 @@ refusals write a defense event). The `reviewed_by_owner: false` finding is expec
 | `reading-the-dashboard-{en,pt}.md:56` | The Overview row of the data table omits `chunks` and `documents`, which part 2 says the page reads (the gap comes from the LLD "Reads" column). | Add them to the row; the LLD row is the owner's call. |
 | `dashboard-trace-and-sources-{en,pt}.md:69` | The tool-passage paragraph covers only chunk passages; cited non-chunk tool sources show the tool's link with no excerpt. | Add one sentence on them. |
 | `reading-the-dashboard-{en,pt}.md:42` | "Without JavaScript or WebGL each figure is still there, as a table": only the charts have a table; the rest is plain HTML. | Say every figure is in the HTML and the charts also have a table. |
+
+## Code review, high, round 2 (2026-12-09)
+
+Clean on the fix `48789ca`: the four corrected facts match the code. One pre-existing issue and four nits:
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `packages/core/src/rag_core/services/trace.py:161` (pre-existing) | `_span` keeps only the last model call's `fallback_reason` per step, so a step whose first call fell back and whose retry was answered by the first entry isn't counted in the Fallback figure or shown on the timeline, though the posts say "at least one step had to fall back". | Record any fallback among the step's calls (the first non-null reason), in its own task; or reword the posts. |
+| `dashboard-defenses-{en,pt}.md:21` | The list of refusals that write no row reads as complete but omits the Access token, CORS and the empty-question 422. | Present it as examples ("such as …"). |
+| `dashboard-trace-and-sources-{en,pt}.md:23` | `chunks` and `documents` are read only for passages a tool alone returned, and "written by the API" can read as covering them. | "for the passages only a tool returned", with "written by the API" kept on the trace row and spans. |
+| `dashboard-overview-activity-{en,pt}.md:37` | The reason is attributed to "the first" entry; the gateway stores the latest entry it moved past. | "because an earlier entry …" ("uma entrada anterior"). |
+| `dashboard-defenses-{en,pt}.md:19` | "a row for each block": past the writer's pending cap, rows in a flood are dropped. | "a row for a block …", or note the cap. |
+
+## Security review (2026-12-09)
+
+Not run: the diff touches only corpus text, eval cases and test tables, none of logs, secrets, configuration,
+errors or authentication (AGENTS.md, "Review before push"). The figures text drafted for zorzo-site isn't
+committed yet; it goes through the same loop when it is.
