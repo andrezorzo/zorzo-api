@@ -75,3 +75,23 @@ jobs:
         run: uv run mypy .
       - name: Tests
         run: uv run pytest -q
+
+  # The edge's Terraform, checked without credentials or a backend; plan and apply run only on the owner's
+  # machine (infra/AGENTS.md).
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.17.2"
+          terraform_wrapper: false
+      - name: Format
+        run: terraform fmt -check -recursive
+      - name: Init without a backend
+        run: terraform init -backend=false -input=false
+      - name: Validate
+        run: terraform validate
