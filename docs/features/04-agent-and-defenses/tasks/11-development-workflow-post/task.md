@@ -1,6 +1,6 @@
 # 11: Development workflow post
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator asks how the site was built and gets an answer from "How this was built: the development workflow", which the blog also shows. The post tells, from start to end, how the project is made: product brief, PRD, spec, tasks, the plan and its plan commit, implementation, the review loop, the merge tiers, and the skills used (what each does, how it works, how and when it is called). Claude drafts it from the project's `AGENTS.md` files and the skills' `SKILL.md` files; André reviews it. If it grows long, it may be split into a short series (spec "Corpus posts on the blog").
 
@@ -9,6 +9,8 @@
 
 **Decisions consumed from other tasks:**
 - How a corpus document is marked as a post and rendered on the blog (09).
+- The form of a file reference in post text (10).
+- The test that holds every corpus post to `get_document`'s cap, `tests/ingest/test_corpus_posts.py` (10).
 
 **Blocked by:** 09 Corpus posts on the blog.
 
