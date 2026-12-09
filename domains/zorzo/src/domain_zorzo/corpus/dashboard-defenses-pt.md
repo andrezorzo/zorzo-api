@@ -16,8 +16,11 @@ part: 5
 de defesa bloquearam no site no ar, e como ele foi nos ataques dos testes. O link que o site mostra depois de uma
 pergunta bloqueada abre esta página.
 
-A primeira tabela conta os bloqueios. A cada vez que uma camada recusa um pedido, a API grava uma linha na tabela
-`defense_events`, e a página conta as linhas cuja ação é um bloqueio, por camada e por categoria. Ela mostra duas
+A primeira tabela conta os bloqueios. A API grava uma linha na tabela `defense_events` para cada bloqueio, quando
+o classificador detecta uma injeção ou uma resposta revela o marcador secreto, e para duas recusas na entrada: uma
+checagem anti-robô que falhou, gravada como L0, e perguntas demais, gravada como L1. As outras recusas não gravam
+linha: o firewall da CDN, o limite de tamanho, uma pergunta acima do limite de caracteres e um pedido recusado não
+entram nesta contagem. A página conta as linhas cuja ação é um bloqueio, por camada e por categoria. Ela mostra duas
 contagens lado a lado, dos últimos 7 e 30 dias, cada uma em dias UTC inteiros, hoje incluído. Não há janela para
 escolher, então as duas contagens estão sempre na página. As linhas são guardadas por 90 dias, mais do que a
 contagem mais longa precisa. A página lê só a camada, a categoria e a data de cada linha, nunca o texto do ataque:
@@ -28,9 +31,10 @@ faz, com link para a definição nos documentos de design. Embaixo de uma camada
 que ela grava é uma linha própria, zero quando não há nenhum:
 
 - **L0 Borda:** verifica cada requisição antes que ela chegue ao agente: uma checagem anti-robô em cada pergunta,
-  um limite de tamanho, e as requisições precisam passar pela CDN do próprio site. Categoria: falhou na checagem
-  anti-robô.
+  um limite de tamanho, e as requisições precisam passar pela CDN do próprio site. Só a checagem anti-robô que
+  falhou é contada. Categoria: falhou na checagem anti-robô.
 - **L1 Entrada:** limpa cada pergunta, limita o tamanho dela e quantas vezes um mesmo visitante pode perguntar.
+  Só o limite de perguntas é contado.
   Categoria: perguntas demais.
 - **L2 Classificador:** um modelo pequeno treinado para detectar injeção de prompt lê cada pergunta primeiro e a
   bloqueia antes que qualquer outro modelo a veja. Categoria: injeção de prompt.

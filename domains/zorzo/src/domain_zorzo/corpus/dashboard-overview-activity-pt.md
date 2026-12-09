@@ -34,11 +34,13 @@ de cada pergunta.
   agente dizendo que a resposta não está nas fontes dele. São os resultados em que o agente fez seu trabalho a
   partir das fontes. Um bloqueio, uma recusa, uma resposta só busca ou um erro não são sucesso.
 - **Fallback:** entre as perguntas que chamaram um modelo, a parte em que pelo menos um passo precisou cair para o
-  modelo seguinte da sua cadeia, porque o primeiro bateu no limite de requisições, estourou o tempo ou falhou.
+  modelo seguinte da sua cadeia, porque o primeiro bateu no limite de requisições, estourou o tempo ou falhou, ou
+  foi pulado enquanto esfriava.
 - **Tokens de entrada e de saída:** as somas dos tokens que todos os passos mandaram aos modelos e receberam de
   volta.
 
-Um número sem nada para contar mostra um traço.
+Conversas e perguntas mostram 0 quando não há nenhuma. Os tempos, as taxas e os tokens mostram um traço quando não
+há nada para medir: nenhum tempo registrado, nenhuma pergunta na janela, ou nenhuma pergunta que chamou um modelo.
 
 # Assuntos
 

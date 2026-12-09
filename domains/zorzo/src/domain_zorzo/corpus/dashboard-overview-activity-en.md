@@ -34,10 +34,12 @@ step of each question.
   saying the answer is not in its sources. Those are the outcomes where the agent did its job from its sources. A
   block, a decline, a search-only answer or an error is not a success.
 - **Fallback:** among the questions that called a model, the share where at least one step had to fall back to
-  the next model of its chain, because the first was rate limited, timed out or failed.
+  the next model of its chain, because the first was rate limited, timed out or failed, or was skipped while it was
+  cooling down.
 - **Input and output tokens:** the sums of the tokens all steps sent to the models and got back.
 
-A figure with nothing to count shows a dash.
+Conversations and questions show 0 when there are none. The times, the rates and the tokens show a dash when there
+is nothing to measure: no time recorded, no question in the window, or no question that called a model.
 
 # Topics
 

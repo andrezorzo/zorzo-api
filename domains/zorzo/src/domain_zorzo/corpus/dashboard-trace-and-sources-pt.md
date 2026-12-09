@@ -20,8 +20,9 @@ trace chutando.
 Um trace fica público por 30 dias, e o cabeçalho da página diz quando a pergunta foi feita e quando o link expira.
 Depois disso, a página responde "Este trace expirou", com status 404, como faz para um id que não existe. André
 também pode tirar um trace das páginas públicas de propósito, e então a página responde "Este trace foi removido",
-com status 410. Tudo o que a página mostra vem de uma linha da tabela `public_traces` e dos seus spans em
-`trace_spans`, gravados pela API quando a resposta terminou.
+com status 410. A página lê uma linha da tabela `public_traces` e os spans dela em `trace_spans`, gravados pela
+API quando a resposta terminou, e, para os trechos que uma ferramenta devolveu, os chunks e documentos deles nas
+tabelas `chunks` e `documents`.
 
 # O cabeçalho
 

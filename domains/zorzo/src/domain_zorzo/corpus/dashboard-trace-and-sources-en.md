@@ -20,8 +20,9 @@ found by guessing.
 A trace stays public for 30 days, and the page's header says when it was asked and when its link expires. After
 that, the page answers "This trace expired", with status 404, as it does for an id that doesn't exist. André can
 also take a trace off the public pages on purpose, and the page then answers "This trace was removed", with status
-410. All the page shows comes from one row of the `public_traces` table and its spans in `trace_spans`, written by
-the API when the answer ended.
+410. The page reads one row of the `public_traces` table and its spans in `trace_spans`, written by the API when
+the answer ended, and, for the passages a tool returned, their chunks and documents in the `chunks` and
+`documents` tables.
 
 # The header
 

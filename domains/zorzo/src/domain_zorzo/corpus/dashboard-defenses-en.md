@@ -16,8 +16,11 @@ part: 5
 layers blocked on the live site, and how it did on the attacks of its tests. The site's link after a blocked
 question opens this page.
 
-The first table counts the blocks. Each time a layer refuses a request, the API writes a row to the
-`defense_events` table, and the page counts the rows whose action is a block, per layer and per category. It
+The first table counts the blocks. The API writes a row to the `defense_events` table for each block, when the
+classifier flags an injection or an answer reveals the secret marker, and for two refusals at the gate: a failed
+bot check, written as L0, and too many questions, written as L1. Other refusals write no row: the CDN's firewall,
+the size cap, a question over the length cap and a declined request aren't counted here. The page counts the rows
+whose action is a block, per layer and per category. It
 shows two counts side by side, over the last 7 and 30 days, each counted in whole UTC days, today included. There
 is no window to pick, so both counts are always in the page. The rows are kept for 90 days, more than the longer
 count needs. The page reads only the layer, the category and the date of each row, never the text of the attack:
@@ -28,9 +31,9 @@ does, linked to its definition in the design documents. Under a layer that block
 a row of its own, zero when none:
 
 - **L0 Edge:** checks every request before it reaches the agent: a bot check on each question, a size cap, and
-  requests must come through the site's own CDN. Category: bot check failed.
-- **L1 Input:** cleans each question, caps its length and limits how often one visitor can ask. Category: too
-  many questions.
+  requests must come through the site's own CDN. Only a failed bot check is counted. Category: bot check failed.
+- **L1 Input:** cleans each question, caps its length and limits how often one visitor can ask. Only the rate
+  limit is counted. Category: too many questions.
 - **L2 Classifier:** a small model trained to spot prompt injection reads each question first and blocks it
   before any other model sees it. Category: prompt injection.
 - **L3 Untrusted content:** never blocks. It marks sources and tool results as data, so text inside them is never
