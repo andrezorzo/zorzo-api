@@ -543,8 +543,11 @@ smoke test, automated ingest, `WAF_RATE_LIMIT` value and monitors; HSTS and DNSS
 
 - **The owner runs the first ingest by hand over SSH** (owner's decision, 2026-12-08): AC6 needs a question
   answered in production and no corpus version is active on a new database, while F05-T05's automated ingest
-  comes later. `docker compose -f infra/compose.production.yaml run --rm ingest --activate`, with the local
-  publisher until F05-T04; its eval gate calls the paid entry first, a few cents. Owner step 12, with the run's
+  comes later. In production the ingest can't activate without a linked passing eval run, so the sequence
+  is `docker compose -f infra/compose.production.yaml run --rm ingest`, then `rag_evals --version N` in the
+  `evals` service, then `run --rm ingest --activate-version N` (corrected 2026-12-08 from a one-step
+  `--activate`, which production refuses with `activation_refused`; owner's decision, F05-T05's plan), with the
+  local publisher until F05-T04; the eval run calls the paid entry first, a few cents. Owner step 12, with the run's
   output in `stream-check.md`.
 - **The nightly eval timer is installed but not enabled until launch** (owner's decision, 2026-12-08): the
   OpenRouter key has little left, and a nightly run spends about US$0.01 on the paid entry with no visitor to
@@ -583,7 +586,7 @@ In order. Each is recorded where its criterion says.
 10. **Admin account:** `docker compose -f infra/compose.production.yaml run --rm dashboard-admin python apps/dashboard/manage.py createsuperuser`,
     typed at the prompt.
 11. **Checks:** the scan and logins (AC1), the Access and WAF checks (AC2), the admin (AC7).
-12. **First ingest** (if the first open question is approved), then the slow stream and the real question
+12. **First ingest** (ingest, eval run, activate; decision above), then the slow stream and the real question
     (AC6).
 
 ## Files and interfaces

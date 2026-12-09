@@ -318,8 +318,10 @@ the backend is offline instead of failing silently, and retries until it is back
 
 ### 6.3 Corpus ingestion and activation
 
-A push that changes `corpus/` starts a GitHub Action, which runs the ingest job on the VPS over SSH, so
-documents are embedded by the same Ollama model that embeds queries (ADR 0008). The job rejects documents
+The corpus is part of the image, so a merged change to `corpus/` is delivered with its commit (flow 6.4): once
+that deploy's smoke test passes, the same GitHub Actions run sees that the corpus changed since the commit
+deployed before and runs the ingest job on the VPS over SSH, with the image just deployed, so documents are
+embedded by the same Ollama model that embeds queries (ADR 0008). The job rejects documents
 not reviewed by the owner and those where the scan finds secrets or personal data. It then extracts,
 chunks, embeds and upserts by content hash into a new, inactive corpus version, and runs the evals
 against it. If they pass, one transaction makes it the active version (ADR 0001). The job then rebuilds
@@ -327,16 +329,24 @@ the brain and corpus data from that version, writes it to R2 under a hashed path
 manifest, so the front lights the same chunks the API serves, without a front deploy (ADR 0010).
 
 Main failure: the scan or the evals fail. The new version stays inactive, the current one keeps serving,
-and the Action fails with the report.
+and the Action fails with the report. A run that failed for a passing reason (a provider down during the
+evals) is started again by hand from GitHub; the steps are in the LLD, section "7. Background processes".
 
 ### 6.4 Change delivery with the eval gate
 
-A pull request on `zorzo-api` runs lint, type checks, unit tests and an eval subset. A change to prompts,
-model configuration or retrieval runs the full eval set, and merging is blocked if a gated metric
-regresses beyond the noise band. On merge to main, GitHub Actions builds the image, pushes it to GHCR, and
-the VPS pulls it over SSH. Django migrations run before the new containers start, and they stay backward
-compatible with the previous image (add first, remove in a later deploy). A smoke test (health check plus
-one golden question) decides: on failure the previous image is restored automatically. The front
+A pull request on `zorzo-api` runs lint, type checks and the tests, against fakes, so it spends nothing. The
+eval gate runs where a version goes live, at corpus activation (flow 6.3), and every night on the live system
+(F03); a change to prompts, model configuration or retrieval gets a full eval run by the owner before it
+merges, since an eval run per pull request would spend the model credit on every push. When the CI of a
+commit on main passes, GitHub Actions builds the images, tagged with the commit, pushes them to GHCR as
+public packages, and reaches the VPS over SSH with a key that can only start a deploy or an ingest of a
+commit on main; the VPS pulls the images, so it holds no registry credential. Django migrations run before
+the new containers start, and they stay backward compatible with the previous image (add first, remove in a
+later deploy). A smoke test decides: the health check through the edge, then one golden question asked
+through the eval command on the new image, which must be answered with valid citations from its expected
+sources; it writes nothing public and spends on a paid model only when every free entry fails. On failure
+the previous image is restored automatically. The steps and values are in the LLD, section "7. Background
+processes". The front
 (`zorzo-site`) deploys on its own: Pages builds it on every push to its `main`, with a preview per pull
 request, and a merged corpus change calls the Pages deploy hook from a `zorzo-api` workflow, so reviewed
 posts and FAQ text reach the site without a site commit (ADR 0021).
@@ -448,8 +458,9 @@ the corpus and the brain data can be rebuilt from git.
   versioned files in the repo. Each answer records the corpus version and the model configuration
   version, so a change is reviewable, eval-gated (goal 3) and traceable to the answers it affected.
 - **Secrets live only in the environment:** in production, an env file on the VPS readable only by its
-  owner, loaded by docker compose. In CI, GitHub Actions secrets (SSH deploy key, the Pages
-  deploy hook URL). Secrets are never in the repo, the traces or the logs.
+  owner, loaded by docker compose. In CI, GitHub Actions secrets (the SSH deploy key with the VPS's host
+  key and address, in an environment only `main` can use; the Pages deploy hook URL); images are pushed with
+  the workflow's own token. Secrets are never in the repo, the images, the traces or the logs.
 - **Local profile:** an example env file needs no keys. It points the model gateway at Ollama, and the gate
   skips Turnstile with a test key (goal 5). Adding provider keys turns on the real chain.
 
@@ -526,6 +537,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 | LangSmith free plan: 5k traces/month | Traces missing beyond it | Sample if needed; the public trace in Postgres is always written |
 | Cloudflare Free plan terms change | Edge function, WAF, R2 or the Tunnel start to cost or shrink | CloudFront's flat-rate Free plan as the fallback (ADR 0004) |
 | Edge function's free daily quota (Workers Free) runs out | Backend and `/data/` unreachable until midnight UTC; the static site stays up | Static pages never invoke the function; degrade rather than spend; review the request count after 90 days |
+| Debt: no eval run per pull request (flow 6.4) | A prompt, model or retrieval change could merge without a full eval run if the owner skips it | The owner runs the full eval set before such a merge; the nightly run on the live system alerts on a regression the next night; a CI eval job, with its noise band (LLD "Open questions"), once the model credit allows one per pull request |
 | Debt: no career graph in the MVP | Counting and time questions answered by RAG | Explicit career numbers in the FAQ; graph in Phase 2 |
 | Debt: the 15-day deadline may trigger the cut order | Defenses or evals pages missing at launch | Evals keep running in CI; pages follow after launch |
 | Debt: the API depends on Turnstile and the edge's viewer header | A deployment of the generic core inside a company network (ADR 0011), with no public visitors, no Cloudflare and its own interface instead of `zorzo-site`, still needs a Turnstile token and refuses every question in production for lack of the viewer header | API settings read at startup that select the bot check (Turnstile or none) and where the client IP comes from (the edge function's header or the socket, or a header the company's proxy sets); planned in its own task (LLD "Security"). The interface is the deployment's own, so `zorzo-site` doesn't change |
