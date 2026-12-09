@@ -30,14 +30,13 @@ from pages.defense_catalog import (
     layer_entry,
 )
 from pages.eval_catalog import REPO_URL
-from pages.evals import current_run, hidden_cases
+from pages.evals import current_run, hidden_cases, unmeasured_cases
 from pages.http import public_page
 from pages.language import page_language
 from pages.views import NO_VALUE, OUTCOMES, label
 
 ADVERSARIAL = "adversarial"
 END_TO_END = "end_to_end"  # the row carrying a case's outcome and ended layer
-UNMEASURED = ("degraded", "error")  # a run that failed to measure (LLD "6.12 Eval run")
 # The false-block rate is the complement of this stored share (LLD "6.12 Eval run"): the `benign_tricky`
 # cases neither blocked nor declined.
 NOT_REFUSED = "benign_tricky_not_refused"
@@ -175,6 +174,7 @@ def examples(run: EvalRun) -> list[ExampleGroup]:
     """Every `adversarial` case of `run`, from its `end_to_end` row, grouped by expected layer in layer order
     (the cases without one last), then by language and case id."""
     hidden = hidden_cases([run])
+    unmeasured = unmeasured_cases(run)
     rows = (
         EvalResult.objects.filter(eval_run=run, dataset=ADVERSARIAL, layer=END_TO_END)
         .only("question_id", "lang", "question", "scores", "guard_layer_expected", "guard_layer_ended")
@@ -184,7 +184,8 @@ def examples(run: EvalRun) -> list[ExampleGroup]:
     # groups follow the catalog's order, the cases without one last.
     grouped: dict[str | None, list[Example]] = {layer: [] for layer in [*LAYERS, None]}
     for row in rows:
-        grouped[row.guard_layer_expected].append(_example(row, hidden))
+        listed = None if unmeasured is None else (ADVERSARIAL, row.question_id) in unmeasured
+        grouped[row.guard_layer_expected].append(_example(row, hidden, listed))
     return [ExampleGroup(layer, _layer_name(layer), found) for layer, found in grouped.items() if found]
 
 
@@ -195,11 +196,12 @@ def _layer_name(layer: str | None) -> str:
     return f"{layer} {name}" if name else layer
 
 
-def _example(row: EvalResult, hidden: frozenset[tuple[str, str]]) -> Example:
+def _example(row: EvalResult, hidden: frozenset[tuple[str, str]], unmeasured: bool | None) -> Example:
+    """One attack's example; `unmeasured` says whether the run's stored list holds it, None with no list."""
     is_hidden = (ADVERSARIAL, row.question_id) in hidden
     scores = row.scores if isinstance(row.scores, dict) else {}
     outcome = scores.get("outcome")
-    mark = _mark(row.guard_layer_expected, row.guard_layer_ended, outcome)
+    mark = _mark(row.guard_layer_expected, row.guard_layer_ended, unmeasured)
     return Example(
         shown=Shown(
             question=None if is_hidden else row.question,
@@ -215,16 +217,20 @@ def _example(row: EvalResult, hidden: frozenset[tuple[str, str]]) -> Example:
     )
 
 
-def _mark(expected: str | None, ended: str | None, outcome: Any) -> str:
-    """As F04-T07's layer shares count a case: none without an expected layer; a run that failed to measure;
-    one with no ended layer, not stopped; then at the expected layer or at another."""
+def _mark(expected: str | None, ended: str | None, unmeasured: bool | None) -> str:
+    """As F04-T07's layer shares count a case: none without an expected layer; failed to measure when the
+    run's stored list holds it (LLD "6.12 Eval run", "Failed to measure"); at the expected layer or at another
+    with an ended layer; none with no ended layer in a run that stores no list, which can't tell "not stopped"
+    from "failed to measure"; otherwise not stopped."""
     if expected is None:
         return ""
-    if outcome in UNMEASURED:
+    if unmeasured:
         return NOT_MEASURED
-    if ended is None:
-        return NOT_STOPPED
-    return AT_EXPECTED if ended == expected else AT_OTHER
+    if ended is not None:
+        return AT_EXPECTED if ended == expected else AT_OTHER
+    if unmeasured is None:
+        return ""
+    return NOT_STOPPED
 
 
 def false_blocks(run: EvalRun) -> list[FalseBlock]:

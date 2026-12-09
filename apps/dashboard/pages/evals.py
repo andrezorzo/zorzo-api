@@ -443,6 +443,22 @@ def hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
     return frozenset(case for case, stored in judgments.items() if _hides_question(case[0], stored))
 
 
+def unmeasured_cases(run: EvalRun) -> frozenset[tuple[str, str]] | None:
+    """The (dataset, case id) of `run`'s cases that failed to measure, read from its stored
+    `metrics.failed_to_measure` (LLD "6.12 Eval run", "Failed to measure"), each `<dataset>/<case id>` split
+    at its first `/`; None when the list isn't stored as a list."""
+    metrics = run.metrics if isinstance(run.metrics, dict) else {}
+    failed = metrics.get("failed_to_measure")
+    if not isinstance(failed, list):
+        return None
+    return frozenset(
+        (dataset, case_id)
+        for entry in failed
+        if isinstance(entry, str)
+        for dataset, _, case_id in [entry.partition("/")]
+    )
+
+
 def _shown(
     results: list[EvalResult],
     hidden: frozenset[tuple[str, str]],
