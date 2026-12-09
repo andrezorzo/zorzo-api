@@ -1,6 +1,6 @@
 # 04: Data and backups on R2
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The brain on the published site lights the chunks of the corpus version the agent answers from, read from R2 through the edge function, and the database is backed up every night to its own R2 bucket, with a restore tested every month (spec "Data and backups on R2").
 

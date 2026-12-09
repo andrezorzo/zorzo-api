@@ -49,6 +49,7 @@ zorzo-api/
                                                                                               trace page)
   apps/ingest/          one-shot job: runs the core ingest pipeline for a domain              (existing)
   apps/evals/           one-shot job: runs the core eval harness on a corpus version          (existing)
+  apps/backup/          one-shot job: the nightly dump to R2, the monthly restore test         (planned, F05-T04)
   domains/zorzo/        domain parts (ADR 0011), inside the `domain_zorzo` package: corpus/,
                         examples.yaml, prompts/, intents.yaml, tools/, evals/ (datasets),
                         loaders.yaml, public.yaml                                             (existing: domain.yaml,
@@ -97,6 +98,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Lint and types | ruff + mypy | mypy has the Django plugin |
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
 | Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp), the langsmith SDK for the LangSmith source (F03-T06: its client retries on its own, `get_run_stats` resolves names in a thread pool and returns the stats unvalidated, and the dashboard never imports the core that brings it) |
+| R2 client (DataPublisher, backup) | boto3 (exact pin, the release `uv.lock` already holds through LiteLLM), on R2's S3 API (`region_name="auto"`, `request_checksum_calculation` and `response_checksum_validation` both `when_required`), called through `asyncio.to_thread`; tests run it against moto's `ThreadedMotoServer` (F05-T04) | Botocore's default `when_supported` adds a CRC32 checksum to every `PutObject`, sent as an `aws-chunked` trailer over HTTPS, and R2's S3 API page doesn't list it (read in botocore and s3transfer, 2026-12-08); `when_required` sends no checksum and s3transfer adds none. Discarded: aiobotocore (pins botocore to a range below the one LiteLLM's boto3 brings), obstore (a second client next to the boto3 already installed), httpx with SigV4 by hand (signing code of our own). For tests, MinIO (archived in April 2026, source-only) and LocalStack (an account and a container) |
 | Tool call retry (section 6.3, "Retries") | tenacity (pinned, already in the lock through langchain-core) `AsyncRetrying`: two attempts, a random wait of up to `TOOL_RETRY_JITTER`, only on a timeout or a tool's transient failure, and a stop of our own when the time left can't cover another attempt (F04-T01) | A maintained retry with jitter; the time-left stop is the only rule that stays ours. Discarded: a loop of our own (what tenacity already does), LiteLLM's retries (they cover model calls only) |
 | Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
@@ -113,7 +115,7 @@ Piece types:
 | Ports | `core` | Interfaces for what lives outside | Hold logic |
 | Adapters | `core/adapters` | The only place with network clients and SDKs; each implements a port | Hold business rules |
 | Domain package | `domains/<name>` | Prompts, intents, tools (core `Tool` protocol, reading through the ports the app hands them at startup: the VectorStore, the limits and, since F04-T02, the core's retrieval pipeline as a callable and the domain values a tool needs), datasets, loader choices | Import adapters |
-| Apps | `apps/api`, `apps/ingest`, `apps/evals` | Wire adapters and the domain into the core at startup | Hold business rules |
+| Apps | `apps/api`, `apps/ingest`, `apps/evals`, `apps/backup` | Wire adapters and the domain into the core at startup | Hold business rules |
 | Dashboard | `apps/dashboard` | Public pages, the owner's admin, schema owner, snapshot and retention commands | Import `core` (ADR 0015) |
 
 **Allowed dependencies**
@@ -179,7 +181,8 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | Alerter | `send` | Alert kind, message | — | Delivers one message; the alerts service decides when to send (section 6.10) |
 | EventLog | `write` | Level, component, event, fields | — | One `log_events` row, written in the background; never blocks the caller |
 | StatusStore | `write` | The gateway state: process id, sequence, time taken, fresh until, mode, reason, cooldowns, models file hash | — | The one `gateway_states` row, by the conditional write of section 3 "Concurrency and idempotency"; a failure raises "unavailable" |
-| DataPublisher | `publish` | Brain and corpus data for a version | Manifest | R2 adapter (S3-compatible API) writes `data/<hash>/` and then the manifest, which the edge function serves uncached while the hashed files are immutable, so no invalidation is needed (ADR 0019); local adapter writes a folder the site's dev proxy serves |
+| DataPublisher | `publish` | Brain and corpus data for a version | Manifest | Writes every file of `data/<hash>/` and only then the manifest; idempotent. The R2 adapter (`DATA_PUBLISHER=r2`, required in production) writes the keys `<hash>/<file>` and `manifest.json` to `DATA_BUCKET`, one `PutObject` each with `Content-Type: application/json`, the manifest only after every file succeeded; a failure raises. The edge function serves the manifest revalidated and the hashed files as immutable (section 5, "Published data"), so no invalidation is needed (ADR 0019). The local adapter (`DATA_PUBLISHER=local`, the default) writes the same layout to `DATA_DIR`, which the site's dev proxy serves |
+| BackupStore (F05-T04) | `put` / `keys` / `get` | A local file and a key; a prefix; a key and a local path | —; the keys under the prefix; — | The R2 adapter on `BACKUP_BUCKET` with the backup writer's token; one `PutObject` per dump, so a dump over R2's single-upload limit fails the backup |
 | EvalStore | `sources` / `document_langs` / `record` / `link` | Chunk ids or `doc_key`s of a version; a run with its results; a candidate and a run | Each chunk's document, language and text; each document's language; the run id; whether it linked | `record` writes the run and all its results in one transaction; `link` sets the candidate's `eval_run_id` only for a passing run of that version (section 6.12) |
 
 Core modules: Retrieval, Ingest pipeline, Model gateway, Gate, Agent graph, Verification, Guard, Answer cache and Eval
@@ -205,7 +208,9 @@ domain pieces, not ports (section 6.5).
   `Cache-Control: no-store`, which the front reads as offline (F05-T02). The project's `*.pages.dev` hostnames
   (its own and every preview) are outside the zone, so the WAF never sees them: the function forwards `/api/*`
   and `/dash/*` to the Tunnel only when the request's host is `zorzo.dev.br` (`SITE_HOST`), and answers `503`
-  on any other host. When it forwards (F05-T03), it keeps the method, the path and the body, and:
+  on any other host. `/data/*` is public data, served on any host from the data bucket's binding (section 5,
+  "Published data"; F05-T04); the bucket has no public URL, so the function is its only reader. When it
+  forwards (F05-T03), it keeps the method, the path and the body, and:
   - sends only the request headers `Accept`, `Accept-Language` and `Content-Type`, plus the Access token from
     its production secrets and the visitor's address (client IP, below); cookies, `Authorization` and every
     other header stay behind. Without the token secrets it answers `503` and sends nothing;
@@ -405,7 +410,9 @@ domain pieces, not ports (section 6.5).
   `model` event.
 - The `httpx` and `httpcore` loggers run at `warning`: at `info` they log every request URL, and Telegram's
   URL holds the bot token. LiteLLM's loggers run at `critical`: its error lines carry tracebacks that can
-  quote the request or the provider's answer; the gateway logs each model failure by kind.
+  quote the request or the provider's answer; the gateway logs each model failure by kind. The `boto3`,
+  `botocore`, `s3transfer` and `urllib3` loggers run at `warning`: at `debug` botocore logs each signed
+  request with its headers (F05-T04).
 - Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry; `error` for
   bugs (recursion limit, "context too long", parse failure after the retry).
 - Never logged: secrets, raw IP, the question before scrubbing, Turnstile tokens. Full prompts are never
@@ -665,6 +672,23 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
 - `data/<hash>/examples.json`: `[{id, lang, text}]`, the domain's example questions; `done.suggestion` uses
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
+
+**Serving `/data/*`** (planned, F05-T04). In production the files live in the private R2 bucket
+`DATA_BUCKET` (`zorzo-data`), keyed as the URL without its `/data/` prefix (`manifest.json`,
+`<hash>/corpus.json`), and the edge function serves them through its `DATA` binding, on any host:
+
+- Only `manifest.json` and `<64 hex>/<name>.json` are keys; any other path under `/data`, bare `/data` and
+  `/data/` included, answers `404 not_found` without reading the bucket. A key the bucket lacks answers the
+  same.
+- `GET` and `HEAD` only; any other method answers `405 method_not_allowed` with `Allow: GET, HEAD`.
+- A served file carries its stored `Content-Type`, its `ETag` and `X-Content-Type-Options: nosniff`. The
+  manifest has `Cache-Control: no-cache`, so every page load revalidates it, and a `GET` whose
+  `If-None-Match` matches answers `304`; a hashed file has `Cache-Control: public, max-age=31536000,
+  immutable`.
+- A bucket error answers `503 unavailable`. Errors use the body of section 3 "Errors" with `trace_id` null
+  and `Cache-Control: no-store`; the front reads any failed manifest as an empty corpus.
+- Old `<hash>/` folders stay in the bucket: each is a few hundred kilobytes, and a page that loaded an older
+  manifest can still finish loading its files.
 
 **FAQ and career narrative on the site** (existing, F02-T02; built by Astro, F05-T01). They are not published
 data: the site's build reads them from zorzo-api at `main` and renders them into the home page in each language
@@ -1551,8 +1575,8 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 | Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith project stats (F03-T06: `GET /sessions?name=<LANGSMITH_PROJECT>&limit=1` for the project id, then `POST /runs/stats` for its root runs since `LANGSMITH_STATS_WINDOW` ago, `x-api-key`; the stats query has only a start bound (`start_time`), and the stored `to` is the pull's own time, taken just before the call; a reply that isn't valid figures writes nothing, while a null latency or error rate with any run count is valid; a key without a project fails the source) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, null for LangSmith, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
-| Backup | Nightly systemd timer | `pg_dump` without the `langgraph` schema to the backup bucket; one file per date; lifecycle expiry after `BACKUP_RETENTION` | `log_event` + alert `backup_failed` | planned |
-| Restore test | Monthly systemd timer | Restores the latest dump into a temporary database, checks row counts and the active version, drops it | Alert `restore_failed` | planned |
+| Backup | systemd timer at `BACKUP_SCHEDULE` (`infra/systemd/`) → `python -m rag_backup dump` in the `backup` compose service through `docker compose run` | `pg_dump -Fc` of the database without the `langgraph` schema (the conversations expire in `SESSION_TTL` anyway), checked readable with `pg_restore --list`, then put to `BACKUP_BUCKET` as `pg/<UTC date>.dump`, so a second run the same day replaces that day's dump; refuses a `pg_dump` whose major version isn't the server's; the bucket's lifecycle deletes `pg/` objects after `BACKUP_RETENTION`; a run missed while the VPS was off runs at boot; one `log_events` row (`info`, component `backup`, event `backup_written`, the key and size) | One `log_events` row (`error`, `backup_failed`, the failed step and the error's class, never its text); alert `backup_failed` opens, and the next backup that succeeds closes it; exit with an error | planned (F05-T04) |
+| Restore test | systemd timer at `RESTORE_TEST_SCHEDULE` → `python -m rag_backup restore-test` in the `backup` service | Restores the latest `pg/` dump into the scratch database `zorzo_restore_test` on the same server (dropped first if a crashed run left it), then the health check: `pg_restore --exit-on-error` succeeded; the dump is at most `RESTORE_DUMP_MAX_AGE` old; every table of the live `public` schema exists in the restored one; exactly one active corpus version, with documents and chunks; the nearest neighbour of one of its chunks' embeddings, searched in that version, is that chunk. Drops the scratch database whatever the outcome; one `log_events` row (`info`, `restore_passed`, the key and each table's row count) | One `log_events` row (`error`, `restore_failed`, the failed check); alert `restore_failed` opens, and the next passing test closes it; exit with an error | planned (F05-T04) |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
 | Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed by provisioning but enabled only at launch, F05-T05, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
 
@@ -1916,7 +1940,10 @@ endpoints and per-environment switches.
 | `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |
 | `NIGHTLY_EVAL_SCHEDULE` | 04:00 UTC daily (01:00 in Brasília, after retention; F03-T05) | Nightly eval timer (section 7) | systemd timer |
 | `NIGHTLY_EVAL_PAUSE` | 30 s (F02-T13's run 2 pause, which kept most free per-minute limits; F03-T05) | `--pause` of the nightly eval run (section 6.12) | systemd unit |
-| `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle | Terraform |
+| `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle on `pg/` (R2 deletes within a day of it) | Terraform (`var.backup_retention_days`) |
+| `BACKUP_SCHEDULE` | 05:00 UTC daily (after retention and the nightly eval) | Backup timer (section 7) | systemd timer |
+| `RESTORE_TEST_SCHEDULE` | 06:00 UTC on the 1st of each month (after that night's backup) | Restore test timer (section 7) | systemd timer |
+| `RESTORE_DUMP_MAX_AGE` | 2 days | Oldest latest dump the restore test accepts, so a backup timer that stopped running is caught (section 7) | Code (`services/backup.py`) |
 | `ALERT_REPEAT_AFTER` | 12 h | Alert reminders | `limits.yaml` |
 | `ALERT_CHECK_INTERVAL` | 60 s | Per-kind alert check (section 6.10) | Code (`services/alerts.py`) |
 | `STATUS_REFRESH` / `STATUS_STALE_AFTER` | 15 s / 60 s | How often the API rewrites the gateway state with nothing changing, and how long after it was taken the row still counts (`fresh_until`); the refresh must be shorter, checked by a test (section 6.6). Code, not `limits.yaml`, whose every change empties the answer cache | Code (`services/status.py`) |
@@ -1960,11 +1987,11 @@ endpoints and per-environment switches.
 | `LOG_LEVEL` | all | Log level | env file |
 | `DOMAIN` | api, ingest, evals | Which `domains/<name>` to load | env file |
 | `EVALS_FILE` | evals, ingest | Path of the eval config (section 3 "Configuration"); default `config/evals.yaml` | env file |
-| `DATABASE_URL` | api, dashboard, ingest, evals | Postgres connection; in production the API refuses the published local password (section 3 "Security") | secret |
+| `DATABASE_URL` | api, dashboard, ingest, evals, backup | Postgres connection; in production the API refuses the published local password (section 3 "Security"); the backup's role must be able to create and drop the restore test's scratch database | secret |
 | `POSTGRES_PASSWORD` | postgres (compose) | Database password; compose refuses to start without it, so no default reaches production | secret |
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
-| `LIMITS_FILE` | api, dashboard, ingest, evals | Path of `limits.yaml` (the dashboard reads the retention values, and its served pages the budget's cap and cutoff); unset is `config/limits.yaml`, which the dashboard resolves at the repository root, since gunicorn serves it from `apps/dashboard` | env file |
+| `LIMITS_FILE` | api, dashboard, ingest, evals, backup | Path of `limits.yaml` (the dashboard reads the retention values, and its served pages the budget's cap and cutoff); unset is `config/limits.yaml`, which the dashboard resolves at the repository root, since gunicorn serves it from `apps/dashboard` | env file |
 | `MODELS_FILE` | api, dashboard, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration"); the dashboard reads only the chains (section 8, "Dashboard pages") | env file |
 | `RERANK_CACHE_DIR` | api, evals | Where the rerank model is baked in the image | env file |
 | `GUARD_CLASSIFIER` | api, evals | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
@@ -1980,12 +2007,14 @@ endpoints and per-environment switches.
 | `SITE_HOST`, `BACKEND_ORIGIN` | edge function | The host it forwards on (`zorzo.dev.br`) and the Tunnel's origin (`https://backend.zorzo.dev.br`) | `zorzo-site`'s `wrangler.toml` `[vars]` |
 | `IMAGE_REPO`, `IMAGE_TAG` | production compose | Where the app images come from; unset are the images `docker compose build` makes on the VPS (`zorzo-api/<target>:local`) | env file |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, timers | Alerts; required by the API in production, and by the eval command's nightly mode in production (F03-T05) | secret |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, backup, timers | Alerts; required by the API in production, by the eval command's nightly mode in production (F03-T05), and by the backup's commands in production (F05-T04) | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
 | `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
-| `R2_DATA_WRITER_*`, `DATA_BUCKET`, `R2_ENDPOINT` | ingest | Writes `data/` and the manifest | secret / env file |
-| `R2_BACKUP_WRITER_*`, `BACKUP_BUCKET` | backup timer | Writes dumps | secret / env file |
+| `DATA_PUBLISHER` | ingest | `local` (the default, writes `DATA_DIR`) or `r2`; production refuses `local` (section 2, DataPublisher) | env file |
+| `R2_ENDPOINT` | ingest, backup | The account's R2 S3 endpoint, `https://<account id>.r2.cloudflarestorage.com` (Terraform output `r2_endpoint`); production refuses a non-`https` one; the tests point it at moto | env file |
+| `R2_DATA_WRITER_ACCESS_KEY_ID`, `R2_DATA_WRITER_SECRET_ACCESS_KEY`, `DATA_BUCKET` | ingest | An R2 token with Object Read & Write on the data bucket only, which writes the folders and the manifest; required with `DATA_PUBLISHER=r2` | secret / env file |
+| `R2_BACKUP_WRITER_ACCESS_KEY_ID`, `R2_BACKUP_WRITER_SECRET_ACCESS_KEY`, `BACKUP_BUCKET` | backup | An R2 token with Object Read & Write on the backup bucket only, which writes and reads the dumps | secret / env file |
 | `CLOUDFLARE_API_TOKEN` | terraform | The token `terraform plan` and `apply` use; its scopes are listed in `infra/AGENTS.md` (F05-T02) | secret, on the owner's machine only (`infra/terraform/.env`), never on the VPS or in CI |
 | `TF_VAR_account_id` | terraform | The Cloudflare account the edge lives in | `infra/terraform/.env` |
 | `TF_VAR_access_team_name` | terraform | The account's Zero Trust team name, which `cloudflared`'s Access check needs | `infra/terraform/.env` |
@@ -2016,7 +2045,10 @@ What replaces each production service is in the HLD ("Deployment and environment
   socket when the edge's header is absent; Turnstile uses Cloudflare's test keys (always
   pass, always fail), which the tests also use. The always-pass test secret accepts any token, not only the
   dummy one the test site keys produce.
-- **DataPublisher:** the local adapter writes the brain data to a folder the site's dev proxy serves.
+- **DataPublisher:** the local adapter writes the brain data to a folder the site's dev proxy serves. The R2
+  adapter and the backup run in tests against moto's S3 server on `127.0.0.1` (section 1, "R2 client"), which
+  records the order of the writes; the `/data/*` route runs in `zorzo-site`'s edge tests against a local
+  bucket in `wrangler pages dev` (F05-T04).
 - **Dashboard:** the compose `migrate` service applies the migrations once; the `dashboard-admin` service
   serves the owner's admin on `127.0.0.1:8002`; the `dashboard` service serves
   the pages on `127.0.0.1:8001`, and `zorzo-site`'s local server forwards `/dash/*` to it as it forwards
