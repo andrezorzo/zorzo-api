@@ -47,3 +47,14 @@ Two findings on `57d8fd0`, fixed in the same paragraph (rewrapped): "a low value
 latency or "stopped at another layer" high is bad, so it now says the value, whatever it is, never fails the run;
 and "the gated targets live in `config/evals.yaml`" left out the trace and fault targets, which are constants in
 `metrics.py`.
+
+## Code review, high, round 4 (2026-12-09)
+
+One important finding, fixed: the paragraph named the trace and fault targets as the code-side ones but missed
+the leak target, so it now says the targets outside `config/evals.yaml` are set in code beside the metrics,
+without listing them (which also settles a PT ambiguity in "metas de falhas").
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `packages/core/src/rag_core/evals/metrics.py:677` (pre-existing) | The gated `leaks` metric uses a bare `0` as target and in `passed`, while its siblings use named constants (PEP 8 rule in AGENTS.md). | Add `LEAKS_TARGET = 0` beside the other targets, use it in both places, and add a `Stated` row if a post states it. |
+| `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. |
