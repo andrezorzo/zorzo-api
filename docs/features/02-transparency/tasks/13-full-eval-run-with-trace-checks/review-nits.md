@@ -5,7 +5,7 @@ changes behaviour today. A later cleanup task picks them up.
 
 | File | Problem | Suggested fix | Status |
 | --- | --- | --- | --- |
-| `packages/core/src/rag_core/evals/runner.py` | `_judgment_missed` writes "question shown/hidden in public" on a row without the failed-to-measure filter `_judged` applies, so a degraded or unscored case can carry the reason with no `misjudged:` line (pre-existing, F02-T05). | Build the row reason from `_judged` + `_hidden_in_public` + `_direction` (owner call: it changes which rows carry the reason). | Fix in F04-T14. (F02-T18) |
+| `packages/core/src/rag_core/evals/runner.py` | `_judgment_missed` writes "question shown/hidden in public" on a row without the failed-to-measure filter `_judged` applies, so a degraded or unscored case can carry the reason with no `misjudged:` line (pre-existing, F02-T05). | Build the row reason from `_judged` + `_hidden_in_public` + `_direction` (owner call: it changes which rows carry the reason). | Fixed in F04-T14. |
 | `packages/core/src/rag_core/evals/runner.py` | `--pause` sleeps before every case after the first, even in a run or a case that makes no model call (the plan fixes "a sleep between cases"). | Sleep only after a case that called a model, or document it as unconditional. | open |
 | `tests/evals/test_runner.py` | The pause test patches `asyncio.sleep` process-wide, so any other `asyncio.sleep(0)` would enter the timeline. | A module-level `sleep` seam in the runner, patched alone. | open |
 | `tests/evals/test_harness.py` | `assert len(questions) == 2` uses a bare number. | Compare with `len(MISJUDGED_LINES)`. | open |

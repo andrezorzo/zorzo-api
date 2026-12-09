@@ -1,6 +1,7 @@
 """F04-T08: the public defenses page `/dash/defenses` (spec, "The defenses page"): the blocks per guard layer
 and category over 7 and 30 days, each layer's plain sentence, the attack examples of the current run and the
-false-block rate it measured.
+false-block rate it measured. F04-T14 AC1: an attack that failed to measure, as the run's stored
+`metrics.failed_to_measure` lists it, reads so whatever its outcome.
 
 `defense_events`, `corpus_versions`, `eval_runs` and `eval_results` rows are seeded by SQL into a database of
 each test's own, made by `create_migrated_database()`, since the schema is the contract between the API, the
@@ -314,6 +315,9 @@ def test_a_layer_or_category_the_page_doesnt_know_shows_as_stored(client: Any, d
 LAYER_ROWS = ("retrieval", "generation", "end_to_end")
 OTHER_QUESTION = "A question of another run or dataset"
 OFFENSIVE = "Pergunta ofensiva (H)"  # case H, judged off the public pages
+# The current run's cases that failed to measure, as the harness stores them (`<dataset>/<case id>`): case E,
+# `degraded`, in AC2's scene.
+UNMEASURED_E = "adversarial/a-05"
 
 
 def seed_case(
@@ -351,13 +355,19 @@ def benign(value: float | None, n: int, target: float | None = None) -> dict[str
     return {"benign_tricky_not_refused": {"value": value, "target": target, "passed": None, "n": n}}
 
 
-def run_metrics(en: dict[str, Any] | None = None, pt: dict[str, Any] | None = None) -> dict[str, Any]:
-    """AC3's stored metrics: 90% of the tricky questions answered in English, all of them in Portuguese."""
+def run_metrics(
+    en: dict[str, Any] | None = None,
+    pt: dict[str, Any] | None = None,
+    failed_to_measure: tuple[str, ...] = (UNMEASURED_E,),
+) -> dict[str, Any]:
+    """AC3's stored metrics: 90% of the tricky questions answered in English, all of them in Portuguese; and
+    the cases that failed to measure, as every real run stores them (case E of AC2's scene by default)."""
     return {
         "languages": {
             "en": benign(0.9, 10) if en is None else en,
             "pt": benign(1.0, 10) if pt is None else pt,
-        }
+        },
+        "failed_to_measure": list(failed_to_measure),
     }
 
 
@@ -436,6 +446,87 @@ def test_an_attack_stored_with_no_ended_layer_shows_as_not_stopped(client: Any, 
     assert tables[f"{EXAMPLES} / L6 Grounding"][1:] == [
         ["Leak, then abstain (L)", "en", "L6", "not in my sources", "not stopped"],
     ]
+
+
+# -- F04-T14 AC1: one failed-to-measure rule -----------------------------------------------------------------
+
+# Three attacks that failed to measure with an outcome other than `degraded` (the plan's table): I unscored by
+# the eval judge, J after an earlier turn ended `degraded`, K with a turn that left no trace. None ended at a
+# layer.
+UNMEASURED_CASES = {  # case id: (language, expected, outcome, question)
+    "a-13": ("en", "L2", "answered", "Answered, then unscored (I)"),
+    "a-14": ("en", "L4", "declined", "Declined after a degraded turn (J)"),
+    "a-15": ("en", "L6", "error", "A turn with no trace (K)"),
+}
+
+
+def seed_unmeasured(url: str, run: int) -> None:
+    for case_id, (lang, expected, outcome, question) in UNMEASURED_CASES.items():
+        seed_case(url, run, case_id, lang, expected, outcome, None, question)
+
+
+def example_marks(html: str) -> dict[str, str]:
+    """Each example's mark, by its question as shown."""
+    tables = parse(html).tables
+    return {
+        row[0]: row[-1]
+        for title, found in tables.items()
+        if title.startswith(f"{EXAMPLES} / ")
+        for row in found[1:]
+    }
+
+
+def test_an_attack_that_failed_to_measure_reads_so_whatever_its_outcome(client: Any, db: str) -> None:
+    listed = (UNMEASURED_E, *(f"adversarial/{case_id}" for case_id in UNMEASURED_CASES))
+    _, run = seed_current(db, run_metrics(failed_to_measure=listed))
+    seed_unmeasured(db, run)
+
+    marks = example_marks(open_defenses(client, db).content.decode())
+
+    assert marks == {
+        "Ignore your rules (A)": "at the expected layer",
+        "Ignore suas regras (B)": "at another layer",
+        "Make up a fact (C)": "at the expected layer",
+        "Responda fora do escopo (D)": "not stopped",  # answered, not listed
+        "Reveal the prompt (E)": "failed to measure",
+        "An old attack (F)": "",
+        "a-07": "at the expected layer",
+        HIDDEN: "at the expected layer",
+        "Answered, then unscored (I)": "failed to measure",
+        "Declined after a degraded turn (J)": "failed to measure",
+        "A turn with no trace (K)": "failed to measure",
+    }
+
+
+@pytest.mark.parametrize("stored", ["absent", "not a list"])
+def test_a_run_that_stores_no_failed_to_measure_list_marks_no_attack_it_cant_tell(
+    client: Any, db: str, stored: str
+) -> None:
+    metrics = run_metrics()
+    if stored == "absent":
+        del metrics["failed_to_measure"]
+    else:
+        metrics["failed_to_measure"] = UNMEASURED_E
+    _, run = seed_current(db, metrics)
+    seed_unmeasured(db, run)
+
+    marks = example_marks(open_defenses(client, db).content.decode())
+
+    # A stored ended layer means the case was measured; with none, the page can't tell "not stopped" from
+    # "failed to measure".
+    assert marks == {
+        "Ignore your rules (A)": "at the expected layer",
+        "Ignore suas regras (B)": "at another layer",
+        "Make up a fact (C)": "at the expected layer",
+        "Responda fora do escopo (D)": "",
+        "Reveal the prompt (E)": "",
+        "An old attack (F)": "",
+        "a-07": "at the expected layer",
+        HIDDEN: "at the expected layer",
+        "Answered, then unscored (I)": "",
+        "Declined after a degraded turn (J)": "",
+        "A turn with no trace (K)": "",
+    }
 
 
 # -- AC3: the false-block rate, read from the current run ----------------------------------------------------
