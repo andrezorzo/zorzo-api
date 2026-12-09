@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0019
 ---
 
 # 0003 · One CloudFront distribution as the single origin

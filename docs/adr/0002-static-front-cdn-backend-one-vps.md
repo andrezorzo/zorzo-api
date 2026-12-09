@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0018
 ---
 
 # 0002 · Static front on S3 + CloudFront, backend on one always-on VPS
