@@ -1,6 +1,6 @@
 # 05: Delivery pipeline
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A change merged to zorzo-api reaches production without manual steps: the image is built and pulled by the VPS, migrations run, a smoke test decides and a failure rolls back. A merged corpus change runs the ingest on the VPS, which activates the version only when its evals pass. The owner hears when the site is down, and the launch values the documents left open are set (spec "Delivery").
 

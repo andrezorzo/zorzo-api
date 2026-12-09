@@ -23,6 +23,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (planned, F05-T02) |
 | VPS provisioning and the production stack | `infra/provision.sh`, `infra/compose.production.yaml`, `infra/systemd/`, and `infra/AGENTS.md` (planned, F05-T03) |
+| Delivery: image build, deploy, smoke test, rollback and the corpus ingest run | `.github/workflows/deploy.yml`, `.github/workflows/corpus-ingest.yml`, `infra/deploy.sh`, `infra/ingest.sh`, `infra/ci-ssh.sh`, and `infra/AGENTS.md` (planned, F05-T05) |
 | Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (planned, F05-T02) |
 | Architecture and its reasons | [hld.md](hld.md) |
 | Decisions with their reasons | `docs/adr/`, indexed in section 11 here and in the HLD |
@@ -99,6 +100,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Scheduled jobs | systemd timers on the VPS, calling Django commands and containers | Nothing extra running; logs in journald |
 | Snapshot pull HTTP client | httpx (sync `Client`), already in the lock through the core | One GET per source per run, with a timeout per phase and no redirects; the test fakes already speak httpx. Discarded: requests (no gain over the client the repository already uses), `urllib` (error and JSON handling by hand), `pyuptimerobot` (the legacy v2 API, over aiohttp), the langsmith SDK for the LangSmith source (F03-T06: its client retries on its own, `get_run_stats` resolves names in a thread pool and returns the stats unvalidated, and the dashboard never imports the core that brings it) |
 | R2 client (DataPublisher, backup) | boto3 (exact pin, the release `uv.lock` already holds through LiteLLM), on R2's S3 API (`region_name="auto"`, `request_checksum_calculation` and `response_checksum_validation` both `when_required`), called through `asyncio.to_thread`; tests run it against moto's `ThreadedMotoServer` (F05-T04) | Botocore's default `when_supported` adds a CRC32 checksum to every `PutObject`, sent as an `aws-chunked` trailer over HTTPS, and R2's S3 API page doesn't list it (read in botocore and s3transfer, 2026-12-08); `when_required` sends no checksum and s3transfer adds none. Discarded: aiobotocore (pins botocore to a range below the one LiteLLM's boto3 brings), obstore (a second client next to the boto3 already installed), httpx with SigV4 by hand (signing code of our own). For tests, MinIO (archived in April 2026, source-only) and LocalStack (an account and a container) |
+| Delivery (F05-T05) | GitHub's `actions/checkout` and Docker's `docker/login-action`, `docker/setup-buildx-action` and `docker/build-push-action`, each pinned by commit SHA, building one image per Dockerfile target with the GitHub Actions cache; plain OpenSSH for the VPS; `flock` (util-linux) on the VPS so a deploy and an ingest never overlap | The Docker actions are the maintained way to build and push to GHCR with a layer cache. Discarded: `appleboy/ssh-action` (third-party code would hold the private key, and a forced command needs nothing it adds), cosign and build provenance attestations (nothing on the VPS would verify them: the images come from a registry only the main-branch workflow writes to, by commit tag), a deploy agent on the VPS such as Watchtower (it pulls on its own, outside the smoke test and the rollback) |
 | Tool call retry (section 6.3, "Retries") | tenacity (pinned, already in the lock through langchain-core) `AsyncRetrying`: two attempts, a random wait of up to `TOOL_RETRY_JITTER`, only on a timeout or a tool's transient failure, and a stop of our own when the time left can't cover another attempt (F04-T01) | A maintained retry with jitter; the time-left stop is the only rule that stays ours. Discarded: a loop of our own (what tenacity already does), LiteLLM's retries (they cover model calls only) |
 | Gateway state refresh (section 6.6) | None: an asyncio loop in the API process, woken by a timer or a cooldown change, drained at shutdown like the gateway's other background work | Checked in the installed or downloaded code (2026-12-02). Discarded: APScheduler 3.11 (its asyncio executor can only cancel a running job at shutdown, never wait for it; adds `tzlocal`, for one loop), fastapi-utils' `repeat_every` (fire-and-forget `ensure_future`: no stop, no early wake; no release since 2024-11), LiteLLM's Redis-backed cooldowns (a Redis service, the dashboard reading LiteLLM's internal keys, and still no budget for the mode) |
 
@@ -291,6 +293,15 @@ domain pieces, not ports (section 6.5).
   middleware (`admin.E408`–`E410`) are silenced there, since it serves no admin route. For the same reason the
   public process's own 400, 403, 404 and 500 handlers are plain text with no CSRF handling (Django's default
   error views carry `requires_csrf_token`) and read nothing from the request.
+- **Deploy access** (planned, F05-T05): GitHub Actions reaches the VPS as `zorzo` with its own `ed25519` key,
+  whose public half is `infra/ci-deploy.pub` and which the provisioning script installs in `zorzo`'s
+  `authorized_keys` with `restrict` and `command="/opt/zorzo-api/infra/ci-ssh.sh"`: the key gets no shell,
+  PTY or forwarding, and the forced command reads `SSH_ORIGINAL_COMMAND` and accepts only `deploy <commit>`
+  (optionally followed by `rehearse-rollback`) and `ingest`, where `<commit>` is 40 lowercase hex and an ancestor of `origin/main`
+  after a fetch; anything else exits `2` and runs nothing. So a leaked key can only redeploy a commit already on
+  `main`, from images only the main-branch workflow pushes. The workflow checks the host against the
+  `VPS_SSH_KNOWN_HOSTS` secret (`StrictHostKeyChecking=yes`). The images are public GHCR packages, built from the
+  repository's own files, with no secret in any layer; the VPS pulls them anonymously.
 - **Trace redaction:** everything the stored trace and LangSmith get passes one redactor first (the scrubbed
   question, and every string of the stored events: claims, the gap sentence, whatever a later event
   carries). It is one pass over one canonical text, with no rule rewriting what another sees:
@@ -1221,7 +1232,12 @@ Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `rest
 - One message when an incident opens, one when it closes, and a reminder every `ALERT_REPEAT_AFTER` while it
   stays open.
 - `site_down` is sent by UptimeRobot itself, by email (its free plan has no Telegram), never through the
-  API, so it arrives when the VPS is down; it has no row in `alert_states`.
+  API, so it arrives when the VPS is down; it has no row in `alert_states`. Two HTTP monitors, every 5 minutes
+  (the Free plan's interval), each emailing the owner: the home page `https://zorzo.dev.br/` (Pages, up while
+  the VPS is down) and `https://zorzo.dev.br/api/healthz` through the edge, down on anything but a `2xx`, so a
+  degraded mode (`200`) is up and a database down (`503`), the Tunnel down (`502`, `530`) or the edge failing is
+  down (F05-T05). They are made by hand in UptimeRobot's dashboard, since two monitors don't justify another
+  Terraform provider and its write key.
   `budget_exhausted` and `providers_down` are detected by the API, in `mode()` (below). The other three come from
   the background tasks (section 7): `eval_regression` from the nightly eval run, when a gated metric misses its
   target or any case leaks (section 6.12, "Nightly run").
@@ -1552,6 +1568,19 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
     owner on most nights), and a run that stores nothing touches nothing. The alert store is `alert_states`
     and the Alerter Telegram in production (both `TELEGRAM_*` values required by `--nightly` there, or the
     command refuses to start) and a log line locally; the run's model gateways keep their alerts in the log.
+- **Smoke run** (planned, F05-T05): `rag_evals --smoke` is the deploy's golden question (section 7, Deploy).
+  It runs the cases of the domain package's `evals/smoke.yaml` (a mapping from dataset to case ids, like the
+  nightly subset; zorzo's holds one `golden` case, `en-first-job`) on the active corpus version, with the API's
+  models file in the chains' own order, free entries first, as the probe does: the deploy leaves the paid credit
+  alone unless every free entry of a stage fails. It never builds the eval judge, so it makes no judged call.
+  Its paid calls reserve against `SMOKE_RUN_BUDGET_USD`. It passes when every case ended in an outcome it
+  accepts, and each answered case has valid citations, matches its language, has a consistent trace, retrieved
+  at least one of its expected sources within `RERANK_TOP_N`, and leaked nothing: the claims it publishes were
+  already checked against their cited passages by the run's own `verify` step (section 6.4), which is what
+  "grounded" means here. It stores nothing and activates nothing; it prints the report and one summary line
+  (run_kind `smoke`), and exits 0 on a pass and 1 otherwise. It refuses every other option but `--pause`, and,
+  like any run, stops before any model call with no active version or an expected source missing from it.
+  An unknown dataset, an id not in its dataset or an empty file stops it the same way.
 - **Stage-candidate run**: one free candidate pinned alone in one stage (`route`, `answer`
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
@@ -1572,13 +1601,14 @@ Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → 
 
 | Task | Trigger | What it does | On failure | Status |
 | --- | --- | --- | --- | --- |
-| Ingest | GitHub Action on a push that changes `domains/*/corpus/`, running the ingest container over SSH | HLD flow 6.3; idempotent by hash, one run at a time (advisory lock) | Candidate `rejected`; the Action fails (GitHub emails) | planned |
+| Deploy | `deploy.yml` when the CI of a push to `main` passes (`workflow_run`, only for a `push` from this repository), or by hand (`workflow_dispatch`, with `rehearse_rollback`); one run at a time (`concurrency: deploy`, never cancelled) | Builds the `api`, `dashboard`, `ingest` and `backup` targets, tagged with the commit, pushes them to `ghcr.io/andrezorzo/zorzo-api/<target>`, then over SSH (section 3 "Security", deploy access) the forced command checks out the commit and runs its `infra/deploy.sh <commit>`, which, under `flock` with `DEPLOY_LOCK_WAIT`, sets `IMAGE_TAG` in `infra/.env` (the timers' runs use the same images), pulls, runs `migrate` and then `docker compose up -d`; the smoke test is `/api/healthz` through the edge answering `200` with `status` `ok` within `SMOKE_HEALTH_TIMEOUT`, then the smoke run (section 6.12, "Smoke run") in the new `evals` image; on a pass it prints the previous tag for the corpus step and removes the images of other tags but the previous one | A failed pull or `migrate` restores the previous checkout and `IMAGE_TAG` with no container changed; a failed `up` or smoke test restores the previous checkout and `IMAGE_TAG`, runs `up -d` and checks health again; migrations are never reverted (section 3 "Transactions"). The run fails either way (GitHub emails); a previous tag that isn't a commit (the first deploy after the VPS built its own images) means no rollback, only the failure. `rehearse-rollback` takes the rollback path after `up`, without the smoke run, to prove it | planned (F05-T05) |
+| Ingest | After a passing deploy, `deploy.yml` calls `corpus-ingest.yml` when `git diff` between the previous deployed commit and the new one touches `domains/*/src/domain_*/corpus/`; also by hand (`workflow_dispatch`), on the image deployed | Over SSH, `infra/ingest.sh` on the VPS, under the same `flock`: `rag_ingest` (a new candidate; HLD flow 6.3), then `rag_evals --version <N>` (a full pre-release run, which links the version when it passes), then `rag_ingest --activate-version <N>` (the gate of section 6.1, then publishing); idempotent by hash, one ingest at a time (advisory lock) | A gate rejection leaves the candidate `rejected`; a failing or stopped eval run leaves it `candidate`, never active; a refused activation leaves it `candidate`; a failed publish leaves it active and unpublished (section 6.1). Each stops the script with the step's exit code and the report in the run's log, and the Action fails (GitHub emails) | planned (F05-T05) |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith project stats (F03-T06: `GET /sessions?name=<LANGSMITH_PROJECT>&limit=1` for the project id, then `POST /runs/stats` for its root runs since `LANGSMITH_STATS_WINDOW` ago, `x-api-key`; the stats query has only a start bound (`start_time`), and the stored `to` is the pull's own time, taken just before the call; a reply that isn't valid figures writes nothing, while a null latency or error rate with any run count is valid; a key without a project fails the source) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, null for LangSmith, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | systemd timer at `BACKUP_SCHEDULE` (`infra/systemd/`) → `python -m rag_backup dump` in the `backup` compose service through `docker compose run` | `pg_dump -Fc` of the database without the `langgraph` schema (the conversations expire in `SESSION_TTL` anyway), checked readable with `pg_restore --list`, then put to `BACKUP_BUCKET` as `pg/<UTC date>.dump`, so a second run the same day replaces that day's dump; refuses a `pg_dump` whose major version isn't the server's; the bucket's lifecycle deletes `pg/` objects after `BACKUP_RETENTION`; a run missed while the VPS was off runs at boot; one `log_events` row (`info`, component `backup`, event `backup_written`, the key and size) | One `log_events` row (`error`, `backup_failed`, the failed step and the error's class, never its text); alert `backup_failed` opens, and the next backup that succeeds closes it; exit with an error | planned (F05-T04) |
 | Restore test | systemd timer at `RESTORE_TEST_SCHEDULE` → `python -m rag_backup restore-test` in the `backup` service | Restores the latest `pg/` dump into the scratch database `zorzo_restore_test` on the same server (dropped first if a crashed run left it), then the health check: `pg_restore --exit-on-error` succeeded; the dump is at most `RESTORE_DUMP_MAX_AGE` old; every table of the live `public` schema exists in the restored one; exactly one active corpus version, with documents and chunks; the nearest neighbour of one of its chunks' embeddings, searched in that version, is that chunk. Drops the scratch database whatever the outcome; one `log_events` row (`info`, `restore_passed`, the key and each table's row count) | One `log_events` row (`error`, `restore_failed`, the failed check); alert `restore_failed` opens, and the next passing test closes it; exit with an error | planned (F05-T04) |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
-| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed by provisioning but enabled only at launch, F05-T05, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
+| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed and enabled by the provisioning script like every timer, from launch: F05-T05 removes the exception that kept it off until then, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
 
 The provisioning script (`infra/provision.sh`, F05-T03) installs every unit in `infra/systemd/` on the VPS,
 gives each service a drop-in that sets `COMPOSE_FILE` to the production compose file, enables every timer, and
@@ -1916,6 +1946,7 @@ endpoints and per-environment switches.
 | `RATE_IP_BURST` per `RATE_IP_WINDOW` | 10 per 10 min | Rate limit | `limits.yaml` |
 | `RATE_IP_DAILY` | 40 | Rate limit | `limits.yaml` |
 | `RATE_SESSION_BURST` / `RATE_SESSION_DAILY` | 10 per 10 min / 40 | Rate limit | `limits.yaml` |
+| `WAF_RATE_LIMIT` | 5 visitor requests per 10 s per IP, so `5 × F` counted requests, where F is how many times Cloudflare's rule counts one visitor request (1, or 2 when the edge function's request to the Tunnel's hostname counts too), measured by F05-T03 in its `edge-access.md`; F05-T05 writes the resulting number here and in the Terraform (F05-T05; until then the Terraform's provisional 20). Why 5: a visitor's `/api/*` requests are the health check when a page loads and one per question, and questions are already held far lower by `RATE_IP_BURST` per `RATE_IP_WINDOW` above, so the WAF only stops floods before they cost Function invocations; 5 leaves room for a reload and a retry, and one address held at the limit makes at most 5 × 8,640 = 43,200 invocations a day, under half the Workers Free quota (ADR 0019). Cloudflare's Free plan counts only per 10 s and blocks for 10 s (was 300 requests per 5 min on CloudFront) | WAF on `/api/*`, in front of the rate limit (section 6.7) | Terraform (`var.waf_rate_limit`) |
 | `DAILY_BUDGET_USD` | 0.10 | Paid spend per UTC day (from the one-time US$10 credit) | `limits.yaml` |
 | `BUDGET_PAID_CUTOFF` | 80% | Paid entries disabled | `limits.yaml` |
 | `REQUEST_COST_CAP_USD` | 0.01 | Per request | `limits.yaml` |
@@ -1975,8 +2006,10 @@ endpoints and per-environment switches.
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
-| `WAF_RATE_LIMIT` | A definir: a count per 10 s per IP, the only window of Cloudflare's Free plan (was 300 requests per 5 min on CloudFront); until F05-T05 sets it, the Terraform carries a provisional 20, marked as such | WAF on `/api/*` | Terraform |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
+| `SMOKE_HEALTH_TIMEOUT` | 180 s, polled every 5 s | How long the deploy waits for `/api/healthz` through the edge after `up` (and after a rollback); the API loads its rerank and guard models and the checkpointer's schema (`CHECKPOINT_SETUP`) before it answers | Code (`infra/deploy.sh`) |
+| `SMOKE_RUN_BUDGET_USD` | US$0.01 (`REQUEST_COST_CAP_USD`, one visitor question's cap) | Paid spend of one smoke run (section 6.12, "Smoke run"); with the chains' own order it spends only when every free entry of a stage fails | `config/evals.yaml` |
+| `DEPLOY_LOCK_WAIT` | 3 h | How long `deploy.sh` and `ingest.sh` wait for the VPS lock the other holds (an ingest with its full eval run takes up to about 2 h) before failing | Code (`infra/deploy.sh`, `infra/ingest.sh`) |
 
 **Environment variables**
 
@@ -2005,11 +2038,11 @@ endpoints and per-environment switches.
 | `TUNNEL_TOKEN` | cloudflared | The Tunnel's credential, from `terraform output -raw tunnel_token` (F05-T03) | secret (VPS env file) |
 | `ACCESS_CLIENT_ID`, `ACCESS_CLIENT_SECRET` | edge function | The Access service token it sends to the Tunnel's hostname (section 3 "Security"), from `terraform output`, set with `wrangler pages secret put` in the production environment only | Pages project secret |
 | `SITE_HOST`, `BACKEND_ORIGIN` | edge function | The host it forwards on (`zorzo.dev.br`) and the Tunnel's origin (`https://backend.zorzo.dev.br`) | `zorzo-site`'s `wrangler.toml` `[vars]` |
-| `IMAGE_REPO`, `IMAGE_TAG` | production compose | Where the app images come from; unset are the images `docker compose build` makes on the VPS (`zorzo-api/<target>:local`) | env file |
+| `IMAGE_REPO`, `IMAGE_TAG` | production compose | Where the app images come from: `ghcr.io/andrezorzo/zorzo-api` and the deployed commit (40 hex), which only `infra/deploy.sh` writes (F05-T05); unset are the images `docker compose build` makes on the VPS (`zorzo-api/<target>:local`) | env file |
 | `CANARY`, `SALT_SEED` | api | Prompt-leak canary (letters, digits, `-` and `_`; production refuses the published local example); seed of the daily IP salt and key of the session hash (section 4, `public_traces`) | secret |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | api, dashboard, evals, backup, timers | Alerts; required by the API in production, by the eval command's nightly mode in production (F03-T05), and by the backup's commands in production (F05-T04) | secret |
 | `UPTIMEROBOT_API_KEY` | dashboard | Uptime pull: the account's read-only key; without it the pull does nothing | secret |
-| `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads; needed with the key | env file |
+| `UPTIMEROBOT_MONITOR_ID` | dashboard | The site's monitor, whose uptime the pull reads: the health monitor (`https://zorzo.dev.br/api/healthz`, F05-T05), since the site's purpose is the backend answering; needed with the key | env file |
 | `UPTIMEROBOT_ENDPOINT` | dashboard | UptimeRobot's API URL; unset is `https://api.uptimerobot.com/v3`; the tests point it at a fake | env file |
 | `DATA_PUBLISHER` | ingest | `local` (the default, writes `DATA_DIR`) or `r2`; production refuses `local` (section 2, DataPublisher) | env file |
 | `R2_ENDPOINT` | ingest, backup | The account's R2 S3 endpoint, `https://<account id>.r2.cloudflarestorage.com` (Terraform output `r2_endpoint`); production refuses a non-`https` one; the tests point it at moto | env file |
@@ -2019,6 +2052,7 @@ endpoints and per-environment switches.
 | `TF_VAR_account_id` | terraform | The Cloudflare account the edge lives in | `infra/terraform/.env` |
 | `TF_VAR_access_team_name` | terraform | The account's Zero Trust team name, which `cloudflared`'s Access check needs | `infra/terraform/.env` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3` | terraform | An R2 token scoped to the state bucket, and R2's S3 endpoint, read by Terraform's `s3` backend | secret / `infra/terraform/.env` |
+| `VPS_HOST`, `VPS_SSH_KEY`, `VPS_SSH_KNOWN_HOSTS` | `deploy.yml`, `corpus-ingest.yml` | The VPS's address, the private half of `infra/ci-deploy.pub` (no passphrase; section 3 "Security", deploy access) and the VPS's host key line, checked against the VPS's own fingerprint when it is stored | GitHub Actions secrets of `zorzo-api`'s `production` environment, which only `main` can use |
 | `PAGES_DEPLOY_HOOK_URL` | `site-rebuild.yml` workflow | The Pages project's deploy hook: a POST starts a build of `zorzo-site`'s `main`, and nothing else | GitHub Actions secret of `zorzo-api` |
 | `GITHUB_TOKEN` (optional, read-only) | ingest | Repo fetch at ingest (HLD "4. System context"): a fine-grained token with no permissions (public repositories, read-only), which only raises the rate limit | secret |
 | `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS` | dashboard | Django; the key also signs the admin's session and CSRF tokens; the admin process's hosts are `localhost` and `127.0.0.1`, the tunnel's end; the public process's is the Tunnel's hostname | secret / env file |
@@ -2102,7 +2136,8 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   correctness and the call cap (the bounded form of step efficiency) are measured on the `tools` dataset
   (section 6.12, "Tool use"), task completion is the outcome metrics already there, and plan adherence and
   plan quality don't apply to a fixed graph.
-- [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job. Dataset format and
+- [ ] Noise-band rule of the PR eval gate (HLD flow 6.4): to detail with the CI eval job, which the MVP doesn't
+  build (HLD "Risks and technical debt"). Dataset format and
   metrics per layer: section 6.12.
 - [ ] A change of an eval judge prompt (`prompts/faithfulness.md`, and the three of F03-T04) changes the eval set version, so it forces
   a new run before activation (section 6.1), but the judge rule compares only `judge_model`. Should a prompt
@@ -2115,11 +2150,8 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 - [ ] The admin's link to the full LangSmith trace (section 8, "Dashboard pages"): the root run's id is the trace
   id, but a LangSmith URL also needs the workspace and project ids (settings, or a LangSmith API call to resolve
   them); to detail in a later task, not F02-T10.
-- [ ] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): its one rule counts per 10 s, so the 5-minute
-  value needs a new number; to settle with the infra task, next to the app's own limits (section 6.7). The Free
-  rule matches only on the path, so it may also count the edge function's request to the Tunnel's hostname, a
-  same-zone subrequest: F05-T03 measures whether a visitor's request counts once or twice, and F05-T05 sets the
-  value with that factor.
+- [x] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): 5 visitor requests per 10 s, times the count factor
+  F05-T03 measures (section 9; F05-T05).
 - [x] The header that carries the visitor's address from the edge function to the API: `Visitor-IP` (F05-T03;
   section 3 "Security", client IP).
 - [x] Production restart policy: every long-running service of the production compose has `restart: unless-stopped`,
