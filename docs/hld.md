@@ -160,6 +160,7 @@ flowchart TB
         edge[Edge<br/>Pages + WAF: static site]
         fn[Edge function<br/>Pages Function]
         bucket[(Data bucket<br/>R2: /data)]
+        backups[(Backup bucket<br/>R2: nightly dumps)]
     end
 
     subgraph vps[VPS · docker compose]
@@ -170,6 +171,7 @@ flowchart TB
         ollama[Local models<br/>Ollama]
         ingest[Ingest job<br/>Python, one-shot]
         evaljob[Eval job<br/>Python, one-shot]
+        backupjob[Backup job<br/>Python, one-shot]
     end
 
     browser -- "pages, questions, dashboards (HTTPS)" --> edge
@@ -191,6 +193,8 @@ flowchart TB
     evaljob -- "question embeddings (HTTP)" --> ollama
     evaljob -- "prompts, eval judge (HTTPS)" --> providers
     evaljob -- "eval runs and results, the nightly alert state (SQL)" --> db
+    backupjob -- "nightly dump, monthly restore into a scratch database (SQL)" --> db
+    backupjob -- "dumps (S3-compatible API, token scoped to the bucket)" --> backups
 ```
 
 Rectangles are containers that run; cylinders store data; external systems sit outside the subgraphs.
@@ -200,12 +204,14 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 | Edge | Serves the static site (HTML, JS, the Three.js brain), built by Astro from `zorzo-site` with one URL per language (ADR 0021); filters abuse; sends `/api/*`, `/dash/*`, `/data/*` to the edge function | Cloudflare Pages + WAF |
 | Edge function | Forwards `/api/*`, `/dash/*` to the Tunnel with the visitor's address and the Access token, passing streams through unbuffered; serves `/data/*` from the data bucket | Pages Function |
 | Data bucket | `/data/` (brain and corpus data, manifest) | R2, private, read through the edge function |
+| Backup bucket | The nightly Postgres dumps, deleted after the retention period by the bucket's lifecycle | R2, private |
 | Tunnel connector | Holds the outbound tunnel and routes by path to API or dashboard, never buffering streams; nothing on the VPS listens on the web | cloudflared |
 | API | Gate, guard, agent, retrieval, rerank, verification, SSE | FastAPI + LangGraph |
 | Dashboard | Public pages, the owner's admin (SSH tunnel only), schema migrations, scheduled pull of LangSmith and UptimeRobot figures | Django |
 | Database | Chunks, vectors, full-text, limits, budget, traces, conversation state; nightly dump to a separate R2 bucket | Postgres 17 + pgvector |
 | Local models | Embeddings; in the local profile, also answers | Ollama |
 | Ingest job | Corpus → database; brain data → R2 | Python, one-shot |
+| Backup job | Dumps the database to the backup bucket every night, and once a month restores the latest dump into a scratch database and checks it, alerting the owner when either fails (details in the LLD, section "7. Background processes") | Python, one-shot |
 | Eval job | Eval set → metrics and verdict in the database: the whole set before a corpus version goes live, a fixed subset every night on the live version, which alerts the owner on a regression (details in the LLD, section "6.12 Eval run") | Python, one-shot |
 
 The local reranker (ONNX) runs inside the API as a module, not as a container.
