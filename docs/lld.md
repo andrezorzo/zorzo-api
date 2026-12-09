@@ -494,7 +494,9 @@ domain pieces, not ports (section 6.5).
   waits at most `POOL_WAIT` for a pooled connection.
 - **Domain values:** `domain.yaml` declares the domain's `document_kinds` and its `languages`, a mapping
   from ISO 639-1 code to the Postgres text search configuration of that language (zorzo: `en: english`,
-  `pt: portuguese`); the first language is the default. Each intent in `intents.yaml` has a `description`,
+  `pt: portuguese`); the first language is the default. zorzo's `post` kind marks a document that is also a page
+  of the site's blog (section 5, "Published data", "Corpus posts on the blog"; F04-T09): the kind is the only
+  mark, so a document of any other kind is never a blog page. Each intent in `intents.yaml` has a `description`,
   and the `route` prompt's `$intents` slot, its only slot, is filled with the intents and their
   descriptions at startup. A configuration Postgres doesn't have (resolved by the queries' own cast to
   `regconfig`) stops the API and the ingest before they serve or write; a `route` prompt with any other
@@ -722,6 +724,30 @@ keeps, whatever its code:
   (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's citations and `/dash/sources`
   open the text on the site; the next edit to those files moves them to the path form.
 
+**Corpus posts on the blog** (planned, F04-T09). A corpus document of kind `post` (section 3, "Configuration",
+"Domain values") is also a page on the site's blog. Like the FAQ, it is not published data: the site's build reads
+it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the build keeps, whatever its code:
+
+- A post is a pair `<base>-en` / `<base>-pt` (section 6.3, "Mirrored documents"), both of kind `post`. Its pages
+  are `/blog/<base>/` and `/pt/blog/<base>/`, written from the file at every site build, with no copy in
+  zorzo-site. A changed file reaches the site with the next build, which a merge to the domain folder starts, as
+  for the FAQ.
+- The build fails, naming the file, when a post:
+  - lacks `reviewed_by_owner: true`;
+  - lacks its other language or a written `updated` date;
+  - has a `source_url` other than its page in its language;
+  - breaks a series rule;
+  - has raw HTML or a link outside `link_hosts`.
+
+  So an unreviewed post reaches neither the agent (section 6.1) nor the blog.
+- A post's `source_url` is its page (`https://zorzo.dev.br/blog/<base>/`, `…/pt/blog/<base>/`), so the front's
+  citations and `/dash/sources` open it on the blog.
+- The posts with the same `series` in one language form a series in `part` order, numbered 1 to n with no gap or
+  repeat. The two files of a pair have the same `part`. Each page names its series and links to the previous and
+  next part in its own language.
+- Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
+- A post can reach the blog before the corpus version that holds it is activated (ADR 0021, accepted cost).
+
 ## 6. States and rules
 
 ### 6.1 Corpus version
@@ -776,6 +802,13 @@ States of a corpus version; arrows carry the event that causes the transition.
   without a (DD) or +CC marker inside a row of more than 12 numbers and a phone split into more than 6 groups
   right after another number; the candidate becomes `rejected`. The whole source is checked before
   anything is embedded or written, and the report names the file and the rule, never the match.
+- A document may declare `series`, a non-empty name in its own language, and `part`, a whole number from 1,
+  both or neither (planned, F04-T09). They give a post's place in a series on the site's blog (section 5,
+  "Published data"). The ingest checks only their shape: a lone `series` or `part`, or a `part` below 1, is
+  invalid front matter, named by field. They are not stored. A document whose text holds an image (a Markdown
+  image, `![`, or an `<img` tag in any case) fails the run like invalid front matter, naming the file and the
+  rule. The corpus stays text, so no passage or citation carries an image, and a page's images live in
+  zorzo-site (zorzo-site LLD, "Blog").
 - A run that stops for any other reason (a failed embedding, an interruption) also rejects its candidate, so
   a half-written version isn't activated; if that reject fails, the run logs the error and the
   candidate is checked by hand.
@@ -1080,7 +1113,7 @@ trace has an `ok` `tool` end of that tool and argument (section 6.12).
 
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents, the "Understanding the code" post among them (planned, F04-T10). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09) and "Understanding the code" (planned, F04-T10). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | existing (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
 | `contact_options` | existing (F04-T02) | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. No argument, timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
@@ -1633,10 +1666,10 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   whose terms may let them train on what they receive or use it to improve their products (Google AI Studio's
   free tier does, ADR 0017), with the capped paid entry when those run out. A line under the question box,
   shown before any question, says the questions may be used to train models and asks for no personal data;
-  the footer names the providers and the paid fallback; the site's privacy page (corpus `site-privacy-en.md`
-  and `site-privacy-pt.md`, "Who answers the questions") names the providers and says what Google may do with
-  what its free tier receives. A provider added to or removed from the models config changes the footer and
-  the privacy page too.
+  the footer names the providers and the paid fallback; the "How the site works" post (corpus
+  `how-the-site-works-en.md` and `-pt.md`, its section on who answers the questions) names the providers and says
+  what Google may do with what its free tier receives. A provider added to or removed from the models config
+  changes the footer and the post too.
 - **Asking:** the invisible Turnstile widget produces a token for each question; after a token is used the
   widget is reset and the next one is fetched in the background, so a question rarely waits. The widget's
   script loads on the first interaction with the question box, not on page load. The front sends `POST /api/v1/ask` with `fetch`
@@ -2126,10 +2159,11 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 - [x] One Groq key for production and the eval judge: answered by F02-T15 (owner's decision, 2026-12-07): the
   eval judge leaves Groq's free quota and eval runs call the paid entry first (section 6.12, "Eval judge" and
   "Spend").
-- [ ] The free-tier notice (section 8) and the privacy page (corpus `site-privacy-en.md`/`-pt.md`) name OpenRouter
-  and Google as the free tiers; since F02-T14's order the free tiers are Groq's and Google's, and OpenRouter is
-  the paid fallback only. The corpus text is a new corpus version, so a task after F02-T14's full run updates
-  both (owner's decision, 2026-12-07): to settle before production.
+- [ ] The free-tier notice (section 8) and the privacy page (corpus `site-privacy-en.md`/`-pt.md`, which the
+  "How the site works" post replaces, F04-T09) name OpenRouter and Google as the free tiers; since F02-T14's
+  order the free tiers are Groq's and Google's, and OpenRouter is the paid fallback only. The corpus text is a new
+  corpus version, so a task after F02-T14's full run updates both (owner's decision, 2026-12-07): to settle before
+  production.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
   carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument
