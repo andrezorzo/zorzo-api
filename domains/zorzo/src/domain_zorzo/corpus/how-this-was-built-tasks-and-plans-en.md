@@ -47,10 +47,10 @@ documents it updates.
 
 # The plan commit
 
-The skill never commits. It sets the task to "in progress", shows in the chat only the plan's path and its open
+The skill stops without committing. It sets the task to "in progress", shows in the chat only the plan's path and its open
 decisions, and waits. André reviews in the chat, citing a criterion or a section, and each change he asks for is
 made in the plan before the open decisions are shown again. Only when he approves, with no decision left open,
-does the plan commit happen: the plan, the task and the documents it updates, alone in one commit. When the task
+does the skill make the plan commit: the plan, the task and the documents it updates, alone in one commit. When the task
 changes what the HLD or the LLD records, that text enters here, so the documents describe the rule before the
 code exists. From then on the plan is frozen as the record of what was approved. Only André unfreezes it, and a
 decision that proves wrong during the work is fixed in the spec, the LLD or a new task, never in the plan.

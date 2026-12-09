@@ -48,10 +48,10 @@ recomendação, e o plano lista os documentos que atualiza.
 
 # O plan commit
 
-A skill nunca faz o commit. Ela passa a tarefa para "em andamento", mostra no chat só o caminho do plano e as
+A skill para sem fazer o commit. Ela passa a tarefa para "em andamento", mostra no chat só o caminho do plano e as
 decisões em aberto, e espera. O André revisa no chat, citando um critério ou uma seção, e cada mudança que ele
 pede é feita no plano antes de as decisões em aberto aparecerem de novo. Só quando ele aprova, sem nenhuma decisão
-em aberto, acontece o plan commit: o plano, a tarefa e os documentos que ele atualiza, sozinhos num commit.
+em aberto, a skill faz o plan commit: o plano, a tarefa e os documentos que ele atualiza, sozinhos num commit.
 Quando a tarefa muda o que o HLD ou o LLD registram, esse texto entra aqui, para os documentos descreverem a
 regra antes de o código existir. A partir daí o plano fica congelado como o registro do que foi aprovado. Só o
 André o descongela, e uma decisão que se mostra errada durante o trabalho é corrigida na spec, no LLD ou numa
