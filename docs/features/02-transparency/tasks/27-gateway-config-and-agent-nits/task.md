@@ -14,6 +14,17 @@ An item marked fixed, obsolete or dropped is already closed. An item task 18 mov
 is a cleanup: if fixing one would change behavior, it goes back to task 18's list instead. Added after the
 breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; owner's decision, 2026-12-08).
 
+**Named items from task 18** (owner's decision, 2026-12-09; behavior changes approved):
+- F02-T07: core applies `blank_is_unset` to `models_file`, so a blank `MODELS_FILE=` means unset everywhere
+  (behavior change).
+- F02-T07 `services/gateway.py`: in search-only mode `providers_down` is never cleared; evaluate it before the
+  `budget_exhausted` return (behavior change).
+- F02-T13: one NVIDIA key rule on `Provider.is_nvidia`, used by the production-file test.
+- F04-T02: `search_corpus` with a null argument returns the hits `retrieve` already has instead of searching again
+  (behavior change).
+- F02-T17 `repair_step`: a repaired answer gets the same language check and single retry as `answer_step` (behavior
+  change; one more model call accepted).
+
 **Decisions owned:**
 - For each item: fix it, or mark it obsolete with the reason (the code moved, the case no longer exists).
 

@@ -7,8 +7,10 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `search_corpus` re-embeds the standalone question on each call: `retrieval.pipeline` calls `search` without
   the request's `ctx.vectors` memo. Passing the memo through (a `vectors` field on the scope, or on `Search`)
   saves one embedder call per tool search; it touches the `ToolScope` contract, which F04-T03 would have consumed; F04-T03 is cancelled (2026-12-05), so nothing blocks it.
+  **Status (F02-T18):** dropped: fixed in F04-T02's review round 2 (`ToolScope.vectors` carries the request's memo).
 - `search_corpus` with a null argument and the intent's own kinds repeats the retrieval `retrieve` already ran
   (search and rerank); returning the retrieved hits in that case would save both.
+  **Status (F02-T18):** fix in F02-T27: return the hits `retrieve` already has.
 - `list_projects` reads every document of the version per call and filters `status` in Python; a store query
   with `WHERE status IS NOT NULL`, or a memo per `(corpus_version, language)`, would cut it.
 - The mirrored-pair rule (`<base>-<lang>`) now lives in `list_projects` (Python) and in the pgvector search SQL,
@@ -18,13 +20,16 @@ Findings the reviews raised that were not applied. None changes behavior.
   kept so a search failure gets the one retry.
 - `ContactOptions` takes its timeout from a code constant while the other tools read `limits` (owner decision
   2 of the plan).
+  **Status (F02-T18):** dropped: the plan's owner decision 2.
 - The contact intent has its own node, state flag (`contact_due`) and record-to-option mapper beside the tool
   step; the flag is derivable from the routed intent's action. A tools-only run of the tool step, or a
   domain-supplied reply mapper, would avoid a second tool path. Plan-fixed shape.
+  **Status (F02-T18):** dropped: plan-fixed shape (sse-v1); a change would be a new contract version.
 - `contact_options` goes through timeout, retry, memo and a `tool` event for data already in memory; the plan
   makes it a registry tool on purpose (one path, visible in the trace).
 - `claim` splits citations into `sources` (chunks) and `tool_sources`, losing the order across the two; one
   tagged list would be simpler. Plan-fixed contract (sse-v1).
+  **Status (F02-T18):** dropped: plan-fixed contract (sse-v1); a change would be a new contract version.
 - `Passage = SearchHit | ToolPassage` is narrowed by type tests in several places; separate state keys for
   retrieved and tool passages, or a common passage protocol, would remove them.
 - `Menu` carries the request scope only so `call` can reach it; binding the scope to `ToolSession` would keep
@@ -32,6 +37,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `argument` plus `argument_optional` allow an inconsistent pair; a single `ToolArgument(name, required)` or
   `None` would not. No-argument tools repeat `choices -> []` and `argument_optional = False`. Plan-fixed
   protocol.
+  **Status (F02-T18):** dropped: plan-fixed shape (sse-v1); a change would be a new contract version.
 - `documents()` now returns `status` and `source_url` to every caller, including `GetDocument.choices`.
 - `ToolRegistry.menu` reads cold `choices` one tool after another (warm at startup; only the first request
   after a version change pays it).

@@ -29,6 +29,7 @@ Recorded for a later cleanup task; none blocks this task.
   rejected candidate's failed run, a `local` run), so 02's flips and 05's comparisons could compare against a
   version visitors never used. The rule is plan-fixed: an owner's call before task 02 (option: only runs that
   were linked, `corpus_versions.eval_run_id`, or that passed).
+  **Status (F02-T18):** dropped: fixed in F03-T02 (`previous_run` requires a pre-release run whose version went live).
 - `apps/dashboard/pages/templates/pages/evals.html`: `n` and the dataset case counts print as raw ints while
   values use `format.count` (grouping, the language's separator). Suggested fix: format both with
   `format.count`.
@@ -52,6 +53,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`, `previous_run`: `created_at__lt` skips an earlier run with the same
   `created_at` (two runs in one transaction). Plan-fixed rule: decide ties with the owner's call above, before
   task 02 (option: `created_at` equal and a lower `id` also counts), with a test.
+  **Status (F02-T18):** dropped: fixed in F03-T02 (an equal `created_at` with a lower id counts as earlier).
 - `apps/dashboard/pages/evals.py`, `_is_metric`: a group whose member is named `value`, `target`, `passed` or
   `n` reads as one metric. Suggested fix: require those fields to hold scalars.
 - `apps/dashboard/pages/evals.py`, `_flatten`: a top-level `group.name` key and a `group` member of the same

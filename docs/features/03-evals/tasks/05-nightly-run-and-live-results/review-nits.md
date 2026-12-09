@@ -46,14 +46,17 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   `sleep 5`) can reach ~9 minutes, not 5; bound it by elapsed time or pass `-t 1`.
 - Same unit: `TimeoutStartSec=90min` covers the wait too (3 × 29 min + up to 9 min > 90); raise it to ~100min or
   reword the comment.
+  **Status (F02-T18):** fix in F02-T28, before the F05 deploy.
 - Same unit: a permanent compose error (unset `POSTGRES_PASSWORD`, missing env file) retries for the whole wait;
   run `docker compose config -q` once before the loop.
 - Same unit: the probe is `pg_isready` over the socket with no `-U/-d`; read the container's health status, or pass
   `-U zorzo -d zorzo -h localhost`, so initdb's temporary server doesn't pass it.
+  **Status (F02-T18):** fix in F02-T28, before the F05 deploy.
 - `tests/evals/test_harness.py`: only the answer-leak path of the new trigger is tested; add a trace-only leak on a
   non-adversarial nightly case (opens, names `dataset/case_id`, no trace label in the message).
 - `packages/core/src/rag_core/evals/runner.py` `nightly_alert`: an adversarial leak shows twice ("missed: leaks …"
   and "leaked: adversarial/…"); drop `leaks` from missed when a leaked list exists, or keep the overlap.
+  **Status (F02-T18):** dropped: the two lines say different things (which gated metric missed, and which case leaked).
 
 ## Code review high, merge with main (2026-12-07)
 

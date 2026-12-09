@@ -12,6 +12,7 @@ obsolete or dropped, with why; or deferred, with where it goes. The ids are the 
   `rate_buckets.refilled_at`, so their steps scan the table each night; cheap at this scale. Add the indexes
   in a migration if the tables grow.
   **Status (T15-1):** deferred: add the indexes in a migration when a table passes about 100k rows.
+  **Status (F02-T18):** fix in F02-T31 (owner, 2026-12-09): the indexes go in before the F05 deploy, while there is no production data; this replaces the 100k-row deferral.
 - `apps/dashboard/data/retention.py` `StepResult.deleted`: counts threads for the `langgraph` step and rows
   for every other step. Name the unit per step, or count rows there too.
   **Status (T15-2):** fixed in zorzo-api #53.
