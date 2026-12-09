@@ -1,0 +1,27 @@
+name: Site rebuild
+
+# A merge that touches the domain folder rebuilds the site on Pages through its deploy hook, so the published
+# pages follow the domain files (ADR 0021). The whole folder triggers it, not only the files the build reads
+# today. workflow_dispatch rebuilds by hand.
+on:
+  push:
+    branches: [main]
+    paths: ["domains/zorzo/src/domain_zorzo/**"]
+  workflow_dispatch:
+
+# No queued rebuild is cancelled, so no merge is dropped.
+concurrency:
+  group: site-rebuild
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the Pages deploy hook
+        # The URL comes from the secret through env, so it never appears in the command; GitHub masks it.
+        env:
+          PAGES_DEPLOY_HOOK_URL: ${{ secrets.PAGES_DEPLOY_HOOK_URL }}
+        run: test -n "$PAGES_DEPLOY_HOOK_URL" && curl -fsS --retry 3 --retry-all-errors --max-time 30 -X POST -o /dev/null "$PAGES_DEPLOY_HOOK_URL"

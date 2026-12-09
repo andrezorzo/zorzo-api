@@ -21,10 +21,10 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Where each piece of code lives, and why | The corpus post "Understanding the code" (planned, F04-T10) |
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
-| Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (planned, F05-T02) |
+| Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (F05-T02) |
 | VPS provisioning and the production stack | `infra/provision.sh`, `infra/compose.production.yaml`, `infra/systemd/`, and `infra/AGENTS.md` (planned, F05-T03) |
 | Delivery: image build, deploy, smoke test, rollback and the corpus ingest run | `.github/workflows/deploy.yml`, `.github/workflows/corpus-ingest.yml`, `infra/deploy.sh`, `infra/ingest.sh`, `infra/ci-ssh.sh`, and `infra/AGENTS.md` (planned, F05-T05) |
-| Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (planned, F05-T02) |
+| Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (F05-T02) |
 | Architecture and its reasons | [hld.md](hld.md) |
 | Decisions with their reasons | `docs/adr/`, indexed in section 11 here and in the HLD |
 | Scope and audience | [product-brief.md](product-brief.md) |
@@ -1979,7 +1979,7 @@ endpoints and per-environment switches.
 | `RATE_IP_BURST` per `RATE_IP_WINDOW` | 10 per 10 min | Rate limit | `limits.yaml` |
 | `RATE_IP_DAILY` | 40 | Rate limit | `limits.yaml` |
 | `RATE_SESSION_BURST` / `RATE_SESSION_DAILY` | 10 per 10 min / 40 | Rate limit | `limits.yaml` |
-| `WAF_RATE_LIMIT` | 5 visitor requests per 10 s per IP, so `5 × F` counted requests, where F is how many times Cloudflare's rule counts one visitor request (1, or 2 when the edge function's request to the Tunnel's hostname counts too), measured by F05-T03 in its `edge-access.md`; F05-T05 writes the resulting number here and in the Terraform (F05-T05; until then the Terraform's provisional 20). Why 5: a visitor's `/api/*` requests are the health check when a page loads and one per question, and questions are already held far lower by `RATE_IP_BURST` per `RATE_IP_WINDOW` above, so the WAF only stops floods before they cost Function invocations; 5 leaves room for a reload and a retry, and one address held at the limit makes at most 5 × 8,640 = 43,200 invocations a day, under half the Workers Free quota (ADR 0019). Cloudflare's Free plan counts only per 10 s and blocks for 10 s (was 300 requests per 5 min on CloudFront) | WAF on `/api/*`, in front of the rate limit (section 6.7) | Terraform (`var.waf_rate_limit`) |
+| `WAF_RATE_LIMIT` | A definir: F05-T05 counts one page load's requests on the three prefixes the rule matches (the health check, the `/data` manifest and corpus, a dashboard page with its assets) and sets the per-10 s value so a load, a reload and a retry fit, times F, where F is how many times Cloudflare's rule counts one visitor request (1, or 2 when the edge function's request to the Tunnel's hostname counts too, for `/api` and `/dash`), measured by F05-T03 in its `edge-access.md`; one address held at the limit must stay under half the Workers Free quota (ADR 0019). F05-T05 writes the number here and in the Terraform; until then the Terraform's provisional 20 (owner's decision, 2026-12-09: the rule counts every path that runs the edge function, so the earlier 5, sized for `/api` alone, no longer holds). The WAF only stops floods before they cost Function invocations: questions are already held far lower by `RATE_IP_BURST` per `RATE_IP_WINDOW` above. Cloudflare's Free plan counts only per 10 s and blocks for 10 s (was 300 requests per 5 min on CloudFront) | WAF on every path that runs the edge function (`/api`, `/dash`, `/data`, bare or below; section 3 "Security", edge access), in front of the rate limit (section 6.7) | Terraform (`var.waf_rate_limit`) |
 | `DAILY_BUDGET_USD` | 0.10 | Paid spend per UTC day (from the one-time US$10 credit) | `limits.yaml` |
 | `BUDGET_PAID_CUTOFF` | 80% | Paid entries disabled | `limits.yaml` |
 | `REQUEST_COST_CAP_USD` | 0.01 | Per request | `limits.yaml` |
@@ -2184,8 +2184,9 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
 - [ ] The admin's link to the full LangSmith trace (section 8, "Dashboard pages"): the root run's id is the trace
   id, but a LangSmith URL also needs the workspace and project ids (settings, or a LangSmith API call to resolve
   them); to detail in a later task, not F02-T10.
-- [x] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): 5 visitor requests per 10 s, times the count factor
-  F05-T03 measures (section 9; F05-T05).
+- [ ] `WAF_RATE_LIMIT` on Cloudflare's Free plan (ADR 0020): the per-10 s value for a rule that counts `/api`, `/dash`
+  and `/data`, from one page load's requests on the three prefixes, times the count factor F05-T03 measures
+  (section 9; F05-T05; owner's decision, 2026-12-09).
 - [x] The header that carries the visitor's address from the edge function to the API: `Visitor-IP` (F05-T03;
   section 3 "Security", client IP).
 - [x] Production restart policy: every long-running service of the production compose has `restart: unless-stopped`,
