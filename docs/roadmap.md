@@ -21,7 +21,7 @@ keep running) → the agent tools (F04; direct answers with sources stay).
 | [F02](features/02-transparency/) | Transparency | Open and share the trace of any answer, see the system's activity, status and budget, and the list of sources. | F01 | in progress |
 | [F03](features/03-evals/) | Evals | See the eval results of the live system per layer and language, the trend across versions and what failed. | F01, F02 | done |
 | [F04](features/04-agent-and-defenses/) | Agent and defenses | Ask what André is working on now and about specific projects and documents, see why a request was blocked, and see the attacks each defense stopped. | F01 | in progress |
-| [F05](features/05-site-in-production/) | Site in production | Open zorzo.dev.br anywhere over HTTPS, in English at the root or Portuguese under `/pt/`, and use everything F01 to F04 built, live, with changes reaching the site on their own. | F01, F02, F03, F04 | spec ready |
+| [F05](features/05-site-in-production/) | Site in production | Open zorzo.dev.br anywhere over HTTPS, in English at the root or Portuguese under `/pt/`, and use everything F01 to F04 built, live, with changes reaching the site on their own. | F01, F02, F03, F04 | in progress |
 
 ## Phase 2: after launch
 
