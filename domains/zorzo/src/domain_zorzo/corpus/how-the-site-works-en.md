@@ -22,7 +22,8 @@ another domain.
 
 André builds the site alone. He decides what to build, and AI coding agents (Claude Code) write most of the
 code in a fixed workflow that keeps him in control: design documents first, a plan per task that he approves,
-tests first, then a simplification pass, a code review and a security review until a round comes back clean.
+tests first, then a simplification pass and a code review until a round comes back clean, plus a security
+review when the change touches logs, secrets, configuration, errors or authentication.
 André questions the code too: a question without a good answer becomes a fix or a test. CI must pass, André
 decides each merge, and he studies each change so he can explain every part of the site.
 
@@ -75,7 +76,8 @@ answer, since it means the prompt is leaking.
 
 Verified answers are stored, keyed by the question's embedding. A nearly identical question (cosine similarity
 of 0.95 or more), in the same language and for the same corpus and models, gets the stored answer with no
-model call. Abstentions, blocks and degraded answers are never stored.
+model call. A stored answer passes the link and canary checks again before it is shown, and a new corpus or
+model version starts with an empty cache. Abstentions, blocks and degraded answers are never stored.
 
 # Defenses and cost
 
@@ -84,6 +86,8 @@ checks and rate limits, the injection classifier, passages marked as data, read-
 and grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
 session. Paid calls are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is
 counted before the next. A block is counted before any model call, so an attack costs nothing.
+The Django admin is reached only through an SSH tunnel, never through the public edge, and secrets live only in
+the environment, never in the repository, the traces or the logs.
 
 # When things fail
 
@@ -100,7 +104,7 @@ receives to improve its products, so don't write personal data in a question. Th
 
 # What is stored and for how long
 
-Visitors are anonymous, and LGPD and GDPR apply. The IP address becomes a salted hash as it enters the app, for
+Visitors are anonymous, with no accounts and no logins, and LGPD and GDPR apply. The IP address becomes a salted hash as it enters the app, for
 rate limiting only, with a salt that changes daily; it is never stored or logged. Questions are scrubbed of
 emails, phone numbers, document numbers and secrets before they are kept; a name can't be detected, so such a
 question stays off public pages.
@@ -114,5 +118,7 @@ question stays off public pages.
 | Answer cache | 60 days |
 | Retired corpus versions | 30 days |
 
-A nightly job deletes what has expired, and the database is backed up nightly with a monthly restore test.
-LangSmith gets each answer's full trace with personal data masked, and Postgres keeps a redacted public copy.
+A nightly job deletes what has expired, and the database is backed up nightly to a separate R2 bucket, with a
+monthly restore test; the corpus and the brain data need no backup, since they are rebuilt from the repository.
+LangSmith keeps each answer's full trace, with personal data masked, for 14 days, and Postgres keeps a redacted
+public copy that André can take off public view.

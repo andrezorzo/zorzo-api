@@ -22,8 +22,8 @@ as ferramentas e as evals ficam num pacote de domínio separado, então ele serv
 
 André constrói o site sozinho. Ele decide o que construir, e agentes de IA de código (Claude Code) escrevem a
 maior parte do código num fluxo fixo que o mantém no controle: documentos de projeto primeiro, um plano por
-tarefa que ele aprova, testes primeiro, depois simplificação, code review e revisão de segurança até uma rodada
-voltar limpa. André também questiona o código: pergunta sem boa resposta vira correção ou teste. A CI precisa
+tarefa que ele aprova, testes primeiro, depois simplificação e code review até uma rodada voltar limpa, mais
+uma revisão de segurança quando a mudança toca logs, segredos, configuração, erros ou autenticação. André também questiona o código: pergunta sem boa resposta vira correção ou teste. A CI precisa
 passar, o André decide cada merge e estuda cada mudança para saber explicar cada parte do site.
 
 # Stack e hospedagem
@@ -75,7 +75,8 @@ texto para o visitante bloqueia a resposta, porque mostra que o prompt está vaz
 
 Respostas verificadas ficam guardadas, indexadas pelo embedding da pergunta. Uma pergunta quase igual
 (similaridade de cosseno de 0,95 ou mais), no mesmo idioma e para o mesmo corpus e os mesmos modelos, recebe a
-resposta guardada sem chamar modelo. Abstenções, bloqueios e respostas degradadas nunca são guardados.
+resposta guardada sem chamar modelo. Uma resposta guardada passa de novo pelas checagens de link e de canário, e uma versão nova do corpus ou dos modelos começa com o cache vazio. Abstenções, bloqueios e
+respostas degradadas nunca são guardados.
 
 # Defesas e custo
 
@@ -84,7 +85,9 @@ checagens de entrada e os limites de uso, o classificador de injection, os trech
 ferramentas só de leitura, as checagens de saída e a fundamentação. Cada visitante tem uma rajada de 10
 perguntas a cada 10 minutos e 40 por dia, contadas por IP e por sessão. As chamadas pagas ficam presas a um
 orçamento diário (US$0,10 por dia quando este texto foi escrito), e o custo de cada chamada é contado antes da
-próxima. Um bloqueio é contado antes de qualquer chamada a modelo, então um ataque não custa nada.
+próxima. Um bloqueio é contado antes de qualquer chamada a modelo, então um ataque não custa nada. O admin
+do Django só abre por túnel SSH, nunca pela borda pública, e os segredos ficam só no ambiente, nunca
+no repositório, nos traces ou nos logs.
 
 # Quando algo falha
 
@@ -102,7 +105,7 @@ endereço IP nunca é enviado.
 
 # O que fica guardado e por quanto tempo
 
-Os visitantes são anônimos, e a LGPD e o GDPR se aplicam. O endereço IP vira um hash com sal ao entrar na
+Os visitantes são anônimos, sem contas nem login, e a LGPD e o GDPR se aplicam. O endereço IP vira um hash com sal ao entrar na
 aplicação, só para os limites de uso, com um sal que muda todo dia; ele nunca é guardado nem registrado em log.
 As perguntas são limpas de emails, telefones, números de documentos e segredos antes de serem guardadas; um
 nome não pode ser detectado, então uma pergunta assim fica fora das páginas públicas.
@@ -116,6 +119,7 @@ nome não pode ser detectado, então uma pergunta assim fica fora das páginas p
 | Answer cache | 60 dias |
 | Versões antigas do corpus | 30 dias |
 
-Um job noturno apaga o que venceu, e o banco tem backup toda noite, com um teste de restauração por mês. O
-LangSmith recebe o trace completo de cada resposta com os dados pessoais mascarados, e o Postgres guarda uma
-cópia pública com dados removidos.
+Um job noturno apaga o que venceu, e o banco tem backup toda noite num bucket separado do R2, com um teste de
+restauração por mês; o corpus e os dados do cérebro não precisam de backup, porque saem do repositório. O
+LangSmith guarda o trace completo de cada resposta, mascarado, por 14 dias, e o Postgres guarda uma cópia pública
+com dados removidos, que o André pode ocultar.
