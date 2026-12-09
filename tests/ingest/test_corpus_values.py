@@ -137,6 +137,8 @@ STATED = [
            "| Retired corpus versions | {} days |", "| Versões antigas do corpus | {} dias |"),
     Stated("how-the-site-works", LIMITS, ("cache_similarity",), _decimal,
            "cosine similarity of {} or more", "similaridade de cosseno de {} ou mais"),
+    Stated("understanding-the-code-backend", LIMITS, ("max_tool_calls",), _word,
+           "at most {} tool calls", "no máximo {} chamadas de ferramenta"),
     Stated("site-evals", LIMITS, ("chunk_tokens",), _count,
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
     Stated("site-evals", EVAL_TARGETS, ("faithfulness",), _decimal,
