@@ -6,7 +6,7 @@ lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/understanding-the-code-backend/
 updated: 2026-12-09
-reviewed_by_owner: false
+reviewed_by_owner: true
 series: Entendendo o código
 part: 2
 ---
