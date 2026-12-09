@@ -1,6 +1,6 @@
 # 10: Understanding the code post
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A technical evaluator asks how a part of the site's code works and gets an answer from the "Understanding the code" post that cites the file and line it explains; the same post can be read on the site's blog. The post walks the code of zorzo-api and zorzo-site: one section per module, app or package, with what it does, where it lives (file and line references when a specific point is explained), its decisions and the ADRs behind them. Claude drafts it from the code; André reviews it. If it grows long, it may be split into a short series (spec "Corpus posts on the blog").
 
