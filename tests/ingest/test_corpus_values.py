@@ -26,6 +26,15 @@ DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
 ALL = 1.0  # a rate met by every case
 EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
+# How the documents write a small count in words; a value outside the table can't be stated as written. From
+# three on, the Portuguese word has no gender, so the sentence around it never needs another form.
+NUMBER_WORDS = {
+    3: {"en": "three", "pt": "três"}, 4: {"en": "four", "pt": "quatro"}, 5: {"en": "five", "pt": "cinco"},
+    6: {"en": "six", "pt": "seis"}, 7: {"en": "seven", "pt": "sete"}, 8: {"en": "eight", "pt": "oito"},
+    9: {"en": "nine", "pt": "nove"}, 10: {"en": "ten", "pt": "dez"},
+}  # fmt: skip
+# How often, in words.
+TIMES_WORDS = {1: {"en": "once", "pt": "uma vez"}, 2: {"en": "twice", "pt": "duas vezes"}}
 
 
 def _whole(number: float) -> int:
@@ -56,6 +65,20 @@ def _decimal(value: Any, lang: str) -> str:
 
 def _percent(value: Any, lang: str) -> str:
     return str(_whole(float(value) * PERCENT))
+
+
+def _word(value: Any, lang: str) -> str:
+    """A count the documents write as a word ("six", "seis")."""
+    number = _whole(float(value))
+    assert number in NUMBER_WORDS, f"{number} has no word in NUMBER_WORDS: no document states it as written"
+    return NUMBER_WORDS[number][lang]
+
+
+def _times(value: Any, lang: str) -> str:
+    """How many times, as the documents write it ("once", "uma vez")."""
+    number = _whole(float(value))
+    assert number in TIMES_WORDS, f"{number} has no word in TIMES_WORDS: no document states it as written"
+    return TIMES_WORDS[number][lang]
 
 
 def _every(value: Any, lang: str) -> str:
@@ -94,6 +117,12 @@ STATED = [
            "and keeps {}", "e fica com {}"),
     Stated("how-the-site-works", LIMITS, ("session_ttl",), _minutes,
            "starts over after {} minutes idle", "recomeça depois de {} minutos parada"),
+    Stated("how-the-site-works", LIMITS, ("rerank_top_n",), _word,
+           "the cross-encoder picks the best {}", "o cross-encoder escolhe os {} melhores"),
+    Stated("how-the-site-works", LIMITS, ("max_reformulate",), _times,
+           "may reformulate the search {}", "pode reformular a busca {}"),
+    Stated("how-the-site-works", LIMITS, ("max_repair",), _times,
+           "the agent repairs the answer {}", "o agente conserta a resposta {}"),
     Stated("how-the-site-works", LIMITS, ("retention_public_traces",), _days,
            "(redacted) | {} days |", "(com dados removidos) | {} dias |"),
     Stated("how-the-site-works", LIMITS, ("retention_questions",), _days,
