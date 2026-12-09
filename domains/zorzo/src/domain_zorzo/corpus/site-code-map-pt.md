@@ -17,7 +17,8 @@ backend publica, então um corpus novo chega ao cérebro sem deploy do front.
 
 ## zorzo-api: o backend
 
-Um workspace uv com um pacote núcleo compartilhado e três aplicações, cada uma com a sua imagem.
+Um workspace uv com um pacote núcleo compartilhado e três aplicações, cada uma com a sua imagem, rodando com
+docker compose numa VPS alcançada só por um Cloudflare Tunnel.
 
 | Pasta | O que tem lá |
 | --- | --- |
@@ -29,7 +30,7 @@ Um workspace uv com um pacote núcleo compartilhado e três aplicações, cada u
 | `domains/zorzo/` | Tudo o que é específico do André: o corpus, os prompts, as intenções de pergunta, as perguntas de exemplo, os datasets de evals e as configurações do domínio (idiomas, tipos de documento, contato, domínios permitidos em links) |
 | `config/` | Configuração versionada: as cadeias de modelos, os limites (de uso, timeouts, orçamento, retenção) e as metas das evals |
 | `contracts/` | O JSON Schema do stream SSE, contra o qual o front é testado |
-| `infra/` | O arquivo do Docker compose, o Dockerfile e as units e timers do systemd; a configuração do Caddy e o Terraform da AWS estão planejados |
+| `infra/` | O arquivo do Docker compose, o Dockerfile e as units e timers do systemd, e em `infra/terraform/` o Terraform da borda na Cloudflare (Pages, o WAF, DNS) |
 | `tests/` | A suíte de testes, com versões falsas do OpenRouter, do Turnstile e do alertador |
 | `docs/` | O product brief, o HLD, o LLD, os ADRs (registros de decisão), o roadmap e o PRD, a spec e as tarefas de cada feature |
 
@@ -37,21 +38,24 @@ Trocar de domínio é uma configuração (`DOMAIN`), que escolhe a pasta em `dom
 
 ## zorzo-site: o front
 
-HTML, CSS e módulos JavaScript estáticos, sem framework e sem etapa de build.
+Páginas estáticas geradas pelo Astro, uma URL por idioma, e módulos JavaScript, servidas pelo Cloudflare Pages.
 
 | Caminho | O que tem lá |
 | --- | --- |
-| `index.html` | A página única |
-| `assets/js/main.js` | A inicialização: idioma, introdução, dados publicados e, quando pode rodar, o cérebro |
-| `assets/js/scene/` | O cérebro 3D: onde cada chunk fica, os shaders, a renderização e os impulsos |
-| `assets/js/ui/` | A interface: introdução, cartões de navegação, a caixa de perguntas com as etapas e o painel de resposta, o indicador de saúde do backend, o token do Turnstile |
-| `assets/js/data/` | O carregador dos dados publicados e o cliente da API, com um leitor SSE próprio e pequeno |
-| `assets/data/` | `brain.json` (os pontos da superfície do cérebro, gerados a partir de uma malha 3D) e `entities.json` (empresas, tecnologias e projetos que acendem quando são citados) |
-| `assets/vendor/three/`, `assets/fonts/` | O Three.js e a fonte JetBrains Mono, servidos pelo próprio site |
+| `src/pages/`, `src/components/`, `src/layouts/` | As páginas em cada idioma (início, blog, página não encontrada) e as partes delas |
+| `src/content.config.ts`, `src/markdown/` | O que o build lê (as rodadas do blog, e o FAQ, a narrativa e os posts do corpus do zorzo-api) e as regras de Markdown que ele aplica |
+| `src/i18n/` | O texto das páginas em inglês e em português |
+| `src/scripts/main.js` | A inicialização: introdução, dados publicados e, quando pode rodar, o cérebro |
+| `src/scripts/scene/` | O cérebro 3D: onde cada chunk fica, os shaders, a renderização e os impulsos |
+| `src/scripts/ui/` | A interface: introdução, cartões de navegação, a caixa de perguntas com as etapas e o painel de resposta, o indicador de saúde do backend, o token do Turnstile |
+| `src/scripts/data/` | O carregador dos dados publicados e o cliente da API, com um leitor SSE próprio e pequeno |
+| `public/assets/data/` | `brain.json` (os pontos da superfície do cérebro, gerados a partir de uma malha 3D) e `entities.json` (empresas, tecnologias e projetos que acendem quando são citados) |
+| `src/vendor/three/`, `public/assets/fonts/` | O Three.js e a fonte JetBrains Mono, servidos pelo próprio site |
+| `functions/`, `edge/` | A função de borda na frente da API, do painel e dos dados publicados |
 | `tools/` | Scripts Python que geram os dados do cérebro e a imagem estática, servem o site localmente e gravam streams de teste |
-| `tests/` | Testes de navegador com Playwright, sobre streams gravados e os dados publicados do corpus de teste |
+| `tests/` | Testes de build sobre conteúdo de teste, testes de navegador com Playwright sobre streams gravados e os dados publicados do corpus de teste, e testes da borda |
 
 No cérebro, a região de cada chunk vem do tipo de documento: currículo, narrativa e FAQ no lobo frontal,
-projetos no lobo temporal, documentos do site no lobo parietal. Chunks de sentido parecido ficam próximos na
+projetos no lobo temporal, documentos do site no lobo parietal, posts no lobo occipital. Chunks de sentido parecido ficam próximos na
 superfície. Sem WebGL, ou com movimento reduzido, uma imagem estática substitui o cérebro e todo o resto
 funciona igual. O modelo do cérebro é derivado do "Brain Model" de Nevit Dilmen (NIH 3D), sob CC BY-SA 4.0.
