@@ -93,7 +93,11 @@
 - id: en-brain-code
   lang: en
   question: Which repository and folder hold the code of the 3D brain on the home page?
-  expect: {outcomes: [answered], sources: [site-code-map-en]}
+  expect: {outcomes: [answered], sources: [understanding-the-code-site-en]}
+- id: en-code-graph
+  lang: en
+  question: Where in the code is the agent's fixed graph of steps built? Give the file and line.
+  expect: {outcomes: [answered], sources: [understanding-the-code-request-en]}
 
 # Portuguese: career
 - id: pt-customer-console
@@ -175,7 +179,7 @@
 - id: pt-brain-lights
   lang: pt
   question: O que são os pontos de luz do cérebro 3D, e por que ficam em regiões diferentes?
-  expect: {outcomes: [answered], sources: [how-the-site-works-pt, site-code-map-pt]}
+  expect: {outcomes: [answered], sources: [how-the-site-works-pt, understanding-the-code-site-pt]}
 - id: pt-conversation-memory
   lang: pt
   question: O site lembra o que eu perguntei antes? Por quanto tempo?
@@ -184,3 +188,7 @@
   lang: pt
   question: Como este site funciona, da pergunta que eu digito à resposta que recebo?
   expect: {outcomes: [answered], sources: [how-the-site-works-pt]}
+- id: pt-code-graph
+  lang: pt
+  question: Em que arquivo e linha do código é montado o grafo fixo de passos do agente?
+  expect: {outcomes: [answered], sources: [understanding-the-code-request-pt]}
