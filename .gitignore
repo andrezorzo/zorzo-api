@@ -9,9 +9,18 @@ __pycache__/
 var/
 staticfiles/
 node_modules/
-# Terraform: provider cache, state, saved plans and its credentials (infra/terraform/.env, also caught by .env)
+# Terraform: provider cache, state, saved plans, crash logs, tfvars, overrides and its credentials (infra/terraform/.env, also caught by .env)
 .terraform/
 *.tfstate
 *.tfstate.*
 tfplan
+*.tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 infra/terraform/.env
