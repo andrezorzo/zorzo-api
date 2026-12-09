@@ -1,6 +1,6 @@
 # 18: Triage of the review items that aren't nits
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The review items recorded as nits that are really bugs, behavior changes or decisions a plan
 left to the owner each get André's decision before any cleanup touches them: fix (a new task, or a later
@@ -41,9 +41,12 @@ in the count of 2026-12-08 (owner's decision, 2026-12-08). The known items, by s
 
 **Blocked by:** none.
 
-- [ ] **AC1** · Every item above, and every item a cleanup sends back, has André's decision recorded in the
+- [x] **AC1** · Every item above, and every item a cleanup sends back, has André's decision recorded in the
   `review-nits.md` it came from (fix in task N, accepted risk, or dropped), with this task's id.
-- [ ] **AC2** · Each fix becomes a task in its feature's `tasks/` folder, or a named item of a later cleanup; each
+- [x] **AC2** · Each fix becomes a task in its feature's `tasks/` folder, or a named item of a later cleanup; each
   accepted risk is in its task's residual-risk file.
-- [ ] **AC3** · The items on `tools/build_posts.py` and its test, `docgen.py` and `blog.spec.ts` (files gone from
-  zorzo-site) are marked obsolete.
+- [ ] **AC3** · Once F05-T01 merges, the review items on the zorzo-site files it retires are marked obsolete:
+  `tools/build_posts.py` and its test, `docgen.py` (F02-T14), `tools/build_sections.py`, its test and
+  `corpus-sections.yml` (F02-T02), and the in-place language switch in `ask.js` and `guard.spec.ts` (F04-T08).
+  `blog.spec.ts` is kept and pointed at the built blog, so its items are checked again after the merge rather
+  than marked obsolete (owner's correction, 2026-12-09).

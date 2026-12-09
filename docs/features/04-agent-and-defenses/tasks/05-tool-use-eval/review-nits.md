@@ -19,6 +19,7 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
   plan's interface.
 - **`apps/evals/AGENTS.md`:** the exit-1 list doesn't name a `tools` case whose tool or argument the registry
   lacks (`ToolExpectationError`). High tier (AGENTS.md): the owner decides.
+  **Status (F02-T18):** dropped: "or any other failure" already covers it; no behavior or instruction gap.
 
 ## simplify (skipped, noted)
 

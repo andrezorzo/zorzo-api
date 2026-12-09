@@ -13,6 +13,12 @@ An item marked fixed, obsolete or dropped is already closed. An item task 18 mov
 is a cleanup: if fixing one would change behavior, it goes back to task 18's list instead. Added after the
 breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; owner's decision, 2026-12-08).
 
+**Named items from task 18** (owner's decision, 2026-12-09; behavior changes approved):
+- F02-T13 and F01-T09: the hung-search tests in `tests/api/test_ask.py` are flaky in CI; stub the rate-limit
+  stage's deadline.
+- F03-T06: `tests/conftest.py` `api_settings` reads LangSmith settings from the environment; pin the `langsmith_*`
+  settings.
+
 **Decisions owned:**
 - For each item: fix it, or mark it obsolete with the reason (the code moved, the case no longer exists).
 

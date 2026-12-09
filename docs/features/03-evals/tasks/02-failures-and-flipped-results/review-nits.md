@@ -30,6 +30,7 @@ Recorded for a later cleanup task; none blocks this task.
   previous row holding the question, the failures list shows the case id (plan, AC2) while the flipped list
   shows the previous row's question (plan, "Decisions"). Both rules are plan-fixed; the text differs, the hidden
   decision doesn't. Suggested fix: the failures list falls back to the previous row's question too.
+  **Status (F02-T18):** dropped: the production database starts after the column exists, and the hidden or shown decision is the same either way.
 - `apps/dashboard/pages/evals.py`, `_Shown.hidden`: the field's comment says the flag comes from
   `_hides_question`; it now comes from the per-case set `_hidden_cases` builds. Suggested fix: point the comment
   there.

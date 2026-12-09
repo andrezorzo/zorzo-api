@@ -14,6 +14,12 @@ An item marked fixed, obsolete or dropped is already closed. An item task 18 mov
 is a cleanup: if fixing one would change behavior, it goes back to task 18's list instead. Added after the
 breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; owner's decision, 2026-12-08).
 
+**Named items from task 18** (owner's decision, 2026-12-09; behavior changes approved):
+- F02-T01: the trace page numbers citations by retrieval position while the site numbers them by first use; the
+  trace page numbers them by first use, as the site does (behavior change).
+- F04-T01 and F02-T29 `services/trace.py`: a tool call the deadline cuts leaves no span and isn't in `cut`; list
+  unended calls in `cut` as `tool` (behavior change).
+
 **Decisions owned:**
 - For each item: fix it, or mark it obsolete with the reason (the code moved, the case no longer exists).
 

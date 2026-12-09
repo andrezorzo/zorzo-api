@@ -13,6 +13,10 @@ An item marked fixed, obsolete or dropped is already closed. An item task 18 mov
 is a cleanup: if fixing one would change behavior, it goes back to task 18's list instead. Added after the
 breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; owner's decision, 2026-12-08).
 
+**Named items from task 18** (owner's decision, 2026-12-09; behavior changes approved):
+- F03-T05 `infra/systemd/zorzo-nightly-eval.service`: raise `TimeoutStartSec` above the wait plus three stage runs,
+  and make the database probe pass `-U`/`-d` or read the container's health; before the F05 deploy.
+
 **Decisions owned:**
 - For each item: fix it, or mark it obsolete with the reason (the code moved, the case no longer exists).
 

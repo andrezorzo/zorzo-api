@@ -29,6 +29,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `pages/defenses.py` `examples`: `hidden_cases([run])` reads only the current run, while `/dash/evals` passes
   the current and the previous run, so a judgment stored only on the previous run hides a case there and not
   here. The plan fixes "the current run"; aligning both pages is the owner's call.
+  **Status (F02-T18):** dropped: adversarial rows never carry `public_ok_expected`, so both pages get the same empty hidden set; the plan fixes "the current run".
 - `pages/defenses.py` `_complement`: a stored share that isn't a number shows as is in the rate slot (and a
   stored target as "target ≤ <raw>"); show "not measured" instead.
 - `templates/pages/defenses.html`: block counts print as raw ints; other pages group digits per language with

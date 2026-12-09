@@ -44,10 +44,12 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   `<passage>` tag, while `passages_text` escapes them. Titles are the owner's corpus (the system message
   already holds corpus passages, LLD "6.4"), so low risk; quote them as JSON values or say in `tools.md` that
   the labels are data.
+  **Status (F02-T18):** accepted risk, see `residual-risk.md`.
 - `ports/__init__.py`, `DocumentInfo`: no `source_url`, though the plan's LLD row for `VectorStore.documents`
   names it; the LLD row is corrected with the records (the link reaches the visitor through each chunk).
 - `services/trace.py`: a tool call cut by the step's deadline (a `start` with no end) leaves no span and isn't
   listed in `cut`; emit leftover calls as cut entries in `build`.
+  **Status (F02-T18):** fix in F02-T24: list the unended calls in `cut` as `tool`.
 - `services/tool_loop.py`, `tool_calls_schema`: a new Pydantic class per tool-step request; cache it per menu
   (corpus version and tool names) in the registry.
 
