@@ -41,19 +41,19 @@ mês, sem staging nem redundância: o gate de evals, um teste de fumaça e um ro
 # O caminho de uma pergunta
 
 O agente é uma máquina de estados LangGraph limitada, e a requisição inteira tem um limite de 20 segundos.
-Primeiro o portão confere um token do Cloudflare Turnstile, os limites de uso e o orçamento diário, e falha
+Primeiro o gate confere um token do Cloudflare Turnstile, os limites de uso e o orçamento diário, e falha
 fechado. As perguntas são normalizadas e limitadas a 500 caracteres. Depois:
 
-1. **Guarda:** um classificador local bloqueia um prompt injection antes de qualquer chamada a modelo.
-2. **Rota:** um modelo escolhe a intenção (carreira, valores, o site, projetos, contato ou fora do tema) e
+1. **Guard:** um classificador local bloqueia um prompt injection antes de qualquer chamada a modelo.
+2. **Route:** um modelo escolhe a intenção (carreira, valores, o site, projetos, contato ou fora do tema) e
    transforma uma pergunta de seguimento numa pergunta completa.
 3. **Cache:** uma pergunta quase igual já verificada recebe a resposta guardada.
-4. **Busca:** uma busca híbrida funde as listas de vetores e de texto completo e fica com 20 candidatos; o
+4. **Retrieve:** uma busca híbrida funde as listas de vetores e de texto completo e fica com 20 candidatos; o
    cross-encoder escolhe os seis melhores.
-5. **Ferramentas:** o agente pode abrir um documento inteiro ou buscar de novo num tipo, só leitura.
-6. **Avaliação:** confere se os trechos respondem, e pode reformular a busca uma vez.
-7. **Resposta:** um modelo escreve afirmações, cada uma citando os trechos que a sustentam.
-8. **Verificação:** cada afirmação é conferida nos seus trechos.
+5. **Tools:** o agente pode abrir um documento inteiro ou buscar de novo num tipo, só leitura.
+6. **Assess:** confere se os trechos respondem, e pode reformular a busca uma vez.
+7. **Answer:** um modelo escreve afirmações, cada uma citando os trechos que a sustentam.
+8. **Verify:** cada afirmação é conferida nos seus trechos.
 
 A resposta segue o idioma da pergunta e volta como Server-Sent Events. Perguntas de seguimento funcionam: a
 conversa fica presa a uma sessão anônima e recomeça depois de 30 minutos parada.
@@ -71,7 +71,7 @@ pessoas, fala mal de um empregador ou usa um superlativo que não seja citação
 afirmação com link fora de zorzo.dev.br, github.com e linkedin.com é removida, e um canário secreto achado no
 texto para o visitante bloqueia a resposta, porque mostra que o prompt está vazando.
 
-# O cache de respostas
+# O answer cache
 
 Respostas verificadas ficam guardadas, indexadas pelo embedding da pergunta. Uma pergunta quase igual
 (similaridade de cosseno de 0,95 ou mais), no mesmo idioma e para o mesmo corpus e os mesmos modelos, recebe a
@@ -113,7 +113,7 @@ nome não pode ser detectado, então uma pergunta assim fica fora das páginas p
 | Registro de perguntas (com limpeza) | 90 dias |
 | Eventos de defesa (requisições bloqueadas) | 90 dias |
 | Logs de infraestrutura | 14 dias |
-| Cache de respostas | 60 dias |
+| Answer cache | 60 dias |
 | Versões antigas do corpus | 30 dias |
 
 Um job noturno apaga o que venceu, e o banco tem backup toda noite, com um teste de restauração por mês. O

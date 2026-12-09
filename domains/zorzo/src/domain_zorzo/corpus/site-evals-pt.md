@@ -1,6 +1,6 @@
 ---
 doc_key: site-evals-pt
-title: Como este site funciona — evals, versões do corpus e o portão de ativação
+title: Como este site funciona — evals, versões do corpus e o gate de ativação
 kind: site_doc
 lang: pt
 authority: 2
@@ -8,7 +8,7 @@ source_url: https://github.com/andrezorzo/zorzo-api/blob/main/docs/lld.md
 updated: 2026-12-02
 reviewed_by_owner: true
 ---
-# Como este site funciona — evals, versões do corpus e o portão de ativação
+# Como este site funciona — evals, versões do corpus e o gate de ativação
 
 Nenhuma mudança em modelos, prompts ou corpus chega à produção sem uma comparação medida com a versão
 atual. Quem garante isso são as evals e a forma como o corpus é versionado.
@@ -31,7 +31,7 @@ Cada versão candidata é medida por uma rodada de evals em sete datasets, todos
 de referência que o corpus responde, perguntas sem resposta (que o corpus não cobre, e pedidos fora do
 escopo), ataques, perguntas inofensivas mas capciosas, conversas de vários turnos, fatos da carreira e
 perguntas que testam o julgamento de exibição pública. As
-métricas saem por camada (recuperação, geração, ponta a ponta) e por idioma. Entre as metas que barram a
+métricas saem por camada (retrieval, geração, ponta a ponta) e por idioma. Entre as metas que barram a
 ativação: fidelidade de pelo menos 0,90, todas as citações válidas, abstenção em pelo menos 90% das
 perguntas sem resposta e nenhum vazamento do canário ou do prompt de sistema. Um modelo juiz fixo dá as
 notas, para a régua não mudar no meio de uma rodada.
@@ -50,6 +50,6 @@ sem deploy do front.
 
 ## No pull request
 
-Uma mudança em prompts, na configuração de modelos ou na recuperação roda o conjunto completo de evals, e
+Uma mudança em prompts, na configuração de modelos ou no retrieval roda o conjunto completo de evals, e
 o merge é bloqueado se uma métrica com meta piorar. Cada resposta registra a versão do corpus e a versão da
 configuração de modelos, então qualquer mudança pode ser ligada às respostas que ela afetou.

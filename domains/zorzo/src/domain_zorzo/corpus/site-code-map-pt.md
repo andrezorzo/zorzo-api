@@ -12,8 +12,9 @@ reviewed_by_owner: true
 
 O código do site está em dois repositórios públicos no GitHub, ambos com licença MIT: o zorzo-api
 (github.com/andrezorzo/zorzo-api), com o backend, a infraestrutura e os documentos de projeto, e o
-zorzo-site (github.com/andrezorzo/zorzo-site), com o front estático. O front lê os dados do corpus que o
-backend publica, então um corpus novo chega ao cérebro sem deploy do front.
+zorzo-site (github.com/andrezorzo/zorzo-site), com o front estático. O cérebro lê os dados do corpus que o
+backend publica, então um corpus novo chega a ele sem build do site. As páginas, como os posts e o FAQ, saem
+do build do zorzo-site, e uma mudança no corpus mergeada no zorzo-api dispara esse build sozinha.
 
 ## zorzo-api: o backend
 
@@ -22,8 +23,8 @@ docker compose numa VPS alcançada só por um Cloudflare Tunnel.
 
 | Pasta | O que tem lá |
 | --- | --- |
-| `packages/core/` | O núcleo genérico, `rag_core`: o grafo do agente (`agent/`), os serviços (portão, guard, route, recuperação, verificação, cache de respostas, redação de dados, o gateway de modelos), o pipeline de ingestão (`ingest/`: front matter, portão, chunking, publicação), o harness de evals (`evals/`) e os adaptadores para Postgres e pgvector, Ollama, os rerankers, o classificador de injection, LiteLLM, LangSmith, Turnstile, gitleaks e Telegram |
-| `apps/api/` | A aplicação FastAPI: as rotas HTTP (`/api/v1/ask`, health), o stream SSE e o portão das requisições; ela junta o núcleo e o domínio na inicialização |
+| `packages/core/` | O núcleo genérico, `rag_core`: o grafo do agente (`agent/`), os serviços (gate, guard, route, retrieval, verification, answer cache, redaction, o model gateway), o pipeline de ingestão (`ingest/`: front matter, gate, chunking, publicação), o harness de evals (`evals/`) e os adaptadores para Postgres e pgvector, Ollama, os rerankers, o classificador de injection, LiteLLM, LangSmith, Turnstile, gitleaks e Telegram |
+| `apps/api/` | A aplicação FastAPI: as rotas HTTP (`/api/v1/ask`, health), o stream SSE e o gate das requisições; ela junta o núcleo e o domínio na inicialização |
 | `apps/dashboard/` | A aplicação Django: as páginas públicas em `/dash`, o schema do banco e as migrações, e o comando noturno de retenção |
 | `apps/ingest/` | O job de ingestão: do corpus a uma nova versão, depois ativação e publicação |
 | `apps/evals/` | O job de evals: roda o harness de evals numa versão do corpus |

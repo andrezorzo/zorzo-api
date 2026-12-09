@@ -132,7 +132,7 @@ STATED = [
     Stated("how-the-site-works", LIMITS, ("retention_logs",), _days,
            "| Infrastructure logs | {} days |", "| Logs de infraestrutura | {} dias |"),
     Stated("how-the-site-works", LIMITS, ("cache_ttl",), _days,
-           "| Answer cache | {} days |", "| Cache de respostas | {} dias |"),
+           "| Answer cache | {} days |", "| Answer cache | {} dias |"),
     Stated("how-the-site-works", LIMITS, ("retention_retired_versions",), _days,
            "| Retired corpus versions | {} days |", "| Versões antigas do corpus | {} dias |"),
     Stated("how-the-site-works", LIMITS, ("cache_similarity",), _decimal,

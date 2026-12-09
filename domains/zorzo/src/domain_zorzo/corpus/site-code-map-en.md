@@ -12,8 +12,9 @@ reviewed_by_owner: true
 
 The site's code lives in two public GitHub repositories, both MIT-licensed: zorzo-api
 (github.com/andrezorzo/zorzo-api) for the backend, the infrastructure and the design documents, and
-zorzo-site (github.com/andrezorzo/zorzo-site) for the static front. The front reads the corpus data the
-backend publishes, so a new corpus reaches the brain without a front deploy.
+zorzo-site (github.com/andrezorzo/zorzo-site) for the static front. The brain reads the corpus data the
+backend publishes, so a new corpus reaches it without a site build. The pages, such as the posts and the FAQ,
+come from the zorzo-site build, and a corpus change merged in zorzo-api starts that build on its own.
 
 ## zorzo-api: the backend
 
