@@ -14,11 +14,12 @@ part: 3
 
 O zorzo-site é um site estático gerado pelo Astro, configurado em `zorzo-site/astro.config.mjs`, sem servidor
 próprio (ADR 0021). Cada página existe uma vez por idioma, inglês na raiz e português sob /pt/, a partir das
-páginas em `zorzo-site/src/pages/`, do texto das páginas em `zorzo-site/src/i18n/` e de um layout,
+páginas em `zorzo-site/src/pages/`, das partes delas em `zorzo-site/src/components/`, do texto das páginas em
+`zorzo-site/src/i18n/` e de um layout,
 `zorzo-site/src/layouts/Base.astro`, que escreve as alternativas de idioma e registra o commit do zorzo-api que o
 build leu. O build lê o próprio zorzo-api, nunca uma cópia: `zorzo-site/src/lib/zorzo-api.mjs` acha um checkout
 por `ZORZO_API_DIR` e lê só a pasta do domínio, para os hosts de link permitidos, o FAQ, a narrativa e os posts.
-Uma mudança no corpus mergeada no zorzo-api dispara um build do site, então as páginas acompanham o corpus sem
+A única fonte, JetBrains Mono, é servida de `zorzo-site/public/assets/fonts/`. Uma mudança no corpus mergeada no zorzo-api dispara um build do site, então as páginas acompanham o corpus sem
 mudança aqui. O front e o backend ficam em dois repositórios (ADR 0010), e a parte 1 cobre o zorzo-api.
 
 # Conteúdo do corpus, e o blog

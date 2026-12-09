@@ -29,7 +29,7 @@ may call.
 The ingest turns the corpus folder into a new corpus version. The pipeline is in
 `zorzo-api/packages/core/src/rag_core/ingest/`, driven by `run_ingest` at
 `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:56`. A gate checks the whole folder before anything is
-written: valid front matter, the owner's review, both languages of a pair, no image, and no secret or personal
+written: valid front matter, the owner's review, no image, and no secret or personal
 data, through gitleaks and our own pass. Each document is then split by its headings and by size, embedded and
 written as a candidate. In production, activation is gated: `activation_refusal` at
 `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169` refuses a version without a passing eval run made
@@ -80,7 +80,9 @@ implements the core's `Tool` protocol and reads through the ports the app hands 
 check their recorded streams against it. `zorzo-api/infra/` holds the Dockerfile, one target per image, the
 compose file, the systemd units and timers for the retention, the snapshots and the nightly eval, and the
 Terraform for the Cloudflare edge. The backend runs on one VPS, reached only through a Cloudflare Tunnel, and the
-front is on Cloudflare Pages, on the free plan (ADRs 0018, 0019, 0020).
+front is on Cloudflare Pages, on the free plan (ADRs 0018, 0019, 0020). The design documents live in
+`zorzo-api/docs/`: the product brief, the HLD, the LLD, the ADRs, the roadmap, and each feature's PRD, spec and
+tasks.
 
 # Tests
 

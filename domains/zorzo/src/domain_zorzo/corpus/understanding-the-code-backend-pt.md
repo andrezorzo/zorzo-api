@@ -30,7 +30,7 @@ chamar.
 O ingest transforma a pasta do corpus numa versão nova do corpus. O pipeline fica em
 `zorzo-api/packages/core/src/rag_core/ingest/`, conduzido por `run_ingest` em
 `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:56`. Um gate confere a pasta inteira antes de qualquer
-escrita: front matter válido, a revisão do dono, os dois idiomas de um par, nenhuma imagem, e nenhum segredo ou
+escrita: front matter válido, a revisão do dono, nenhuma imagem, e nenhum segredo ou
 dado pessoal, pelo gitleaks e por uma checagem nossa. Depois cada documento é dividido pelos títulos e pelo
 tamanho, vira embedding e é gravado como candidato. Em produção a ativação tem portão: `activation_refusal` em
 `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169` recusa uma versão sem uma execução de evals
@@ -83,7 +83,9 @@ ali. `zorzo-api/contracts/sse-v1.schema.json` é o schema do stream, gerado a pa
 zorzo-site conferem contra ele os streams gravados. `zorzo-api/infra/` guarda o Dockerfile, um target por imagem,
 o arquivo do compose, as units e timers do systemd para a retenção, os snapshots e as evals noturnas, e o
 Terraform da borda na Cloudflare. O backend roda numa VPS alcançada só por um Cloudflare Tunnel, e o front fica no
-Cloudflare Pages, no plano gratuito (ADRs 0018, 0019, 0020).
+Cloudflare Pages, no plano gratuito (ADRs 0018, 0019, 0020). Os documentos de projeto ficam em
+`zorzo-api/docs/`: o product brief, o HLD, o LLD, os ADRs, o roadmap e o PRD, a spec e as tarefas de cada
+feature.
 
 # Testes
 
