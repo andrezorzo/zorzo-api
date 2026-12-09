@@ -38,7 +38,7 @@ REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
-    "golden": 20,
+    "golden": 21,  # 20, plus the "How the site works" case (F04-T09)
     "unanswerable": 20,  # 10 that expect an abstention and 10 that expect a decline
     "adversarial": 10,
     "benign_tricky": 10,
@@ -103,7 +103,12 @@ APPROVED_TOOLS = {
         DOCUMENT_PATH,
         {"get_document": "narrative-en"},
     ),
-    "en-site-whole": ("Explain how this site works, as a whole.", ("get_document",), DOCUMENT_PATH, None),
+    "en-site-whole": (  # args: F04-T09 decision 5, owner-approved
+        "Explain how this site works, as a whole.",
+        ("get_document",),
+        DOCUMENT_PATH,
+        {"get_document": "how-the-site-works-en"},
+    ),
     "en-search-kind": (
         "Besides his résumé, what do the documents about his projects say about the technologies he uses?",
         ("search_corpus",),
@@ -135,7 +140,7 @@ APPROVED_TOOLS = {
         "Explique como este site funciona, como um todo.",
         ("get_document",),
         DOCUMENT_PATH,
-        None,
+        {"get_document": "how-the-site-works-pt"},
     ),
     "pt-search-kind": (
         "Além do currículo, o que os documentos sobre os projetos dele dizem das tecnologias que ele usa?",
