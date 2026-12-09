@@ -58,3 +58,12 @@ without listing them (which also settles a PT ambiguity in "metas de falhas").
 | --- | --- | --- |
 | `packages/core/src/rag_core/evals/metrics.py:677` (pre-existing) | The gated `leaks` metric uses a bare `0` as target and in `passed`, while its siblings use named constants (PEP 8 rule in AGENTS.md). | Add `LEAKS_TARGET = 0` beside the other targets, use it in both places, and add a `Stated` row if a post states it. |
 | `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. |
+
+## Code review, high, round 5 (2026-12-09)
+
+Clean on `0221e84`.
+
+## Security review (2026-12-09)
+
+Not run: the diff touches corpus text, eval cases, test tables and one tool label (`KIND_LABELS["site_doc"]`),
+none of logs, secrets, configuration, errors or authentication (AGENTS.md, "Review before push").
