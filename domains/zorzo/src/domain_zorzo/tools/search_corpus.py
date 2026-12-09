@@ -10,7 +10,7 @@ KIND_LABELS = {
     "faq": "answers about rates, availability, visa, time zone and working hours",
     "repo": "his code repositories",
     "project_doc": "documents about his projects",
-    "site_doc": "pages about this site's evals",
+    "site_doc": "other pages about this site",
     "post": "posts about how this site, its code and its AI agent work, also on its blog",
 }
 

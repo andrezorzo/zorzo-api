@@ -38,6 +38,13 @@ REPO_CODE = re.compile(r"`(?:zorzo-api|zorzo-site)/[^`]*`")
 REQUEST = "understanding-the-code-request"
 BACKEND = "understanding-the-code-backend"
 SITE = "understanding-the-code-site"
+EVAL_SET = "evals-the-eval-set"
+METRICS = "evals-layers-and-metrics"
+EVAL_JUDGE = "evals-the-eval-judge"
+ACTIVATION = "evals-the-activation-gate"
+RUNS = "evals-pre-release-and-nightly-runs"
+EVALS_PAGE = "evals-reading-the-evals-page"
+ROUNDS = "evals-model-rounds"
 
 
 @dataclass(frozen=True)
@@ -139,6 +146,17 @@ REFS = [
     Ref(SITE, "zorzo-site/wrangler.toml"),
     Ref(SITE, "zorzo-site/tools/"),
     Ref(SITE, "zorzo-site/tests/"),
+    # "How the site is evaluated" (F04-T13).
+    Ref(EVAL_SET, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/"),
+    Ref(METRICS, "zorzo-api/config/evals.yaml"),
+    Ref(METRICS, "zorzo-api/packages/core/src/rag_core/evals/metrics.py"),
+    Ref(EVAL_JUDGE, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/prompts/"),
+    Ref(EVAL_JUDGE, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/judge_sample.yaml"),
+    Ref(ACTIVATION, "zorzo-api/domains/zorzo/src/domain_zorzo/corpus/"),
+    Ref(ACTIVATION, "zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169", "def activation_refusal"),
+    Ref(RUNS, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/nightly.yaml"),
+    Ref(EVALS_PAGE, "zorzo-api/apps/dashboard/pages/eval_catalog.py"),
+    Ref(ROUNDS, "zorzo-site/src/content/rounds/"),
 ]
 
 

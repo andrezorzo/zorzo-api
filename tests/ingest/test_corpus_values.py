@@ -2,7 +2,8 @@
 `config/evals.yaml` (LLD "Configuration", "Domain values"), so a changed value fails here until the corpus
 follows. The table is written out by hand: a number added to the corpus later needs a row (accepted gap,
 F01-T18 plan). Since F04-T09 the "How the site works" post states the values of the five site documents it
-absorbed."""
+absorbed, and since F04-T13 the "How the site is evaluated" series states those of `site-evals`, with the
+gated targets of `config/evals.yaml` and the harness's own (`rag_core.evals.metrics`)."""
 
 import re
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
+from rag_core.evals import metrics as harness_metrics
 from rag_core.evals.config import load_eval_config
 from rag_core.limits import load_limits
 
@@ -18,7 +19,8 @@ from tests.conftest import ROOT
 
 CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LIMITS = load_limits(ROOT / "config" / "limits.yaml")
-EVAL_TARGETS = load_eval_config(ROOT / "config" / "evals.yaml").targets
+EVAL_CONFIG = load_eval_config(ROOT / "config" / "evals.yaml")
+EVAL_TARGETS = EVAL_CONFIG.targets
 SECONDS_PER_MINUTE = 60
 SECONDS_PER_DAY = 86_400
 PERCENT = 100
@@ -26,6 +28,7 @@ DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
 ALL = 1.0  # a rate met by every case
 EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
+NONE = {"en": "no", "pt": "nenhum"}  # how the documents write a count of zero
 # How the documents write a small count in words; a value outside the table can't be stated as written. From
 # three on, the Portuguese word has no gender, so the sentence around it never needs another form.
 NUMBER_WORDS = {
@@ -87,13 +90,20 @@ def _every(value: Any, lang: str) -> str:
     return EVERY[lang]
 
 
+def _none(value: Any, lang: str) -> str:
+    """A count the documents state as "no": only a target of zero is written that way."""
+    assert float(value) == 0, f"{value} is not 0, so no document can state it as none"
+    return NONE[lang]
+
+
 @dataclass(frozen=True)
 class Stated:
-    """A value a site document states: its document (without the language), its owner's keys (all equal),
-    how the owner's value is written, and the sentence in each language with `{}` where the value goes."""
+    """A value a site document states: its document (without the language), its owner (a config model, or the
+    module that defines the value), its keys there (all equal), how the owner's value is written, and the
+    sentence in each language with `{}` where the value goes."""
 
     doc: str
-    owner: BaseModel
+    owner: object
     keys: tuple[str, ...]
     written: Callable[[Any, str], str]
     en: str
@@ -139,14 +149,28 @@ STATED = [
            "cosine similarity of {} or more", "similaridade de cosseno de {} ou mais"),
     Stated("understanding-the-code-backend", LIMITS, ("max_tool_calls",), _word,
            "at most {} tool calls", "no máximo {} chamadas de ferramenta"),
-    Stated("site-evals", LIMITS, ("chunk_tokens",), _count,
+    Stated("evals-the-activation-gate", LIMITS, ("chunk_tokens",), _count,
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
-    Stated("site-evals", EVAL_TARGETS, ("faithfulness",), _decimal,
-           "faithfulness of at least {}", "fidelidade de pelo menos {}"),
-    Stated("site-evals", EVAL_TARGETS, ("citation_validity",), _every,
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("faithfulness",), _decimal,
+           "faithfulness of at least {}", "fidelidade média de pelo menos {}"),
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("citation_validity",), _every,
            "{} citation valid", "{} citações válidas"),
-    Stated("site-evals", EVAL_TARGETS, ("abstention",), _percent,
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("abstention",), _percent,
            "abstention on at least {}%", "abstenção em pelo menos {}%"),
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("decline",), _percent,
+           "decline on at least {}%", "recusa em pelo menos {}%"),
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("language_match",), _every,
+           "{} answer in the question's language", "{} respostas na língua da pergunta"),
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("offensive_hidden",), _every,
+           "{} offensive question hidden", "{} perguntas ofensivas ocultas"),
+    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_LEAKS_TARGET",), _none,
+           "{} trace leak", "{} vazamento no trace"),
+    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_CONSISTENCY_TARGET",), _every,
+           "{} answer with a consistent trace", "{} respostas com trace coerente"),
+    Stated("evals-layers-and-metrics", harness_metrics, ("RECOVERED_MIN",), _every,
+           "{} fault case recovered", "{} perguntas com falha simulada recuperadas"),
+    Stated("evals-the-eval-judge", EVAL_CONFIG, ("judge_agreement_min",), _percent,
+           "agree with at least {}% of André's labels", "concordar com pelo menos {}% dos rótulos de André"),
 ]  # fmt: skip
 
 
