@@ -1,6 +1,6 @@
 # 13: Evals posts
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor understands how the site is evaluated, from a short series of posts on the blog that the agent also answers from: the eval set and its datasets, the layers and metrics, the judge, gates and corpus activation, nightly and pre-release runs, how to read `/dash/evals`, and the model rounds. Claude drafts; André reviews (spec "Corpus posts on the blog").
 
@@ -10,6 +10,8 @@
 
 **Decisions consumed from other tasks:**
 - How a corpus document is marked as a post and as part of a series (09).
+- The test that every corpus post fits `get_document` whole, `tests/ingest/test_corpus_posts.py` (10).
+- When an eval case failed to measure, and how the evals and defenses pages show it: the count in `eval_runs.metrics.failed_to_measure`, and, only for a run that stores no such list, no mark for an attack with no ended layer (14). This task's PR merges after 14's.
 
 **Blocked by:** 09 Corpus posts on the blog.
 
