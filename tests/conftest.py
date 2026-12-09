@@ -71,6 +71,16 @@ def _url_for(name: str) -> str:
 _template: str | None = None
 
 
+def migrate(url: str, *target: str) -> None:
+    """`manage.py migrate` on the database `url`, to the given app and migration if any."""
+    subprocess.run(
+        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", *target, "--noinput"],
+        check=True,
+        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local"},
+        capture_output=True,
+    )
+
+
 def _migrated_template() -> str:
     """The session's template database, created and migrated on first use."""
     global _template
@@ -78,12 +88,7 @@ def _migrated_template() -> str:
         name = f"zorzo_tmpl_{uuid.uuid4().hex[:12]}"
         with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
             conn.execute(f'CREATE DATABASE "{name}"')
-        subprocess.run(
-            [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", "--noinput"],
-            check=True,
-            env={**os.environ, "DATABASE_URL": _url_for(name), "APP_ENV": "local"},
-            capture_output=True,
-        )
+        migrate(_url_for(name))
         _template = name
     return _template
 

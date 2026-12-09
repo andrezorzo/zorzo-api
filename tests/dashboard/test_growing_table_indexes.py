@@ -9,6 +9,7 @@ the shape a nightly run and a page render meet, then `ANALYZE`d.
 import json
 import re
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -16,8 +17,7 @@ import pytest
 from rag_core.adapters.answer_cache import LOOKUP
 from rag_core.adapters.pgvector_store import to_vector
 
-from tests.conftest import bind_dashboard, create_migrated_database, drop_database
-from tests.dashboard.conftest import PLAIN_STATIC_STORAGE, visible_text
+from tests.dashboard.conftest import page_client, visible_text
 
 # The seeds of the plan's AC2: one day past each window (`RETENTION_QUESTIONS` 90 days, `CACHE_TTL` 60 days),
 # and both snapshot sources every 15 minutes for 30 days.
@@ -61,8 +61,8 @@ INDEX_SCANS = ("Index Scan", "Index Only Scan", "Bitmap Index Scan")
 TABLE = re.compile(r'\b(?:FROM|INTO|UPDATE)\s+"?(questions_log|answer_cache|external_snapshots)"?\b', re.I)
 
 
-def seed(url: str) -> int:
-    """The plan's seed, `ANALYZE`d; returns the answer cache's corpus version."""
+def seed_questions(url: str) -> None:
+    """`questions_log`: 91 days at 20 rows a day, `ANALYZE`d."""
     with psycopg.connect(url) as conn:
         conn.execute(
             "INSERT INTO questions_log (created_at, question_scrubbed, outcome) "
@@ -70,6 +70,13 @@ def seed(url: str) -> int:
             "FROM generate_series(0, %s - 1) day, generate_series(1, %s) n",
             (HALF_DAY, QUESTION_DAYS, ROWS_A_DAY),
         )
+        conn.execute("ANALYZE questions_log")
+
+
+def seed_answer_cache(url: str) -> int:
+    """`answer_cache`: 61 days at 20 entries a day with a 60-day `expires_at`, `ANALYZE`d; returns their
+    corpus version."""
+    with psycopg.connect(url) as conn:
         row = conn.execute(
             "INSERT INTO corpus_versions (embed_model_tag, status) VALUES ('m', 'active') RETURNING version"
         ).fetchone()
@@ -92,6 +99,13 @@ def seed(url: str) -> int:
                 ROWS_A_DAY,
             ),
         )
+        conn.execute("ANALYZE answer_cache")
+    return version
+
+
+def seed_snapshots(url: str) -> None:
+    """`external_snapshots`: both sources every 15 minutes for 30 days, `ANALYZE`d."""
+    with psycopg.connect(url) as conn:
         for source, kind, newest, older in (
             ("uptimerobot", "uptime", NEWEST_UPTIME, OLDER_UPTIME),
             ("langsmith", "project_stats", NEWEST_STATS, OLDER_STATS),
@@ -103,8 +117,7 @@ def seed(url: str) -> int:
                 "FROM generate_series(0, %s - 1) k",
                 (source, kind, json.dumps(newest), json.dumps(older), SNAPSHOTS_PER_SOURCE),
             )
-        conn.execute("ANALYZE questions_log, answer_cache, external_snapshots")
-    return version
+        conn.execute("ANALYZE external_snapshots")
 
 
 def count(url: str, table: str) -> int:
@@ -132,28 +145,16 @@ def explained(url: str, statement: str) -> set[str]:
 
 
 @pytest.fixture
-def db() -> Iterator[str]:
-    url = create_migrated_database()
-    yield url
-    drop_database(url)
-
-
-@pytest.fixture(scope="module")
-def client(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the evals page."""
-    bind_dashboard(database_url)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+def client(db: str, tmp_path: Path) -> Iterator[Any]:
+    """The page client, bound to the test's own database."""
+    with page_client(db, tmp_path) as bound:
+        yield bound
 
 
 def test_the_retention_steps_and_the_newest_snapshot_reads_use_the_new_indexes(client: Any, db: str) -> None:
-    seed(db)
-    bind_dashboard(db)
+    seed_questions(db)
+    seed_answer_cache(db)
+    seed_snapshots(db)
     from data import retention
     from django.conf import settings
     from django.db import connection
@@ -188,7 +189,7 @@ def test_the_retention_steps_and_the_newest_snapshot_reads_use_the_new_indexes(c
 
 
 def test_the_answer_cache_lookup_keeps_its_plan(db: str) -> None:
-    version = seed(db)
+    version = seed_answer_cache(db)
     statement = LOOKUP.bindparams(
         vector=to_vector([0.1] * EMBEDDING_DIM),
         lang="en",

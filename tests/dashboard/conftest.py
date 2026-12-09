@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests.conftest import bind_dashboard
+from tests.conftest import bind_dashboard, create_migrated_database, drop_database
 
 PLAIN_STATIC_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
 ROOT = Path(__file__).resolve().parents[2]
@@ -103,16 +104,30 @@ def assert_the_light_is_decorative(html: str) -> None:
         assert tag not in lights[0].lower(), tag
 
 
-@pytest.fixture(scope="module")
-def pages(corpus_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client, bound to the database the API under test writes, with production's DEBUG off
-    (with it on, django-csp leaves the policy off 404 pages). The plain storage stands in for the manifest
-    one, whose hashed names exist only after `collectstatic`."""
-    bind_dashboard(corpus_database)
+@pytest.fixture
+def db() -> Iterator[str]:
+    """A fresh migrated database of the test's own, dropped after it."""
+    url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@contextmanager
+def page_client(url: str, static_root: Path) -> Iterator[Any]:
+    """Django's test client, bound to the database `url`, with production's DEBUG off (with it on, django-csp
+    leaves the policy off 404 pages). The plain storage stands in for the manifest one, whose hashed names
+    exist only after `collectstatic`."""
+    bind_dashboard(url)
     from django.conf import settings
     from django.test import Client, override_settings
 
     storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
     with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
         yield Client()
+
+
+@pytest.fixture(scope="module")
+def pages(corpus_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """The page client bound to the database the API under test writes."""
+    with page_client(corpus_database, tmp_path_factory.mktemp("static")) as client:
+        yield client
