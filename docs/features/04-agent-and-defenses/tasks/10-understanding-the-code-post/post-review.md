@@ -11,6 +11,9 @@ zorzo-api `cb919d9` on `feature/f04-t10-understanding-the-code`: the six files
 - **Portuguese, parts 1 to 3:** approved as written, read in full.
 - **English, parts 1 to 3:** approved as the translation of the Portuguese he read.
 
+After the review, merging `main` (F04-T14 moved `run_eval`) changed one reference in part 2, in both
+languages, from `runner.py:711` to `runner.py:730`; the test's anchor check caught it.
+
 None of the ten optional text changes recorded in `review-nits.md` (code review, round 2) was applied: André
 kept the text.
 

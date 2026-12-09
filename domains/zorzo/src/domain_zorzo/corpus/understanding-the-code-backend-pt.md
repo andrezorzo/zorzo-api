@@ -42,7 +42,7 @@ avulso que liga tudo.
 # Evals
 
 O harness de evals fica em `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` em
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:711` passa cada caso dos datasets do domínio pelo mesmo
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:730` passa cada caso dos datasets do domínio pelo mesmo
 grafo do agente que a API roda, no próprio processo, contra uma versão do corpus, e calcula as métricas e o
 veredito por idioma. As métricas são Python puro, o juiz é uma chamada nossa com schema por caso e julgamento, e
 dois wrappers injetam falhas no roteador de modelos e nas ferramentas. O trace de cada caso é montado em memória,

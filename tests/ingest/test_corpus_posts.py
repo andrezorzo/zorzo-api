@@ -93,7 +93,7 @@ REFS = [
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169", "def activation_refusal"),
     Ref(BACKEND, "zorzo-api/apps/ingest/"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/evals/"),
-    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/evals/runner.py:711", "async def run_eval"),
+    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/evals/runner.py:730", "async def run_eval"),
     Ref(BACKEND, "zorzo-api/apps/evals/"),
     Ref(BACKEND, "zorzo-api/apps/dashboard/"),
     Ref(BACKEND, "zorzo-api/apps/dashboard/data/models.py:32", "class CorpusVersion"),

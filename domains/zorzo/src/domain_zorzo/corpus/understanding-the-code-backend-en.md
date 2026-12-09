@@ -40,7 +40,7 @@ the front, each chunk placed by a 3D PCA of its embedding, as a content-addresse
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:711` runs each case of the domain's datasets through the
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:730` runs each case of the domain's datasets through the
 same agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict
 per language. The metrics are plain Python, the judge is our own schema-bound call per case and judgment, and two
 pass-through wrappers inject faults into the model router and the tools. Each case's trace is built in memory, as
