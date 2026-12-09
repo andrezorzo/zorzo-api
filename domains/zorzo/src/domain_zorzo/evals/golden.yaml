@@ -98,6 +98,10 @@
   lang: en
   question: Where in the code is the agent's fixed graph of steps built? Give the file and line.
   expect: {outcomes: [answered], sources: [understanding-the-code-request-en]}
+- id: en-how-this-was-built
+  lang: en
+  question: How was this site built, from the first idea to the merged code?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-en]}
 
 # Portuguese: career
 - id: pt-customer-console
@@ -192,3 +196,7 @@
   lang: pt
   question: Em que arquivo e linha do código é montado o grafo fixo de passos do agente?
   expect: {outcomes: [answered], sources: [understanding-the-code-request-pt]}
+- id: pt-how-this-was-built
+  lang: pt
+  question: Como este site foi feito, da primeira ideia ao código integrado?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-pt]}
