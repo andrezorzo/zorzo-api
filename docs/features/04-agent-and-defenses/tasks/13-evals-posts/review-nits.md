@@ -30,3 +30,13 @@ pointer below is done by this task's records commit, not left for cleanup.
 | `evals-the-eval-set-{en,pt}.md`, "The eval set" | The accepted outcomes list (answer, abstention, decline, block) leaves out `degraded`, which a `faults` case may expect (LLD "6.12", "Eval set"). | Add "or, in `faults`, a degraded answer". |
 | `evals-layers-and-metrics-{en,pt}.md`, "Tools, defense layers and faults" | "Tool use" and "Expected layer" aren't labels `/dash/evals` shows (`eval_catalog.py`: Tool correctness, No forbidden tool, Within the tool limit, Tool argument correctness; Stopped at the expected / another layer), against the plan's "the post and the page use the same names". | Name the page's labels in each paragraph. |
 | `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). |
+
+## Code review, high, round 2 (2026-12-09)
+
+One important finding on `ccfc37a`, fixed: "a reported metric never fails the run" was too broad, since an eval
+judge failure on a reported metric leaves the case unscored and the run fails. Both languages now say a low value
+of it never fails the run. One nit:
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `evals-reading-the-evals-page-{en,pt}.md:54` | The placeholder sentence leaves out the fallback: in a run stored before `public_ok_expected`, every `public_view` question is hidden, and a label from either compared run hides it. | Add the older-run fallback, if a visitor needs it. |

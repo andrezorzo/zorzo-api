@@ -22,7 +22,7 @@ medida por língua, para que um resultado fraco em português nunca se esconda a
 # Com meta e sem meta
 
 Uma métrica com meta decide a rodada: uma meta perdida em uma língua a reprova. Uma métrica sem meta ainda não tem
-alvo: aparece para ser acompanhada, e nunca reprova a rodada. Um caso ainda falha pelos próprios critérios: um cujo
+alvo: aparece para ser acompanhada, e um valor baixo dela nunca reprova a rodada. Um caso ainda falha pelos próprios critérios: um cujo
 documento esperado não chega aos trechos do topo reprova a linha de `retrieval` dele. As metas ficam em
 `zorzo-api/config/evals.yaml`, e as métricas são Python puro em
 `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
