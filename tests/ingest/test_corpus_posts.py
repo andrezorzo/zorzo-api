@@ -38,6 +38,7 @@ REPO_CODE = re.compile(r"`(?:zorzo-api|zorzo-site)/[^`]*`")
 REQUEST = "understanding-the-code-request"
 BACKEND = "understanding-the-code-backend"
 SITE = "understanding-the-code-site"
+DASHBOARD = "reading-the-dashboard"
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,8 @@ REFS = [
     Ref(SITE, "zorzo-site/wrangler.toml"),
     Ref(SITE, "zorzo-site/tools/"),
     Ref(SITE, "zorzo-site/tests/"),
+    # F04-T12, "Reading the dashboard", part 1.
+    Ref(DASHBOARD, "zorzo-api/apps/dashboard/"),
 ]
 
 
