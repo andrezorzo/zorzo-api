@@ -26,11 +26,11 @@ never recomputed. The page's metric names and sentences come from its own catalo
 
 # A case that failed to measure
 
-The run decides once whether a case failed to measure (part 5), and every page reads that decision. Such a case
-is in no metric's `n`: it counts only in the header, and it gets no verdict about its answer, since nothing was
-measured. The defenses page, `/dash/defenses`, reads the same list and marks such an attack "failed to measure"
-instead of saying where it stopped. Only for an older run, stored before that list existed, an attack that ended
-at no layer gets no mark.
+The run decides once whether a case failed to measure (part 5), and every page reads that decision. Such a case is
+in no metric's `n` and carries no misjudgment reason, since nothing was measured; the header counts it, and
+Failures still lists it, with why it couldn't be measured. The defenses page, `/dash/defenses`, reads the same list
+and marks such an attack "failed to measure" instead of saying where it stopped. Only for an older run, stored
+before that list existed, an attack that ended at no layer gets no mark.
 
 # Live results
 
@@ -50,9 +50,9 @@ run's date, corpus version and models version.
 # Failures and flipped results
 
 Failures lists each failed case of the current run, by dataset, with its layer, question, expected result, answer
-and reason. Flipped results lists each case whose verdict changed since the run of the previous live version,
-with both sides. Two exceptions: a career fact never shows its expected answer or the answer, and a question the
-public-view check would hide shows a placeholder instead of its text.
+and reason. Flipped results lists each case whose verdict changed since the run of the previous live version, with
+both sides. Two exceptions: a career fact never shows its expected answer or the answer, and a question André
+marked as not for public pages, in `public_view`, shows a placeholder instead of its text.
 
 # Datasets and LangSmith
 

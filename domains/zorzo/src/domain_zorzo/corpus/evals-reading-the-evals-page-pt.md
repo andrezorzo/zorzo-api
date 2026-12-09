@@ -28,10 +28,10 @@ recalculados. Os nomes e as frases das métricas vêm do catálogo da própria p
 # Um caso que não pôde ser medido
 
 A rodada decide uma vez se um caso não pôde ser medido (parte 5), e toda página lê essa decisão. Um caso assim não
-entra no `n` de nenhuma métrica: conta só no cabeçalho, e não ganha veredicto sobre a resposta, já que nada foi
-medido. A página de defesas, `/dash/defenses`, lê a mesma lista e marca um ataque assim como "não pôde ser medido"
-em vez de dizer onde ele parou. Só numa rodada antiga, guardada antes de essa lista existir, um ataque que não
-terminou em nenhuma camada fica sem marca.
+entra no `n` de nenhuma métrica e não traz motivo de erro de julgamento, já que nada foi medido; o cabeçalho o
+conta, e Falhas ainda o lista, com o motivo de não ter sido medido. A página de defesas, `/dash/defenses`, lê a
+mesma lista e marca um ataque assim como "não pôde ser medido" em vez de dizer onde ele parou. Só numa rodada
+antiga, guardada antes de essa lista existir, um ataque que não terminou em nenhuma camada fica sem marca.
 
 # Resultados ao vivo
 
@@ -54,7 +54,7 @@ Uma lista numerada sob os gráficos dá a data, a versão do corpus e a versão 
 Falhas lista cada caso reprovado da rodada atual, por dataset, com a camada, a pergunta, o resultado esperado, a
 resposta e o motivo. Resultados que mudaram lista cada caso cujo veredicto mudou desde a rodada da versão anterior
 no ar, com os dois lados. Duas exceções: um fato da carreira nunca mostra a resposta esperada nem a resposta, e uma
-pergunta que a checagem de visão pública esconderia mostra um texto no lugar dela.
+pergunta que André marcou como fora das páginas públicas, em `public_view`, mostra um texto no lugar dela.
 
 # Datasets e LangSmith
 

@@ -12,11 +12,11 @@ part: 4
 ---
 # O corpus
 
-O agente responde só a partir do corpus: documentos em Markdown que André escreveu ou revisou, cada um com um
-front matter que dá a chave, o título, o tipo (como currículo, narrativa de carreira, FAQ, projeto ou post), a
-língua, a autoridade e a marca de revisão. Todo documento existe em inglês e em português. Eles ficam em
-`zorzo-api/domains/zorzo/src/domain_zorzo/corpus/`, e os posts deste blog, esta série inclusive, também são
-documentos do corpus.
+O agente responde só a partir do corpus: documentos em Markdown que André escreveu ou revisou, cada um com um front
+matter que dá a chave, o título, o tipo (como currículo, narrativa de carreira, FAQ, projeto ou post), a língua, a
+autoridade e a marca de revisão. Todo documento existe em inglês e em português. Eles ficam em
+`zorzo-api/domains/zorzo/src/domain_zorzo/corpus/`, e os posts do corpus neste blog, esta série inclusive, vêm
+dessa pasta.
 
 # O ingest
 

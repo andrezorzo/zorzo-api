@@ -13,10 +13,9 @@ part: 4
 # The corpus
 
 The agent answers only from the corpus: Markdown documents André wrote or reviewed, each with front matter giving
-its key, title, kind (such as résumé, career narrative, FAQ, project or post), language, authority and review
-flag. Every document exists in English and Portuguese. They live in
-`zorzo-api/domains/zorzo/src/domain_zorzo/corpus/`, and the posts of this blog, this series included, are corpus
-documents too.
+its key, title, kind (such as résumé, career narrative, FAQ, project or post), language, authority and review flag.
+Every document exists in English and Portuguese. They live in `zorzo-api/domains/zorzo/src/domain_zorzo/corpus/`,
+and the corpus posts of this blog, this series included, come from that folder.
 
 # The ingest
 
