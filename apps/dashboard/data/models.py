@@ -141,7 +141,9 @@ class AnswerCache(models.Model):
         indexes = [
             HnswIndex(
                 name="answer_cache_embedding_hnsw", fields=["embedding"], opclasses=["vector_cosine_ops"]
-            )
+            ),
+            # For the retention job's `answer_cache` step; the lookup still goes through the HNSW index.
+            models.Index(fields=["expires_at"], name="answer_cache_expires_at"),
         ]
 
 
@@ -199,6 +201,8 @@ class QuestionLog(models.Model):
 
     class Meta:
         db_table = "questions_log"
+        # For the retention job's `questions_log` step.
+        indexes = [models.Index(fields=["created_at"], name="questions_log_created_at")]
         constraints = [
             models.CheckConstraint(condition=_in("outcome", OUTCOMES), name="questions_log_outcome_check")
         ]
@@ -244,6 +248,9 @@ class RateBucket(models.Model):
 
     class Meta:
         db_table = "rate_buckets"
+        # No index on `refilled_at` (F02-T31, decision 1): each night's retention deletes about half the
+        # table, where a scan is the cheaper plan, and every take updates `refilled_at`, so an index would
+        # turn each take into a non-HOT update.
 
 
 class BudgetDay(models.Model):
@@ -332,6 +339,10 @@ class ExternalSnapshot(models.Model):
 
     class Meta:
         db_table = "external_snapshots"
+        # For the newest row of a source and kind, read by `/dash/` (uptime) and `/dash/evals` (LangSmith).
+        indexes = [
+            models.Index(fields=["source", "kind", "-taken_at", "-id"], name="external_snapshots_newest")
+        ]
         constraints = [
             models.CheckConstraint(
                 condition=_in("source", ("langsmith", "uptimerobot")), name="external_snapshots_source_check"

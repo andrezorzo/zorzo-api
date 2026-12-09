@@ -491,3 +491,40 @@ def test_every_delete_rule_lives_in_the_database(database_url: str) -> None:
             """
         ).fetchall()
     assert {(table, column): rule for table, column, rule in rows} == EXPECTED_DELETE_RULES
+
+
+# F02-T31: the contract's index definitions, written out as `pg_get_indexdef` prints them, not read from the
+# models.
+GROWING_TABLE_INDEXES = {
+    "questions_log_created_at": (
+        "CREATE INDEX questions_log_created_at ON public.questions_log USING btree (created_at)"
+    ),
+    "answer_cache_expires_at": (
+        "CREATE INDEX answer_cache_expires_at ON public.answer_cache USING btree (expires_at)"
+    ),
+    "external_snapshots_newest": (
+        "CREATE INDEX external_snapshots_newest ON public.external_snapshots "
+        "USING btree (source, kind, taken_at DESC, id DESC)"
+    ),
+}
+
+
+def test_the_growing_tables_have_their_indexes(database_url: str) -> None:
+    with psycopg.connect(database_url) as conn:
+        rows = conn.execute(
+            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(%s)",
+            (list(GROWING_TABLE_INDEXES),),
+        ).fetchall()
+        # Decision 1: no index of `rate_buckets` has `refilled_at` among its columns.
+        covering = conn.execute(
+            """
+            SELECT idx.relname
+            FROM pg_index ind
+            JOIN pg_class tbl ON tbl.oid = ind.indrelid
+            JOIN pg_class idx ON idx.oid = ind.indexrelid
+            JOIN pg_attribute att ON att.attrelid = tbl.oid AND att.attnum = ANY(ind.indkey)
+            WHERE tbl.relname = 'rate_buckets' AND att.attname = 'refilled_at'
+            """
+        ).fetchall()
+    assert dict(rows) == GROWING_TABLE_INDEXES
+    assert covering == []
