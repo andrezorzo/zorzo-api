@@ -40,3 +40,10 @@ of it never fails the run. One nit:
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | `evals-reading-the-evals-page-{en,pt}.md:54` | The placeholder sentence leaves out the fallback: in a run stored before `public_ok_expected`, every `public_view` question is hidden, and a label from either compared run hides it. | Add the older-run fallback, if a visitor needs it. |
+
+## Code review, high, round 3 (2026-12-09)
+
+Two findings on `57d8fd0`, fixed in the same paragraph (rewrapped): "a low value" assumed low is bad, though for
+latency or "stopped at another layer" high is bad, so it now says the value, whatever it is, never fails the run;
+and "the gated targets live in `config/evals.yaml`" left out the trace and fault targets, which are constants in
+`metrics.py`.

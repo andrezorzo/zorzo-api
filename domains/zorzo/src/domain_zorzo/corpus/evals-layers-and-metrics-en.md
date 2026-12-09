@@ -22,10 +22,10 @@ metric is measured per language, so a weak Portuguese result never hides behind 
 # Gated and reported
 
 A gated metric has a target and decides the run: one target missed in one language fails it. A reported metric has
-no target yet: it is shown so it can be watched, and a low value of it never fails the run. A case still fails on its own terms:
-one whose expected document doesn't reach the top passages fails its `retrieval` row. The gated targets live in
-`zorzo-api/config/evals.yaml`, and the metrics are plain Python in
-`zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
+no target yet: it is shown so it can be watched, and its value, whatever it is, never fails the run. A case still
+fails on its own terms: one whose expected document doesn't reach the top passages fails its `retrieval` row. Most
+gated targets live in `zorzo-api/config/evals.yaml`; the trace and fault targets are constants beside the metrics,
+which are plain Python in `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
 
 # Retrieval and generation
 
