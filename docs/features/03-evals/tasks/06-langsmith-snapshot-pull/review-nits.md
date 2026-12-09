@@ -6,6 +6,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 
 - `apps/dashboard/data/models.py`, `ExternalSnapshot`: no index for the newest-row read that `/dash/` and `/dash/evals` run each render (about 70k rows a year). Suggested fix: `Index(fields=["source", "kind", "-taken_at", "-id"])`, in a migration (high tier).
   **Status (F02-T18):** fix in F02-T31 (owner, 2026-12-09), before the F05 deploy.
+  **Status (F02-T31):** fixed in migration `0014_growing_table_indexes` (`external_snapshots_newest` on `source, kind, -taken_at, -id`).
 - `apps/dashboard/pages/evals.py` `_langsmith` and `pages/status.py` `_uptime`: the same newest-snapshot query and window-in-days rule twice (`DAY` vs `DAY_S`). Suggested fix: shared `latest_snapshot(source, kind)` and `window_days(payload)`.
 - `apps/dashboard/pages/evals.py`: `LANGSMITH`, `PROJECT_STATS_KIND` repeat `data/snapshots.py`'s constants, as `status.py` repeats `UPTIMEROBOT`. Suggested fix: import them in both pages.
 - The "valid run count" rule is written in `snapshots._project_stats` and in `evals._langsmith`. Suggested fix: one shared check.

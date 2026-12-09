@@ -1,12 +1,17 @@
 """AC3: the Django migrations create every F01 table, and the API reflects them."""
 
+import os
 import re
+import subprocess
+import sys
 from typing import get_args
 
 import psycopg
 import pytest
 from pgvector.sqlalchemy import Vector
 from rag_core.ingest.frontmatter import ProjectStatus
+
+from tests.conftest import ROOT, create_migrated_database, drop_database
 
 # Independent source of truth: the contract in the F01-T01 plan.
 EXPECTED_COLUMNS: dict[str, set[str]] = {
@@ -491,3 +496,109 @@ def test_every_delete_rule_lives_in_the_database(database_url: str) -> None:
             """
         ).fetchall()
     assert {(table, column): rule for table, column, rule in rows} == EXPECTED_DELETE_RULES
+
+
+# F02-T31: the contract's index definitions, written out as `pg_get_indexdef` prints them, not read from the
+# models.
+GROWING_TABLE_INDEXES = {
+    "questions_log_created_at": (
+        "CREATE INDEX questions_log_created_at ON public.questions_log USING btree (created_at)"
+    ),
+    "answer_cache_expires_at": (
+        "CREATE INDEX answer_cache_expires_at ON public.answer_cache USING btree (expires_at)"
+    ),
+    "external_snapshots_newest": (
+        "CREATE INDEX external_snapshots_newest ON public.external_snapshots "
+        "USING btree (source, kind, taken_at DESC, id DESC)"
+    ),
+}
+
+
+def test_the_growing_tables_have_their_indexes(database_url: str) -> None:
+    with psycopg.connect(database_url) as conn:
+        rows = conn.execute(
+            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(%s)",
+            (list(GROWING_TABLE_INDEXES),),
+        ).fetchall()
+        # Decision 1: no index of `rate_buckets` has `refilled_at` among its columns.
+        covering = conn.execute(
+            """
+            SELECT idx.relname
+            FROM pg_index ind
+            JOIN pg_class tbl ON tbl.oid = ind.indrelid
+            JOIN pg_class idx ON idx.oid = ind.indexrelid
+            JOIN pg_attribute att ON att.attrelid = tbl.oid AND att.attnum = ANY(ind.indkey)
+            WHERE tbl.relname = 'rate_buckets' AND att.attname = 'refilled_at'
+            """
+        ).fetchall()
+    assert dict(rows) == GROWING_TABLE_INDEXES
+    assert covering == []
+
+
+# The migration before F02-T31's, and the tables it indexes.
+BEFORE_INDEXES = "0013"
+INDEXED_TABLES = ("questions_log", "answer_cache", "external_snapshots")
+
+
+def _migrate(url: str, *target: str) -> None:
+    """Runs `manage.py migrate` on the database `url`, with the given app and migration as its target, if
+    any."""
+    subprocess.run(
+        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", *target, "--noinput"],
+        check=True,
+        env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local"},
+        capture_output=True,
+    )
+
+
+def _indexes(url: str) -> set[tuple[str, str]]:
+    with psycopg.connect(url) as conn:
+        rows = conn.execute("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'")
+        return {(str(name), str(definition)) for name, definition in rows}
+
+
+def _rows(url: str) -> dict[str, list[tuple[object, ...]]]:
+    with psycopg.connect(url) as conn:
+        return {t: conn.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in INDEXED_TABLES}
+
+
+def _write_rows(url: str, tag: str) -> None:
+    """One row in each indexed table, its text marked with `tag`."""
+    with psycopg.connect(url) as conn:
+        conn.execute(
+            "INSERT INTO questions_log (question_scrubbed, outcome) VALUES (%s, 'answered')", (f"q {tag}",)
+        )
+        version = _one(
+            conn.execute("INSERT INTO corpus_versions (embed_model_tag) VALUES ('m') RETURNING version")
+        )
+        conn.execute(
+            "INSERT INTO answer_cache (question_scrubbed, lang, corpus_version, model_config_version, answer,"
+            " expires_at, embedding) VALUES (%s, 'en', %s, 'v1', '{}', now() + interval '60 days',"
+            " array_fill(0.1, ARRAY[1024])::vector)",
+            (f"q {tag}", version),
+        )
+        conn.execute(
+            "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', %s)",
+            (f'{{"tag": "{tag}"}}',),
+        )
+
+
+def test_the_index_migration_applies_over_the_current_schema_and_reverses_cleanly() -> None:
+    url = create_migrated_database()
+    try:
+        _write_rows(url, "before")
+        migrated, rows = _indexes(url), _rows(url)
+        new = {(name, definition) for name, definition in migrated if name in GROWING_TABLE_INDEXES}
+        assert new == set(GROWING_TABLE_INDEXES.items())
+
+        _migrate(url, "data", BEFORE_INDEXES)
+        assert _indexes(url) == migrated - new
+        assert _rows(url) == rows
+
+        _write_rows(url, "at 0013")
+        rows = _rows(url)
+        _migrate(url)
+        assert _indexes(url) == migrated
+        assert _rows(url) == rows
+    finally:
+        drop_database(url)
