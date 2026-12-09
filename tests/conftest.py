@@ -59,6 +59,49 @@ reviewed_by_owner: true
 
 Na nuvem ele trabalhou com serviços da AWS.
 """
+# F04-T09: a corpus post pair in a series, as zorzo-site's blog reads it; its body starts below the title.
+NOTES_ON_THE_SITE = {
+    "notes-on-the-site-en.md": """---
+doc_key: notes-on-the-site-en
+title: Notes on the site
+kind: post
+lang: en
+authority: 2
+source_url: https://zorzo.dev.br/blog/notes-on-the-site/
+updated: 2026-12-09
+reviewed_by_owner: true
+series: A fixture series
+part: 1
+---
+# The gate
+
+Every question passes the gate before it reaches a model: the bot check, then the rate limit.
+
+# The answer
+
+The answer cites the passages it was drafted from, and a judge checks each claim.
+""",
+    "notes-on-the-site-pt.md": """---
+doc_key: notes-on-the-site-pt
+title: Notas sobre o site
+kind: post
+lang: pt
+authority: 2
+source_url: https://zorzo.dev.br/pt/blog/notes-on-the-site/
+updated: 2026-12-09
+reviewed_by_owner: true
+series: Uma série de teste
+part: 1
+---
+# O portão
+
+Toda pergunta passa pelo portão antes de chegar a um modelo: a verificação de robô, depois o limite de taxa.
+
+# A resposta
+
+A resposta cita os trechos de onde foi redigida, e um juiz confere cada afirmação.
+""",
+}
 # Names more services than the twin does, so `faq-en` has the better fused hit: only the question's language
 # keeps `faq-pt`.
 QUESTION_PT = "Ele usou quais serviços da AWS: Lambda, API Gateway, DynamoDB, Kinesis, SQS ou S3?"

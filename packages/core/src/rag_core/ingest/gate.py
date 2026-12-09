@@ -5,6 +5,7 @@ never the match (LLD "6.1 Corpus version").
 """
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,11 @@ from rag_core.pii import personal_data
 from rag_core.ports import Finding, SecretScanner
 
 __all__ = ["Document", "check", "personal_data"]  # the detectors live in `rag_core.pii`
+
+# A Markdown image (inline or by reference, both open with `![`) or an HTML `<img` tag, in any case. It fails
+# closed: an escaped `\![` written as prose is reworded (LLD "6.1 Corpus version").
+IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
+IMAGE_RULE = "image in the text (the corpus stays text)"
 
 
 @dataclass(frozen=True)
@@ -44,6 +50,11 @@ def _mispaired(meta: DocumentMeta, domain: DomainConfig) -> list[str]:
     return []
 
 
+def _images(body: str) -> list[str]:
+    """The corpus stays text: a page's images live in zorzo-site, so no passage or citation carries one."""
+    return [IMAGE_RULE] if IMAGE.search(body) else []
+
+
 async def check(
     source: Path, scanner: SecretScanner, domain: DomainConfig
 ) -> tuple[list[Document], list[Finding]]:
@@ -70,6 +81,7 @@ async def check(
         problems.extend(Finding(path.name, rule) for rule in _mispaired(meta, domain))
         if not meta.reviewed_by_owner:
             problems.append(Finding(path.name, "not reviewed_by_owner"))
+        problems.extend(Finding(path.name, rule) for rule in _images(body))
         if meta.doc_key in seen:
             problems.append(Finding(path.name, "duplicate doc_key"))
         seen.add(meta.doc_key)

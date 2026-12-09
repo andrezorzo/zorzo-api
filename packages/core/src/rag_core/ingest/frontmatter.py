@@ -24,6 +24,9 @@ class DocumentMeta(BaseModel):
     updated: datetime.date | None = None
     reviewed_by_owner: bool
     status: ProjectStatus | None = None  # declared only by a project, whatever its kind
+    # A post's place in a series on the site's blog (LLD "6.1 Corpus version"): both or neither, not stored.
+    series: str | None = Field(default=None, min_length=1)  # the series name, in the document's language
+    part: int | None = Field(default=None, ge=1, strict=True)  # strict: YAML's `true` is not part 1
 
     @model_validator(mode="after")
     def _project_has_a_link(self) -> Self:
@@ -31,6 +34,16 @@ class DocumentMeta(BaseModel):
         if self.status is not None and self.source_url is None:
             error = PydanticCustomError("project_link", "a project needs a source_url")
             detail = InitErrorDetails(type=error, loc=("source_url",), input=None)
+            raise ValidationError.from_exception_data(type(self).__name__, [detail])
+        return self
+
+    @model_validator(mode="after")
+    def _series_has_a_part(self) -> Self:
+        """A series needs its part and a part its series; the error names the missing field."""
+        if (self.series is None) != (self.part is None):
+            missing = "part" if self.part is None else "series"
+            error = PydanticCustomError("series_part", "a series needs its part and a part its series")
+            detail = InitErrorDetails(type=error, loc=(missing,), input=None)
             raise ValidationError.from_exception_data(type(self).__name__, [detail])
         return self
 

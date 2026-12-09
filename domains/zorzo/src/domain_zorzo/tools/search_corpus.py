@@ -11,7 +11,7 @@ KIND_LABELS = {
     "repo": "his code repositories",
     "project_doc": "documents about his projects",
     "site_doc": "pages about how this site and its AI agent work",
-    "post": "his posts",
+    "post": "posts about how this site, its code and its AI agent work, also on its blog",
 }
 
 

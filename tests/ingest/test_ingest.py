@@ -1,5 +1,6 @@
 """AC1, AC2, AC3, AC8: the ingest command, run as a subprocess against a fresh migrated database. F01-T11 AC3
-and AC4: the activation gate on a linked eval run."""
+and AC4: the activation gate on a linked eval run. F04-T09 AC1, AC3 and AC4: a corpus post pair, an unreviewed
+post and an image in the text."""
 
 import json
 import os
@@ -24,6 +25,7 @@ from rag_core.ports import EMBEDDING_DIM
 
 from tests.conftest import (
     FIXTURE_DOMAINS,
+    NOTES_ON_THE_SITE,
     ROOT,
     DomainFactory,
     create_migrated_database,
@@ -97,6 +99,13 @@ def assert_rejected(db: str, run: Run, filename: str) -> None:
 def test_rejects_an_unreviewed_document(db: str, source: Path, tmp_path: Path) -> None:
     write_doc(source, "draft.md", "Not reviewed yet.", reviewed=False)
     assert_rejected(db, ingest(db, tmp_path / "data", "--source", str(source)), "draft.md")
+
+
+def test_rejects_a_document_with_an_image_in_its_text(db: str, source: Path, tmp_path: Path) -> None:
+    write_doc(source, "figure.md", "The gate, drawn:\n\n![The gate](gate.png)")
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    assert_rejected(db, run, "figure.md")
+    assert "image in the text" in run.output
 
 
 def test_rejects_a_document_with_a_secret(db: str, source: Path, tmp_path: Path) -> None:
@@ -206,6 +215,47 @@ def test_splits_by_headers_and_stores_embedded_chunks(db: str, source: Path, tmp
     assert len({c[4] for c in chunks}) == len(chunks)
     assert run.summary["chunks"] == len(chunks)
     assert run.summary["embedded"] == len(chunks) and run.summary["copied"] == 0
+
+
+def documents_and_chunks(db: str, version: int) -> tuple[set[tuple[Any, ...]], set[tuple[Any, ...]]]:
+    """A version's documents (key, kind, hash) and chunks (key, heading path, hash)."""
+    documents = rows(db, "SELECT doc_key, kind, hash FROM documents WHERE corpus_version = %s", version)
+    chunks = rows(
+        db,
+        "SELECT d.doc_key, c.heading_path, c.hash FROM chunks c JOIN documents d ON d.id = c.document_id "
+        "WHERE c.corpus_version = %s",
+        version,
+    )
+    return set(documents), set(chunks)
+
+
+def test_a_post_pair_with_its_series_ingests_and_leaves_the_other_documents_as_they_were(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    alone = ingest(db, tmp_path / "data", "--source", str(source))
+    assert alone.code == 0, alone.output
+    for name, text in NOTES_ON_THE_SITE.items():
+        (source / name).write_text(text)
+    run = ingest(db, tmp_path / "data", "--source", str(source), "--activate")
+    assert run.code == 0, run.output
+    assert run.summary["status"] == "active"
+
+    before_documents, before_chunks = documents_and_chunks(db, alone.summary["version"])
+    documents, chunks = documents_and_chunks(db, run.summary["version"])
+    posts = {d for d in documents if d[0].startswith("notes-on-the-site-")}
+    assert {(key, kind) for key, kind, _ in posts} == {
+        ("notes-on-the-site-en", "post"),
+        ("notes-on-the-site-pt", "post"),
+    }
+    assert documents - posts == before_documents
+    post_chunks = {c for c in chunks if c[0].startswith("notes-on-the-site-")}
+    assert {(key, path) for key, path, _ in post_chunks} == {
+        ("notes-on-the-site-en", "Notes on the site > The gate"),
+        ("notes-on-the-site-en", "Notes on the site > The answer"),
+        ("notes-on-the-site-pt", "Notas sobre o site > O portão"),
+        ("notes-on-the-site-pt", "Notas sobre o site > A resposta"),
+    }
+    assert chunks - post_chunks == before_chunks
 
 
 def test_copies_unchanged_chunks_into_the_new_version(db: str, source: Path, tmp_path: Path) -> None:
