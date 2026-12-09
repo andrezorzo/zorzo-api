@@ -40,23 +40,30 @@ Findings the reviews raised that were not applied. None changes behavior.
   scenario numbers are bare (`range(3)`, `timedelta(days=10)`, `timedelta(days=31)`, `rows[-3]`).
 - zorzo-site `tests/e2e/guard.spec.ts`: the per-language cases accept either language in the block text
   (`/(layer|camada) L2/`), so a block message stuck in one language would still pass.
+  **Status (F02-T18):** dropped: F05-T01's test "the page in each language draws the block in its language" checks the block is only in the page's language.
 
 ## Code review, round 2 (zorzo-site language switch)
 
 - zorzo-site `assets/js/ui/ask.js` (pre-existing): on a language switch, `onLang` refills only the main example
   list; the answer panel's `.ans-examples` keeps the old language's questions (and its hint), and a click asks
   one of them. Refill it in `onLang` too.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).
 - zorzo-site `assets/js/ui/ask.js` (pre-existing): the panel's other notes (failure reasons, other-language
   note, reused, checking, suggestion prefix, new-conversation notice) stay in the old language after a switch;
   decide whether an open panel follows the language, and if so mark and rewrite each in `onLang`.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).
 
 ## Code review, round 3 (zorzo-site block redraw)
 
 - zorzo-site `assets/js/ui/ask.js` (pre-existing): the redraw reuses the contact labels `done.contact` sent in
   the question's language; only the fallback label follows the switch.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).
 - zorzo-site `tests/e2e/guard.spec.ts`: no case covers block → normal answer → switch, the path the
   `shownBlock?.nodes[0].isConnected` guard protects.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).
 - zorzo-site `assets/js/ui/ask.js`: each switch re-announces the whole block in the `aria-live` panel; updating
   the nodes in place would avoid it.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).
 - zorzo-site `assets/js/ui/ask.js`: the doc comment says the block is redrawn "like the trace link", which is
   rewritten in place, not redrawn.
+  **Status (F02-T18):** obsolete: F05-T01 removed the in-place language switch (one language per page).

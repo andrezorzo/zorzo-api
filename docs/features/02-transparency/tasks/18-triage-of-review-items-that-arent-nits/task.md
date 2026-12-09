@@ -1,6 +1,6 @@
 # 18: Triage of the review items that aren't nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The review items recorded as nits that are really bugs, behavior changes or decisions a plan
 left to the owner each get André's decision before any cleanup touches them: fix (a new task, or a later
@@ -45,7 +45,7 @@ in the count of 2026-12-08 (owner's decision, 2026-12-08). The known items, by s
   `review-nits.md` it came from (fix in task N, accepted risk, or dropped), with this task's id.
 - [x] **AC2** · Each fix becomes a task in its feature's `tasks/` folder, or a named item of a later cleanup; each
   accepted risk is in its task's residual-risk file.
-- [ ] **AC3** · Once F05-T01 merges, the review items on the zorzo-site files it retires are marked obsolete:
+- [x] **AC3** · Once F05-T01 merges, the review items on the zorzo-site files it retires are marked obsolete:
   `tools/build_posts.py` and its test, `docgen.py` (F02-T14), `tools/build_sections.py`, its test and
   `corpus-sections.yml` (F02-T02), and the in-place language switch in `ask.js` and `guard.spec.ts` (F04-T08).
   `blog.spec.ts` is kept and pointed at the built blog, so its items are checked again after the merge rather
