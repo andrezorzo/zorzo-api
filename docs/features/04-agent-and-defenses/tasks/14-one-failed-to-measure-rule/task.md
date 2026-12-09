@@ -1,6 +1,6 @@
 # 14: One failed-to-measure rule for the attack examples
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading `/dash/defenses` never sees "not stopped" on an attack the run couldn't
 measure, and the evals page's failures list never gives a reason to a case that failed to measure. Today the
@@ -14,13 +14,16 @@ rule that a case failed to measure lives in three places that disagree:
 - the guard-layer condition in `_ask`, `LAYER_BY_OUTCOME` and `_run_case` each restate the rule, and its
   `untraced` term is a no-op (F04-T07 review nits).
 
-The eval runner decides once, on the finished score, whether a case failed to measure, and stores it in the
-result's `scores` (JSON, no migration); the defenses page and `_judgment_missed` read that. This extends F04-T08's
-rule (`degraded` and `error` only; owner's decision, 2026-12-09). Added after the breakdown, by F02-T18's triage.
+The eval runner decides once, on the finished score, whether a case failed to measure, and the run stores the
+list in `eval_runs.metrics.failed_to_measure`, as it already does (no new key, no migration); the guard-layer
+condition and `_judgment_missed` read that decision, and the defenses page reads the stored list. This extends
+F04-T08's rule (`degraded` and `error` only; owner's decision, 2026-12-09). Added after the breakdown, by F02-T18's
+triage.
 
 **Decisions owned:**
-- The failed-to-measure predicate and the key it is stored under in `scores`.
-- How the defenses page reads a run stored before the key exists.
+- The failed-to-measure predicate, and that the defenses page reads it from the run's stored
+  `metrics.failed_to_measure` (owner, 2026-12-09).
+- How the defenses page reads a run that doesn't store the list.
 
 **Blocked by:** F02-T18 Triage of the review items that aren't nits.
 
