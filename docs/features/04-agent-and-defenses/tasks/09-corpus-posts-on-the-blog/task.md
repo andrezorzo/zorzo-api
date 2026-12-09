@@ -11,10 +11,10 @@
 - Which existing `site_doc` documents "How the site works" absorbs or replaces (spec "Notes", existing site documents; the owner's call).
 
 **Decisions consumed from other tasks:**
-- The blog of F02-T14: its tool `tools/build_posts.py`, page layout, language switch, front matter refusals and `--check` (zorzo-site `docs/lld.md`, "7. Blog").
+- The blog of F02-T14: its tool `tools/build_posts.py`, page layout, language switch, front matter refusals and `--check` (zorzo-site `docs/lld.md`, "7. Blog"). F05-T01 moves them to Astro (content collections, Markdown plugins, a build that fails instead of `--check`, one URL per language): AC2's wording is to be revisited when this task is planned.
 - The tool source and `get_document` / `search_corpus` behavior (01, 02).
 
-**Blocked by:** F02-T14 Model eval per stage: its blog in zorzo-site (branch `feature/f02-t14-blog`), merged first.
+**Blocked by:** F02-T14 Model eval per stage: its blog in zorzo-site (branch `feature/f02-t14-blog`), merged first; F05-T01 Site built by Astro, so the posts are built by Astro from the start (owner's decision, 2026-12-08).
 
 - [ ] **AC1** · A corpus document pair marked as a post is ingested, searched by `search_corpus` and opened by `get_document` like any other document; documents not marked as posts ingest, search and render on the site exactly as before.
 - [ ] **AC2** · zorzo-site's blog tool writes one static page per post from the zorzo-api corpus file, in both languages, with no copy of the post's text kept in zorzo-site; `--check` fails, naming the page, when the corpus file changed and the page wasn't rebuilt.

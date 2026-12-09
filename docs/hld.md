@@ -84,7 +84,7 @@ Features that weigh most on the design:
 | 3 | Security | Zero canary or system-prompt leaks on the adversarial eval set; scripted traffic can't push spend past the cap |
 | 4 | Resilience | With the main provider failing (429, timeout), the visitor still gets an answer from another provider, or search results with a notice |
 | 5 | Performance | First words of an answer within 3 s at p95 for US visitors; no request runs longer than 20 s |
-| 6 | Availability | Always on, no cold start; uptime target: TBD |
+| 6 | Availability | Always on, no cold start; monthly uptime ≥ 99%, measured by UptimeRobot (owner's decision, 2026-12-08) |
 | 7 | Adaptability | A new domain runs by changing corpus, prompts, intents, tools and evals, with no change to core modules; a fresh clone runs locally without any account |
 
 Sizing hypotheses, without real data: up to about 200 questions/day (free quota), up to 20 concurrent
@@ -524,7 +524,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 
 ## 12. Open questions
 
-- [ ] Uptime target: TBD.
+- [x] Uptime target: monthly uptime ≥ 99% (owner's decision, 2026-12-08; section 3).
 - [ ] Does SSE pass through the edge function and the Tunnel event by event, and does a quiet stream
   outlive Cloudflare's idle timeout with the heartbeat? Test with a fake slow stream before launch.
 - [ ] OpenRouter free limits: per model or per account? Measure before relying on several `:free` models in
