@@ -18,7 +18,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Rule values | `config/limits.yaml`; values decided in section 9 of this document |
 | Model and rerank chains | `config/models.yaml`, `config/models.local.yaml`; schema in section 3 "Configuration" |
 | Commands and project practices | `README.md`, `AGENTS.md` |
-| Where each piece of code lives, and why | The corpus post "Understanding the code" (planned, F04-T10) |
+| Where each piece of code lives, and why | The corpus series "Understanding the code" (`understanding-the-code-request`, `-backend` and `-site`, each an `en`/`pt` pair; planned, F04-T10) |
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (F05-T02) |
@@ -745,6 +745,13 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
 - The posts with the same `series` in one language form a series in `part` order, numbered 1 to n with no gap or
   repeat. The two files of a pair have the same `part`. Each page names its series and links to the previous and
   next part in its own language.
+- A reference to code in a post is plain inline code, `` `<repo>/<path>:<line>` `` for a line (`<repo>` is
+  `zorzo-api` or `zorzo-site`, the path from that repo's root, one line where the thing starts) or
+  `` `<repo>/<path>` `` for a file or folder, never a link, and the same in both languages (planned, F04-T10). A
+  test holds each line reference to an anchor text on that line. zorzo-api's lines are checked in CI, so a change
+  that moves one updates the post in the same PR. zorzo-site's are checked at each post review, with a zorzo-site
+  checkout. Every post fits `CONTEXT_MAX_TOKENS` (section 6.5, `get_document`), so the tool opens it whole: a post
+  that has to grow becomes a series.
 - Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
 - A post can reach the blog before the corpus version that holds it is activated (ADR 0021, accepted cost).
 
@@ -1113,15 +1120,16 @@ trace has an `ok` `tool` end of that tool and argument (section 6.12).
 
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09) and "Understanding the code" (planned, F04-T10). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` (each labeled by the tool), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09) and the "Understanding the code" series (planned, F04-T10). zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | existing (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
 | `contact_options` | existing (F04-T02) | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. No argument, timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
 | `check_answerable`, `query_career_graph` | to detail | Phase 2 (career graph) |
 
 A code-search tool over the site's own repository (`search_site_code`) is not built, and no tool reads GitHub while a question
-is answered: the "Understanding the code" post (planned, F04-T10), a corpus document pair that walks the code (what each part
-does, where it lives, with file and line references for specific points, its decisions and ADRs), is a corpus source instead.
+is answered: the "Understanding the code" series (planned, F04-T10), three corpus document pairs that walk the code (what
+each part does, where it lives, with file and line references for specific points, its decisions and ADRs), is a corpus source
+instead.
 
 ### 6.6 Circuit breaker
 
