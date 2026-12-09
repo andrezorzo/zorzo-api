@@ -24,7 +24,7 @@ variable "site_repo_name" {
 # Provisional until F05-T05 sets WAF_RATE_LIMIT (docs/lld.md section 9): high enough that a page load and
 # a few questions never come near it, low enough that a flood stops.
 variable "waf_rate_limit" {
-  description = "Requests per IP per 10 s on /api/* before Cloudflare blocks; provisional until F05-T05 sets WAF_RATE_LIMIT."
+  description = "Requests per IP per 10 s on the edge function's paths (/api, /dash, /data) before Cloudflare blocks; provisional until F05-T05 sets WAF_RATE_LIMIT."
   type        = number
   default     = 20
 

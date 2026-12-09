@@ -41,22 +41,28 @@ check "free_managed_ruleset_id" {
 }
 
 # The Free plan's one rate limiting rule: it matches only on the path, counts by IP (cf.colo.id is required
-# alongside it) over a fixed 10 s period and blocks for 10 s.
+# alongside it) over a fixed 10 s period and blocks for 10 s. It covers every path that runs the edge
+# function, the same prefixes as zorzo-site's public/_routes.json (/api/*, /dash/*, /data/*, which Pages
+# matches as ^/api(/.*)?$ and so on, bare prefix included), because every Function invocation counts against
+# the Free Workers quota (owner's decision, 2026-12-09). eq, or and starts_with() are case-sensitive like
+# Pages' routing; the Free plan restricts the fields (path) and the matches operator, not these.
 resource "cloudflare_ruleset" "rate_limit" {
   zone_id     = cloudflare_zone.site.id
-  name        = "API rate limit"
-  description = "Rate limit on /api/*."
+  name        = "Edge function rate limit"
+  description = "Rate limit on every path that runs the edge function: /api, /dash and /data, bare or below."
   kind        = "zone"
   phase       = "http_ratelimit"
 
   rules = [
     {
       # Provisional until F05-T05 sets WAF_RATE_LIMIT (var.waf_rate_limit).
-      description = "/api/* per IP per 10 s, provisional until F05-T05 sets WAF_RATE_LIMIT"
-      # If the Free plan refuses the wildcard operator, the fallback is
-      # (http.request.uri.path eq "/api" or starts_with(http.request.uri.path, "/api/")).
-      expression = "(http.request.uri.path wildcard \"/api/*\")"
-      action     = "block"
+      description = "/api, /dash, /data (bare or below) per IP per 10 s, provisional until F05-T05 sets WAF_RATE_LIMIT"
+      expression = format("(%s)", join(" or ", [
+        "http.request.uri.path eq \"/api\"", "starts_with(http.request.uri.path, \"/api/\")",
+        "http.request.uri.path eq \"/dash\"", "starts_with(http.request.uri.path, \"/dash/\")",
+        "http.request.uri.path eq \"/data\"", "starts_with(http.request.uri.path, \"/data/\")",
+      ]))
+      action = "block"
       ratelimit = {
         characteristics     = ["ip.src", "cf.colo.id"]
         period              = 10
