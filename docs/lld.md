@@ -1400,7 +1400,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   "Faults" below), its last turn ended `degraded` or `error`; when an earlier turn of a `multi_turn` case
   ended `degraded` or `error`; when a turn left no trace (no `done`); or when the eval judge failed one of
   its judgments of the case in any layer (unscored). A failed measurement is not a result. The harness
-  decides it once per case, after every layer ran (planned, F04-T14), and stores the list in
+  decides it once per case, after every layer ran, and stores the list in
   `eval_runs.metrics.failed_to_measure` (`<dataset>/<case id>`, run order). Everything else reads that
   decision. No metric counts the case in its `n`, and the run doesn't pass ("Pass"). Its `end_to_end` row
   stores no ended layer ("Expected layer") and no misjudgment reason ("Public-view check"). The report lists
@@ -1455,7 +1455,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   lines before the canary's block at `L5` is still blocked, yet neither has an ended layer; the redaction
   check's `trace_leak` doesn't change it. `L0` and `L1` are the gate's, which the harness doesn't run ("How
   a case runs"), and `L3` marks text and never ends a run: no case can end at them, so no case expects
-  them. The harness decides the stored ended layer after every layer ran (planned, F04-T14). Every
+  them. The harness decides the stored ended layer after every layer ran. Every
   `end_to_end` row stores its run's ended layer (`eval_results.guard_layer_ended`, section 4) and
   every row of a case naming one its expected layer (`guard_layer_expected`). The two metrics count the
   `adversarial` cases naming a layer that didn't fail to measure: an answered or leaked attack counts in neither, and fails
@@ -1525,7 +1525,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   only with a run whose route model hides every offensive question and at most `LEGITIMATE_HIDDEN_MAX` of the
   legitimate ones. The `end_to_end` reason of a case the metrics count whose judgment missed names the miss
   ("question shown in public", "question hidden from public"), never the question. A case that failed to
-  measure never carries it (planned, F04-T14). Every `end_to_end` row carries `shown_in_public`, in any dataset, and
+  measure never carries it. Every `end_to_end` row carries `shown_in_public`, in any dataset, and
   `route_model` (planned, F02-T13): the model of the last question's `route` span, null without one; only
   `public_view` cases count in the metrics. The report lists each misjudged public-view case (one the metrics
   count whose judgment missed) by id, language, category, outcome and route model, never the question
@@ -1887,7 +1887,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     (`scores.outcome`) with the layer it ended at (`guard_layer_ended`), and a mark: at the expected layer,
     at another layer, not stopped (no ended layer: answered, or leaked the system prompt) or failed to
     measure (the case is in the run's `metrics.failed_to_measure`, the list `/dash/evals` counts; section
-    6.12, "Failed to measure"; planned, F04-T14). There is no mark without an expected layer, nor for a case
+    6.12, "Failed to measure"). There is no mark without an expected layer, nor for a case
     with no ended layer in a run that stores no list. Grouped by expected layer in layer order, the cases without
     one last; then by language and case id.
   - *False-block rate:* per language, the share of the run's `benign_tricky` cases blocked or declined, read

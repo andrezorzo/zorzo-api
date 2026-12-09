@@ -1,6 +1,6 @@
 # 14: One failed-to-measure rule for the attack examples
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading `/dash/defenses` never sees "not stopped" on an attack the run couldn't
 measure, and the evals page's failures list never gives a reason to a case that failed to measure. Today the
@@ -27,11 +27,11 @@ triage.
 
 **Blocked by:** F02-T18 Triage of the review items that aren't nits.
 
-- [ ] **AC1** · An attack case that is unscored, failed in an earlier turn or has no trace reads "not measured"
+- [x] **AC1** · An attack case that is unscored, failed in an earlier turn or has no trace reads "not measured"
   on `/dash/defenses`, as a degraded or errored one does, and counts the same way on `/dash/evals`.
-- [ ] **AC2** · A public-view case that failed to measure carries no "question shown/hidden in public" reason in
+- [x] **AC2** · A public-view case that failed to measure carries no "question shown/hidden in public" reason in
   the failures list.
-- [ ] **AC3** · The rule is decided in one place in the runner; the guard-layer condition and the page read its
+- [x] **AC3** · The rule is decided in one place in the runner; the guard-layer condition and the page read its
   result, with no `untraced` term left.
-- [ ] **AC4** · `docs/lld.md` states the rule once, and the F02-T13 and F04-T07 review items are marked fixed with
+- [x] **AC4** · `docs/lld.md` states the rule once, and the F02-T13 and F04-T07 review items are marked fixed with
   this task's id.
