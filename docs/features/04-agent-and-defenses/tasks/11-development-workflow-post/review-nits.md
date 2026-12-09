@@ -24,3 +24,17 @@ approval. The finding that the six posts are `reviewed_by_owner: false` is expec
 | `how-this-was-built-idea-to-spec-{en,pt}.md:77` | `domain-modeling` "writes … ADRs the moment they settle", but it only offers an ADR when the three tests pass. | "writes glossary terms the moment they settle, and offers an ADR only when a decision passes the three tests". |
 | `how-this-was-built-code-to-merge-{en,pt}.md:64` | "CI must pass before a merge" as a general rule; AGENTS.md ties CI to the low tier only. | State the rule as AGENTS.md "Merge, by risk" does, or drop the clause. |
 | `golden.yaml:101` | Part 1's opening may compete with `en-ai-written-code`, `pt-claude-code` and `pt-built-alone` for their top slots. | In `eval-run.md`, compare those cases' recall before and after; raise any loss with André. |
+
+## Code review, high, round 2 (2026-12-09)
+
+Clean on the fix `16d7dae`. One nit:
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `how-this-was-built-tasks-and-plans-en.md:50, 53` | The edited paragraph wasn't rewrapped: two lines run to 120–122 characters, past the file's 113. | Rewrap to the file's width. |
+
+## Security review (2026-12-09)
+
+Not run: the diff touches only corpus text, eval cases and test tables, none of logs, secrets, configuration,
+errors or authentication (AGENTS.md, "Review before push"). The posts name no key, path to a secret or private
+detail.
