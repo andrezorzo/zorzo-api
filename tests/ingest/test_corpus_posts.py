@@ -38,6 +38,9 @@ REPO_CODE = re.compile(r"`(?:zorzo-api|zorzo-site)/[^`]*`")
 REQUEST = "understanding-the-code-request"
 BACKEND = "understanding-the-code-backend"
 SITE = "understanding-the-code-site"
+IDEA_TO_SPEC = "how-this-was-built-idea-to-spec"
+TASKS_AND_PLANS = "how-this-was-built-tasks-and-plans"
+CODE_TO_MERGE = "how-this-was-built-code-to-merge"
 
 
 @dataclass(frozen=True)
@@ -139,6 +142,10 @@ REFS = [
     Ref(SITE, "zorzo-site/wrangler.toml"),
     Ref(SITE, "zorzo-site/tools/"),
     Ref(SITE, "zorzo-site/tests/"),
+    # "How this was built" (F04-T11): each part names the rules' current source.
+    Ref(IDEA_TO_SPEC, "zorzo-api/AGENTS.md"),
+    Ref(TASKS_AND_PLANS, "zorzo-api/AGENTS.md"),
+    Ref(CODE_TO_MERGE, "zorzo-api/AGENTS.md"),
 ]
 
 
