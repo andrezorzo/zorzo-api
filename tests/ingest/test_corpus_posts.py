@@ -45,6 +45,9 @@ ACTIVATION = "evals-the-activation-gate"
 RUNS = "evals-pre-release-and-nightly-runs"
 EVALS_PAGE = "evals-reading-the-evals-page"
 ROUNDS = "evals-model-rounds"
+IDEA_TO_SPEC = "how-this-was-built-idea-to-spec"
+TASKS_AND_PLANS = "how-this-was-built-tasks-and-plans"
+CODE_TO_MERGE = "how-this-was-built-code-to-merge"
 
 
 @dataclass(frozen=True)
@@ -157,6 +160,10 @@ REFS = [
     Ref(RUNS, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/nightly.yaml"),
     Ref(EVALS_PAGE, "zorzo-api/apps/dashboard/pages/eval_catalog.py"),
     Ref(ROUNDS, "zorzo-site/src/content/rounds/"),
+    # "How this was built" (F04-T11): each part names the rules' current source.
+    Ref(IDEA_TO_SPEC, "zorzo-api/AGENTS.md"),
+    Ref(TASKS_AND_PLANS, "zorzo-api/AGENTS.md"),
+    Ref(CODE_TO_MERGE, "zorzo-api/AGENTS.md"),
 ]
 
 

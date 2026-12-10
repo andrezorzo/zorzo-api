@@ -106,6 +106,10 @@
   lang: en
   question: Who scores the eval runs, and how do you know that scorer can be trusted?
   expect: {outcomes: [answered], sources: [evals-the-eval-judge-en]}
+- id: en-how-this-was-built
+  lang: en
+  question: How was this site built, from the first idea to the merged code?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-en]}
 
 # Portuguese: career
 - id: pt-customer-console
@@ -208,3 +212,7 @@
   lang: pt
   question: O que o site mede toda noite, e o que acontece quando um número cai?
   expect: {outcomes: [answered], sources: [evals-pre-release-and-nightly-runs-pt]}
+- id: pt-how-this-was-built
+  lang: pt
+  question: Como este site foi feito, da primeira ideia ao código integrado?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-pt]}
