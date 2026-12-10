@@ -4,6 +4,8 @@ from rag_core.ports import StoreUnavailableError
 from rag_core.services.prompts import fit_passages
 from rag_core.tools import Choice, ToolPorts, ToolResult, ToolScope, ToolUnavailableError
 
+from domain_zorzo.tools.documents import VersionDocuments
+
 
 class GetDocument:
     """Values: the version's `doc_key`s, each labeled "title (kind, lang)". Result: the document's chunks in
@@ -17,15 +19,16 @@ class GetDocument:
     argument = "doc_key"
     argument_optional = False
 
-    def __init__(self, ports: ToolPorts) -> None:
+    def __init__(self, ports: ToolPorts, documents: VersionDocuments | None = None) -> None:
         self._ports = ports
+        self._documents = documents or VersionDocuments(ports.store)
 
     @property
     def timeout(self) -> float:
         return self._ports.limits.timeout_get_document
 
     async def choices(self, corpus_version: int) -> list[Choice]:
-        documents = await self._ports.store.documents(corpus_version)
+        documents = await self._documents(corpus_version)
         return [Choice(d.doc_key, f"{d.title} ({d.kind}, {d.lang})") for d in documents]
 
     async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:

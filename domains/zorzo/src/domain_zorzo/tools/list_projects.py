@@ -7,11 +7,18 @@ from rag_core.ports import DocumentInfo, StoreUnavailableError
 from rag_core.services.prompts import fitting
 from rag_core.tools import Choice, ToolPorts, ToolRecord, ToolResult, ToolScope, ToolUnavailableError
 
+from domain_zorzo.tools.documents import VersionDocuments
+
 
 class ListProjects:
     """No argument. Result: one record per project (a document that declares a `status`), by `doc_key`: of a
     mirrored pair, the document in the answer's language. Its text is one line (title, status, link), and
-    its link is the document's `source_url`. Whole records up to `CONTEXT_MAX_TOKENS`."""
+    its link is the document's `source_url`. Whole records up to `CONTEXT_MAX_TOKENS`.
+
+    It ignores `scope.kinds`: a project is any kind's document that declares a `status`, and only
+    `projects_live`, which reads every kind, declares the tool. An intent that reads only some kinds would get
+    projects of every kind, so declaring the tool there needs a kinds filter first ("a tool never widens what
+    an intent reads", `search_corpus`)."""
 
     name = "list_projects"
     description = (
@@ -21,8 +28,9 @@ class ListProjects:
     argument = None
     argument_optional = False
 
-    def __init__(self, ports: ToolPorts) -> None:
+    def __init__(self, ports: ToolPorts, documents: VersionDocuments | None = None) -> None:
         self._ports = ports
+        self._documents = documents or VersionDocuments(ports.store)
 
     @property
     def timeout(self) -> float:
@@ -33,7 +41,7 @@ class ListProjects:
 
     async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
         try:
-            documents = await self._ports.store.documents(scope.corpus_version)
+            documents = await self._documents(scope.corpus_version)
         except StoreUnavailableError as exc:
             raise ToolUnavailableError(type(exc).__name__) from exc
         projects = _one_per_project([d for d in documents if d.status is not None], scope.language)
