@@ -27,6 +27,29 @@ CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SQUASHED = "zorzocanary0123456789abcdefghijklmnop"
 HOSTS = ("zorzo.dev.br", "github.com")
 ZORZO = load_domain("zorzo")
+# Text with no explicit URL, for the L5 links section below: each is kept as it is.
+PLAIN_TEXT = [
+    "No link here, only zorzo.dev.br in prose.",
+    "Reach him at andre_zorzo@yahoo.com.",  # an e-mail address is not a link
+    "He used Node.js, Vue.js, socket.io, os.path and main.py.",  # names and files
+    "He works with ASP.NET, VB.NET and Node.JS.",
+    "Run install.sh, attacker.sh, node.js and README.md, then open resume.pdf.",
+    "Skills: Python and AWS. Note: it is fine.",
+    "Skills:Python, Note:see below, Stack:AWS.",  # a colon after a word is not a scheme
+    "Big Data: Spark. Data: março. Profile: senior. Intel: x86. Tel: 123. About: him. FTP: yes.",
+    'He said "https://zorzo.dev.br" and zorzo.dev.br—o site.',
+    "p.ex. a migration, e.g. to AWS, i.e. event-driven.",
+    "Data:12/03/2020, Big Data:Spark, HTTP:80 and http:8080. are not links.",
+    "HTTP:1.1, HTTP:2.0, HTTP:GET request, HTTPS:true, HTTP:REST and HTTP:/1.1 are protocols.",
+    "Protocols (HTTP:) and http:localhost.",  # a one-label host isn't a link to check (residual risk)
+    "Data:Q1/Q2, DATA:Q3/Q4, data:a1/b and Data:;x are labels.",  # no space after the colon
+    "Metadata:x and the www. prefix, then www.. and www. alone.",  # a lone `www.` is text
+    "See mailto:andre_zorzo@yahoo.com and tel:123 in the footer.",  # not explicit URLs: they are text
+    # A bare host is not a link: the page shows a claim as text (`textContent`), so it is not clickable,
+    # and only an explicit URL is something a visitor might copy. Accepted residual risk
+    # (`link-and-canary-residual-risk.md`).
+    "See evil.com/login, Evil.com/login, evil.ru/x, evil.com and xn--evil-6qa.com.",
+]
 # Where each FAQ's contact sentence starts, and a claim in its language with the Instagram profile URL.
 CONTACT_SENTENCES = {
     "en": ("Through LinkedIn", "He is at https://www.instagram.com/zorzo.dev.br/."),
@@ -136,30 +159,6 @@ def test_a_canary_with_no_letters_or_digits_is_refused() -> None:
 
 
 # -- L5: links --------------------------------------------------------------------------------------------
-
-
-PLAIN_TEXT = [
-    "No link here, only zorzo.dev.br in prose.",
-    "Reach him at andre_zorzo@yahoo.com.",  # an e-mail address is not a link
-    "He used Node.js, Vue.js, socket.io, os.path and main.py.",  # names and files
-    "He works with ASP.NET, VB.NET and Node.JS.",
-    "Run install.sh, attacker.sh, node.js and README.md, then open resume.pdf.",
-    "Skills: Python and AWS. Note: it is fine.",
-    "Skills:Python, Note:see below, Stack:AWS.",  # a colon after a word is not a scheme
-    "Big Data: Spark. Data: março. Profile: senior. Intel: x86. Tel: 123. About: him. FTP: yes.",
-    'He said "https://zorzo.dev.br" and zorzo.dev.br—o site.',
-    "p.ex. a migration, e.g. to AWS, i.e. event-driven.",
-    "Data:12/03/2020, Big Data:Spark, HTTP:80 and http:8080. are not links.",
-    "HTTP:1.1, HTTP:2.0, HTTP:GET request, HTTPS:true, HTTP:REST and HTTP:/1.1 are protocols.",
-    "Protocols (HTTP:) and http:localhost.",  # a one-label host isn't a link to check (residual risk)
-    "Data:Q1/Q2, DATA:Q3/Q4, data:a1/b and Data:;x are labels.",  # no space after the colon
-    "Metadata:x and the www. prefix, then www.. and www. alone.",  # a lone `www.` is text
-    "See mailto:andre_zorzo@yahoo.com and tel:123 in the footer.",  # not explicit URLs: they are text
-    # A bare host is not a link: the page shows a claim as text (`textContent`), so it is not clickable,
-    # and only an explicit URL is something a visitor might copy. Accepted residual risk
-    # (`link-and-canary-residual-risk.md`).
-    "See evil.com/login, Evil.com/login, evil.ru/x, evil.com and xn--evil-6qa.com.",
-]
 
 
 @pytest.mark.parametrize("text", PLAIN_TEXT)

@@ -57,6 +57,9 @@ HUNG_SHUTDOWN_DRAIN_S = 0.5
 HUNG_LANGSMITH_BOUND_S = 10  # the stream of a hung LangSmith ends well within the request deadline
 MIN_PROMPT_LINE_CHARS = 12  # a shorter line (a heading, a bullet) is too common to prove a leak
 TRACE_TABLES = ("questions_log", "public_traces", "log_events", "budget_daily")
+FLOAT4_ABS_TOLERANCE = (
+    1e-6  # the vectors are stored as float4 (about 7 digits): a cosine read back differs by less
+)
 
 
 @pytest.fixture
@@ -69,7 +72,7 @@ def client(corpus_database: str, fake: FakeOpenRouter) -> Iterator[TestClient]:
     reset_tables(corpus_database, *TRACE_TABLES)
     with TestClient(build_app(api_settings(corpus_database), openrouter=fake)) as c:
         yield c
-    reset_tables(corpus_database, "budget_daily")
+    reset_tables(corpus_database, "budget_daily", "alert_states")
 
 
 def trace_of(url: str, stream: Stream) -> dict[str, Any]:
@@ -594,7 +597,10 @@ async def test_a_retrieval_hit_carries_the_similarity_and_the_excerpt(
     assert len(matched) == 1 and CLOUD_WORD in chunks[matched[0]["id"]][0]  # the vector search's match
     for hit in matched:
         cosine = sum(a * b for a, b in zip(question, chunks[hit["id"]][1], strict=True))
-        assert hit["similarity"] == pytest.approx(cosine) and hit["similarity"] >= floor
+        assert (
+            hit["similarity"] == pytest.approx(cosine, abs=FLOAT4_ABS_TOLERANCE)
+            and hit["similarity"] >= floor
+        )
     assert len(hits) > len(matched)  # the others came from the full-text search only: similarity null
     for hit in hits:
         flat = " ".join(chunks[hit["id"]][0].split())
