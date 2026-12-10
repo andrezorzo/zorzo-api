@@ -9,8 +9,10 @@ Findings the reviews raised that were not applied. None changes behavior.
   could carry `.e-table` as a second class and keep only the column widths. The dim small-text rule repeats on
   four classes. Left as is so the approved screenshots still match.
 - The page has no server-side cache, only the edge `Cache-Control`, like the other dashboard pages.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - The tests write the seven layer names and sentences as literals, a second copy of `defense_catalog.py`;
   kept on purpose: they are the owner-approved public text, and the test is their contract.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - The example marks repeat the harness's rule for which outcomes count as not measured (`degraded`, `error`);
   a per-case verdict stored by the run, or one shared classifier, would keep `/dash/defenses` and the layer
   shares on `/dash/evals` from drifting.

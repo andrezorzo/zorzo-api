@@ -15,6 +15,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `tests/dashboard/test_snapshots.py` `LANGSMITH_FAILURES`: 19 rows of 6-tuples, mostly the same defaults. Suggested fix: split transport/lookup cases from a stats-only `id -> overrides` table.
 - `ProjectNotFound(InvalidResponse)` inherits the message "invalid answer (HTTP 200)" for a valid but empty lookup (the message is never logged). Suggested fix: a base error with its own reason if more such cases come.
 - Skipped, plan-fixed: the project id is looked up on every pull (two calls, LLD "Snapshot pull").
+  **Status (F02-T19):** obsolete: a finding its review skipped as plan-fixed; it asks for no fix.
 
 ## Code review high (2026-12-05)
 
@@ -26,6 +27,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** fixed in bugfix/langsmith-review-calls (owner, 2026-12-05): a null latency or error rate is valid with any run count; a missing key stays invalid; LLD `external_snapshots` and "7. Background processes" updated.
   **Status (F02-T18):** dropped: already fixed (see the status above).
 - Reverted in review: an `end_time` bound on the stats request, which the real API wasn't checked against and the plan's request body doesn't hold; `to` is taken just before the call.
+  **Status (F02-T19):** obsolete: it records a change reverted in review, and the owner closed the same question in the next item.
 - Plan-fixed, for the owner: the stored `to` is the pull's clock, while the stats query has no end bound (the plan's body), so runs arriving within the call's milliseconds may count. Suggested fix: an `end_time` bound once a real call confirms LangSmith's meaning for it, in the LLD and a new plan.
   **Status:** closed, no change (owner, 2026-12-05): no `end_time` bound; the LLD "7. Background processes" snapshot pull row now says the stored `to` is the pull's time and the stats query has only a start bound (bugfix/langsmith-review-calls).
   **Status (F02-T18):** dropped: already decided (see the status above).

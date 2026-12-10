@@ -25,6 +25,10 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
 
 - `_tool_calls` repeats the start/end pairing `TraceRecorder` does; not reused because cut calls (a start with no
   end) are kept here and not in trace spans.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - `ToolCall.end: ToolEnd | None` in place of three nullable fields: moderate test churn.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - Per-group report lines in `report_lines`: the existing style is per-section.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - `asyncio.gather` for the cold value reads in `_check_tools`: a few milliseconds, once per run.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
