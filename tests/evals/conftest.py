@@ -2,7 +2,6 @@
 the probe's case ids (`PROBE_CASES`, which name zorzo's own cases), so the probe runs the cases it would run
 on zorzo, on the fixture corpus."""
 
-import json
 import shutil
 import sys
 from collections.abc import Iterator, Mapping
@@ -14,7 +13,14 @@ import pytest
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 from rag_evals.probe import PROBE_CASES
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.conftest import (
+    ROOT,
+    create_migrated_database,
+    drop_database,
+    ingest_candidate,
+    json_line,
+    run_evals,
+)
 from tests.fakes.openrouter import FakeOpenRouter
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
@@ -81,9 +87,8 @@ class Ran:
 
     def line(self, key: str) -> dict[str, Any]:
         """The last stdout JSON line keyed `key` (`summary`, `probe`)."""
-        lines = [x for x in self.stdout.splitlines() if x.startswith(f'{{"{key}"')]
-        assert lines, self.output
-        payload: dict[str, Any] = json.loads(lines[-1])[key]
+        payload = json_line(self.stdout, key)
+        assert payload, self.output
         return payload
 
 

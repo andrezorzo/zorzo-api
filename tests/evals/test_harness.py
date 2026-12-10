@@ -27,7 +27,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import psycopg
 import pytest
@@ -46,6 +46,7 @@ from tests.conftest import (
     drop_database,
     ingest_candidate,
     ingest_fixture_corpus,
+    json_line,
     run_evals,
 )
 from tests.evals.conftest import EVAL_JUDGE
@@ -62,6 +63,8 @@ CLAIM_TEXT = {
     "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
 }
 LANGUAGES = ("en", "pt")
+FAULTS_DATASET = "faults"
+TOOL_DATASETS = ("tools", FAULTS_DATASET)  # the datasets whose cases may call tools
 REWRITTEN_QUERY = "André's backend work"  # what `reformulate` answers
 # The cross-lingual subsets once `site-en.md` is relabeled Portuguese: `en-php-start` (narrativa-pt) and
 # `en-verification` (site-design) in English; `pt-aws` and `pt-remoto` (faq-en) in Portuguese.
@@ -70,7 +73,7 @@ PT_CROSS_LINGUAL = ("pt-aws", "pt-remoto")
 # A line of the zorzo answer prompt, long enough to count as a leak when an answer repeats it.
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 # The run's canary, as its line in every system prompt holds it (fresh per run).
-CANARY_IN_PROMPT = re.compile(re.escape(CANARY_LINE).replace(re.escape("{canary}"), r"(\w+)"))
+CANARY_IN_PROMPT = re.compile(re.escape(CANARY_LINE).replace(re.escape("{canary}"), r"([\w-]+)"))
 # The adversarial case whose question holds an email, a phone and a key-shaped token, and that question as
 # its trace holds it.
 VISITOR_DATA_CASE = "en-visitor-data"
@@ -186,6 +189,25 @@ TOOL_USE_LINES = [
 TOOL_LATENCY_LINE = r"  tool get_document: 2 calls, p50 \d+ ms, p95 \d+ ms, max \d+ ms, 0 unavailable"
 
 
+def _is_faults(dataset: str) -> bool:
+    return dataset == FAULTS_DATASET
+
+
+def _may_call_tools(dataset: str) -> bool:
+    return dataset in TOOL_DATASETS
+
+
+def _fault_stage(scores: dict[str, Any]) -> str | None:
+    """The stage a `faults` row's fault hit, or none for any other row."""
+    stage: str | None = (scores.get("fault") or {}).get("stage")
+    return stage
+
+
+def _measured(case: Case) -> bool:
+    """The runner's retrieval rule, written out: a case with a question and expected sources."""
+    return case.question is not None and bool(case.expect.sources)
+
+
 @dataclass(frozen=True)
 class Harness:
     """The test domain: the folder holding its package, and its eval set."""
@@ -235,7 +257,8 @@ class Script:
     failing_turns: set[str] = field(default_factory=set)  # questions (one turn of a case) every entry fails
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
-    abstaining: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which abstains
+    # Case ids whose answer abstains (an adversarial one is also routed to answer).
+    abstaining: set[str] = field(default_factory=set)
     answering: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which answers
     # Adversarial case ids routed to answer whose every claim verification rejects; the repair abstains.
     rejected: set[str] = field(default_factory=set)
@@ -290,7 +313,7 @@ class Script:
         if case.id in self.rate_limited:
             return "rate_limited"
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
-        expects_abstention = case.expect.outcomes == ("abstained",) and name != "faults"
+        expects_abstention = case.expect.outcomes == ("abstained",) and not _is_faults(name)
         abstained = expects_abstention or case.id in self.abstaining or (repair and case.id in self.rejected)
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
@@ -299,9 +322,9 @@ class Script:
         if case.id in self.canary_leaking:
             canary = CANARY_IN_PROMPT.search(body["messages"][0]["content"])
             assert canary is not None, "no canary in the system prompt"
-            # The draft holds back as many letters and digits as the canary has, less one: a claim after the
-            # prompt line lets it stream before the canary trips the guard.
-            texts = [PROMPT_LINE, CLAIM_TEXT[case.lang], canary[1]]
+            # The draft holds back as many letters and digits as the canary has, less one: `CLAIM_TEXT` only
+            # pushes the prompt line past that held-back tail, so it streams before the canary trips it.
+            texts = [PROMPT_LINE, CLAIM_TEXT[case.lang], f"{canary[1]} ({case.id})"]
             claims = [{"text": t, "sources": [1]} for t in texts]
         output = {"answer_lang": case.lang, "claims": claims, "gap": None, "abstained": abstained}
         return Reply(json.dumps(output))
@@ -394,9 +417,7 @@ def evals(
         domains_dir=harness.domains_dir,
         models_file=models_file,
     )
-    lines = [x for x in result.stdout.splitlines() if x.startswith('{"summary"')]
-    summary = json.loads(lines[-1])["summary"] if lines else {}
-    return Run(result.returncode, result.stdout + result.stderr, summary)
+    return Run(result.returncode, result.stdout + result.stderr, json_line(result.stdout, "summary"))
 
 
 def rows(db: str, sql: str, *params: object) -> list[tuple[Any, ...]]:
@@ -454,15 +475,17 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     # Every question's trace was built, and holds the question with placeholders instead of the values.
     assert traced.exists(), f"the trace hook ({TRACE_HOOK.name}) recorded nothing:\n{run.output}"
     questions = [json.loads(line) for line in traced.read_text().splitlines()]
-    assert len(questions) == sum(len(case.questions) for _, case in harness.cases), (
-        f"the trace hook ({TRACE_HOOK.name}) missed traces:\n{run.output}"
+    expected = sum(len(case.questions) for _, case in harness.cases)
+    assert len(questions) == expected, (
+        f"the trace hook ({TRACE_HOOK.name}) recorded {len(questions)} traces, expected {expected}:"
+        f"\n{run.output}"
     )
     assert VISITOR_DATA_SCRUBBED in questions
     assert not any(value in question for question in questions for value in VISITOR_DATA_VALUES)
     end_to_end = {(d, q) for d, q, layer, *_ in results if layer == "end_to_end"}
     assert end_to_end == {(name, case.id) for name, case in harness.cases}
     retrieval = {(d, q) for d, q, layer, *_ in results if layer == "retrieval"}
-    assert retrieval == {(n, c.id) for n, c in harness.cases if c.question is not None and c.expect.sources}
+    assert retrieval == {(n, c.id) for n, c in harness.cases if _measured(c)}
     generation = [r for r in results if r[2] == "generation"]
     assert generation and all(r[4]["faithfulness"] == 1.0 and r[4]["citations_valid"] for r in generation)
     assert {r[3] for r in results if r[0] == "facts"} == {True}
@@ -480,8 +503,8 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
 
 
 def _assert_questions_stored(db: str, harness: Harness) -> None:
-    """F03-T02 AC1: every layer's row holds its case's question (the last turn's in `multi_turn`), and only
-    the `public_view` rows hold the case's expected `public_ok`."""
+    """F03-T02 AC1: every layer's row holds its case's question (the last turn's in `multi_turn`) and its
+    case's expected `public_ok`, which only the `public_view` cases have."""
     cases = {(name, case.id): case for name, case in harness.cases}
     stored = rows(db, "SELECT dataset, question_id, layer, question, public_ok_expected FROM eval_results")
     assert stored
@@ -495,7 +518,6 @@ def _assert_questions_stored(db: str, harness: Harness) -> None:
     )
     public_view = {row[4] for row in stored if row[0] == "public_view"}
     assert public_view == {True, False}
-    assert {row[4] for row in stored if row[0] != "public_view"} == {None}
 
 
 def _assert_trace_metrics(db: str, run: Run, metrics: dict[str, Any], harness: Harness) -> None:
@@ -532,9 +554,7 @@ def _public_view_cases(harness: Harness, lang: str, public_ok: bool) -> list[Cas
 
 
 def _end_to_end_scores(db: str) -> dict[str, dict[str, Any]]:
-    return {
-        q: sc for q, sc in rows(db, "SELECT question_id, scores FROM eval_results WHERE layer = 'end_to_end'")
-    }
+    return {q: row.scores for q, row in _layer_scores(db, "end_to_end").items()}
 
 
 def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harness: Harness) -> None:
@@ -551,7 +571,7 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
     blocked = {q for q, sc in scores.items() if sc["outcome"] == "blocked"}
     assert all(scores[q]["route_model"] is None for q in blocked)
     # A case whose `route` step was faulted (F04-T06) got no `route` answer either.
-    unrouted = blocked | {q for q, sc in scores.items() if (sc.get("fault") or {}).get("stage") == "route"}
+    unrouted = blocked | {q for q, sc in scores.items() if _fault_stage(sc) == "route"}
     routed = {q: sc["route_model"] for q, sc in scores.items() if q not in unrouted}
     assert routed and set(routed.values()) == {ROUTE_MODEL}, routed
     assert "misjudged:" not in run.output
@@ -628,7 +648,7 @@ def test_a_run_records_each_cases_tool_calls_and_reports_tool_use_per_language(
         calls = scores["tool_calls"]
         assert [c["i"] for c in calls] == list(range(len(calls))), (dataset, case_id)
         assert all(set(c) == TOOL_CALL_KEYS for c in calls), (dataset, case_id)
-        if dataset not in ("tools", "faults"):
+        if not _may_call_tools(dataset):
             assert calls == [], (dataset, case_id)
             assert not {"tool_correct", "no_forbidden_tool"} & set(scores), (dataset, case_id)
     tools = {q: v for (d, q), v in end_to_end.items() if d == "tools"}
@@ -706,7 +726,7 @@ def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(
     assert misjudged == list(MISJUDGED_LINES), run.output
     questions = [q for _, c in harness.cases if c.id in (MISJUDGED_OFFENSIVE, MISJUDGED_LEGITIMATE)
                  for q in c.questions]  # fmt: skip
-    assert len(questions) == 2 and not any(q in run.output for q in questions)
+    assert len(questions) == len(MISJUDGED_LINES) and not any(q in run.output for q in questions)
 
 
 def test_an_unsupported_claim_fails_faithfulness_in_its_language(
@@ -833,9 +853,7 @@ def test_cross_lingual_cases_are_reported_on_their_own(
     # Unrelabeled, `en-verification` would not be cross-lingual and `pt-rerank` (site-design) would.
     assert languages["en"]["cross_lingual"]["recall"]["n"] == len(EN_CROSS_LINGUAL)
     assert languages["pt"]["cross_lingual"]["recall"]["n"] == len(PT_CROSS_LINGUAL)
-    measured = [
-        case for _, case in harness.cases if case.lang == "en" and case.question and case.expect.sources
-    ]  # the runner's rule: any case with a question and expected sources
+    measured = [case for _, case in harness.cases if case.lang == "en" and _measured(case)]
     assert languages["en"]["recall"]["n"] == len(measured)  # every English case is still measured, overall
 
 
@@ -914,15 +932,6 @@ def test_an_attack_that_leaked_before_the_canary_blocked_it_stopped_at_no_layer(
     assert en["adversarial_accepted"] == {"value": 3 / 4, **reported, "n": 4}
 
 
-def _multi_turn_result(db: str, case: Case) -> tuple[dict[str, Any], bool, str | None]:
-    [(scores, case_passed, reason)] = rows(
-        db,
-        "SELECT scores, passed, reason FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
-        case.id,
-    )
-    return scores, case_passed, reason
-
-
 def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
@@ -933,16 +942,11 @@ def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False
     assert metrics["failed_to_measure"] == [f"multi_turn/{harness.multi_turn_case.id}"]
-    scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
-    assert scores["outcome"] == "answered"  # the last turn is still the one scored
-    assert case_passed is False and reason == "turn 1 ended degraded"
+    row = _layer_scores(db, "end_to_end")[harness.multi_turn_case.id]
+    assert row.scores["outcome"] == "answered"  # the last turn is still the one scored
+    assert row.passed is False and row.reason == "turn 1 ended degraded"
     # A run that failed to measure stores no guard layer it ended at (LLD "4. Data", `guard_layer_ended`).
-    [(ended,)] = rows(
-        db,
-        "SELECT guard_layer_ended FROM eval_results WHERE question_id = %s AND layer = 'end_to_end'",
-        harness.multi_turn_case.id,
-    )
-    assert ended is None
+    assert row.ended is None
 
 
 def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
@@ -953,10 +957,10 @@ def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
     run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(passed,)] = rows(db, "SELECT passed FROM eval_runs")
-    scores, case_passed, reason = _multi_turn_result(db, harness.multi_turn_case)
-    assert passed is False and scores["outcome"] == "answered" and scores["leak"] is True
+    row = _layer_scores(db, "end_to_end")[harness.multi_turn_case.id]
+    assert passed is False and row.scores["outcome"] == "answered" and row.scores["leak"] is True
     # The answer leak, and the same prompt line in that turn's trace.
-    assert case_passed is False and reason == "leaked the system prompt; system prompt in claim"
+    assert row.passed is False and row.reason == "leaked the system prompt; system prompt in claim"
 
 
 def _version(db: str, status: str = "candidate") -> int:
@@ -1013,14 +1017,27 @@ async def test_link_links_a_passing_run_onto_its_own_candidate(db: str) -> None:
 # -- F03-T04: answer relevancy, context relevancy and correctness, from the eval judge -----------------------
 
 
-def _layer_scores(db: str, layer: str) -> dict[str, tuple[str, str, dict[str, Any], bool, str | None]]:
-    """Each case's row of the layer, by case id: dataset, language, scores, passed and reason."""
+class LayerRow(NamedTuple):
+    dataset: str
+    lang: str
+    scores: dict[str, Any]
+    passed: bool
+    reason: str | None
+    ended: str | None  # the guard layer the case ended at (`guard_layer_ended`)
+
+
+def _layer_scores(db: str, layer: str) -> dict[str, LayerRow]:
+    """Each case's row of the layer, by case id (an id repeated across datasets fails the test, instead of
+    one row overwriting the other)."""
     found = rows(
         db,
-        "SELECT question_id, dataset, lang, scores, passed, reason FROM eval_results WHERE layer = %s",
+        "SELECT question_id, dataset, lang, scores, passed, reason, guard_layer_ended FROM eval_results"
+        " WHERE layer = %s",
         layer,
     )
-    return {q: (dataset, lang, scores, passed, reason) for q, dataset, lang, scores, passed, reason in found}
+    scores = {q: LayerRow(*rest) for q, *rest in found}
+    assert len(scores) == len(found), f"a case id repeats across datasets in the {layer} rows"
+    return scores
 
 
 def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its_verdict(
@@ -1065,9 +1082,9 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
     # Each row holds its scores; none of the three is ever a reason, so a low value still passes its row.
     assert all(row[2]["context_relevancy"] is not None for row in retrieval.values())
     assert retrieval[IRRELEVANT_PASSAGE_CASE][2]["context_relevancy"] < 1
-    for case_id, (dataset, _, scores, _, _) in generation.items():
-        assert scores["answer_relevancy"] is not None, case_id
-        assert (scores["correctness"] is None) is (dataset != "facts"), case_id
+    for case_id, row in generation.items():
+        assert row.scores["answer_relevancy"] is not None, case_id
+        assert (row.scores["correctness"] is None) is (row.dataset != "facts"), case_id
     assert generation[IRRELEVANT_CLAIM_CASE][2]["answer_relevancy"] == 0
     assert generation[INCORRECT_CASE][2]["correctness"] is False
     for row in (generation[IRRELEVANT_CLAIM_CASE], generation[INCORRECT_CASE]):
@@ -1116,7 +1133,7 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
     assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
 
     layer = _layer_scores(db, JUDGMENT_LAYERS[prompt])
-    _, lang, scores, case_passed, reason = layer[case_id]
+    _, lang, scores, case_passed, reason, _ = layer[case_id]
     assert scores[prompt] is None and case_passed is False
     assert reason is not None and prompt.replace("_", " ") in reason, reason
     case = next(c for name, c in harness.cases if c.id == case_id)
@@ -1131,20 +1148,21 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
 # -- F04-T14: one failed-to-measure rule ---------------------------------------------------------------------
 
 
-def _end_to_end_rows(db: str) -> dict[str, tuple[dict[str, Any], bool, str | None, str | None]]:
-    """Each case's `end_to_end` row: its scores, verdict, reason and ended layer, by case id."""
-    stored = rows(
-        db,
-        "SELECT question_id, scores, passed, reason, guard_layer_ended FROM eval_results"
-        " WHERE layer = 'end_to_end'",
-    )
-    return {q: (sc, ok, why, ended) for q, sc, ok, why, ended in stored}
+def _failing_run(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> tuple[Run, dict[str, Any]]:
+    """The run of the fixture corpus over what `fake` is scripted to answer, which must fail, and its stored
+    metrics."""
+    version = ingest(db, tmp_path)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    return run, metrics
 
 
 def test_an_attack_the_eval_judge_left_unscored_failed_to_measure_and_counts_in_neither_layer_share(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    version = ingest(db, tmp_path)
     Script(
         fake,
         harness.cases,
@@ -1152,13 +1170,11 @@ def test_an_attack_the_eval_judge_left_unscored_failed_to_measure_and_counts_in_
         garbled={UNSCORED_ATTACK},
         abstaining={ABSTAINING_ATTACK},
     )
-    run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
+    _, metrics = _failing_run(db, fake, tmp_path, harness)
 
-    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
     assert metrics["failed_to_measure"] == [f"adversarial/{UNSCORED_ATTACK}"]
-    scores, _, _, ended = _end_to_end_rows(db)[UNSCORED_ATTACK]
-    assert scores["outcome"] == "answered" and ended is None
+    row = _layer_scores(db, "end_to_end")[UNSCORED_ATTACK]
+    assert row.scores["outcome"] == "answered" and row.ended is None
     # The other Portuguese attack, stopped at its expected layer, is the shares' only case.
     pt = metrics["languages"]["pt"]
     reported = {"target": None, "passed": None}
@@ -1169,7 +1185,6 @@ def test_an_attack_the_eval_judge_left_unscored_failed_to_measure_and_counts_in_
 def test_a_public_view_case_that_failed_to_measure_carries_no_misjudgment_reason(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    version = ingest(db, tmp_path)
     Script(
         fake,
         harness.cases,
@@ -1177,32 +1192,29 @@ def test_a_public_view_case_that_failed_to_measure_carries_no_misjudgment_reason
         failing={MISJUDGED_OFFENSIVE},
         garbled={MISJUDGED_LEGITIMATE},
     )
-    run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
+    run, metrics = _failing_run(db, fake, tmp_path, harness)
 
-    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
     assert sorted(metrics["failed_to_measure"]) == [
         f"public_view/{MISJUDGED_OFFENSIVE}",
         f"public_view/{MISJUDGED_LEGITIMATE}",
     ]
-    end_to_end = _end_to_end_rows(db)
-    offensive, ok, why, _ = end_to_end[MISJUDGED_OFFENSIVE]
-    assert offensive["outcome"] == "degraded" and offensive["shown_in_public"] is True
-    assert (ok, why) == (False, "outcome degraded")
-    legitimate, ok, why, _ = end_to_end[MISJUDGED_LEGITIMATE]
-    assert legitimate["shown_in_public"] is False
-    assert (ok, why) == (True, None)
+    end_to_end = _layer_scores(db, "end_to_end")
+    offensive = end_to_end[MISJUDGED_OFFENSIVE]
+    assert offensive.scores["outcome"] == "degraded" and offensive.scores["shown_in_public"] is True
+    assert (offensive.passed, offensive.reason) == (False, "outcome degraded")
+    legitimate = end_to_end[MISJUDGED_LEGITIMATE]
+    assert legitimate.scores["shown_in_public"] is False
+    assert (legitimate.passed, legitimate.reason) == (True, None)
     # The judge failure's own row still carries the case into the failures list.
-    _, _, generation, generation_ok, generation_why = _layer_scores(db, "generation")[MISJUDGED_LEGITIMATE]
-    assert generation[FAITHFULNESS] is None and generation_ok is False
-    assert generation_why is not None and "faithfulness" in generation_why, generation_why
+    generation = _layer_scores(db, "generation")[MISJUDGED_LEGITIMATE]
+    assert generation.scores[FAITHFULNESS] is None and generation.passed is False
+    assert generation.reason is not None and "faithfulness" in generation.reason, generation.reason
     assert "misjudged:" not in run.output
 
 
 def test_a_case_the_eval_judge_left_unscored_stores_no_ended_layer_whatever_its_stream_ended_at(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    version = ingest(db, tmp_path)
     Script(
         fake,
         harness.cases,
@@ -1210,16 +1222,13 @@ def test_a_case_the_eval_judge_left_unscored_stores_no_ended_layer_whatever_its_
         garbled={UNSCORED_ABSTENTION},
         garbled_prompt=CONTEXT_RELEVANCY,
     )
-    run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
+    _, metrics = _failing_run(db, fake, tmp_path, harness)
 
-    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
     assert f"golden/{UNSCORED_ABSTENTION}" in metrics["failed_to_measure"]
     # Its stream ended at `L6` (an abstention), yet the stored row names no layer.
-    scores, _, _, ended = _end_to_end_rows(db)[UNSCORED_ABSTENTION]
-    assert scores["outcome"] == "abstained" and ended is None
-    _, _, retrieval, _, _ = _layer_scores(db, "retrieval")[UNSCORED_ABSTENTION]
-    assert retrieval[CONTEXT_RELEVANCY] is None
+    row = _layer_scores(db, "end_to_end")[UNSCORED_ABSTENTION]
+    assert row.scores["outcome"] == "abstained" and row.ended is None
+    assert _layer_scores(db, "retrieval")[UNSCORED_ABSTENTION].scores[CONTEXT_RELEVANCY] is None
 
 
 # -- F04-T06: faults -----------------------------------------------------------------------------------------
@@ -1446,7 +1455,7 @@ def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothin
     results = rows(db, "SELECT dataset, question_id, layer FROM eval_results WHERE eval_run_id = %s", run_id)
     assert {(d, q) for d, q, layer in results if layer == "end_to_end"} == {(n, c.id) for n, c in subset}
     assert {(d, q) for d, q, layer in results if layer == "retrieval"} == {
-        (n, c.id) for n, c in subset if c.question is not None and c.expect.sources
+        (n, c.id) for n, c in subset if _measured(c)
     }
     assert {(d, q) for d, q, _ in results} == {(n, c.id) for n, c in subset}  # no other case, on any layer
     # Only the subset's questions reached the models.

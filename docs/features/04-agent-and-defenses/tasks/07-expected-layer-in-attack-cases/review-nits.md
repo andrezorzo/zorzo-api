@@ -60,8 +60,10 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   handled".
 - `tests/evals/test_harness.py` `CANARY_IN_PROMPT`: captures `(\w+)` but `CANARY_CHARSET` allows `-`; use `([\w-]+)`
   or read the run's canary from the wiring.
+  **Status (F02-T22):** fixed.
 - `tests/evals/test_harness.py` `canary_leaking` claims: say plainly that `CLAIM_TEXT` only pushes the prompt line
   past the held-back tail; give the canary claim the `(case.id)` suffix like every other scripted claim.
+  **Status (F02-T22):** fixed.
 - `apps/dashboard/pages/eval_catalog.py` "Attacks handled": runs stored before this fix keep the old value under the
   new description; accept (a leak already failed them) or say in LLD 6.12 the rule applies from this change on.
   **Status (F02-T18):** dropped: only local databases hold runs stored before the fix.

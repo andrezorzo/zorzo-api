@@ -293,12 +293,18 @@ def named_in_core(names: set[str]) -> dict[str, list[str]]:
     return found
 
 
+def json_line(stdout: str, key: str) -> dict[str, Any]:
+    """The payload of the last stdout line shaped `{"<key>": {...}}` (`summary`, `probe`), or `{}` if none."""
+    lines = [x for x in stdout.splitlines() if x.startswith(f'{{"{key}"')]
+    payload: dict[str, Any] = json.loads(lines[-1])[key] if lines else {}
+    return payload
+
+
 def ingest_candidate(url: str, data_dir: Path, source: Path) -> int:
     """Ingest a corpus folder as a candidate (fake embedder); returns its version."""
     result = run_ingest(url, data_dir, "--source", str(source))
     assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
+    return int(json_line(result.stdout, "summary")["version"])
 
 
 def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
