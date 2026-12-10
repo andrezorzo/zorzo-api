@@ -67,3 +67,12 @@ Clean on `0221e84`.
 
 Not run: the diff touches corpus text, eval cases, test tables and one tool label (`KIND_LABELS["site_doc"]`),
 none of logs, secrets, configuration, errors or authentication (AGENTS.md, "Review before push").
+
+## Code review, high, on the owner-approved rerank fix `b22d9be` (2026-12-10)
+
+No finding; two nits.
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `domains/zorzo/src/domain_zorzo/corpus/evals-model-rounds-pt.md:34` | The fixed sentence says "passou num teste", while the rest of the post calls the probe "sonda". | Write "passou numa sonda até agora", with André's OK on the text. |
+| `domains/zorzo/src/domain_zorzo/corpus/evals-model-rounds-{en,pt}.md` | The fixed first line wasn't rewrapped (133 and 139 characters against about 115). | Rewrap the paragraph in both files. |
