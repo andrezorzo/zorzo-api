@@ -110,6 +110,26 @@
   lang: en
   question: How was this site built, from the first idea to the merged code?
   expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-en]}
+- id: en-dashboard-pages
+  lang: en
+  question: What does each page of this site's dashboard show?
+  expect: {outcomes: [answered], sources: [reading-the-dashboard-en]}
+- id: en-dashboard-activity
+  lang: en
+  question: On the dashboard overview, what do the success and fallback rates count?
+  expect: {outcomes: [answered], sources: [dashboard-overview-activity-en]}
+- id: en-dashboard-budget
+  lang: en
+  question: What does the budget gauge on the dashboard show?
+  expect: {outcomes: [answered], sources: [dashboard-overview-status-en]}
+- id: en-dashboard-trace
+  lang: en
+  question: How do I read the trace of one answer on the dashboard?
+  expect: {outcomes: [answered], sources: [dashboard-trace-and-sources-en]}
+- id: en-dashboard-defenses
+  lang: en
+  question: What does the dashboard's defenses page show about blocked attacks?
+  expect: {outcomes: [answered], sources: [dashboard-defenses-en]}
 
 # Portuguese: career
 - id: pt-customer-console
@@ -216,3 +236,23 @@
   lang: pt
   question: Como este site foi feito, da primeira ideia ao código integrado?
   expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-pt]}
+- id: pt-dashboard-pages
+  lang: pt
+  question: O que mostra cada página do painel deste site?
+  expect: {outcomes: [answered], sources: [reading-the-dashboard-pt]}
+- id: pt-dashboard-activity
+  lang: pt
+  question: Na visão geral do painel, o que contam as taxas de sucesso e de fallback?
+  expect: {outcomes: [answered], sources: [dashboard-overview-activity-pt]}
+- id: pt-dashboard-budget
+  lang: pt
+  question: O que mostra o medidor de orçamento do painel?
+  expect: {outcomes: [answered], sources: [dashboard-overview-status-pt]}
+- id: pt-dashboard-trace
+  lang: pt
+  question: Como eu leio o trace de uma resposta no painel?
+  expect: {outcomes: [answered], sources: [dashboard-trace-and-sources-pt]}
+- id: pt-dashboard-defenses
+  lang: pt
+  question: O que a página de defesas do painel mostra sobre ataques bloqueados?
+  expect: {outcomes: [answered], sources: [dashboard-defenses-pt]}

@@ -48,6 +48,7 @@ ROUNDS = "evals-model-rounds"
 IDEA_TO_SPEC = "how-this-was-built-idea-to-spec"
 TASKS_AND_PLANS = "how-this-was-built-tasks-and-plans"
 CODE_TO_MERGE = "how-this-was-built-code-to-merge"
+DASHBOARD = "reading-the-dashboard"
 
 
 @dataclass(frozen=True)
@@ -164,6 +165,8 @@ REFS = [
     Ref(IDEA_TO_SPEC, "zorzo-api/AGENTS.md"),
     Ref(TASKS_AND_PLANS, "zorzo-api/AGENTS.md"),
     Ref(CODE_TO_MERGE, "zorzo-api/AGENTS.md"),
+    # F04-T12, "Reading the dashboard", part 1.
+    Ref(DASHBOARD, "zorzo-api/apps/dashboard/"),
 ]
 
 

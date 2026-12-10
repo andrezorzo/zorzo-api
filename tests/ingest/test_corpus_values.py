@@ -3,7 +3,9 @@
 follows. The table is written out by hand: a number added to the corpus later needs a row (accepted gap,
 F01-T18 plan). Since F04-T09 the "How the site works" post states the values of the five site documents it
 absorbed, and since F04-T13 the "How the site is evaluated" series states those of `site-evals`, with the
-gated targets of `config/evals.yaml` and the harness's own (`rag_core.evals.metrics`)."""
+gated targets of `config/evals.yaml` and the harness's own (`rag_core.evals.metrics`). The dashboard series
+(F04-T12) states the dashboard's own constants too, held by `tests/dashboard/test_post_values.py` with these
+rows and writers."""
 
 import re
 from collections.abc import Callable
@@ -149,6 +151,14 @@ STATED = [
            "cosine similarity of {} or more", "similaridade de cosseno de {} ou mais"),
     Stated("understanding-the-code-backend", LIMITS, ("max_tool_calls",), _word,
            "at most {} tool calls", "no máximo {} chamadas de ferramenta"),
+    Stated("dashboard-overview-status", LIMITS, ("daily_budget_usd",), _decimal,
+           "a daily budget of US${}", "um orçamento diário de US${}"),
+    Stated("dashboard-overview-status", LIMITS, ("budget_paid_cutoff",), _percent,
+           "the paid cutoff, at {}% of the budget", "o corte do pago, em {}% do orçamento"),
+    Stated("dashboard-trace-and-sources", LIMITS, ("retention_public_traces",), _days,
+           "A trace stays public for {} days", "Um trace fica público por {} dias"),
+    Stated("dashboard-defenses", LIMITS, ("retention_defense_events",), _days,
+           "The rows are kept for {} days", "As linhas são guardadas por {} dias"),
     Stated("evals-the-activation-gate", LIMITS, ("chunk_tokens",), _count,
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
     Stated("evals-layers-and-metrics", EVAL_TARGETS, ("faithfulness",), _decimal,
@@ -179,9 +189,8 @@ def _document(doc: str, lang: str) -> str:
     return re.sub(r"\s+", " ", (CORPUS / f"{doc}-{lang}.md").read_text())
 
 
-@pytest.mark.parametrize("lang", ["en", "pt"])
-@pytest.mark.parametrize("stated", STATED, ids=lambda s: f"{s.doc}:{'+'.join(s.keys)}")
-def test_the_site_documents_state_the_configured_rule_values(stated: Stated, lang: str) -> None:
+def assert_stated(stated: Stated, lang: str) -> None:
+    """The document in `lang` holds the row's sentence with its owner's value written in."""
     values = {getattr(stated.owner, key) for key in stated.keys}
     assert len(values) == 1, (
         f"{stated.doc}-{lang}.md states {', '.join(stated.keys)} as one value, but they hold {sorted(values)}"
@@ -191,3 +200,9 @@ def test_the_site_documents_state_the_configured_rule_values(stated: Stated, lan
     assert sentence in _document(stated.doc, lang), (
         f"{stated.doc}-{lang}.md doesn't say {sentence!r} ({', '.join(stated.keys)} = {value})"
     )
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+@pytest.mark.parametrize("stated", STATED, ids=lambda s: f"{s.doc}:{'+'.join(s.keys)}")
+def test_the_site_documents_state_the_configured_rule_values(stated: Stated, lang: str) -> None:
+    assert_stated(stated, lang)
