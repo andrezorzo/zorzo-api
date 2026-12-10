@@ -536,9 +536,9 @@ def connection(target: Target) -> Iterator[psycopg.Connection]:
         yield target
 
 
-def count_rows(url: str, table: str) -> int:
+def count_rows(target: Target, table: str) -> int:
     """The number of rows in `table`."""
-    with psycopg.connect(url) as conn:
+    with connection(target) as conn:
         row = conn.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))).fetchone()
     assert row is not None
     return int(row[0])
