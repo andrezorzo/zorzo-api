@@ -134,18 +134,23 @@ class _Row:
     def is_tool(self) -> bool:
         return self.step == TOOL_STEP
 
+    @property
+    def detail(self) -> str:
+        """A tool row's call, "<tool> · <argument>"; its status follows it in the row."""
+        return f"{self.tool_label}{SEPARATOR}{self.argument_label}"
 
-@dataclass
-class _Source:
-    number: int
-    title: str
-    score: str
-    cited: bool
-    excerpt: str | None = None  # None in a trace stored before F02-T12
-    similarity: str = NO_VALUE  # "—" when only the full-text search found the passage
-    marks: list[str] = field(default_factory=list)  # a tool passage's calls (F04-T04)
-    link: str | None = None  # a tool source's web link
-    key: int | str = 0  # what a claim cites: the chunk id, or a tool source's passage id
+    @property
+    def started(self) -> str:
+        return str(_("started at %(time)s") % {"time": self.start})
+
+    @property
+    def tip_lines(self) -> list[str]:
+        """The tooltip's lines above the duration: the step or tool with the start, and a tool call's
+        argument, status and cache hit."""
+        if not self.is_tool:
+            return [f"{self.step}{SEPARATOR}{self.started}"]
+        outcome = [self.argument_label, self.status_label, *([str(_("cache hit"))] if self.cache_hit else [])]
+        return [f"{self.tool_label}{SEPARATOR}{self.started}", SEPARATOR.join(outcome)]
 
 
 @dataclass
@@ -479,8 +484,9 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
             _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
         )
     ]
-    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"])
-    sources = _sources(hits, events["claim"], passages, trace_tools.chunk_marks(events["tool"]))
+    marks = trace_tools.chunk_marks(events["tool"])
+    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"], marks)
+    sources = _sources(hits, events["claim"], passages, marks)
     claims = _claims(events["claim"], sources)
     tool_count = sum(1 for row in rows if row.is_tool)
     blocked = events["blocked"][0] if events["blocked"] else None
@@ -500,9 +506,10 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "tool_count": tool_count,
         "fallback_count": sum(1 for row in rows if row.fallback),
         "sources": sources,
-        "has_tool_passages": any(source.marks for source in sources),
+        "has_marks": any(source.marks for source in sources),
         # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
-        "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
+        "detailed_sources": bool(sources)
+        and all(source.excerpt is not None for source in sources if source.retrieved),
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
@@ -516,44 +523,36 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
 def _sources(
     hits: list[dict[str, Any]],
     claims: list[dict[str, Any]],
-    tool_passages: list[trace_tools.ToolPassage],
+    tool_passages: list[trace_tools.Source],
     marks: dict[int, list[str]],
-) -> list[_Source]:
+) -> list[trace_tools.Source]:
     """The hits numbered in their order, so "[2]" in a claim is the second, each marked by the tool calls
     that also returned it, then the tool passages numbered after them (F04-T04); a cited source carries its
-    number. `_Source.key` is what a claim cites."""
-    cited = {source for claim in claims for source in claim["sources"]}
-    cited |= {source["id"] for claim in claims for source in claim.get("tool_sources", [])}
+    number. `Source.key` is what a claim cites."""
     found = [
-        _Source(
-            n,
+        trace_tools.Source(
+            hit["id"],
             hit["title"],
-            fmt.score(hit["score"]),
-            hit["id"] in cited,
-            excerpt=hit.get("excerpt"),
-            similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else NO_VALUE,
-            marks=marks.get(hit["id"], []),
-            key=hit["id"],
+            hit.get("excerpt"),
+            marks.get(hit["id"], []),
+            retrieved=True,
+            score=fmt.score(hit["score"]),
+            similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else None,
         )
-        for n, hit in enumerate(hits, 1)
+        for hit in hits
     ]
-    found += [
-        _Source(
-            n,
-            passage.title,
-            NO_VALUE,
-            passage.key in cited,
-            excerpt=passage.excerpt,
-            marks=passage.marks,
-            link=passage.link,
-            key=passage.key,
-        )
-        for n, passage in enumerate(tool_passages, len(hits) + 1)
-    ]
-    return found
+    cited = {key for claim in claims for key in _cited(claim)}
+    for number, source in enumerate([*found, *tool_passages], 1):
+        source.cited, source.number = source.key in cited, number
+    return [*found, *tool_passages]
 
 
-def _claims(claims: list[dict[str, Any]], sources: list[_Source]) -> list[_Claim]:
+def _cited(claim: dict[str, Any]) -> list[int | str]:
+    """What a claim cites: its chunks, then its tool sources (none before F04-T02)."""
+    return [*claim["sources"], *(source["id"] for source in claim.get("tool_sources", []))]
+
+
+def _claims(claims: list[dict[str, Any]], sources: list[trace_tools.Source]) -> list[_Claim]:
     """Each claim with its verdict and the numbers of its sources, its chunks first, then its tool sources; a
     source not listed (a cached answer has no hits, a tool source whose call isn't in the trace) shows as its
     chunk id ("#<id>") or its passage id."""

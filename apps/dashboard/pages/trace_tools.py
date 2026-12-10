@@ -1,16 +1,18 @@
 """The tool calls of a trace (LLD "Dashboard pages", "Tool calls on the trace"; F04-T04): the labels of their
-statuses, the calls a deadline cut, and the tool passages listed next to the retrieved chunks.
+statuses, the calls a deadline cut, the marks of the calls that returned a passage, and the tool passages
+listed next to the retrieved chunks.
 
 The tool spans themselves are timeline rows (`views._row`). The tool passages are what the trace stores of
 what the tools returned: every chunk a call returned that isn't among the retrieval hits, read from the
 database by id (the stored `tool` end carries the ids only), then each passage a claim cites that isn't a
 chunk (`claim.tool_sources`), listed only when its call is in the trace and ended `ok` (LLD "6.5 Tools"). A
 `list_projects` passage no claim cites isn't stored, so it isn't listed; its call still shows in the timeline.
+A tool passage, and a retrieval hit a tool also returned, is marked by the calls that returned it.
 `fetched_at` is never read: it is reserved and always null (LLD "4. Data").
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from django.db import connection
@@ -25,7 +27,7 @@ TOOL_STATUSES = {
     "refused": pgettext_lazy("tool status", "refused"),
 }
 # Only the start of a chunk is read: enough for its excerpt, with room for whitespace runs that flatten.
-EXCERPT_READ_FACTOR = 4  # room for whitespace runs that flatten to one space
+EXCERPT_READ_FACTOR = 4
 EXCERPT_READ_CHARS = EXCERPT_READ_FACTOR * fmt.EXCERPT_CHARS
 TOOL_CHUNKS_SQL = """
 SELECT c.id, d.title, left(c.content, %(read)s)
@@ -44,12 +46,21 @@ class CutCall:
 
 
 @dataclass
-class ToolPassage:
-    key: int | str  # the chunk id, or the passage id of a tool source
+class Source:
+    """A source the trace page lists: a retrieval hit or a tool passage; the page sets `cited` and
+    `number`."""
+
+    key: int | str  # what a claim cites: the chunk id, or a tool source's passage id
     title: str  # a chunk's document title ("#<id>" when the chunk is gone); a tool source's passage id
-    excerpt: str | None  # None for a tool source and a chunk that is gone
-    marks: list[str]  # the calls that returned it: "<tool> · <argument>", or "<tool>" for a call with none
+    excerpt: str | None  # None for a tool source, a chunk that is gone and a hit stored before F02-T12
+    # A tool passage's or a hit's calls: "<tool> · <argument>", or "<tool>" for a call with none.
+    marks: list[str] = field(default_factory=list)
     link: str | None = None  # a tool source's web link
+    retrieved: bool = False  # a retrieval hit: only a hit has scores
+    score: str | None = None  # a hit's rerank score
+    similarity: str | None = None  # a hit's; None when only the full-text search found it
+    cited: bool = False
+    number: int = 0
 
 
 def mark(tool: str | None, argument: str | None) -> str:
@@ -68,10 +79,14 @@ def cut_calls(events: Iterable[dict[str, Any]]) -> list[CutCall]:
 
 
 def tool_passages(
-    events: list[dict[str, Any]], hits: list[dict[str, Any]], claims: list[dict[str, Any]]
-) -> list[ToolPassage]:
-    """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`."""
-    return _chunk_passages(chunk_marks(events), hits) + _source_passages(_ends(events), claims)
+    events: list[dict[str, Any]],
+    hits: list[dict[str, Any]],
+    claims: list[dict[str, Any]],
+    marks: dict[int, list[str]],
+) -> list[Source]:
+    """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`; `marks` is
+    `chunk_marks(events)`."""
+    return _chunk_passages(marks, hits) + _source_passages(_ends(events), claims)
 
 
 def chunk_marks(events: Iterable[dict[str, Any]]) -> dict[int, list[str]]:
@@ -90,30 +105,30 @@ def _ends(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return [event for event in events if event["status"] != "start"]
 
 
-def _chunk_passages(marks: dict[int, list[str]], hits: list[dict[str, Any]]) -> list[ToolPassage]:
+def _chunk_passages(marks: dict[int, list[str]], hits: list[dict[str, Any]]) -> list[Source]:
     """The chunks the calls returned that aren't among the hits, with their title and excerpt."""
     hit_ids = {hit["id"] for hit in hits}
     new = {chunk: shown for chunk, shown in marks.items() if chunk not in hit_ids}
     rows = _chunk_rows(list(new))
     return [
-        ToolPassage(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
+        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
         if chunk in rows
-        else ToolPassage(chunk, f"#{chunk}", None, shown)
+        else Source(chunk, f"#{chunk}", None, shown)
         for chunk, shown in new.items()
     ]
 
 
-def _source_passages(ends: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[ToolPassage]:
+def _source_passages(ends: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[Source]:
     """The tool sources the claims cite, in citation order, each once, when their call ended `ok`."""
     ok = {(end.get("name"), end.get("argument")) for end in ends if end["status"] == "ok"}
-    passages: dict[str, ToolPassage] = {}
+    passages: dict[str, Source] = {}
     for claim in claims:
         for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
             if source["id"] in passages or (source["tool"], source["argument"]) not in ok:
                 continue
             call = mark(source["tool"], source["argument"])
             link = fmt.web_link(source.get("url"))
-            passages[source["id"]] = ToolPassage(source["id"], source["id"], None, [call], link)
+            passages[source["id"]] = Source(source["id"], source["id"], None, [call], link)
     return list(passages.values())
 
 
