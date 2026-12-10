@@ -20,12 +20,20 @@ from rag_core.evals.stage import (
     candidate_models,
     probe_entry,
 )
-from rag_core.models_config import STAGES, Entry, load_models, with_stage
+from rag_core.models_config import STAGES, Entry, ModelsConfig, load_models, with_stage
 from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
-from tests.evals.conftest import EVAL_JUDGE, FIXTURE_CORPUS, LANGUAGES, StageDomain, ingest, run_command
+from tests.evals.conftest import (
+    EVAL_JUDGE,
+    FIXTURE_CORPUS,
+    LANGUAGES,
+    Ingested,
+    StageDomain,
+    ingest,
+    run_command,
+)
 from tests.evals.test_harness import Script
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
@@ -51,20 +59,20 @@ def test_the_candidate_stage_holds_only_the_candidate_with_no_paid_entry_and_the
 
 
 def _stage_run(
-    db: str,
+    url: str,
+    version: int,
     fake: FakeOpenRouter,
     tmp_path: Path,
     domain: StageDomain,
     stage: str,
     candidate: str,
-    source: Path = FIXTURE_CORPUS,
     evals: Mapping[str, object] | None = None,
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
 ) -> tuple[Any, Path]:
-    version = ingest(db, tmp_path, source)
+    """The stage-candidate command on version `version` of the database; returns it and its results file."""
     results = tmp_path / "results" / f"{stage}.json"
     ran = run_command(
-        db, fake, tmp_path, domain, "--version", str(version),
+        url, fake, tmp_path, domain, "--version", str(version),
         "--stage", stage, "--candidate", candidate, "--results", str(results), evals=evals,
         models_file=models_file,
     )  # fmt: skip
@@ -95,7 +103,10 @@ def test_a_candidate_listed_free_in_one_stage_and_paid_in_another_is_refused() -
     judge, paid = MODELS.stage("judge"), MODELS.stage("answer").paid
     assert paid is not None
     paid_copy = Entry(provider="openrouter", model=ROUTE_MODEL, paid=True, price=paid.price)
-    mixed = with_stage(MODELS, "judge", judge.model_copy(update={"chain": [*judge.free, paid_copy]}))
+    # Re-validated, so the file's own validators have passed over the mixed config.
+    mixed = ModelsConfig.model_validate(
+        with_stage(MODELS, "judge", judge.model_copy(update={"chain": [*judge.free, paid_copy]})).model_dump()
+    )
     with pytest.raises(ConfigError, match="has different entries in the models config's stages"):
         candidate_entry(mixed, "openrouter", ROUTE_MODEL)
 
@@ -113,14 +124,21 @@ def test_the_probe_takes_any_entry_of_the_models_file_a_paid_one_as_paid_with_it
 
 
 def test_a_budget_that_runs_out_during_the_probe_writes_no_results(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     # Every free answer fails, so the answer stage needs its paid entry, which a budget of 0 refuses; and a
     # route reply the probe finds malformed fails the probe.
     Script(fake, stage_domain.cases, failing={case.id for _, case in stage_domain.cases})
     fake.script_schema("RouteResult", Reply("not the route's JSON"))
     ran, results = _stage_run(
-        db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}", evals={"run_budget_usd": 0.0}
+        ingested.url,
+        ingested.version,
+        fake,
+        tmp_path,
+        stage_domain,
+        "route",
+        f"openrouter/{ROUTE_MODEL}",
+        evals={"run_budget_usd": 0.0},
     )
     assert ran.code == 1, ran.output
     assert not results.exists()
@@ -137,7 +155,10 @@ def test_a_source_the_stages_datasets_expect_missing_from_the_version_stops_befo
     shutil.copytree(FIXTURE_CORPUS, source)
     (source / "site-en.md").unlink()  # `site-design`, which golden cases expect (none of the probe's)
     Script(fake, stage_domain.cases)
-    ran, results = _stage_run(db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free", source)
+    version = ingest(db, tmp_path, source)
+    ran, results = _stage_run(
+        db, version, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free"
+    )
     assert ran.code == 1, ran.output
     assert "(site-design)" in ran.output
     assert fake.requests == []  # the probe never ran
@@ -145,10 +166,12 @@ def test_a_source_the_stages_datasets_expect_missing_from_the_version_stops_befo
 
 
 def test_only_the_stages_datasets_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     Script(fake, stage_domain.cases)
-    ran, results = _stage_run(db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free")
+    ran, results = _stage_run(
+        ingested.url, ingested.version, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free"
+    )
     assert ran.code == 0, ran.output
     summary = ran.line("summary")
     expected = [(n, c.id) for n, c in stage_domain.cases if n in STAGE_DATASETS["judge"]]
@@ -156,7 +179,7 @@ def test_only_the_stages_datasets_run(
     assert summary["cases"] == len(expected)
     assert {name for name, _ in expected} == {"golden", "facts"}
     assert results.exists()
-    with psycopg.connect(db) as conn:  # nothing stored
+    with psycopg.connect(ingested.url) as conn:  # nothing stored
         assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
 
 
@@ -200,7 +223,7 @@ def test_the_failures_hold_every_kind_the_gateway_counts() -> None:
 
 
 def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_latency_the_failures_by_kind_and_the_request_count(  # noqa: E501
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     script = Script(fake, stage_domain.cases)
     # A route call after the probe answers 429: the candidate, alone in its stage, cools down.
@@ -213,7 +236,9 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
         return "rate_limited" if asked[0] == probe_routes + ANSWERED_BEFORE_429 + 1 else script._route(body)
 
     fake.respond("RouteResult", route)
-    ran, path = _stage_run(db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}")
+    ran, path = _stage_run(
+        ingested.url, ingested.version, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}"
+    )
     assert ran.code == 0, ran.output
     text = path.read_text()
     results = StageResults.model_validate_json(text)
@@ -248,13 +273,13 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
 
 
 def test_a_stage_candidate_run_keeps_the_chains_order_in_its_fixed_stages(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     """F02-T15 AC2: `paid_first` covers pre-release and nightly runs only; a round's fixed stages keep the
     free entries first, so a stage-candidate run spends nothing while they answer."""
     Script(fake, stage_domain.cases)
     ran, results = _stage_run(
-        db, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}",
+        ingested.url, ingested.version, fake, tmp_path, stage_domain, "route", f"openrouter/{ROUTE_MODEL}",
         evals={"paid_first": True}, models_file=ROOT / "tests/fixtures/models.paid-first.test.yaml",
     )  # fmt: skip
     assert ran.code == 0, ran.output
@@ -267,14 +292,14 @@ def test_a_stage_candidate_run_keeps_the_chains_order_in_its_fixed_stages(
 
 
 def test_a_stage_candidate_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     """F02-T15 review (owner's decision, 2026-12-07): its judged cases would stop at the first judge call."""
     paid_judge = {"provider": "openrouter", "model": EVAL_JUDGE, "max_tokens": 200,
                   "structured_outputs": False, "paid": True,
                   "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0}}  # fmt: skip
     ran, results = _stage_run(
-        db, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free",
+        ingested.url, ingested.version, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free",
         evals={"judge": paid_judge, "run_budget_usd": 0.0},
     )  # fmt: skip
     assert ran.code == 1, ran.output

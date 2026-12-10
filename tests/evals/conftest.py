@@ -80,6 +80,21 @@ def fake() -> FakeOpenRouter:
     return FakeOpenRouter()
 
 
+@dataclass(frozen=True)
+class Ingested:
+    url: str
+    version: int
+
+
+@pytest.fixture(scope="module")
+def ingested(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ingested]:
+    """A database with the fixture corpus ingested as a candidate, for the module's runs that only read it
+    (the probe and the stage-candidate run store nothing)."""
+    url = create_migrated_database()
+    yield Ingested(url, ingest_candidate(url, tmp_path_factory.mktemp("data"), FIXTURE_CORPUS))
+    drop_database(url)
+
+
 def timed(
     case_id: str,
     *spans: StepTime,
