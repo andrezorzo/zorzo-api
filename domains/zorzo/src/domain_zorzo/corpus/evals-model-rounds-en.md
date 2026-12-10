@@ -29,7 +29,7 @@ agent's recovery, not a model.
 
 # What a round doesn't do
 
-The rerank step has no round: no free remote reranker may serve visitors, so it stays on the local model. A
+The rerank step has no round: no free remote reranker allowed in production has passed a probe yet, so it stays on the local model. A
 candidate's run is a partial run: it stores nothing, gives no verdict and can't make a corpus version go live.
 
 # The results
