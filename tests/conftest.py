@@ -19,8 +19,9 @@ import psycopg
 import pytest
 import yaml
 from fastapi import FastAPI
-from rag_api.main import create_app, wire_tools
+from rag_api.main import create_app
 from rag_api.settings import ApiSettings
+from rag_api.wiring import wire_tools
 from rag_core.adapters.factory import build_gateway, rerank_chain
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck

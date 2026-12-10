@@ -15,6 +15,9 @@ model, body), so a test can assert which chain entries were called.
   that ends with no text), "stall_after_headers" (a stream that opens and never sends a frame),
   "break_after_first_token" (a stream that dies mid-way);
 - `Reply(...)` for a given text, token counts or reported cost;
+- a request no script or responder covers answers the default text: a fixture that wants another reply
+  for a schema title registers it with `respond` (`build_app` does it for the tool step's `ToolCalls`,
+  whose default is "done", no call);
 - `respond(key, fn)`: when a request's queues are empty, `fn(body)` picks its behavior, by schema title first,
   then by model, so a long run (an eval run) is scripted by what each request asks, not by its order.
 """
