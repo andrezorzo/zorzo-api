@@ -17,7 +17,8 @@ from itertools import groupby
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from data.models import CorpusVersion, CorpusVersionQuerySet, EvalResult, EvalRun, ExternalSnapshot
+from data.models import CorpusVersion, CorpusVersionQuerySet, EvalResult, EvalRun
+from data.snapshots import LANGSMITH, PROJECT_STATS_KIND, valid_run_count
 from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, OuterRef, Q, QuerySet
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
@@ -42,6 +43,7 @@ from pages.eval_catalog import (
 )
 from pages.http import public_page
 from pages.language import page_language
+from pages.snapshot_reads import latest_snapshot, window_days
 
 if TYPE_CHECKING:  # django-stubs-ext is a dev dependency, absent from the image
     from django_stubs_ext import WithAnnotations
@@ -62,9 +64,6 @@ TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "De
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
-LANGSMITH, PROJECT_STATS_KIND = "langsmith", "project_stats"  # the snapshot pull's row (LLD "4. Data")
-RUNS_MIN = 0  # a count of root runs
-DAY = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -342,22 +341,15 @@ def _langsmith() -> _LangSmith | None:
     """The newest `langsmith` / `project_stats` snapshot (ties by id), or None without one, or with one whose
     count or window can't be read. With zero runs, or only pending ones, LangSmith has no latency or error
     rate: "no data", never 0."""
-    snapshot = (
-        ExternalSnapshot.objects.filter(source=LANGSMITH, kind=PROJECT_STATS_KIND)
-        .order_by("-taken_at", "-id")
-        .first()
-    )
+    snapshot = latest_snapshot(LANGSMITH, PROJECT_STATS_KIND)
     if snapshot is None or not isinstance(snapshot.payload, dict):
         return None
     payload = snapshot.payload
     runs = payload.get("runs")
-    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
+    if not valid_run_count(runs):
         return None
-    try:
-        window = datetime.fromisoformat(str(payload.get("to"))) - datetime.fromisoformat(
-            str(payload.get("from"))
-        )
-    except (TypeError, ValueError):  # not ISO 8601, or one time with an offset and one without
+    days = window_days(payload)
+    if days is None:
         return None
     no_data = _("no data")
 
@@ -369,7 +361,7 @@ def _langsmith() -> _LangSmith | None:
         latency_p50=shown(payload.get("latency_p50_s"), _seconds),
         latency_p99=shown(payload.get("latency_p99_s"), _seconds),
         error_rate=shown(payload.get("error_rate"), _share),
-        days=round(window / DAY),
+        days=days,
         taken_at=snapshot.taken_at,
     )
 
