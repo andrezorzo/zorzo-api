@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.api.test_ask import QUESTION, ask
-from tests.conftest import answer_reserve, api_settings, build_app
+from tests.conftest import api_settings, build_app, short_reserve_limits
 from tests.contract.sse import Stream
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
@@ -122,7 +122,7 @@ def test_verification_out_of_time_abstains_after_the_draft(
     script(fake, judge="hang")
     limits: dict[str, object] = {
         "request_deadline": VERIFY_REQUEST_DEADLINE_S,
-        **answer_reserve(SMALL_RESERVE_S),
+        **short_reserve_limits(SMALL_RESERVE_S),
         "ping_interval": PING_S,
     }
     with TestClient(build_app(api_settings(corpus_database), limits=limits, openrouter=fake)) as client:
@@ -190,7 +190,7 @@ def test_too_little_time_for_the_answer_goes_search_only(corpus_database: str, f
     with TestClient(
         build_app(
             api_settings(corpus_database),
-            limits={"request_deadline": STEPS_DEADLINE_S, **answer_reserve(STEPS_RESERVE_S)},
+            limits={"request_deadline": STEPS_DEADLINE_S, **short_reserve_limits(STEPS_RESERVE_S)},
             openrouter=fake,
         )
     ) as c:
@@ -326,7 +326,7 @@ def test_steps_before_the_answer_keep_its_reserve(corpus_database: str, fake: Fa
     script(fake)
     fake.schema_scripts["AssessResult"].appendleft("hang")  # before the scripted reply
     limits: dict[str, object] = {
-        "request_deadline": SHORT_DEADLINE_S, **answer_reserve(LONG_RESERVE_S), "ping_interval": PING_S,
+        "request_deadline": SHORT_DEADLINE_S, **short_reserve_limits(LONG_RESERVE_S), "ping_interval": PING_S,
     }  # fmt: skip
     with TestClient(build_app(api_settings(corpus_database), limits=limits, openrouter=fake)) as c:
         stream = ask(c)
@@ -426,7 +426,7 @@ def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake
 
 
 @pytest.mark.parametrize("second", [answer([], abstained=True), answer([])], ids=["abstained", "no-claim"])
-def test_a_second_answer_that_abstains_keeps_the_first(
+def test_a_second_answer_that_abstains_or_has_no_claim_keeps_the_first(
     client: TestClient, fake: FakeOpenRouter, second: Reply
 ) -> None:
     script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))

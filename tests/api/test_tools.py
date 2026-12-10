@@ -35,7 +35,7 @@ from tests.conftest import (
     drop_database,
     fixture_corpus_database,
     run_ingest,
-    answer_reserve,
+    short_reserve_limits,
 )
 from tests.contract.sse import Stream
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -50,7 +50,7 @@ NOTHING_FOUND = "zyxwvut qqqq"  # retrieves no passage: every document a tool op
 SITE_QUESTION = "hybrid search rerank cross-encoder retrieval verification claims judge"
 # The tool step's deadline (the steps before `answer` less one `route` call) passes about a second in, while
 # a `route` call alone could take two: the deadline, not the call's own limit, ends a hung turn.
-DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, **answer_reserve(3), "timeout_route": 2}
+DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, **short_reserve_limits(3), "timeout_route": 2}
 PROJECTS_QUESTION = "What projects has he built?"
 SITE_URL = "https://github.com/andrezorzo/zorzo-api"  # `site-design`'s source_url: the fixture's one project
 PROJECTS_TOOLS = ["list_projects", "get_document", "search_corpus"]

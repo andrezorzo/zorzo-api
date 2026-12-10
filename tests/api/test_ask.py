@@ -17,13 +17,13 @@ from rag_core.ports import Bucket
 
 from tests.conftest import (
     QUESTION_PT,
-    answer_reserve,
     api_settings,
     build_app,
     create_migrated_database,
     doc_keys_by_chunk,
     drop_database,
     found_keys,
+    short_reserve_limits,
 )
 from tests.contract.sse import Stream, read
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -245,7 +245,7 @@ def hung_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Stream:
         {
             **app.state.limits.model_dump(),
             "request_deadline": HUNG_DEADLINE_S,
-            **answer_reserve(HUNG_RESERVE_S),
+            **short_reserve_limits(HUNG_RESERVE_S),
             "ping_interval": FAST_PING_S,
         }
     )

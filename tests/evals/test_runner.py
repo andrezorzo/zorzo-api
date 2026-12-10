@@ -32,12 +32,14 @@ from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
+from tests.fakes.agent import FixedLanguage
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
 PAUSE_S = 2.5  # any pause: the sleep is patched
+ENGLISH = FixedLanguage("en")  # reads every answer as English
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
 PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
@@ -448,17 +450,6 @@ class ChunkStore(RecordingStore):
         return {i: known[i] for i in chunk_ids if i in known}
 
 
-class English:
-    def detect(self, text: str, min_score: float = 0.0) -> str | None:
-        return "en"
-
-    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
-        return [("en", 1.0)]
-
-    def warm(self) -> None:
-        pass
-
-
 async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
     case = Case(
         id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
@@ -475,7 +466,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
     tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
     wiring = EvalWiring(
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
     )  # fmt: skip
@@ -572,7 +563,7 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
     agent: Any = NoModelCall()
     wiring = EvalWiring(
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),

@@ -37,6 +37,9 @@ from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
 ROOT = Path(__file__).resolve().parents[1]
+# A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
+# reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
+JUDGE_SHARE_OF_RESERVE = 0.5
 TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
 DONE_CALLS = '{"calls": []}'
 TEST_CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"  # what the API under test puts in its prompts
@@ -441,12 +444,7 @@ def api_settings(url: str, domain: str = "zorzo", **overrides: object) -> ApiSet
     return ApiSettings(**{**values, **overrides})  # type: ignore[arg-type]
 
 
-# A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
-# reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
-JUDGE_SHARE_OF_RESERVE = 0.5
-
-
-def answer_reserve(seconds: float) -> dict[str, object]:
+def short_reserve_limits(seconds: float) -> dict[str, object]:
     """The limits of a short `ANSWER_RESERVE`: the judge's timeout and the verification's reserve within
     it."""
     judge = seconds * JUDGE_SHARE_OF_RESERVE
