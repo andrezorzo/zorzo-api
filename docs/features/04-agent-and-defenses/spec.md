@@ -152,7 +152,7 @@ dependencies")
   tool whose argument model doesn't validate refuses the call before running. The registry memoizes calls
   per request by `hash(tool, normalized args)` (LLD "3. Concurrency and idempotency").
 - **`search_corpus`:** the retrieval pipeline with an optional `kind` filter from the domain's document
-  kinds; returns chunks as passages.
+  kinds the active corpus version holds (F04-T15); returns chunks as passages.
 - **`get_document`:** `doc_key` from an enum of the active version's documents, built at startup and again
   when the active version changes. It returns the document's metadata (title, kind, language, link) and its
   chunks in order, up to `CONTEXT_MAX_TOKENS`, so the answer summarizes the whole document and every claim
