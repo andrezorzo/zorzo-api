@@ -493,7 +493,16 @@ def build_app(
     )
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     # The tools again, with the test limits (their timeouts).
-    app.state.tools = wire_tools(app.state, settings.domain, gate.limits)
+    state = app.state
+    state.tools = wire_tools(
+        settings.domain,
+        state.domain,
+        state.intents,
+        state.vector_store,
+        state.embedder,
+        state.local_rerankers,
+        gate.limits,
+    )
     # The tool step's reply when nothing is scripted: done, so a tool intent runs it with no call.
     fake.responders.setdefault(TOOL_CALLS_TITLE, lambda body: Reply(DONE_CALLS))
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and

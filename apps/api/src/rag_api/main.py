@@ -1,6 +1,6 @@
 """FastAPI app factory: validates settings, loads the domain and reflects the schema at startup.
 
-The tool registry is built by `rag_api.wiring.wire_tools`, which the tests' app builder calls too."""
+The tool registry is built in one place, `rag_api.wiring.wire_tools`, from the app's own parts."""
 
 import asyncio
 import time
@@ -250,7 +250,15 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
     # stops the API.
-    app.state.tools = wiring.wire_tools(app.state, settings.domain, limits)
+    app.state.tools = wiring.wire_tools(
+        settings.domain,
+        domain,
+        app.state.intents,
+        app.state.vector_store,
+        app.state.embedder,
+        app.state.local_rerankers,
+        limits,
+    )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()
     app.state.gate = Gate(

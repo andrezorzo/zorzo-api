@@ -7,7 +7,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,14 +24,13 @@ from rag_core.evals.runner import (
     save,
 )
 from rag_core.events import Claim, Hit, Retrieval
-from rag_core.limits import load_limits
 from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit, TraceSink
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
-from tests.fakes.agent import FixedLanguage
+from tests.fakes.agent import LIMITS, FixedLanguage
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
@@ -40,7 +38,6 @@ SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
 PAUSE_S = 2.5  # any pause: the sleep is patched
 ENGLISH = FixedLanguage("en")  # reads every answer as English
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
 PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
 DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version

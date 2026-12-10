@@ -21,7 +21,7 @@ from rag_core.services.verification import (
 )
 from structlog.testing import capture_logs
 
-from tests.conftest import ROOT
+from tests.conftest import CORPUS
 
 CANARY = "zorzo-canary-0123456789abcdefghijklmnop"
 SQUASHED = "zorzocanary0123456789abcdefghijklmnop"
@@ -254,7 +254,7 @@ def test_a_contact_handle_with_no_link_passes_the_link_check(lang: str) -> None:
     # link host. The FAQ gives Instagram as a handle, not a link even with no host allowed, so a claim quoting
     # the FAQ's contact sentence keeps its citation; the profile URL is held to the allowlist.
     start, profile = CONTACT_SENTENCES[lang]
-    faq = (ROOT / f"domains/zorzo/src/domain_zorzo/corpus/faq-{lang}.md").read_text()
+    faq = (CORPUS / f"faq-{lang}.md").read_text()
     sentence = re.search(rf"{re.escape(start)}.*?\.(?=\s|\Z)", faq, re.DOTALL)  # to its closing period
     assert sentence is not None
     contact = " ".join(sentence.group().split())
