@@ -12,6 +12,7 @@ from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
 from django.db.models import QuerySet
+from django.db.models.fields.json import KeyTextTransform
 from django.http import HttpRequest
 from django.template.response import TemplateResponse
 
@@ -87,10 +88,16 @@ class PublicTraceAdmin(ReadOnlyAdmin):
     list_filter = ("public_ok", "outcome", ("removed_at", admin.EmptyFieldListFilter))
     ordering = ("-created_at",)
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[PublicTrace]:
+        # Only the question is read from the payload: the whole one (events, cut) stays in the database, and a
+        # payload that isn't an object gives a null question instead of an error.
+        traces: QuerySet[PublicTrace] = super().get_queryset(request)
+        return traces.annotate(question_text=KeyTextTransform("question", "payload")).defer("payload")
+
     @admin.display(description="Question")
     def question(self, trace: PublicTrace) -> str:
         # The scrubbed question, shown also when hidden: the admin is private. Escaped by the templates.
-        return str(trace.payload.get("question", ""))
+        return trace.question_text or ""  # type: ignore[attr-defined]  # the queryset's annotation
 
 
 for _model in apps.get_app_config("data").get_models():

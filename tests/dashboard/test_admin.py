@@ -494,6 +494,31 @@ def test_the_hidden_questions_are_listed_for_review(owner: Any, db: str) -> None
         assert question not in text
 
 
+def test_the_traces_list_shows_the_question_without_loading_the_payload(owner: Any, db: str) -> None:
+    """F02-T23: the list reads only the payload's question, and a payload that isn't an object lists with an
+    empty question cell instead of answering 500."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    question = "Which payload does the list read?"
+    seed_trace(db, question)
+    not_an_object = seed_trace(db, "Overwritten below")
+    with psycopg.connect(db) as conn:
+        conn.execute("UPDATE public_traces SET payload = '[1, 2]' WHERE id = %s", (not_an_object,))
+
+    with CaptureQueriesContext(connection) as queries:
+        response = owner.get(TRACES)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert question in visible_text(html)
+    # The array's row: the admin's empty marker as the link text.
+    link = f'<a href="{TRACES}{not_an_object}/change/">-</a>'
+    assert f'<th class="field-question">{link}</th>' in html
+    [listing] = [q["sql"] for q in queries.captured_queries if "->> 'question'" in q["sql"]]
+    assert '"payload"' not in listing.replace('"public_traces"."payload" ->> \'question\'', "")
+
+
 # -- AC5: the public dashboard has no admin -----------------------------------------------------------------
 
 
