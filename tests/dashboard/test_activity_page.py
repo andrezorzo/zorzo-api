@@ -119,8 +119,9 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
 
 
 @pytest.fixture
-def db(corpus_database: str) -> Iterator[str]:
-    """The fixture corpus database with no traces, gateway state or snapshot before and after the test."""
+def db(corpus_database: str, away_from_midnight: None) -> Iterator[str]:
+    """The fixture corpus database with no traces, gateway state or snapshot before and after the test, and a
+    clock away from 00:00 UTC (the rows are seeded by day)."""
     reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
     yield corpus_database
     reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")

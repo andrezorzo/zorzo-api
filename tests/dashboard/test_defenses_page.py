@@ -226,7 +226,9 @@ def section_text(html: str, heading: str) -> str:
 
 
 @pytest.fixture
-def db() -> Iterator[str]:
+def db(away_from_midnight: None) -> Iterator[str]:
+    """A migrated database of the test's own, on a clock away from 00:00 UTC (the blocks are seeded by
+    day)."""
     url = create_migrated_database()
     yield url
     drop_database(url)

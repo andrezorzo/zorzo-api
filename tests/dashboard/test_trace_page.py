@@ -252,6 +252,7 @@ def test_the_trace_of_each_outcome_renders(
     outcome: str,
     label: str,
     note: str | None,
+    away_from_midnight: None,
 ) -> None:
     stream = ask(api, ask_for(fake=fake, url=corpus_database, api=api))
     trace = stored(corpus_database, stream)
@@ -804,7 +805,12 @@ def today_spent(url: str) -> tuple[Decimal, int]:
 
 @pytest.mark.parametrize("path", list(SETTLE_PATHS))
 def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, path: str
+    api: TestClient,
+    fake: FakeOpenRouter,
+    pages: Any,
+    corpus_database: str,
+    path: str,
+    away_from_midnight: None,
 ) -> None:
     script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
     fake.script(ANSWER_A, "error")

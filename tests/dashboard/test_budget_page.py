@@ -30,8 +30,9 @@ FILL_END = {"0.03": (55.92, 37.57), "0.07": (164.08, 37.57), "0.12": (202.0, 112
 
 
 @pytest.fixture
-def db(corpus_database: str) -> Iterator[str]:
-    """The fixture corpus database with no budget rows and no traces before and after the test."""
+def db(corpus_database: str, away_from_midnight: None) -> Iterator[str]:
+    """The fixture corpus database with no budget rows and no traces before and after the test, and a clock
+    away from 00:00 UTC (the rows are seeded by day)."""
     reset_tables(corpus_database, "budget_daily", "public_traces")
     yield corpus_database
     reset_tables(corpus_database, "budget_daily", "public_traces")
