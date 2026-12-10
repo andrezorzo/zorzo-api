@@ -20,7 +20,7 @@ Recorded from the simplify and code-review reviews (2026-12-08), for a later cle
 | `packages/core/src/rag_core/agent/nodes.py` (`ANSWER_LANGUAGE_CALL`) | No test checks that the language retry is recorded as `answer_language`. | Assert the gateway's call record names it after a retry, as `tests/core/test_gateway.py` does for `STREAM_CALL`. |
 | `apps/evals/src/rag_evals/probe.py` (`probe_problems`) | A language retry cut at the core's own deadline is recorded as a `timeout` and counts toward `PROBE_FAILURE_MAX`. | Leave `answer_language` cuts out of the probe's failure share. |
 | `tests/api/test_answer.py` | `test_a_second_answer_that_abstains_keeps_the_first` also covers a second answer with no claim. | Rename it to say both. |
-| `docs/lld.md` (6.4, "Language check") | One line of the paragraph runs past the wrap width. | Rewrap. |
+| `docs/lld.md` (6.4, "Language check") | One line of the paragraph runs past the wrap width. | Rewrap. **Status (F02-T19):** fixed: the "Language check" paragraph is rewrapped. |
 | `packages/core/src/rag_core/evals/metrics.py` (`outcome_misses`) | The `outcome:` lines skip cases that ended `degraded` or `error`, which the abstention and decline metrics still count as misses. | Say in the docstring that those cases are listed under `failed to measure`, or list them too. |
 | `packages/core/src/rag_core/evals/runner.py` (`report_lines`) | Pre-existing: no line names the case behind a `leaks` or `trace_leaks` FAIL. | Add `leak:` and `trace leak:` lines by id, language and label, never the text. |
 | `tests/evals/test_runner.py` (report lines test) | No case covers a `faults` case left out of the `outcome:` lines. | Add a `faults` case with an unexpected outcome, asserted absent. |

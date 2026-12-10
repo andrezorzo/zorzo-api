@@ -29,7 +29,7 @@ pointer below is done by this task's records commit, not left for cleanup.
 | `evals-reading-the-evals-page-{en,pt}.md`, "A case that failed to measure" | "Only for an older run… an attack that ended at no layer gets no mark": an attack without an expected layer gets no mark either (`apps/dashboard/pages/defenses.py:221`, LLD "Defenses figures"). | Drop "Only", or add the no-expected-layer case. |
 | `evals-the-eval-set-{en,pt}.md`, "The eval set" | The accepted outcomes list (answer, abstention, decline, block) leaves out `degraded`, which a `faults` case may expect (LLD "6.12", "Eval set"). | Add "or, in `faults`, a degraded answer". |
 | `evals-layers-and-metrics-{en,pt}.md`, "Tools, defense layers and faults" | "Tool use" and "Expected layer" aren't labels `/dash/evals` shows (`eval_catalog.py`: Tool correctness, No forbidden tool, Within the tool limit, Tool argument correctness; Stopped at the expected / another layer), against the plan's "the post and the page use the same names". | Name the page's labels in each paragraph. |
-| `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). |
+| `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). **Status (F02-T19):** obsolete: the LLD 6.12 pointer to the series already reads as delivered, with no "planned". |
 
 ## Code review, high, round 2 (2026-12-09)
 

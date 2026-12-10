@@ -128,8 +128,8 @@ def pull_langsmith(client: httpx.Client) -> list[Row] | None:
 def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
     """The four figures, or `None` unless the count is a non-negative integer, each latency a non-negative
     number of seconds and the error rate a share. Each latency and the error rate may be null with any count:
-    LangSmith answers null when the window has no root runs, or only pending ones. A missing key is
-    invalid."""
+    LangSmith is expected to answer null when the window has no root runs, or only pending ones (to confirm
+    at the first production traces). A missing key is invalid."""
     if not all(name in stats for name in STATS_KEYS):
         return None
     runs, p50, p99, error_rate = (stats[name] for name in STATS_KEYS)

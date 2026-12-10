@@ -69,10 +69,10 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md | "four apps, built into three images" turns false when F05-T04 adds `apps/backup` and its image; LLD "7. Background processes" (Deploy) also names an `evals` image where compose runs evals on `target: api` | Update the count with F05-T04, or word it without numbers; settle the `evals` image in the LLD |
+| domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md | "four apps, built into three images" turns false when F05-T04 adds `apps/backup` and its image; LLD "7. Background processes" (Deploy) also names an `evals` image where compose runs evals on `target: api` | Update the count with F05-T04, or word it without numbers; settle the `evals` image in the LLD **Status (F02-T19):** fixed: `site-code-map` no longer exists (F04-T10 replaced it); LLD "1. Code structure" says four apps in three images, and the Deploy row of "7. Background processes" runs `evals` on the `api` image, as compose does. |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md "What is stored" | The nightly backup to R2 and the monthly restore test are stated in the present, but `apps/backup` and its timers come with F05-T04 | Activate this corpus in production only with F05-T04, or soften the sentence until then |
 | domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md opening | "The pages, such as the posts and the FAQ" calls the FAQ a page; it is a section of the home page (`#faq`) | "The pages and sections, such as the posts and the FAQ" |
-| docs/lld.md "1. Code structure" | Says "three apps with their own images"; there are four apps in three images (evals runs on the API image), as the code map now says | Fix with the LLD skill, with the image count of F05-T04 |
+| docs/lld.md "1. Code structure" | Says "three apps with their own images"; there are four apps in three images (evals runs on the API image), as the code map now says | Fix with the LLD skill, with the image count of F05-T04 **Status (F02-T19):** fixed: LLD "1. Code structure" says four apps in three images, with `evals` on the `api` image; F05-T04 updates it when it adds `apps/backup`. |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md | Some edited lines are not re-wrapped to the corpus's ~114 columns | Re-wrap them |
 
 ## Code review, round 4: the review fixes (2026-12-09)
@@ -81,7 +81,7 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| docs/hld.md "8. Cross-cutting concepts", "Observability" | Says LangSmith gets each trace "with personal data masked"; the redactor masks contact identifiers, document and card numbers and secrets, not names | Fix with the HLD skill: name what is masked |
+| docs/hld.md "8. Cross-cutting concepts", "Observability" | Says LangSmith gets each trace "with personal data masked"; the redactor masks contact identifiers, document and card numbers and secrets, not names | Fix with the HLD skill: name what is masked **Status (F02-T19):** fixed: HLD 8 "Observability" says the trace is masked of contact identifiers, document and card numbers and secrets, not names. |
 | domains/zorzo/src/domain_zorzo/corpus/site-evals-{en,pt}.md | Say the ingest publishes the brain data to R2, in the present; only `LocalDataPublisher` exists until F05-T04 | Accepted as the target design, like the other site documents; revisit if the corpus is activated in production before F05-T04 |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md admin sentence | "never through the public edge" dropped for room (owner's OK); the fact stays in HLD 8 and LLD "Admin" | Bring it back if the post gains room |
 

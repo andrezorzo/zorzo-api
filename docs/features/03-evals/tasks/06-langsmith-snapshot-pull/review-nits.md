@@ -34,6 +34,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** fixed in bugfix/langsmith-review-calls (owner, 2026-12-05): the API refuses to start with a key and no project, in any environment; LLD "Environment variables" updated.
   **Status (F02-T18):** dropped: already fixed (see the status above).
 - `docs/lld.md`, `LANGSMITH_PROJECT` row: `zorzo-dev-br-production` is set by the VPS's env file, outside the repo; nothing in the repo carries it but the LLD and the example's comment. Suggested fix: point to the deploy step that writes the VPS env file, once it exists.
+  **Status (F02-T19):** fixed: the row points to the Deploy row of "7. Background processes", where the VPS env file is planned.
 - `infra/.env.example`, `LANGSMITH_PROJECT` line: the VPS note is a trailing comment on the value line; loaders that don't strip inline comments (`docker run --env-file`, systemd `EnvironmentFile=`) would read it into the value. Compose v2 and `set -a; . infra/.env` strip it. Suggested fix: move the note to the comment lines above.
   **Status:** fixed in bugfix/langsmith-review-calls: the VPS note is in the comment lines above.
 - Pre-existing: the example leaves `LANGSMITH_PROJECT` commented with the key, so uncommenting only the key still traces to `default` (see the API enforcement nit above). Suggested fix: leave the project line uncommented, harmless without a key.
@@ -44,7 +45,9 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `apps/dashboard/data/snapshots.py`, `_project_stats`: a reply with `run_count` 0 that omits the latency or error-rate keys is now refused (before, `.get` read them as null). The real zero-run reply sends explicit nulls (`langsmith-reply.md`), so nothing breaks today. Suggested fix: a `run_count` 0 plus missing-key case in `LANGSMITH_FAILURES`, if the owner wants it pinned.
 - `tests/dashboard/test_snapshots.py`, `test_pending_runs_store_their_figures_as_null`: no case nulls all three figures with runs above 0 (the simplify dropped it as overlapping the zero-run test). Suggested fix: add the all-null case back.
 - `docs/lld.md` and the docstrings state that LangSmith answers null figures with runs when they are pending; `langsmith-reply.md` never saw a reply with runs. Suggested fix: word it as expected, to confirm at the first production traces.
+  **Status (F02-T19):** fixed: the LLD `external_snapshots` row and the `_project_stats` docstring say it is expected, to confirm at the first production traces.
 - `apps/dashboard/AGENTS.md`, `pull_snapshots` row, and `infra/.env.example`: restate the LLD's per-source key rule and the project names. Suggested fix: point to LLD "7. Background processes" and "Environment variables".
 - Pre-existing: `tests/conftest.py` `api_settings` reads LangSmith settings from the ambient environment; with `infra/.env` sourced, API tests trace to the real project, or fail on a key without a project. Suggested fix: default `langsmith_api_key` and `langsmith_project` to None in `api_settings`.
   **Status (F02-T18):** fix in F02-T21: pin the `langsmith_*` settings in `api_settings`.
 - `docs/lld.md`, "LangSmith figures": one rewritten line runs to 129 characters in a paragraph wrapped near 110. Suggested fix: rewrap.
+  **Status (F02-T19):** fixed: the line is rewrapped.
