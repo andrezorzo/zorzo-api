@@ -12,6 +12,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - The "valid run count" rule is written in `snapshots._project_stats` and in `evals._langsmith`. Suggested fix: one shared check.
 - `eval_langsmith.html` formats `taken_at` with `|date:"Y-m-d H:i"`, while the uptime's time goes through `views._clock`. Suggested fix: one formatter, if the difference isn't wanted.
 - `tests/dashboard/test_evals_page.py` `seed_stats` mirrors `test_status_panel.py` `seed_uptime`. Suggested fix: one conftest helper `(source, kind, payload, taken_at)`.
+  **Status (F02-T20):** fixed in F02-T20 (`seed_snapshot` in `tests/dashboard/conftest.py`)
 - `tests/dashboard/test_snapshots.py` `LANGSMITH_FAILURES`: 19 rows of 6-tuples, mostly the same defaults. Suggested fix: split transport/lookup cases from a stats-only `id -> overrides` table.
 - `ProjectNotFound(InvalidResponse)` inherits the message "invalid answer (HTTP 200)" for a valid but empty lookup (the message is never logged). Suggested fix: a base error with its own reason if more such cases come.
 - Skipped, plan-fixed: the project id is looked up on every pull (two calls, LLD "Snapshot pull").

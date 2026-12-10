@@ -6,7 +6,7 @@ Recorded during the task's reviews, for a later cleanup task; not fixed here.
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| tests/dashboard/test_growing_table_indexes.py `count` | Fourth `SELECT count(*)` helper (tests/evals/test_harness.py, test_retention `ids`) | One shared count helper in tests/conftest.py |
+| tests/dashboard/test_growing_table_indexes.py `count` | Fourth `SELECT count(*)` helper (tests/evals/test_harness.py, test_retention `ids`) | One shared count helper in tests/conftest.py **Status (F02-T20):** fixed in F02-T20 (`count_rows` in `tests/conftest.py`, used by `test_harness.py` and this file; `test_retention.py` `ids` returns a set of values, not a count, so it stays) |
 | tests/dashboard/test_growing_table_indexes.py `DELETED_A_TABLE` | Equals `ROWS_A_DAY` (one day deleted per table); two names for one value | `DELETED_A_TABLE = ROWS_A_DAY` |
 | tests/dashboard/test_growing_table_indexes.py statement count loop | Hand-rolled dict counting | `collections.Counter` over matched table names |
 | tests/schema/test_migrations.py rate_buckets check | Catalog join (`pg_index`/`pg_attribute`) to prove no index covers `refilled_at` | `pg_indexes.indexdef` text check |

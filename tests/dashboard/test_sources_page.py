@@ -17,7 +17,6 @@ import pytest
 
 from tests.conftest import (
     ROOT,
-    bind_dashboard,
     create_migrated_database,
     drop_database,
     ingest_candidate,
@@ -25,9 +24,10 @@ from tests.conftest import (
     run_ingest,
 )
 from tests.dashboard.conftest import (
-    PLAIN_STATIC_STORAGE,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    dashboard_client,
+    open_page,
     page_scripts,
     visible_text,
 )
@@ -108,22 +108,13 @@ def fresh_database() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(fixture_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the trace page;
-    each request binds it to the database it reads (`open_sources`)."""
-    bind_dashboard(fixture_database)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+    """The dashboard's test client; each request binds it to the database it reads (`open_sources`)."""
+    with dashboard_client(fixture_database, tmp_path_factory) as client:
+        yield client
 
 
 def open_sources(client: Any, url: str, lang: str | None = None) -> Any:
-    bind_dashboard(url)
-    query = {"lang": lang} if lang is not None else {}
-    return client.get("/dash/sources", query)
+    return open_page(client, "/dash/sources", url, lang)
 
 
 def active_version(url: str) -> int:

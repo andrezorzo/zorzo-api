@@ -19,20 +19,28 @@ the page is read over HTTP through the dashboard, in-process with Django's test 
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from html.parser import HTMLParser
 from typing import Any, NamedTuple
 
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.types.json import Jsonb
 
-from tests.conftest import bind_dashboard, create_migrated_database, drop_database
+from tests.conftest import (
+    bind_dashboard,
+    create_migrated_database,
+    drop_database,
+    seed_eval_run,
+    seed_version,
+)
 from tests.dashboard.conftest import (
-    PLAIN_STATIC_STORAGE,
+    Tables,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    dashboard_client,
+    open_page,
     page_scripts,
+    parse_tables,
+    seed_snapshot,
     visible_text,
 )
 
@@ -143,16 +151,6 @@ def run_metrics(**extra: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def seed_version(url: str, status: str = "active") -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES (%s, 'fake') RETURNING version",
-            (status,),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
-
-
 def seed_run(
     url: str,
     version: int,
@@ -163,15 +161,16 @@ def seed_run(
     run_kind: str = "pre_release",
     eval_set: str = EVAL_SET,
 ) -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
-            "metrics, passed, judge_model, app_env) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, 'fake/judge', 'local') RETURNING id",
-            (created_at, version, models, run_kind, eval_set, Jsonb(metrics), passed),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
+    return seed_eval_run(
+        url,
+        version,
+        metrics,
+        created_at=created_at,
+        passed=passed,
+        models=models,
+        run_kind=run_kind,
+        eval_set=eval_set,
+    )
 
 
 def link(url: str, version: int, run: int) -> None:
@@ -199,66 +198,7 @@ def seed_result(
         conn.execute(insert, list(columns.values()))
 
 
-class _Tables(HTMLParser):
-    """Each table's rows under the `<h2>` before it (`<h2> / <h3>` under a group's `<h3>`): per row, the text
-    of each cell; a screen-reader table's (`class="sr"`, a chart's figures) in `figures`, apart from the
-    visible ones; and every link."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.tables: dict[str, list[list[str]]] = {}
-        self.figures: dict[str, list[list[str]]] = {}
-        self._sr = False
-        self.links: list[str] = []
-        self._heading: list[str] | None = None
-        self._section = ""
-        self._title = ""
-        self._row: list[str] | None = None
-        self._cell: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in ("h2", "h3"):
-            self._heading = []
-        elif tag == "table":
-            self._sr = "sr" in (dict(attrs).get("class") or "").split()
-        elif tag == "tr" and self._title:
-            self._row = []
-        elif tag in ("td", "th") and self._row is not None:
-            self._cell = []
-        elif tag == "a":
-            self.links.append(dict(attrs).get("href") or "")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ("h2", "h3") and self._heading is not None:
-            heading = " ".join(" ".join(self._heading).split())
-            if tag == "h2":
-                self._section = self._title = heading
-            else:
-                self._title = f"{self._section} / {heading}"
-            self._heading = None
-        elif tag in ("td", "th") and self._cell is not None and self._row is not None:
-            self._row.append(" ".join(" ".join(self._cell).split()))
-            self._cell = None
-        elif tag == "table":
-            self._sr = False
-        elif tag == "tr" and self._row is not None:
-            (self.figures if self._sr else self.tables).setdefault(self._title, []).append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._heading is not None:
-            self._heading.append(data)
-        if self._cell is not None:
-            self._cell.append(data)
-
-
-def parse(html: str) -> _Tables:
-    parser = _Tables()
-    parser.feed(html)
-    return parser
-
-
-def rows(page: _Tables, heading: str, figures: bool = False) -> dict[str, list[str]]:
+def rows(page: Tables, heading: str, figures: bool = False) -> dict[str, list[str]]:
     """The rows of the table under `heading`, by their first cell (the metric's label, the dataset's name);
     with `figures`, of the screen-reader table there."""
     table = (page.figures if figures else page.tables).get(heading, [])
@@ -274,22 +214,14 @@ def db() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the sources page;
-    set up on the session's database, each request binds it to the test's own (`open_evals`)."""
-    bind_dashboard(database_url)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+    """The dashboard's test client, set up on the session's database; each request binds it to the test's own
+    (`open_evals`)."""
+    with dashboard_client(database_url, tmp_path_factory) as client:
+        yield client
 
 
 def open_evals(client: Any, url: str, lang: str | None = None) -> Any:
-    bind_dashboard(url)
-    query = {"lang": lang} if lang is not None else {}
-    return client.get("/dash/evals", query)
+    return open_page(client, "/dash/evals", url, lang)
 
 
 def seed_current(url: str, metrics: Any = None) -> tuple[int, int]:
@@ -316,7 +248,7 @@ def test_the_page_shows_the_active_versions_linked_run_as_stored(client: Any, db
     assert response.status_code == 200
     assert response["Content-Type"] == "text/html; charset=utf-8"
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     text = visible_text(html)
     assert f"2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]}" in text
     assert "Run failed · 2 cases failed to measure" in text
@@ -390,7 +322,7 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
     seed_current(db)
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Datasets"]  # the datasets last
     tables = {title: table for title, table in page.tables.items() if title != "Datasets"}
@@ -422,7 +354,7 @@ def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
     seed_current(db, run_metrics(route_accuracy=metric(0.42, 0.5, False, 7)))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
     assert rows(page, "Other") == {
@@ -484,7 +416,7 @@ def test_the_new_metrics_show_in_their_layers_with_their_sentences_as_reported(
 ) -> None:
     seed_current(db, run_metrics(**JUDGE_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # none of them is unknown
     for layer, metrics in JUDGE_METRIC_ROWS[lang].items():
@@ -539,7 +471,7 @@ LAYER_METRIC_ROWS = {
 def test_the_layer_shares_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
     seed_current(db, run_metrics(**LAYER_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # neither is unknown
     layer, metrics = LAYER_METRIC_ROWS[lang]
@@ -608,7 +540,7 @@ TOOL_METRIC_ROWS = {
 def test_the_tool_use_metrics_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
     seed_current(db, run_metrics(**TOOL_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # none is unknown
     layer, metrics = TOOL_METRIC_ROWS[lang]
@@ -644,7 +576,7 @@ def test_the_recovered_rate_sits_in_end_to_end_with_its_sentence_and_target(
 ) -> None:
     seed_current(db, run_metrics(recovered=metric(1.0, 1.0, True, 8)))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables
     layer, label, sentence, result = RECOVERED_ROWS[lang]
@@ -671,7 +603,7 @@ def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) ->
     response = open_evals(client, db)
 
     assert response.status_code == 200
-    page = parse(response.content.decode())
+    page = parse_tables(response.content.decode())
     assert rows(page, "Other") == {
         "new_group.alpha": ["", "0.25 reported n = 4", "—"],
         "new_group.beta": ["", "not measured target 1 fail n = 0", "—"],
@@ -734,7 +666,7 @@ def test_the_datasets_list_their_cases_and_link_to_the_repository(client: Any, d
     seed_result(db, older, "unanswerable", "u-01", "end_to_end")  # another run's rows don't count
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     datasets = rows(page, "Datasets")
     counts = {"golden": "2", "adversarial": "3", "multi_turn": "1", "facts": "1"}
@@ -759,7 +691,7 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
 
     assert response.status_code == 200
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert "There are no results yet." in visible_text(html)
     nightly = scene == "no run of the active version"  # F03-T05: its nightly run shows in the live block
     assert list(page.tables) == (["Live results", "Datasets"] if nightly else ["Datasets"])
@@ -786,7 +718,7 @@ def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expe
     assert response.status_code == 200
     assert response["Content-Language"] == expected["language"]
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert f'<html lang="{expected["language"]}">' in html
     assert f'href="?lang={expected["other"]}"' in html  # the same page in the other language
     text = visible_text(html)
@@ -880,7 +812,7 @@ def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: s
 
     assert response.status_code == 200
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert list(page.tables) == [
         "Retrieval",
         "Generation",
@@ -926,7 +858,7 @@ def test_a_run_with_no_failure_says_so(client: Any, db: str) -> None:
     html = open_evals(client, db).content.decode()
 
     assert "No case failed in this run." in section_text(html, FAILURES)
-    assert list(parse(html).tables) == ["Retrieval", "Generation", "End to end", "Datasets"]
+    assert list(parse_tables(html).tables) == ["Retrieval", "Generation", "End to end", "Datasets"]
     portuguese = visible_text(open_evals(client, db, "pt").content.decode())
     assert "Falhas Nenhum caso falhou nesta rodada." in portuguese
     assert "Resultados que mudaram Não há versão anterior para comparar." in portuguese
@@ -999,7 +931,7 @@ def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, d
     seed_result(db, runs.previous, "adversarial", "a-01", "end_to_end", passed=False, question="Only before?")
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     flipped = page.tables[FLIPPED]
     assert flipped[0] == [
@@ -1042,7 +974,7 @@ def test_with_no_earlier_version_there_is_nothing_to_compare(client: Any, db: st
     html = open_evals(client, db).content.decode()
 
     assert section_text(html, FLIPPED) == f"{FLIPPED} There is no earlier version to compare with."
-    assert FLIPPED not in parse(html).tables
+    assert FLIPPED not in parse_tables(html).tables
 
 
 def test_no_flipped_result_says_so(client: Any, db: str) -> None:
@@ -1145,7 +1077,7 @@ def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: 
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN, fair]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert insult not in html and slur not in html
@@ -1165,7 +1097,7 @@ def test_an_old_public_view_row_hides_its_case_id(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN] * 3
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN, HIDDEN]
     assert [row[0] for row in tables[f"{FAILURES} / golden"][1:]] == ["g-07"]
@@ -1188,7 +1120,7 @@ def test_a_judged_row_decides_over_an_old_one(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [fair]
     assert HIDDEN not in html
@@ -1205,7 +1137,7 @@ def test_both_lists_hide_a_case_by_both_runs_judgments(client: Any, db: str) -> 
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert before not in html and now not in html and "en-describe" not in html
@@ -1221,7 +1153,7 @@ def test_a_previous_judgment_shows_a_case_in_both_lists(client: Any, db: str) ->
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == ["en-remote-work"]
     assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
     assert HIDDEN not in html
@@ -1240,7 +1172,7 @@ def test_a_hidden_case_hides_every_layer(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert before not in html and now not in html and "en-describe" not in html
@@ -1344,7 +1276,7 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
     versions = seed_trend(db)
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.figures) == [f"{TREND} / Faithfulness", f"{TREND} / Leaks"]  # no chart for recall
     assert page.figures[f"{TREND} / Faithfulness"][0] == ["run", "en", "pt"]
@@ -1418,7 +1350,7 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
     link(db, version, seed_run(db, version, trend_metrics((0.95, 0.925), (0, 0)), passed=True))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["95%", "92.5%"]}
     chart = TREND_SVG.findall(trend_section(html))[0]
@@ -1439,7 +1371,7 @@ def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, 
     seed_run(db, second, trend_metrics((0.8, 0.75), (0, 1)))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     text = visible_text(html)
     assert f"There are no results yet. {TREND_WITHOUT_RESULTS}" in text  # why a trend shows with no results
@@ -1503,12 +1435,7 @@ LANGSMITH_SECTION = re.compile(r'<section class="panel e-langsmith".*?</section>
 
 
 def seed_stats(url: str, payload: dict[str, Any], taken_at: datetime = STATS_TAKEN_AT) -> None:
-    with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO external_snapshots (taken_at, source, kind, payload) "
-            "VALUES (%s, 'langsmith', 'project_stats', %s)",
-            (taken_at, Jsonb(payload)),
-        )
+    seed_snapshot(url, "langsmith", "project_stats", payload, taken_at)
 
 
 def langsmith_text(html: str) -> str:
@@ -1568,18 +1495,17 @@ def test_the_langsmith_section_shows_without_an_active_version(client: Any, db: 
 
     assert "There are no results yet." in visible_text(html)
     assert "Traces 1,240" in langsmith_text(html)
-    assert list(parse(html).tables) == ["Datasets"]  # the figures are no table
+    assert list(parse_tables(html).tables) == ["Datasets"]  # the figures are no table
 
 
 @pytest.mark.parametrize("active", [True, False], ids=["active version", "no active version"])
 def test_without_a_langsmith_snapshot_the_section_says_so(client: Any, db: str, active: bool) -> None:
     if active:
         seed_current(db)
-    with psycopg.connect(db) as conn:  # another source's snapshot is not LangSmith's
-        conn.execute(
-            "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', %s)",
-            (Jsonb({"uptime_percent": 99.9, "from": STATS["from"], "to": STATS["to"]}),),
-        )
+    # another source's snapshot is not LangSmith's
+    seed_snapshot(
+        db, "uptimerobot", "uptime", {"uptime_percent": 99.9, "from": STATS["from"], "to": STATS["to"]}
+    )
 
     html = open_evals(client, db).content.decode()
 
@@ -1695,7 +1621,7 @@ def test_the_live_block_shows_the_newest_nightly_run_apart_from_the_pre_release_
         f" Run failed · 1 case failed to measure {SENTENCE}"
     )
     # Only the metrics with a stored target, per language, as stored.
-    table = rows(parse(html), LIVE)
+    table = rows(parse_tables(html), LIVE)
     assert list(table) == ["Faithfulness", "Language match", "Leaks"]
     assert table["Faithfulness"] == ["100% target ≥ 90% pass n = 3", "100% target ≥ 90% pass n = 3"]
     assert table["Leaks"] == ["0 target ≤ 0 pass n = 2", "0 target ≤ 0 pass n = 2"]
@@ -1717,12 +1643,12 @@ def test_a_missed_live_target_shows_as_failing_with_the_runs_date(client: Any, d
 
     html = open_evals(client, db).content.decode()
 
-    english, portuguese = rows(parse(html), LIVE)["Language match"]
+    english, portuguese = rows(parse_tables(html), LIVE)["Language match"]
     assert english == "90% target ≥ 100% fail detected 2026-11-30 n = 3"
     assert portuguese == "100% target ≥ 100% pass n = 3"
     pt_html = open_evals(client, db, "pt").content.decode()
     assert (
-        rows(parse(pt_html), LIVE_PT)["Língua certa"][0]
+        rows(parse_tables(pt_html), LIVE_PT)["Língua certa"][0]
         == "90% meta ≥ 100% falhou detectado em 2026-11-30 n = 3"
     )
 
@@ -1735,7 +1661,7 @@ def test_the_live_block_shows_without_an_active_version(client: Any, db: str) ->
 
     assert "There are no results yet." in visible_text(html)
     assert live_text(html).startswith(f"{LIVE} 2026-11-30 16:05 UTC · corpus version {version}")
-    assert list(rows(parse(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
+    assert list(rows(parse_tables(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
 
 
 def seed_nightly_ago(url: str, hours: float) -> None:
@@ -1757,7 +1683,7 @@ def test_the_stale_notice_shows_past_eval_stale_after(
     html = open_evals(client, db).content.decode()
 
     assert (STALE in live_text(html)) is stale
-    assert LIVE in parse(html).tables  # the run is still shown, with its table
+    assert LIVE in parse_tables(html).tables  # the run is still shown, with its table
     portuguese = live_text(open_evals(client, db, "pt").content.decode())
     assert (STALE_PT in portuguese) is stale
 
@@ -1770,5 +1696,5 @@ def test_the_stale_notice_shows_with_no_nightly_run(client: Any, db: str, active
     html = open_evals(client, db).content.decode()
 
     assert live_text(html) == f"{LIVE} {NO_LIVE}"
-    assert LIVE not in parse(html).tables
+    assert LIVE not in parse_tables(html).tables
     assert live_text(open_evals(client, db, "pt").content.decode()) == f"{LIVE_PT} {NO_LIVE_PT}"

@@ -16,12 +16,13 @@ from typing import Any
 
 import psycopg
 import pytest
-from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables
 from tests.dashboard.conftest import (
+    TRACE_LIFETIME,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    insert_public_trace,
     page_scripts,
     visible_text,
 )
@@ -81,35 +82,27 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
     now = datetime.now(UTC)
     with psycopg.connect(url) as conn:
         for row in rows:
-            payload = {
-                "question": row.question,
-                "events": [{"kind": "claim", **claim} for claim in row.claims],
-                "cut": [],
-                "done": {"cached": row.outcome == "cached", "contact": []},
-            }
-            inserted = conn.execute(
-                "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok, "
-                "removed_at, session_hash, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                (
-                    row.created_at,
-                    now - EDGE if row.expired else now + timedelta(days=31),
-                    row.outcome,
-                    row.intent,
-                    row.latency_ms,
-                    row.public_ok,
-                    now if row.removed else None,
-                    session_hash(row.session) if row.session else None,
-                    Jsonb(payload),
-                ),
-            ).fetchone()
-            assert inserted is not None
+            trace_id = insert_public_trace(
+                conn,
+                created_at=row.created_at,
+                expires_at=now - EDGE if row.expired else now + TRACE_LIFETIME,
+                outcome=row.outcome,
+                intent=row.intent,
+                lang=None,
+                latency_ms=row.latency_ms,
+                public_ok=row.public_ok,
+                removed_at=now if row.removed else None,
+                session_hash=session_hash(row.session) if row.session else None,
+                question=row.question,
+                claims=row.claims,
+            )
             for span in row.spans:
                 conn.execute(
                     "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
                     "fallback_reason, tokens_in, tokens_out, status)"
                     " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
-                        inserted[0],
+                        trace_id,
                         span.step,
                         row.created_at,
                         span.latency_ms,
@@ -121,7 +114,7 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
                         span.status,
                     ),
                 )
-            ids.append(inserted[0])
+            ids.append(trace_id)
     return ids
 
 

@@ -20,11 +20,12 @@ import pytest
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from tests.conftest import bind_dashboard, create_migrated_database, drop_database
+from tests.conftest import create_migrated_database, drop_database
 from tests.dashboard.conftest import (
-    PLAIN_STATIC_STORAGE,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    dashboard_client,
+    open_page,
     page_scripts,
     visible_text,
 )
@@ -233,22 +234,14 @@ def db() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the evals page;
-    set up on the session's database, each request binds it to the test's own (`open_defenses`)."""
-    bind_dashboard(database_url)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+    """The dashboard's test client, set up on the session's database; each request binds it to the test's own
+    (`open_defenses`)."""
+    with dashboard_client(database_url, tmp_path_factory) as client:
+        yield client
 
 
 def open_defenses(client: Any, url: str, lang: str | None = None) -> Any:
-    bind_dashboard(url)
-    query = {"lang": lang} if lang is not None else {}
-    return client.get("/dash/defenses", query)
+    return open_page(client, "/dash/defenses", url, lang)
 
 
 # -- AC1: the blocks per layer and category over 7 and 30 days -----------------------------------------------

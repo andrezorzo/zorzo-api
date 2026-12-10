@@ -3,10 +3,8 @@ UptimeRobot server (spec "Testing decisions", seam 3); F03-T06: its LangSmith so
 server too. No test calls a real API."""
 
 import json
-import os
 import socket
 import subprocess
-import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +13,7 @@ import psycopg
 import pytest
 
 from tests.conftest import create_migrated_database, drop_database
+from tests.dashboard.conftest import run_dashboard
 from tests.fakes.langsmith import (
     ERROR_RATE,
     LATENCY_P50_S,
@@ -66,14 +65,8 @@ def db() -> Iterator[str]:
 def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
     """The command as a subprocess. A key of the developer's own shell (`UPTIMEROBOT_*`, `LANGSMITH_*`) never
     reaches it: a test passes what it needs in `env`."""
-    base = {k: v for k, v in os.environ.items() if not k.startswith(ENV_PREFIXES)}
-    return subprocess.run(
-        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"],
-        cwd=ROOT,
-        env={**base, "DATABASE_URL": url, "APP_ENV": "local", **env},
-        capture_output=True,
-        text=True,
-        timeout=COMMAND_TIMEOUT_S,
+    return run_dashboard(
+        [str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"], url, env=env, drop_prefixes=ENV_PREFIXES
     )
 
 

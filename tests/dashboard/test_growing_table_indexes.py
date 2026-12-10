@@ -9,7 +9,6 @@ the shape a nightly run and a page render meet, then `ANALYZE`d.
 import json
 import re
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -17,8 +16,8 @@ import pytest
 from rag_core.adapters.answer_cache import LOOKUP
 from rag_core.adapters.pgvector_store import to_vector
 
-from tests.conftest import bind_dashboard, create_migrated_database, drop_database
-from tests.dashboard.conftest import PLAIN_STATIC_STORAGE, visible_text
+from tests.conftest import count_rows, create_migrated_database, drop_database
+from tests.dashboard.conftest import dashboard_client, visible_text
 
 # The seeds of the plan's AC2: one day past each window (`RETENTION_QUESTIONS` 90 days, `CACHE_TTL` 60 days),
 # and both snapshot sources every 15 minutes for 30 days.
@@ -121,13 +120,6 @@ def seed_snapshots(url: str) -> None:
         conn.execute("ANALYZE external_snapshots")
 
 
-def count(url: str, table: str) -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(f"SELECT count(*) FROM {table}").fetchone()
-    assert row is not None
-    return int(row[0])
-
-
 def index_names(plan: Any) -> set[str]:
     """The indexes scanned anywhere in an `EXPLAIN (FORMAT JSON)` plan."""
     names = set()
@@ -153,16 +145,10 @@ def db() -> Iterator[str]:
 
 
 @pytest.fixture
-def client(db: str, tmp_path: Path) -> Iterator[Any]:
-    """Django's test client bound to the test's own database, with production's DEBUG off and the plain
-    static storage, as on the evals page."""
-    bind_dashboard(db)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=tmp_path):
-        yield Client()
+def client(db: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """The dashboard's test client bound to the test's own database."""
+    with dashboard_client(db, tmp_path_factory) as client:
+        yield client
 
 
 def test_the_retention_steps_and_the_newest_snapshot_reads_use_the_new_indexes(client: Any, db: str) -> None:
@@ -185,8 +171,8 @@ def test_the_retention_steps_and_the_newest_snapshot_reads_use_the_new_indexes(c
     deleted = {r.name: r.deleted for r in results}
     assert deleted["questions_log"] == DELETED_A_TABLE
     assert deleted["answer_cache"] == DELETED_A_TABLE
-    assert count(db, "questions_log") == QUESTION_DAYS * ROWS_A_DAY - DELETED_A_TABLE
-    assert count(db, "answer_cache") == CACHE_DAYS * ROWS_A_DAY - DELETED_A_TABLE
+    assert count_rows(db, "questions_log") == QUESTION_DAYS * ROWS_A_DAY - DELETED_A_TABLE
+    assert count_rows(db, "answer_cache") == CACHE_DAYS * ROWS_A_DAY - DELETED_A_TABLE
     assert status.status_code == evals.status_code == 200
     assert UPTIME_SHOWN in visible_text(status.content.decode())
     assert STATS_SHOWN in visible_text(evals.content.decode())
