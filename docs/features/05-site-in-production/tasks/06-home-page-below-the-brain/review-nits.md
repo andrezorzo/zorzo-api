@@ -1,0 +1,14 @@
+# Review nits — F05-T06
+
+Nits from the review rounds of the code PR (simplify, code-review high, security), for a later cleanup task.
+
+## zorzo-site
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `src/scripts/ui/reveal.js` | The `IntersectionObserver` stays alive after the last block has come in. | Keep a count of blocks left and call `disconnect()` at zero. |
+| `tests/e2e/home.spec.ts` | "every internal link lands on its section" does sixteen page loads in one test and needs `test.slow()`. | Split it per page and viewport. |
+| `tests/e2e/home.spec.ts` | The 15 s scroll wait follows `scroll-behavior: smooth`. | A test-only `scroll-behavior: auto` would shorten it, at the cost of not running the real scroll. |
+| `src/markdown/disclosure.mjs` | The section name comes from the file name by a regex of its own. | Let `allowlist.mjs` give the section name beside `modeOf`. |
+| `src/components/HomePage.astro` | A project's name, language and links live in `PROJECTS`, its line and details in `src/i18n/*.json`. | Keep each project's fields in one place. |
+| `src/scripts/ui/disclose.js` | The three-way start value of `fade` is hard to read. | Read the first part's opacity whenever an animation is turned around, else 0 or 1. |
