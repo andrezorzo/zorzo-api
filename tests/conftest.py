@@ -420,6 +420,10 @@ def api_settings(url: str, domain: str = "zorzo", **overrides: object) -> ApiSet
         "guard_classifier": "fake",
         "models_file": ROOT / "tests/fixtures/models.test.yaml",
         "openrouter_api_key": "test-key",
+        # Pinned: the settings read the environment, and a developer's LangSmith key must not turn tracing on.
+        "langsmith_api_key": None,
+        "langsmith_project": None,
+        "langsmith_endpoint": None,
     }
     return ApiSettings(**{**values, **overrides})  # type: ignore[arg-type]
 

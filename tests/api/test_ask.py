@@ -4,6 +4,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import datetime
 from typing import Any
 
 import psycopg
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from rag_core.domain import load_domain
 from rag_core.events import StreamEvent
 from rag_core.limits import Limits
+from rag_core.ports import Bucket
 
 from tests.conftest import (
     QUESTION_PT,
@@ -29,7 +31,7 @@ from tests.fakes.turnstile import DUMMY_TOKEN
 
 # A hung search: a short request deadline, a reserve within it, and pings while it waits.
 HUNG_DEADLINE_S, HUNG_RESERVE_S, FAST_PING_S = 0.2, 0.1, 0.05
-HANG_S = 60  # far past the deadline: only the deadline ends the wait
+HANG_S = 100 * HUNG_DEADLINE_S  # far past the deadline: only the deadline ends the wait
 # Every `done` carries the domain's contact options, in its order; `tests/core/test_intents.py` pins the list.
 CONTACT_LABELS = [o.label for o in load_domain("zorzo").contact]
 # Closer to `faq-pt` than to `faq-en`: with no language, the Portuguese twin is kept.
@@ -92,24 +94,18 @@ def test_streams_no_hits_when_nothing_matches(client: TestClient) -> None:
     assert stream.names()[-1] == "done"
 
 
-def test_sends_pings_while_idle(client: TestClient) -> None:
+def test_sends_pings_while_idle(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     app: Any = client.app
-    real = app.state.embedder
+    real_embed = app.state.embedder.embed
 
-    class Slow:
-        tag = real.tag
+    async def slow(texts: list[str]) -> list[list[float]]:
+        await asyncio.sleep(0.3)
+        vectors: list[list[float]] = await real_embed(texts)
+        return vectors
 
-        async def embed(self, texts: list[str]) -> list[list[float]]:
-            await asyncio.sleep(0.3)
-            vectors: list[list[float]] = await real.embed(texts)
-            return vectors
-
-    app.state.embedder = Slow()
-    app.state.limits = app.state.limits.model_copy(update={"ping_interval": 0.05})
-    try:
-        stream = ask(client)
-    finally:
-        app.state.embedder = real
+    monkeypatch.setattr(app.state.embedder, "embed", slow)
+    monkeypatch.setattr(app.state, "limits", app.state.limits.model_copy(update={"ping_interval": 0.05}))
+    stream = ask(client)
     assert "ping" in stream.comments
     assert stream.names()[-1] == "done"
 
@@ -150,21 +146,14 @@ def test_the_trace_sink_receives_the_streamed_events(client: TestClient) -> None
     ]
 
 
-def test_streams_an_error_then_done_on_a_bug(client: TestClient) -> None:
+def test_streams_an_error_then_done_on_a_bug(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     app: Any = client.app
-    real = app.state.embedder
 
-    class Broken:
-        tag = real.tag
+    async def broken(texts: list[str]) -> list[list[float]]:
+        raise RuntimeError("bug")
 
-        async def embed(self, texts: list[str]) -> list[list[float]]:
-            raise RuntimeError("bug")
-
-    app.state.embedder = Broken()
-    try:
-        stream = ask(client)
-    finally:
-        app.state.embedder = real
+    monkeypatch.setattr(app.state.embedder, "embed", broken)
+    stream = ask(client)
     assert stream.names()[-2:] == ["error", "done"]
     assert stream.only("error")[0].data["code"] == "internal"
     assert "bug" not in stream.only("error")[0].data["message"]
@@ -234,10 +223,10 @@ def test_rejects_an_oversized_body_sent_without_a_length(client: TestClient) -> 
 
 
 def hung_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Stream:
-    """Asks with the app's one embedder hung. Patched on the object, not swapped in `app.state`: the answer
-    cache and the suggestions hold the same embedder, so a hang reaches every caller, as in production. A new
-    session: `QUESTION`'s may hold turns other tests left in the shared database, and a first question is the
-    one a degraded mode looks up in the cache."""
+    """Asks with the app's one embedder hung and the rate limit stubbed out. Patched on the object, not
+    swapped in `app.state`: the answer cache and the suggestions hold the same embedder, so a hang reaches
+    every caller, as in production. A new session: `QUESTION`'s may hold turns other tests left in the shared
+    database, and a first question is the one a degraded mode looks up in the cache."""
     app: Any = client.app
 
     async def hung(texts: list[str]) -> list[list[float]]:
@@ -245,6 +234,13 @@ def hung_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Stream:
         return []
 
     monkeypatch.setattr(app.state.embedder, "embed", hung)
+
+    async def never_refuses(buckets: list[Bucket], now: datetime) -> None:
+        return None
+
+    # The gate's rate-limit take is a database round trip: left real, it could spend the short deadline
+    # before the search starts. The rate limit has its own tests (`tests/core/test_rate_limit.py`).
+    monkeypatch.setattr(app.state.gate.limiter, "take", never_refuses)
     short = Limits.model_validate(
         {
             **app.state.limits.model_dump(),
