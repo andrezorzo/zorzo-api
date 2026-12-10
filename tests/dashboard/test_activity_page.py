@@ -277,6 +277,12 @@ def chart_rows(url: str) -> list[Row]:
     ]
 
 
+def daily_panel(html: str) -> str:
+    """The questions-per-day panel's markup, up to the next panel."""
+    start = html.index('class="panel p-daily"')
+    return html[start : html.index('class="panel ', start + 1)]
+
+
 def day_label(moment: datetime) -> str:
     return moment.strftime("%m/%d")
 
@@ -300,8 +306,9 @@ def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
         assert f"{day_label(today - timedelta(days=empty))} 0 0 0 0 0 0 0" in text
     assert f"{day_label(eight_days_ago)} 1 0" not in text  # no row for a day before the window
     assert f"{day_label(eight_days_ago)} 1 0 0 0 0 0 1" in month_text
-    assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
-    assert month.content.decode().count('class="col-day"') == 30
+    # one column per day, each with its figures on hover; the daily spending's columns share the class
+    assert daily_panel(html).count('class="col-day"') == 7
+    assert daily_panel(month.content.decode()).count('class="col-day"') == 30
     assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
     # Topics: each intent's share of the window's questions with one and its count, highest first.
     assert "about_andre 60% 3 off_topic 40% 2" in text

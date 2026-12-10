@@ -234,6 +234,7 @@ class _LiveResults:
     rows: list[_MetricRow]
     stale: bool  # created before the database's `now()` minus `EVAL_STALE_AFTER`
     stale_hours: int = EVAL_STALE_HOURS
+    fail_class: str = FAIL_CLASS  # the verdict whose cell shows the detected date
 
 
 @dataclass(frozen=True)
