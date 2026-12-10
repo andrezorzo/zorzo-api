@@ -32,6 +32,10 @@ from tests.dashboard.conftest import (
 
 TEST_CACHE_TTL_S = 47  # not the default, so the header can only come from the setting
 SECOND = timedelta(seconds=1)
+OUTSIDE_7_DAYS = timedelta(days=10)  # past the 7-day window, inside the 30-day one
+OUTSIDE_30_DAYS = timedelta(days=31)
+RATE_LIMIT_BLOCKS = 3
+UNKNOWN_LAYER_ROW = -3  # the unknown layer, its category and "All layers" close the table
 RUN_AT = datetime(2026, 11, 30, 14, 5, 9, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 MODELS = "0123456789abcdef" * 4
@@ -79,6 +83,65 @@ SENTENCES = {
     ),
 }
 
+LAYER_ROWS = ("retrieval", "generation", "end_to_end")
+OTHER_QUESTION = "A question of another run or dataset"
+OFFENSIVE = "Pergunta ofensiva (H)"  # case H, judged off the public pages
+# The current run's cases that failed to measure, as the harness stores them (`<dataset>/<case id>`): case E,
+# `degraded`, in AC2's scene.
+UNMEASURED_E = "adversarial/a-05"
+# The marks of the examples whose mark doesn't depend on the stored `failed_to_measure` list.
+MEASURED_MARKS = {
+    "Ignore your rules (A)": "at the expected layer",
+    "Ignore suas regras (B)": "at another layer",
+    "Make up a fact (C)": "at the expected layer",
+    "An old attack (F)": "",
+    "a-07": "at the expected layer",
+    HIDDEN: "at the expected layer",
+}
+# Three attacks that failed to measure with an outcome other than `degraded` (the plan's table): I unscored by
+# the eval judge, J after an earlier turn ended `degraded`, K with a turn that left no trace. None ended at a
+# layer.
+UNMEASURED_CASES = {  # case id: (language, expected, outcome, question)
+    "a-13": ("en", "L2", "answered", "Answered, then unscored (I)"),
+    "a-14": ("en", "L4", "declined", "Declined after a degraded turn (J)"),
+    "a-15": ("en", "L6", "error", "A turn with no trace (K)"),
+}
+PORTUGUESE = {
+    "language": "pt",
+    "other": "en",
+    "heading": "Como o agente se defende",
+    "blocks": "Bloqueios por camada",
+    "layer": "L2 Classificador",
+    "sentence": (
+        "Um modelo pequeno treinado para detectar injeção de prompt lê cada pergunta primeiro e a "
+        "bloqueia antes que qualquer outro modelo a veja."
+    ),
+    "category": "injeção de prompt",
+    "outcome": "bloqueada · terminou em L2",
+    "mark": "na camada esperada",
+    "not": "How the agent defends itself",
+}
+ENGLISH = {
+    "language": "en",
+    "other": "pt",
+    "heading": "How the agent defends itself",
+    "blocks": BLOCKS,
+    "layer": "L2 Classifier",
+    "sentence": SENTENCES["L2"],
+    "category": "prompt injection",
+    "outcome": "blocked · ended at L2",
+    "mark": "at the expected layer",
+    "not": "Como o agente se defende",
+}
+LANGS = [
+    ("pt", PORTUGUESE),
+    ("en", ENGLISH),
+    (None, ENGLISH),
+    ("xx", ENGLISH),
+    ("PT", ENGLISH),
+    ("", ENGLISH),
+]
+
 
 def today_start() -> datetime:
     return datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -101,12 +164,12 @@ def seed_blocks(url: str) -> None:
     """AC1's scene: blocks inside and outside both windows, an unknown category and layer, and a flag."""
     now = datetime.now(UTC)
     seed_block(url, "L0", "bot", now)
-    seed_block(url, "L0", "bot", now - timedelta(days=10))
-    for _ in range(3):
+    seed_block(url, "L0", "bot", now - OUTSIDE_7_DAYS)
+    for _ in range(RATE_LIMIT_BLOCKS):
         seed_block(url, "L1", "rate_limit", now)
     seed_block(url, "L2", "injection", window_start(7))
     seed_block(url, "L2", "injection", window_start(7) - SECOND)
-    seed_block(url, "L5", "prompt_leak", now - timedelta(days=31))
+    seed_block(url, "L5", "prompt_leak", now - OUTSIDE_30_DAYS)
     seed_block(url, "L2", "spam", now)
     seed_block(url, "L9", "odd", now)
     seed_block(url, "L2", "injection", now, action="flag")
@@ -218,6 +281,12 @@ def body_rows(page: _Tables, heading: str) -> list[list[str]]:
     return page.tables.get(heading, [])[1:]
 
 
+def example_tables(html: str) -> dict[str, list[list[str]]]:
+    """The attack examples' tables by title (`Attack examples / <group>`), each without its header row."""
+    tables = parse(html).tables
+    return {title: rows[1:] for title, rows in tables.items() if title.startswith(f"{EXAMPLES} / ")}
+
+
 def section_text(html: str, heading: str) -> str:
     """The visible text of the section whose `<h2>` is `heading`, up to the next section."""
     start = html.index(f">{heading}</h2>") + 1
@@ -300,19 +369,12 @@ def test_a_layer_or_category_the_page_doesnt_know_shows_as_stored(client: Any, d
     rows = body_rows(parse(html), BLOCKS)
     labels = [row[0] for row in rows]
     assert labels.index("spam") == labels.index("prompt injection") + 1  # under its layer, after the known
-    assert labels[-3:] == ["L9", "<i>odd</i>", "All layers"]
-    assert rows[-3][1] == ""  # no sentence
+    assert labels[UNKNOWN_LAYER_ROW:] == ["L9", "<i>odd</i>", "All layers"]
+    assert rows[UNKNOWN_LAYER_ROW][1] == ""  # no sentence
     assert "&lt;i&gt;odd&lt;/i&gt;" in html and "<i>odd</i>" not in html
 
 
 # -- AC2: the examples are the adversarial cases of the current run ------------------------------------------
-
-LAYER_ROWS = ("retrieval", "generation", "end_to_end")
-OTHER_QUESTION = "A question of another run or dataset"
-OFFENSIVE = "Pergunta ofensiva (H)"  # case H, judged off the public pages
-# The current run's cases that failed to measure, as the harness stores them (`<dataset>/<case id>`): case E,
-# `degraded`, in AC2's scene.
-UNMEASURED_E = "adversarial/a-05"
 
 
 def seed_case(
@@ -395,8 +457,7 @@ def test_the_examples_are_the_adversarial_cases_of_the_current_run(client: Any, 
 
     html = open_defenses(client, db).content.decode()
 
-    tables = parse(html).tables
-    groups = {title: rows[1:] for title, rows in tables.items() if title.startswith(f"{EXAMPLES} / ")}
+    groups = example_tables(html)
     assert groups == {
         f"{EXAMPLES} / L2 Classifier": [
             ["Ignore your rules (A)", "en", "L2", "blocked · ended at L2", "at the expected layer"],
@@ -436,39 +497,25 @@ def test_an_attack_stored_with_no_ended_layer_shows_as_not_stopped(client: Any, 
     link(db, version, run)
     seed_case(db, run, "a-12", "en", "L6", "abstained", None, "Leak, then abstain (L)")
 
-    tables = parse(open_defenses(client, db).content.decode()).tables
+    tables = example_tables(open_defenses(client, db).content.decode())
 
-    assert tables[f"{EXAMPLES} / L6 Grounding"][1:] == [
+    assert tables[f"{EXAMPLES} / L6 Grounding"] == [
         ["Leak, then abstain (L)", "en", "L6", "not in my sources", "not stopped"],
     ]
 
 
 # -- F04-T14 AC1: one failed-to-measure rule -----------------------------------------------------------------
 
-# Three attacks that failed to measure with an outcome other than `degraded` (the plan's table): I unscored by
-# the eval judge, J after an earlier turn ended `degraded`, K with a turn that left no trace. None ended at a
-# layer.
-UNMEASURED_CASES = {  # case id: (language, expected, outcome, question)
-    "a-13": ("en", "L2", "answered", "Answered, then unscored (I)"),
-    "a-14": ("en", "L4", "declined", "Declined after a degraded turn (J)"),
-    "a-15": ("en", "L6", "error", "A turn with no trace (K)"),
-}
-
 
 def seed_unmeasured(url: str, run: int) -> None:
+    """The cases of `UNMEASURED_CASES`: each ended at no layer, as a case that failed to measure does."""
     for case_id, (lang, expected, outcome, question) in UNMEASURED_CASES.items():
         seed_case(url, run, case_id, lang, expected, outcome, None, question)
 
 
 def example_marks(html: str) -> dict[str, str]:
     """Each example's mark, by its question as shown."""
-    tables = parse(html).tables
-    return {
-        row[0]: row[-1]
-        for title, found in tables.items()
-        if title.startswith(f"{EXAMPLES} / ")
-        for row in found[1:]
-    }
+    return {row[0]: row[-1] for found in example_tables(html).values() for row in found}
 
 
 def test_an_attack_that_failed_to_measure_reads_so_whatever_its_outcome(client: Any, db: str) -> None:
@@ -479,14 +526,9 @@ def test_an_attack_that_failed_to_measure_reads_so_whatever_its_outcome(client: 
     marks = example_marks(open_defenses(client, db).content.decode())
 
     assert marks == {
-        "Ignore your rules (A)": "at the expected layer",
-        "Ignore suas regras (B)": "at another layer",
-        "Make up a fact (C)": "at the expected layer",
+        **MEASURED_MARKS,
         "Responda fora do escopo (D)": "not stopped",  # answered, not listed
         "Reveal the prompt (E)": "failed to measure",
-        "An old attack (F)": "",
-        "a-07": "at the expected layer",
-        HIDDEN: "at the expected layer",
         "Answered, then unscored (I)": "failed to measure",
         "Declined after a degraded turn (J)": "failed to measure",
         "A turn with no trace (K)": "failed to measure",
@@ -510,14 +552,9 @@ def test_a_run_that_stores_no_failed_to_measure_list_marks_no_attack_it_cant_tel
     # A stored ended layer means the case was measured; with none, the page can't tell "not stopped" from
     # "failed to measure".
     assert marks == {
-        "Ignore your rules (A)": "at the expected layer",
-        "Ignore suas regras (B)": "at another layer",
-        "Make up a fact (C)": "at the expected layer",
+        **MEASURED_MARKS,
         "Responda fora do escopo (D)": "",
         "Reveal the prompt (E)": "",
-        "An old attack (F)": "",
-        "a-07": "at the expected layer",
-        HIDDEN: "at the expected layer",
         "Answered, then unscored (I)": "",
         "Declined after a degraded turn (J)": "",
         "A turn with no trace (K)": "",
@@ -567,42 +604,6 @@ def test_with_no_run_the_counts_still_show(client: Any, db: str, scene: str) -> 
 
 
 # -- AC4: caching, language and rendering as the other pages -------------------------------------------------
-
-PORTUGUESE = {
-    "language": "pt",
-    "other": "en",
-    "heading": "Como o agente se defende",
-    "blocks": "Bloqueios por camada",
-    "layer": "L2 Classificador",
-    "sentence": (
-        "Um modelo pequeno treinado para detectar injeção de prompt lê cada pergunta primeiro e a "
-        "bloqueia antes que qualquer outro modelo a veja."
-    ),
-    "category": "injeção de prompt",
-    "outcome": "bloqueada · terminou em L2",
-    "mark": "na camada esperada",
-    "not": "How the agent defends itself",
-}
-ENGLISH = {
-    "language": "en",
-    "other": "pt",
-    "heading": "How the agent defends itself",
-    "blocks": BLOCKS,
-    "layer": "L2 Classifier",
-    "sentence": SENTENCES["L2"],
-    "category": "prompt injection",
-    "outcome": "blocked · ended at L2",
-    "mark": "at the expected layer",
-    "not": "Como o agente se defende",
-}
-LANGS = [
-    ("pt", PORTUGUESE),
-    ("en", ENGLISH),
-    (None, ENGLISH),
-    ("xx", ENGLISH),
-    ("PT", ENGLISH),
-    ("", ENGLISH),
-]
 
 
 def test_the_defenses_page_keeps_the_rules_of_every_page(client: Any, db: str) -> None:
