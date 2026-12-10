@@ -1,6 +1,6 @@
 # 08: Career strip that points to its cards
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who moves over the career strip sees, on each stretch, a pop-up with the company
 and its years, and the company's card below lights up; on a phone a tap does the same. Going the other way,
