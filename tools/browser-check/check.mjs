@@ -521,10 +521,9 @@ try {
         // A rim lights when the beam reaches its panel: wait for it, as for the beam's own move.
         const lit = await until(page, () =>
           [...document.querySelectorAll(".panel")].some((p) => Number(p.style.getPropertyValue("--glow")) > 0));
-        const c = await sampleLight(page);
         await shot(page, "ac4-light-motion");
-        return [a.beam && a.count > 0 && moved && a.off !== b.off && lit && c.maxGlow > 0,
-          `beam=${a.beam}, panels=${a.count}; dashoffset ${a.off} -> ${b.off}; a rim lit=${lit}, max --glow=${c.maxGlow}`];
+        return [a.beam && a.count > 0 && moved && a.off !== b.off && lit,
+          `beam=${a.beam}, panels=${a.count}; dashoffset ${a.off} -> ${b.off}; a rim lit=${lit}`];
       });
 
       await attempt("AC4 reduce turned on while open: beam stops, rims dark", async () => {
