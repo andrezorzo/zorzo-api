@@ -83,6 +83,14 @@ def test_the_evals_service_reads_the_apis_models_file_and_its_keys_from_the_env_
     assert "# GROQ_API_KEY=" in lines  # named in the example, commented out like the other optional keys
 
 
+def test_the_ingest_service_appends_its_arguments_to_the_ingest_command() -> None:
+    """`run --rm ingest --activate` must add `--activate`, not replace the command (F03-T05 review)."""
+    ingest = yaml.safe_load(COMPOSE.read_text())["services"]["ingest"]
+
+    assert ingest["entrypoint"] == ["python", "-m", "rag_ingest"]
+    assert "command" not in ingest  # a bare `run --rm ingest` runs the ingest with no arguments, as before
+
+
 def test_api_dashboard_and_ingest_use_one_models_file_value() -> None:
     """The dashboard's chain check and ingest's gated activation compare the file the API runs."""
     services = yaml.safe_load(COMPOSE.read_text())["services"]

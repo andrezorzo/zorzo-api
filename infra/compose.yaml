@@ -3,6 +3,8 @@ name: zorzo
 
 # The models file the api, the dashboard (active chain), ingest (gated activation) and the eval command (the
 # nightly run) all read (F02-T07, F03-T05): set MODELS_FILE in infra/.env to run another file, and all follow.
+# The value is a path inside the image, relative to /app: only the files `COPY config config` baked in exist
+# there, so a host path fails the API at start, and a file added after the build needs a rebuild.
 # Default: the local config (Ollama, no key).
 x-models-file: &models_file ${MODELS_FILE:-config/models.local.yaml}
 
@@ -68,8 +70,7 @@ services:
       APP_ENV: local
       DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
       DASH_ADMIN: "on"  # serves only /dash/admin/; the dashboard service has no admin route
-    # The image's command with the admin's bind. The account: `docker compose -f infra/compose.yaml run --rm
-    # dashboard-admin python apps/dashboard/manage.py createsuperuser` (apps/dashboard/AGENTS.md).
+    # The image's command with the admin's bind. The owner's account: apps/dashboard/AGENTS.md.
     command:
       ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8002", "--workers", "2", "rag_dashboard.wsgi:application"]
     depends_on:
@@ -94,6 +95,8 @@ services:
       dockerfile: infra/Dockerfile
       target: ingest
     profiles: ["ingest"]  # one-shot: docker compose -f infra/compose.yaml run --rm ingest --activate
+    # The entrypoint, not the command: `run ingest <arguments>` appends them to the ingest command.
+    entrypoint: ["python", "-m", "rag_ingest"]
     environment:
       APP_ENV: local
       DOMAIN: zorzo
