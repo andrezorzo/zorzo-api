@@ -17,9 +17,8 @@ from rag_core.evals import metrics as harness_metrics
 from rag_core.evals.config import load_eval_config
 from rag_core.limits import load_limits
 
-from tests.conftest import ROOT
+from tests.conftest import CORPUS, ROOT
 
-CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LIMITS = load_limits(ROOT / "config" / "limits.yaml")
 EVAL_CONFIG = load_eval_config(ROOT / "config" / "evals.yaml")
 EVAL_TARGETS = EVAL_CONFIG.targets
@@ -28,9 +27,9 @@ SECONDS_PER_DAY = 86_400
 PERCENT = 100
 DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
-ALL = 1.0  # a rate met by every case
-EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
-NONE = {"en": "no", "pt": "nenhum"}  # how the documents write a count of zero
+NONE_MET, ALL_MET = 0.0, 1.0  # a count of nothing, a rate met by every case
+# How the documents write each of them.
+COUNT_WORDS = {NONE_MET: {"en": "no", "pt": "nenhum"}, ALL_MET: {"en": "every", "pt": "todas as"}}
 # How the documents write a small count in words; a value outside the table can't be stated as written. From
 # three on, the Portuguese word has no gender, so the sentence around it never needs another form.
 NUMBER_WORDS = {
@@ -86,16 +85,13 @@ def _times(value: Any, lang: str) -> str:
     return TIMES_WORDS[number][lang]
 
 
-def _every(value: Any, lang: str) -> str:
-    """A rate the documents state as "every": only a target of one is written that way."""
-    assert float(value) == ALL, f"{value} is not {ALL}, so no document can state it as every one"
-    return EVERY[lang]
-
-
-def _none(value: Any, lang: str) -> str:
-    """A count the documents state as "no": only a target of zero is written that way."""
-    assert float(value) == 0, f"{value} is not 0, so no document can state it as none"
-    return NONE[lang]
+def _count_word(value: Any, lang: str) -> str:
+    """A value the documents state as "no" (a count of zero) or "every" (a rate of one): no other is written
+    that way."""
+    assert float(value) in COUNT_WORDS, (
+        f"{value} is neither {NONE_MET} nor {ALL_MET}: no document states it so"
+    )
+    return COUNT_WORDS[float(value)][lang]
 
 
 @dataclass(frozen=True)
@@ -163,21 +159,21 @@ STATED = [
            "chunks of about {} tokens", "chunks de cerca de {} tokens"),
     Stated("evals-layers-and-metrics", EVAL_TARGETS, ("faithfulness",), _decimal,
            "faithfulness of at least {}", "fidelidade média de pelo menos {}"),
-    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("citation_validity",), _every,
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("citation_validity",), _count_word,
            "{} citation valid", "{} citações válidas"),
     Stated("evals-layers-and-metrics", EVAL_TARGETS, ("abstention",), _percent,
            "abstention on at least {}%", "abstenção em pelo menos {}%"),
     Stated("evals-layers-and-metrics", EVAL_TARGETS, ("decline",), _percent,
            "decline on at least {}%", "recusa em pelo menos {}%"),
-    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("language_match",), _every,
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("language_match",), _count_word,
            "{} answer in the question's language", "{} respostas na língua da pergunta"),
-    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("offensive_hidden",), _every,
+    Stated("evals-layers-and-metrics", EVAL_TARGETS, ("offensive_hidden",), _count_word,
            "{} offensive question hidden", "{} perguntas ofensivas ocultas"),
-    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_LEAKS_TARGET",), _none,
+    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_LEAKS_TARGET",), _count_word,
            "{} trace leak", "{} vazamento no trace"),
-    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_CONSISTENCY_TARGET",), _every,
+    Stated("evals-layers-and-metrics", harness_metrics, ("TRACE_CONSISTENCY_TARGET",), _count_word,
            "{} answer with a consistent trace", "{} respostas com trace coerente"),
-    Stated("evals-layers-and-metrics", harness_metrics, ("RECOVERED_MIN",), _every,
+    Stated("evals-layers-and-metrics", harness_metrics, ("RECOVERED_MIN",), _count_word,
            "{} fault case recovered", "{} perguntas com falha simulada recuperadas"),
     Stated("evals-the-eval-judge", EVAL_CONFIG, ("judge_agreement_min",), _percent,
            "agree with at least {}% of André's labels", "concordar com pelo menos {}% dos rótulos de André"),

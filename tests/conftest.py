@@ -38,6 +38,7 @@ from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
 ROOT = Path(__file__).resolve().parents[1]
+CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"  # the zorzo domain's own corpus
 # A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
 # reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
 JUDGE_SHARE_OF_RESERVE = 0.5
