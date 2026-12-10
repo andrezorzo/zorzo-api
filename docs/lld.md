@@ -749,7 +749,7 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
 - The posts with the same `series` in one language form a series in `part` order, numbered 1 to n with no gap or
   repeat. The two files of a pair have the same `part`. Each page names its series and links to the previous and
   next part in its own language.
-- Each series also has a page listing its parts in order (planned, F05-T07), `https://zorzo.dev.br/blog/series/<slug>/`
+- Each series also has a page listing its parts in order (F05-T07), `https://zorzo.dev.br/blog/series/<slug>/`
   and `…/pt/blog/series/<slug>/`, where `<slug>` comes from the English series name (lowercase, accents dropped,
   other runs of characters a hyphen). The site's build refuses a post whose base is `series` and two series whose
   English names make the same slug, so no page is lost to another.
