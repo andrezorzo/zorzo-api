@@ -65,18 +65,19 @@ const COPY = {
 const STEP_DAYS = 14; // rows of the time per step table
 const WAIT_MS = 3000; // the longest wait for a state (a tip, a class, a scroll)
 const STILL_MS = 1000; // how long a still beam must stay still
-const MOVE_GAP_MS = 250; // between two samples of a moving beam
+const STILL_GAP_MS = 500; // between the two shots of a pair that must match: frames alone are close in time
 const SWIPE_PX = 120;
 const DRAG_PX = 150;
 const DRAG_STEPS = 10;
 const SETTLE_TRIES = 15; // screenshots of the chart until two in a row match
-// Hides what moves behind the chart (the light and the panels' lit rims) while its drawing is compared.
 const PIXEL_DELTA = 16; // levels of a channel that count as a changed pixel
 // The chart counts as drawn when this share of its canvas area changes to a step's colour (within STEP_DISTANCE,
 // RGB). Measured on the seed with SwiftShader: real bars 0.275, every bar at its minimum height 0.067, no bars 0.
 const DRAWN_SHARE = 0.15;
 const STEP_DISTANCE = 80;
 const STILL_SHARE = 0.001; // two shots of a still area differ in at most this share of pixels
+const NOT_A_COLOR = "#010203"; // a canvas's fillStyle before a step colour is set: it stays when the colour is invalid
+// Hides what moves behind the chart (the light and the panels' lit rims) while its drawing is compared.
 const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before, .panel::after { display: none !important; }"];
 
 const dashUrl = (lang) => `${BASE}/dash/?lang=${lang}`;
@@ -229,7 +230,7 @@ const sampleLight = (page) =>
       display: beam ? getComputedStyle(beam).display : null,
       ribbon: !!ribbon && getComputedStyle(ribbon).display !== "none",
       count: panels.length,
-      lit: glows.filter((g) => g && g !== "0").length,
+      lit: glows.filter((g) => Number(g) > 0).length,
       maxGlow: Math.max(0, ...glows.map((g) => Number(g || 0))),
     };
   });
@@ -300,7 +301,7 @@ async function swipe(page, cdp, x, y, dy) {
 async function pixelDiff(ctx, a, b, colors = []) {
   const blank = await ctx.newPage();
   try {
-    return await blank.evaluate(async ([a, b, delta, colors, distance]) => {
+    return await blank.evaluate(async ([a, b, delta, colors, distance, notAColor]) => {
       const pixels = async (b64) => {
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
@@ -311,7 +312,9 @@ async function pixelDiff(ctx, a, b, colors = []) {
       };
       const probe = new OffscreenCanvas(1, 1).getContext("2d");
       const rgb = colors.map((color) => {
+        probe.fillStyle = notAColor;
         probe.fillStyle = color;
+        if (probe.fillStyle === notAColor) throw new Error(`step colour "${color}" isn't a colour the canvas reads`);
         probe.fillRect(0, 0, 1, 1);
         return [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
       });
@@ -327,7 +330,7 @@ async function pixelDiff(ctx, a, b, colors = []) {
         if (rgb.some(([r, g, b]) => Math.hypot(pa[i] - r, pa[i + 1] - g, pa[i + 2] - b) < distance)) near++;
       }
       return { changed, near, total: pa.length / 4, max };
-    }, [a.toString("base64"), b.toString("base64"), PIXEL_DELTA, colors, STEP_DISTANCE]);
+    }, [a.toString("base64"), b.toString("base64"), PIXEL_DELTA, colors, STEP_DISTANCE, NOT_A_COLOR]);
   } finally {
     await blank.close();
   }
@@ -415,30 +418,37 @@ try {
         const canvas = page.locator(".steps3d canvas");
         await canvas.scrollIntoViewIfNeeded();
         // Everything else in the area held still: no sway, no beam, no lit rim (rules added through the CSSOM,
-        // which the page's CSP allows, unlike a <style> tag).
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        const added = await page.evaluate((rules) => {
-          const sheet = [...document.styleSheets].find((s) => s.href);
-          rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
-          return rules.length;
-        }, STILL_RULES);
-        const box = await canvas.boundingBox();
-        await settled(page);
-        const shown = await page.screenshot({ clip: box });
-        await frames(page, 3);
-        const shownAgain = await page.screenshot({ clip: box });
+        // which the page's CSP allows, unlike a <style> tag). Undone in `finally`, whatever happens in between.
         const blank = (on) => page.evaluate((on) => (document.querySelector(".steps3d canvas").style.visibility = on ? "hidden" : ""), on);
-        await blank(true);
-        await frames(page, 2);
-        const hidden = await page.screenshot({ clip: box });
-        await frames(page, 3);
-        const hiddenAgain = await page.screenshot({ clip: box });
-        await blank(false);
-        await page.evaluate((n) => {
-          const sheet = [...document.styleSheets].find((s) => s.href);
-          for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
-        }, added);
-        await page.emulateMedia({ reducedMotion: "no-preference" });
+        const box = await canvas.boundingBox();
+        let added = 0;
+        let shown, shownAgain, hidden, hiddenAgain;
+        try {
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          added = await page.evaluate((rules) => {
+            const sheet = [...document.styleSheets].find((s) => s.href);
+            rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
+            return rules.length;
+          }, STILL_RULES);
+          await settled(page);
+          shown = await page.screenshot({ clip: box });
+          await frames(page, 3);
+          await sleep(STILL_GAP_MS);
+          shownAgain = await page.screenshot({ clip: box });
+          await blank(true);
+          await frames(page, 2);
+          hidden = await page.screenshot({ clip: box });
+          await frames(page, 3);
+          await sleep(STILL_GAP_MS);
+          hiddenAgain = await page.screenshot({ clip: box });
+        } finally {
+          await blank(false);
+          await page.evaluate((n) => {
+            const sheet = [...document.styleSheets].find((s) => s.href);
+            for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
+          }, added);
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+        }
         const colors = await page.evaluate(() =>
           [...document.querySelectorAll(".steps-legend .swatch")].map((w) => getComputedStyle(w).getPropertyValue("--step-color").trim()));
         const chartMoved = await pixelDiff(ctx, shown, shownAgain);
@@ -507,16 +517,14 @@ try {
 
       await attempt("AC4 no reduce: beam moves, rims lit", async () => {
         await page.evaluate(() => scrollTo(0, 0));
-        const samples = [];
-        for (let i = 0; i < 5; i++) {
-          samples.push(await sampleLight(page));
-          await sleep(MOVE_GAP_MS);
-        }
+        const { a, b, moved } = await beamMove(page);
+        // A rim lights when the beam reaches its panel: wait for it, as for the beam's own move.
+        const lit = await until(page, () =>
+          [...document.querySelectorAll(".panel")].some((p) => Number(p.style.getPropertyValue("--glow")) > 0));
+        const c = await sampleLight(page);
         await shot(page, "ac4-light-motion");
-        const offs = new Set(samples.map((s) => s.off));
-        const maxGlow = Math.max(...samples.map((s) => s.maxGlow));
-        return [samples[0].beam && samples[0].count > 0 && offs.size >= 2 && maxGlow > 0,
-          `beam=${samples[0].beam}, panels=${samples[0].count}; dashoffset over 1 s: ${[...offs].join(", ")}; max --glow=${maxGlow}`];
+        return [a.beam && a.count > 0 && moved && a.off !== b.off && lit && c.maxGlow > 0,
+          `beam=${a.beam}, panels=${a.count}; dashoffset ${a.off} -> ${b.off}; a rim lit=${lit}, max --glow=${c.maxGlow}`];
       });
 
       await attempt("AC4 reduce turned on while open: beam stops, rims dark", async () => {
