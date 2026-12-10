@@ -723,6 +723,10 @@ keeps, whatever its code:
 - The FAQ and narrative documents' `source_url` is their section's link in the document's own language
   (`https://zorzo.dev.br/?lang=en#faq`, `…?lang=pt#narrative`), so the front's citations and `/dash/sources`
   open the text on the site; the next edit to those files moves them to the path form.
+- Change planned (F05-T06): the build groups the FAQ into one open/close part per question (a native
+  `<details>`), without the document's own title, since `#faq`'s heading names it; and the narrative into its
+  title and first paragraph, then one "read more" part with the rest. The escape, allowlist and link rules apply
+  to everything inside the parts.
 
 **Corpus posts on the blog** (planned, F04-T09). A corpus document of kind `post` (section 3, "Configuration",
 "Domain values") is also a page on the site's blog. Like the FAQ, it is not published data: the site's build reads
