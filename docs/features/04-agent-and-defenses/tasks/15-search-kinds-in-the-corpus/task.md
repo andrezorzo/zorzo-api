@@ -1,6 +1,6 @@
 # 15: `search_corpus` offers only the kinds the corpus holds
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The agent's tool step never spends a `search_corpus` call on a kind of document the active
 corpus doesn't have. Today `search_corpus`'s `choices()` offers every kind the domain declares, whatever the
