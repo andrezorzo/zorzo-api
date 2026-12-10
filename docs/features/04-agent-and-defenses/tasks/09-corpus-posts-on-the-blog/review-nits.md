@@ -30,18 +30,18 @@ file too (`AGENTS.md`, "Git conventions").
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-pt.md | Nothing enforces that `get_document` returns the post whole; PT is at 2,498 of 2,500 estimated tokens after the owner's review | Test that chunks each real post and asserts `fitting(contents, context_max_tokens) == len(chunks)` |
-| packages/core/src/rag_core/ingest/frontmatter.py `series` | A name of only spaces passes `min_length=1` | `pattern=r"\S"` or a stripping constraint |
-| packages/core/src/rag_core/ingest/gate.py `IMAGE` | Only `![` and `<img`; `<svg>`, `<picture>`, `<image>`, `<object>`, `<embed>`, `data:image/` pass | Widen the regex and the parametrized test |
+| packages/core/src/rag_core/ingest/frontmatter.py `series` | A name of only spaces passes `min_length=1` | `pattern=r"\S"` or a stripping constraint **Status (F02-T28):** sent to F02-T32: the ingest would refuse a series name of only spaces |
+| packages/core/src/rag_core/ingest/gate.py `IMAGE` | Only `![` and `<img`; `<svg>`, `<picture>`, `<image>`, `<object>`, `<embed>`, `data:image/` pass | Widen the regex and the parametrized test **Status (F02-T28):** sent to F02-T32: the ingest gate would refuse more image markup (`<svg>`, `<picture>`, `data:image/` …) |
 | domains/zorzo/src/domain_zorzo/tools/get_document.py | Description lists "a page about this site", not posts | "a page or post about this site" |
 
 ### zorzo-site
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| src/content.config.ts `headingsOf` | A fence line with an info string closes an open fence, unlike CommonMark, so a `#` line in a nested code sample counts as a section and the mismatch surfaces only at page render | Close only on the bare marker (`/^ {0,3}(`{3,}\|~{3,})[ \t]*$/`) |
-| src/components/CorpusPost.astro | Two `#` sections with the same text both get a figure naming it | Sync refuses a figure section matching more than one heading |
+| src/content.config.ts `headingsOf` | A fence line with an info string closes an open fence, unlike CommonMark, so a `#` line in a nested code sample counts as a section and the mismatch surfaces only at page render | Close only on the bare marker (`/^ {0,3}(`{3,}\|~{3,})[ \t]*$/`) **Status (F02-T28):** sent to F02-T32: a fence line with an info string would stop closing a fence, which changes the sections a post has |
+| src/components/CorpusPost.astro | Two `#` sections with the same text both get a figure naming it | Sync refuses a figure section matching more than one heading **Status (F02-T28):** sent to F02-T32: the build would refuse a figure section that matches two headings |
 | src/content.config.ts, src/lib/zorzo-api.mjs, src/lib/blog.mjs | Module-level caches keep file text for the process; under `astro dev` an edited post is checked against the old text | Key the cache on mtime or digest, or drop it in dev |
-| src/components/SeriesNav.astro | A one-part series renders an empty `<nav>` landmark | Render the nav only with `prev` or `next` |
+| src/components/SeriesNav.astro | A one-part series renders an empty `<nav>` landmark | Render the nav only with `prev` or `next` **Status (F02-T28):** sent to F02-T32: a one-part series would render no `<nav>` |
 | src/content.config.ts | `writtenDate`'s doc comment now sits above the `files` cache | Move it above `writtenDate` |
 | src/content.config.ts figures loader | Every build warns that `src/content/figures/` doesn't exist (first post has no figure, decision 6) | Commit `src/content/figures/.gitkeep` or load only when the folder exists |
 
@@ -61,7 +61,7 @@ file too (`AGENTS.md`, "Git conventions").
 | --- | --- | --- |
 | src/lib/zorzo-api.mjs `corpusPostFiles` | The catch reports I/O errors (EACCES, EISDIR) as "front matter is not readable YAML" | Wrap only the parse step |
 | tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter |
-| src/scripts/i18n.js | The `search_corpus` step labels ("nos documentos do site" / "nos posts") no longer match the API's kind labels | Align them with `KIND_LABELS` |
+| src/scripts/i18n.js | The `search_corpus` step labels ("nos documentos do site" / "nos posts") no longer match the API's kind labels | Align them with `KIND_LABELS` **Status (F02-T28):** sent to F02-T32: the `search_corpus` step labels would change text |
 
 ## Code review, round 3: the owner's corpus edits (2026-12-09)
 

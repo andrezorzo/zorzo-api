@@ -10,8 +10,8 @@ Nits from the review rounds of the code PRs (simplify, code-review high, securit
 | `playwright.config.ts` | the edge runtime starts on every run, even `--project=chromium` | start it only when the edge project is selected |
 | `tests/edge/runtime.mjs` `makeProject` / `stop` | repeats `tests/build/helpers.mjs` `tempDir`/`cleanUp`, which only puts `dist`/`cache` prefixes in `.test-tmp` | let `tempDir` take an in-repo flag and reuse it |
 | `tests/edge/runtime.mjs` start loop / `stop` | the `exitCode`/`signalCode` check repeats | an `isRunning()` helper |
-| `src/components/NotFound.astro` | the 404 pages carry og:url and hreflang alternates and no noindex; `/404.html` answers 200 when asked directly | a `noindex` prop on Base, no alternates on 404 pages |
-| `src/lib/not-found.mjs` | throws when `pt/404/index.html` is missing even if Astro already wrote `pt/404.html` | accept the flat file; throw only when neither exists |
+| `src/components/NotFound.astro` | the 404 pages carry og:url and hreflang alternates and no noindex; `/404.html` answers 200 when asked directly | a `noindex` prop on Base, no alternates on 404 pages **Status (F02-T28):** sent to F02-T32: 404 pages would get `noindex` and lose their alternates |
+| `src/lib/not-found.mjs` | throws when `pt/404/index.html` is missing even if Astro already wrote `pt/404.html` | accept the flat file; throw only when neither exists **Status (F02-T28):** sent to F02-T32: the build would accept a flat `pt/404.html` |
 | `tests/edge/routes.test.mjs` `SCRIPT` | computed at module top level, so a missing dist-test/ gives a bare ENOENT, and no .js gives `/_astro/undefined` | compute it in `before()` and assert one was found |
 | `.github/workflows/ci.yml` | dist-test/ is built twice (the plan's `build:test` step, then Playwright's first web server) | let one of them build (needs the plan's CI line changed) |
 | `tests/edge/runtime.mjs` `makeProject` | after the guard went, a missing part makes cpSync throw ENOENT after mkdtemp, leaving `.test-tmp/edge-*` | try/catch that removes the folder, or check the parts first |
