@@ -14,6 +14,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `tests/dashboard/test_evals_page.py` `seed_stats` mirrors `test_status_panel.py` `seed_uptime`. Suggested fix: one conftest helper `(source, kind, payload, taken_at)`.
   **Status (F02-T20):** fixed in F02-T20 (`seed_snapshot` in `tests/dashboard/conftest.py`)
 - `tests/dashboard/test_snapshots.py` `LANGSMITH_FAILURES`: 19 rows of 6-tuples, mostly the same defaults. Suggested fix: split transport/lookup cases from a stats-only `id -> overrides` table.
+  **Status (F02-T20):** fixed in F02-T20 (the transport and lookup cases in `LANGSMITH_FAILURES`, the stats replies in `INVALID_STATS`, one shared assertion)
 - `ProjectNotFound(InvalidResponse)` inherits the message "invalid answer (HTTP 200)" for a valid but empty lookup (the message is never logged). Suggested fix: a base error with its own reason if more such cases come.
 - Skipped, plan-fixed: the project id is looked up on every pull (two calls, LLD "Snapshot pull").
 
@@ -31,6 +32,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** closed, no change (owner, 2026-12-05): no `end_time` bound; the LLD "7. Background processes" snapshot pull row now says the stored `to` is the pull's time and the stats query has only a start bound (bugfix/langsmith-review-calls).
   **Status (F02-T18):** dropped: already decided (see the status above).
 - `tests/dashboard/test_snapshots.py`, good pull: `"to": payload["to"]` compares `to` with itself in the dict assertion (the explicit checks below cover it). Suggested fix: leave `to` out of the dict comparison.
+  **Status (F02-T20):** fixed in F02-T20
 - Pre-existing, for the owner: the API accepts `LANGSMITH_API_KEY` without `LANGSMITH_PROJECT` and traces to LangSmith's `default` project, so the one-project-per-environment rule isn't enforced there (only the pull fails). Suggested fix: the API refuses to start, or logs an error, on a key without a project.
   **Status:** fixed in bugfix/langsmith-review-calls (owner, 2026-12-05): the API refuses to start with a key and no project, in any environment; LLD "Environment variables" updated.
   **Status (F02-T18):** dropped: already fixed (see the status above).
@@ -44,6 +46,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 
 - `apps/dashboard/data/snapshots.py`, `_project_stats`: a reply with `run_count` 0 that omits the latency or error-rate keys is now refused (before, `.get` read them as null). The real zero-run reply sends explicit nulls (`langsmith-reply.md`), so nothing breaks today. Suggested fix: a `run_count` 0 plus missing-key case in `LANGSMITH_FAILURES`, if the owner wants it pinned.
 - `tests/dashboard/test_snapshots.py`, `test_pending_runs_store_their_figures_as_null`: no case nulls all three figures with runs above 0 (the simplify dropped it as overlapping the zero-run test). Suggested fix: add the all-null case back.
+  **Status (F02-T20):** fixed in F02-T20
 - `docs/lld.md` and the docstrings state that LangSmith answers null figures with runs when they are pending; `langsmith-reply.md` never saw a reply with runs. Suggested fix: word it as expected, to confirm at the first production traces.
 - `apps/dashboard/AGENTS.md`, `pull_snapshots` row, and `infra/.env.example`: restate the LLD's per-source key rule and the project names. Suggested fix: point to LLD "7. Background processes" and "Environment variables".
 - Pre-existing: `tests/conftest.py` `api_settings` reads LangSmith settings from the ambient environment; with `infra/.env` sourced, API tests trace to the real project, or fail on a key without a project. Suggested fix: default `langsmith_api_key` and `langsmith_project` to None in `api_settings`.
