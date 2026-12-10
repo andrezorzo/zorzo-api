@@ -1,6 +1,6 @@
 # 06: Home page below the brain
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who scrolls past the brain finds sections that keep the brain's standard: the
 text uses the width of the career strip instead of a narrow column, on a phone too; the hero's navigation
