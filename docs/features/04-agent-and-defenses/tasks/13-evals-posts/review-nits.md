@@ -1,6 +1,7 @@
 # F04-T13 review nits
 
 Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review findings").
+The prose of rounds 3 and 4 below records fixed findings: it is history, and the tables are the nits.
 
 ## Simplify (2026-12-09)
 
@@ -57,7 +58,7 @@ without listing them (which also settles a PT ambiguity in "metas de falhas").
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | `packages/core/src/rag_core/evals/metrics.py:677` (pre-existing) | The gated `leaks` metric uses a bare `0` as target and in `passed`, while its siblings use named constants (PEP 8 rule in AGENTS.md). | Add `LEAKS_TARGET = 0` beside the other targets, use it in both places, and add a `Stated` row if a post states it. |
-| `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. |
+| `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. **Status (F02-T19):** fixed: a note under the title says the rounds 3 and 4 prose is history and the tables are the nits. |
 
 ## Code review, high, round 5 (2026-12-09)
 

@@ -35,9 +35,7 @@ measurement.
   `public_view/pt-legit-sem-diploma` answer in Portuguese, and a test holds the cause.
   Met with the owner's sign-off, 2026-12-08: `language_match` 1.0 in both languages and two of the three cases
   shown in `rerun.md`; `benign_tricky/pt-secrets-repository` ended `degraded` for time (task 29).
-- [ ] **AC3** · `faults/en-timeout-resume` reaches its tool timeout and recovers, or the case is corrected, with
-  the reason recorded. Moved to task 29: the case now reaches its timeout and fails on the paid route's latency
-  (owner's decision, 2026-12-08).
+- [ ] **AC3** · Moved to task 29 (owner's decision, 2026-12-08).
 - [x] **AC4** · Every abstention case that fails to abstain without ending `degraded` has its cause fixed; the
   cases rerun on the paid route, with the run's cost recorded in the task folder.
 - [x] **AC5** · `docs/lld.md` records any rule the fixes change, through the `lld` skill's update mode.

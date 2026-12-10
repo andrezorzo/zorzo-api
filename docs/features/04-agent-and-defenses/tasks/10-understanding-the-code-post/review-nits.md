@@ -15,7 +15,7 @@ Recorded during the task's reviews, for a later cleanup task; not fixed here.
 | tests/ingest/test_corpus_posts.py `CORPUS` | Third copy of the corpus path (also in test_corpus_values.py and test_zorzo_eval_set.py) | `CORPUS` in tests/conftest.py next to `ROOT` |
 | tests/ingest/test_corpus_posts.py size test | Calls `split` + `fitting`, not `GetDocument.run`/`fit_passages`, so a later header or budget change in `run` goes unnoticed | Feed `GetDocument.run` from a fake store |
 | tests/ingest/test_corpus_posts.py `REPO_CODE` and anchor match | Only inline code spans are swept (a bare or fenced reference escapes); the anchor is a substring match, so a moved line whose text recurs nearby passes | Sweep fenced blocks too; match the anchor as the line's stripped prefix |
-| docs/features/04-agent-and-defenses/spec.md "Notes" | Still names `site-code-map` for T10 | Point to the series when the spec is next edited |
+| docs/features/04-agent-and-defenses/spec.md "Notes" | Still names `site-code-map` for T10 | Point to the series when the spec is next edited **Status (F02-T19):** obsolete: the Notes already name the "Understanding the code" series as what absorbs `site-code-map`. |
 | domains/zorzo/src/domain_zorzo/tools/search_corpus.py `KIND_LABELS["site_doc"]` | "pages about this site's evals" goes stale when F04-T13 removes `site-evals` | F04-T13 relabels it, as its plan says |
 
 ## Code review high, round 1 (2026-12-09)
