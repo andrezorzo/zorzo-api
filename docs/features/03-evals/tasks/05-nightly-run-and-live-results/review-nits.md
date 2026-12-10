@@ -33,6 +33,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   re-activation path exists.
 - `apps/dashboard/pages/templates/pages/eval_live.html`: "detected" compares with the literal `"is-fail"`, not
   `FAIL_CLASS`; pass a per-cell flag or the constant.
+  **Status (F02-T24):** fixed.
 - `packages/core/src/rag_core/evals/datasets.py` `load_nightly`: a non-string entry (`- {id: …}`) raises TypeError
   (unhashable) instead of DomainError; check each id is a `str`.
 - PEP 8 order: `NIGHTLY_COVERAGE` (metrics.py) sits after `_only`/`_public`, and `NightlySubset` (datasets.py) after

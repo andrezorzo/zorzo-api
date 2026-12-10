@@ -8,6 +8,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - The `.d-table` rules repeat most of `.e-table` (header, numbers column, group row, mobile cards); the tables
   could carry `.e-table` as a second class and keep only the column widths. The dim small-text rule repeats on
   four classes. Left as is so the approved screenshots still match.
+  **Status (F02-T24):** sent to F02-T32: with `.e-table` as a second class the defenses tables take its cell padding (9 px against 8 px) and its row borders, which the blocks table doesn't draw.
 - The page has no server-side cache, only the edge `Cache-Control`, like the other dashboard pages.
 - The tests write the seven layer names and sentences as literals, a second copy of `defense_catalog.py`;
   kept on purpose: they are the owner-approved public text, and the test is their contract.
@@ -34,6 +35,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   stored target as "target ≤ <raw>"); show "not measured" instead.
 - `templates/pages/defenses.html`: block counts print as raw ints; other pages group digits per language with
   `format.count`.
+  **Status (F02-T24):** sent to F02-T32.
 - `tests/dashboard/test_defenses_page.py`: the window-edge rows are seeded from `window_start(7)` at seed time
   while the page computes it at request time, so a run across 00:00 UTC can fail (same exposure as the
   activity tests); constants (`LAYER_ROWS`, `OTHER_QUESTION`, `OFFENSIVE`, `LANGS`) sit between tests and some

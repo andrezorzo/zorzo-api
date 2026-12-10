@@ -9,6 +9,7 @@ Recorded for a later cleanup task; none blocks this task.
   task 05 reads it instead of rebuilding it.
 - `apps/dashboard/pages/templates/pages/eval_question.html`: the hidden-question markup repeats
   `trace.html`'s (same class and msgid). Suggested fix: one shared include for the placeholder.
+  **Status (F02-T24):** fixed.
 - `tests/evals/test_harness.py`, `_assert_questions_stored`, and `tests/schema/test_migrations.py`, the new
   migration test: a few asserts are implied by others (the non-`public_view` null set; the `information_schema`
   default check next to the null insert). Kept as explicit AC1 evidence; drop them in a cleanup if wanted.
@@ -21,6 +22,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/templates/pages/evals.html` and `eval_side.html`: a flipped career-fact row prints the
   "not shown" note three times (question cell and both sides). Suggested fix: show it once, in the question
   cell.
+  **Status (F02-T24):** sent to F02-T32.
 - `tests/dashboard/test_evals_page.py`: `FAILURES`, `FLIPPED`, `HIDDEN` and `CAREER_NOTE` sit mid-module, not in
   the constants block after the imports (PEP 8 project rule). Suggested fix: move them up.
 
