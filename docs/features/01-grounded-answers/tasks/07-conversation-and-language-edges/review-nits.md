@@ -107,3 +107,4 @@ obsolete or dropped, with why; or deferred, with where it goes. The ids are the 
 These were found while reviewing the cleanup itself; they are open.
 
 - `apps/api/src/rag_api/main.py`: nothing tests the checkpoint pool's 1.0 s close (`CHECKPOINT_POOL_CLOSE_S`).
+  **Status (F02-T28):** fixed in zorzo-api #TBD-code (`tests/api/test_startup.py`, `test_shutdown_closes_the_checkpoint_pool_within_its_own_bound`).

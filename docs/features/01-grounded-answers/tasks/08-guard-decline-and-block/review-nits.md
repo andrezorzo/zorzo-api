@@ -147,6 +147,7 @@ These were found while reviewing the cleanup itself; they are open.
   the guarded `FanOutSink`); an optional `try/finally`.
 - `apps/api/src/rag_api/main.py` `_warm_up`: re-raises `group.exceptions[0]`; if several warm-ups ever raise, it
   may not be the classifier's error (today only the classifier raises).
+  **Status (F02-T28):** fixed in zorzo-api #TBD-code (`_warm_up` raises the classifier task's own error).
 
 ## From the bugfix reviews
 
