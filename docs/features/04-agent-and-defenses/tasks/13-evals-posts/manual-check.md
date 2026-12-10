@@ -20,4 +20,4 @@ on 2026-12-10.
 - **No sideways scroll at 360 px:** `document.documentElement.scrollWidth` is 360 on `/blog/`, `/pt/blog/` and
   each part's page in both languages (sixteen pages).
 
-**André's verdict:** pending.
+**André's verdict, 2026-12-10:** approved.
