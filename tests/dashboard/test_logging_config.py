@@ -1,7 +1,7 @@
 """F02-T01 review: the dashboard's `LOGGING` dict is accepted by `logging.config.dictConfig`.
 
-The in-process setup (`bind_dashboard`) leaves Django's logging unconfigured so the session keeps its own, so a
-config `dictConfig` rejects would otherwise fail only when the dashboard boots.
+The in-process setup (`bind_dashboard`) leaves Django's logging unconfigured so the session keeps its own, so
+a config `dictConfig` rejects would otherwise fail only when the dashboard boots.
 """
 
 import logging
