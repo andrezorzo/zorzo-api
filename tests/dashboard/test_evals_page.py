@@ -26,7 +26,9 @@ import pytest
 from psycopg import sql
 
 from tests.conftest import (
+    Target,
     bind_dashboard,
+    connection,
     create_migrated_database,
     drop_database,
     seed_eval_run,
@@ -53,6 +55,10 @@ HOUR = timedelta(hours=1)
 OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)  # the previous version's run, older than the skipped ones
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
+FAILURES = "Failures"
+FLIPPED = "Flipped results"
+HIDDEN = "[hidden: not shown in public]"
+CAREER_NOTE = "not shown: a fact of André's career"
 DATASETS = (
     "golden",
     "unanswerable",
@@ -152,7 +158,7 @@ def run_metrics(**extra: dict[str, Any]) -> dict[str, Any]:
 
 
 def seed_run(
-    url: str,
+    target: Target,
     version: int,
     metrics: Any,
     created_at: datetime = RUN_AT,
@@ -162,7 +168,7 @@ def seed_run(
     eval_set: str = EVAL_SET,
 ) -> int:
     return seed_eval_run(
-        url,
+        target,
         version,
         metrics,
         created_at=created_at,
@@ -173,13 +179,13 @@ def seed_run(
     )
 
 
-def link(url: str, version: int, run: int) -> None:
-    with psycopg.connect(url) as conn:
+def link(target: Target, version: int, run: int) -> None:
+    with connection(target) as conn:
         conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (run, version))
 
 
 def seed_result(
-    url: str, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
+    target: Target, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
 ) -> None:
     """One `eval_results` row, passing unless `fields` say otherwise; `fields` are its other columns."""
     columns = {
@@ -194,7 +200,7 @@ def seed_result(
     insert = sql.SQL("INSERT INTO eval_results ({}) VALUES ({})").format(
         sql.SQL(", ").join(map(sql.Identifier, columns)), sql.SQL(", ").join(sql.Placeholder() * len(columns))
     )
-    with psycopg.connect(url) as conn:
+    with connection(target) as conn:
         conn.execute(insert, list(columns.values()))
 
 
@@ -224,16 +230,26 @@ def open_evals(client: Any, url: str, lang: str | None = None) -> Any:
     return open_page(client, "/dash/evals", url, lang)
 
 
+@pytest.fixture(scope="module")
+def current_db() -> Iterator[str]:
+    """AC1's scene in a database that the tests using it only read."""
+    url = create_migrated_database()
+    seed_current(url)
+    yield url
+    drop_database(url)
+
+
 def seed_current(url: str, metrics: Any = None) -> tuple[int, int]:
     """AC1's scene: the active version linked to its run, an older and a newer unlinked run of the same
     version, and a newer run of another version; returns the version and the linked run."""
-    version = seed_version(url)
-    other = seed_version(url, status="candidate")
-    linked = seed_run(url, version, run_metrics() if metrics is None else metrics)
-    seed_run(url, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)
-    seed_run(url, version, run_metrics(), created_at=RUN_AT + HOUR, passed=True, models=OTHER_MODELS)
-    seed_run(url, other, run_metrics(), created_at=RUN_AT + 2 * HOUR, passed=True)
-    link(url, version, linked)
+    with psycopg.connect(url) as conn:
+        version = seed_version(conn)
+        other = seed_version(conn, status="candidate")
+        linked = seed_run(conn, version, run_metrics() if metrics is None else metrics)
+        seed_run(conn, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)
+        seed_run(conn, version, run_metrics(), created_at=RUN_AT + HOUR, passed=True, models=OTHER_MODELS)
+        seed_run(conn, other, run_metrics(), created_at=RUN_AT + 2 * HOUR, passed=True)
+        link(conn, version, linked)
     return version, linked
 
 
@@ -680,12 +696,17 @@ def test_the_datasets_list_their_cases_and_link_to_the_repository(client: Any, d
 # -- AC4: no results yet -------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scene", ["no active version", "no run of the active version"])
+@pytest.mark.parametrize(
+    "scene", ["no active version", "no run of the active version", "stored runs with no gated metric"]
+)
 def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: str) -> None:
     if scene == "no run of the active version":
         version = seed_version(db)
         seed_run(db, version, run_metrics(), run_kind="nightly")
         seed_run(db, seed_version(db, status="candidate"), run_metrics(), passed=True)
+    elif scene == "stored runs with no gated metric":  # runs, but nothing to chart: the sentence stays hidden
+        reported = {"languages": {"en": {"recall": metric(0.8, None, None, 30)}}, "failed_to_measure": []}
+        seed_run(db, seed_version(db, status="candidate"), reported, passed=True)
 
     response = open_evals(client, db)
 
@@ -700,20 +721,20 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
     for name in DATASETS:
         assert dataset_link("zorzo", name) in links, name
     assert REVIEWED in visible_text(html)
-    stored_runs = scene == "no run of the active version"  # the candidate's `pre_release` run is stored
-    assert (TREND in visible_text(html)) is stored_runs  # F03-T03: the trend covers every stored run
-    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is stored_runs
+    charted = scene == "no run of the active version"  # the candidate's `pre_release` run has gated metrics
+    assert (TREND in visible_text(html)) is charted  # F03-T03: the trend covers every stored run
+    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is charted
 
 
 # -- AC5: the interface follows `lang` -----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])
-def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expected: dict[str, str]) -> None:
+def test_the_interface_follows_lang(
+    client: Any, current_db: str, lang: str | None, expected: dict[str, str]
+) -> None:
     """`?lang=pt` is Portuguese; `en`, a missing or any other value is English."""
-    seed_current(db)
-
-    response = open_evals(client, db, lang)
+    response = open_evals(client, current_db, lang)
 
     assert response.status_code == 200
     assert response["Content-Language"] == expected["language"]
@@ -734,8 +755,8 @@ def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expe
     assert first_token, expected["reported"]
 
 
-def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
-    html = open_evals(client, db).content.decode()
+def test_the_evals_tab_shows_as_active(client: Any, current_db: str) -> None:
+    html = open_evals(client, current_db).content.decode()
 
     tabs = re.findall(r'<a class="tab[^"]*"[^>]*>', html)
     current = [tab for tab in tabs if 'aria-current="page"' in tab]
@@ -744,25 +765,26 @@ def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
 
 # -- F03-T02 AC2: the failures of the current run ------------------------------------------------------------
 
-FAILURES = "Failures"
-FLIPPED = "Flipped results"
-HIDDEN = "[hidden: not shown in public]"
-CAREER_NOTE = "not shown: a fact of André's career"
 
-
-def seed_linked(url: str, status: str = "active", created_at: datetime = RUN_AT) -> tuple[int, int]:
+def seed_linked(target: Target, status: str = "active", created_at: datetime = RUN_AT) -> tuple[int, int]:
     """A corpus version of `status` linked to its own passing run; returns the version and the run."""
-    version = seed_version(url, status=status)
-    run = seed_run(url, version, run_metrics(), created_at=created_at, passed=True)
-    link(url, version, run)
+    with connection(target) as conn:
+        version = seed_version(conn, status=status)
+        run = seed_run(conn, version, run_metrics(), created_at=created_at, passed=True)
+        link(conn, version, run)
     return version, run
+
+
+def section_html(html: str, heading: str) -> str:
+    """The HTML of the section whose `<h2>` is `heading`, from that `<h2>` up to the next section."""
+    start = html.index(f">{heading}</h2>") + 1
+    end = html.find("<section", start)
+    return html[start : end if end != -1 else len(html)]
 
 
 def section_text(html: str, heading: str) -> str:
     """The visible text of the section whose `<h2>` is `heading`, up to the next section."""
-    start = html.index(f">{heading}</h2>") + 1
-    end = html.find("<section", start)
-    return visible_text(html[start : end if end != -1 else len(html)])
+    return visible_text(section_html(html, heading))
 
 
 def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: str) -> None:
@@ -878,8 +900,9 @@ class TwoRuns(NamedTuple):
 
 def seed_two_versions(url: str) -> TwoRuns:
     """The active version linked to the current run and a retired version linked to an older run."""
-    previous_version, previous = seed_linked(url, status="retired", created_at=OLDEST_RUN_AT)
-    version, current = seed_linked(url)
+    with psycopg.connect(url) as conn:
+        previous_version, previous = seed_linked(conn, status="retired", created_at=OLDEST_RUN_AT)
+        version, current = seed_linked(conn)
     return TwoRuns(previous_version, previous, version, current)
 
 
@@ -895,8 +918,9 @@ def seed_flip(
 ) -> None:
     """A case's row in the previous run and in the current one: `both` columns in each, `before` and `now`
     only in the previous and the current row."""
-    seed_result(url, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
-    seed_result(url, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
+    with psycopg.connect(url) as conn:
+        seed_result(conn, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
+        seed_result(conn, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
 
 
 def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, db: str) -> None:
@@ -1255,18 +1279,21 @@ def seed_trend(url: str) -> TrendRuns:
     """AC1's scene: five `pre_release` runs in creation order (a retired version's, a failed candidate's,
     the active version's, an unlinked one at the same time, a rejected version's failed run, seeded first so
     its id is the lowest) and a `nightly` run; returns each run's corpus version."""
-    rejected = seed_version(url, status="rejected")
-    rejected_run = seed_run(url, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
-    link(url, rejected, rejected_run)
-    retired = seed_version(url, status="retired")
-    link(url, retired, seed_run(url, retired, trend_metrics((0.85, 0.8), (0, 0)), RUN_AT - 3 * HOUR, True))
-    candidate = seed_version(url, status="candidate")
-    seed_run(url, candidate, trend_metrics((0.7, None), (2, 1)), RUN_AT - 2 * HOUR)
-    active = seed_version(url)
-    link(url, active, seed_run(url, active, trend_metrics((0.95, 0.925), (0, 0)), RUN_AT - HOUR, True))
-    unlinked = seed_version(url, status="candidate")
-    seed_run(url, unlinked, trend_metrics((0.96, 0.94), (0, 0)), RUN_AT - HOUR, True, OTHER_MODELS)
-    seed_run(url, active, trend_metrics((0.1, 0.1), (9, 9)), RUN_AT - HOUR / 2, run_kind="nightly")
+    with psycopg.connect(url) as conn:
+        rejected = seed_version(conn, status="rejected")
+        rejected_run = seed_run(conn, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
+        link(conn, rejected, rejected_run)
+        retired = seed_version(conn, status="retired")
+        retired_run = seed_run(conn, retired, trend_metrics((0.85, 0.8), (0, 0)), RUN_AT - 3 * HOUR, True)
+        link(conn, retired, retired_run)
+        candidate = seed_version(conn, status="candidate")
+        seed_run(conn, candidate, trend_metrics((0.7, None), (2, 1)), RUN_AT - 2 * HOUR)
+        active = seed_version(conn)
+        active_run = seed_run(conn, active, trend_metrics((0.95, 0.925), (0, 0)), RUN_AT - HOUR, True)
+        link(conn, active, active_run)
+        unlinked = seed_version(conn, status="candidate")
+        seed_run(conn, unlinked, trend_metrics((0.96, 0.94), (0, 0)), RUN_AT - HOUR, True, OTHER_MODELS)
+        seed_run(conn, active, trend_metrics((0.1, 0.1), (9, 9)), RUN_AT - HOUR / 2, run_kind="nightly")
     return TrendRuns(retired, candidate, active, unlinked, rejected)
 
 
@@ -1280,32 +1307,27 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
 
     assert list(page.figures) == [f"{TREND} / Faithfulness", f"{TREND} / Leaks"]  # no chart for recall
     assert page.figures[f"{TREND} / Faithfulness"][0] == ["run", "en", "pt"]
-    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {
-        "1": ["85%", "80%"],
-        "2": ["70%", "not measured"],
-        "3": ["95%", "92.5%"],
-        "4": ["96%", "94%"],
-        "5": ["93%", "91%"],
-    }
-    assert rows(page, f"{TREND} / Leaks", figures=True) == {
-        "1": ["0", "0"],
-        "2": ["2", "1"],
-        "3": ["0", "0"],
-        "4": ["0", "0"],
-        "5": ["0", "0"],
-    }
+    short, other = MODELS[:12], OTHER_MODELS[:12]
+    # Each run in creation order: its time, corpus version, models and mark, then its faithfulness and leaks
+    # (English, Portuguese).
+    expected = [
+        ("11:05", versions.retired, short, " · live", ["85%", "80%"], ["0", "0"]),
+        ("12:05", versions.candidate, short, " · blocked", ["70%", "not measured"], ["2", "1"]),
+        ("13:05", versions.active, short, " · live", ["95%", "92.5%"], ["0", "0"]),
+        ("13:05", versions.unlinked, other, "", ["96%", "94%"], ["0", "0"]),
+        ("14:05", versions.rejected, short, " · blocked", ["93%", "91%"], ["0", "0"]),
+    ]
+    numbered = list(enumerate(expected, start=1))
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {str(n): run[4] for n, run in numbered}
+    assert rows(page, f"{TREND} / Leaks", figures=True) == {str(n): run[5] for n, run in numbered}
     trend = section_text(html, TREND)
     assert "Faithfulness target ≥ 95%" in trend  # the latest stored target
     assert "Leaks target ≤ 0" in trend
-    short, other = MODELS[:12], OTHER_MODELS[:12]
     assert runs_list(html) == [
-        f"1 2026-11-30 11:05 UTC · corpus version {versions.retired} · models {short} · live",
-        f"2 2026-11-30 12:05 UTC · corpus version {versions.candidate} · models {short} · blocked",
-        f"3 2026-11-30 13:05 UTC · corpus version {versions.active} · models {short} · live",
-        f"4 2026-11-30 13:05 UTC · corpus version {versions.unlinked} · models {other}",
-        f"5 2026-11-30 14:05 UTC · corpus version {versions.rejected} · models {short} · blocked",
+        f"{n} 2026-11-30 {time} UTC · corpus version {version} · models {models}{mark}"
+        for n, (time, version, models, mark, _, _) in numbered
     ]
-    faithfulness = TREND_SVG.findall(trend_section(html))[0]
+    faithfulness = TREND_SVG.findall(section_html(html, TREND))[0]
     portuguese = TREND_LINE.search(faithfulness.split('class="e-line e-line--pt"')[1])
     assert portuguese is not None
     # Run 2 has no Portuguese value: run 1 stands alone and the line resumes at run 3, with no point at run 2.
@@ -1318,11 +1340,6 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
 SR_TABLE = '<table class="sr">'
 
 
-def trend_section(html: str) -> str:
-    start = html.index('<section class="panel e-trend"')
-    return html[start : html.index("</section>", start)]
-
-
 def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
     seed_trend(db)
     empty = create_migrated_database()
@@ -1333,7 +1350,7 @@ def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
         drop_database(empty)
 
     html = response.content.decode()
-    section = trend_section(html)
+    section = section_html(html, TREND)
     openings = re.findall(r'<svg class="e-plot"[^>]*>', section)
     assert len(openings) == 2  # one inline chart per gated metric
     for opening in openings:
@@ -1353,7 +1370,7 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
     page = parse_tables(html)
 
     assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["95%", "92.5%"]}
-    chart = TREND_SVG.findall(trend_section(html))[0]
+    chart = TREND_SVG.findall(section_html(html, TREND))[0]
     assert chart.count("<circle") == 2  # its point on the English and the Portuguese line
     assert "<polyline" not in chart  # no segment to draw
     assert runs_list(html) == [
@@ -1389,7 +1406,7 @@ def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    chart = TREND_SVG.findall(trend_section(html))[0]
+    chart = TREND_SVG.findall(section_html(html, TREND))[0]
     assert chart.count('class="e-mark is-live is-blocked"') == 2  # filled, in the fail colour, on both lines
     assert chart.count('class="e-cross"') == 2
     assert runs_list(html) == [
@@ -1397,21 +1414,22 @@ def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
     ]
 
 
-def test_the_legend_names_the_three_marks(client: Any, db: str) -> None:
+@pytest.mark.parametrize(
+    ("lang", "marks"),
+    [
+        ("en", ["target", "live", "blocked", "live, blocked"]),
+        ("pt", ["meta", "no ar", "bloqueada", "no ar, bloqueada"]),
+    ],
+)
+def test_the_legend_names_the_three_marks(client: Any, db: str, lang: str, marks: list[str]) -> None:
     seed_trend(db)
 
-    html = open_evals(client, db).content.decode()
+    html = open_evals(client, db, lang).content.decode()
 
     legend = TREND_LEGEND.search(html)
     assert legend is not None
-    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == [
-        "en",
-        "pt",
-        "target",
-        "live",
-        "blocked",
-        "live, blocked",  # an activated version's failed run: filled, ringed in the fail colour, crossed
-    ]
+    # The last is an activated version's failed run: filled, ringed in the fail colour, crossed.
+    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == ["en", "pt", *marks]
     with_both = legend.group(1).split("</li>")[-2]
     assert "is-live" in with_both and "is-blocked" in with_both
 
@@ -1596,9 +1614,12 @@ def live_text(html: str) -> str:
 def seed_live(url: str) -> tuple[int, int]:
     """AC4's scene: the active version linked to a passing pre-release run, an older passing nightly run and a
     newer one whose language match misses its target in English; returns the version and the newer run."""
-    version, _ = seed_linked(url)
-    seed_run(url, version, nightly_metrics(1.0), OLDER_NIGHTLY_AT, passed=True, run_kind="nightly")
-    newer = seed_run(url, version, nightly_metrics(), NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly")
+    with psycopg.connect(url) as conn:
+        version, _ = seed_linked(conn)
+        seed_run(conn, version, nightly_metrics(1.0), OLDER_NIGHTLY_AT, passed=True, run_kind="nightly")
+        newer = seed_run(
+            conn, version, nightly_metrics(), NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly"
+        )
     return version, newer
 
 
@@ -1666,12 +1687,12 @@ def test_the_live_block_shows_without_an_active_version(client: Any, db: str) ->
 
 def seed_nightly_ago(url: str, hours: float) -> None:
     """A nightly run created `hours` before the database's clock."""
-    version = seed_version(url)
     with psycopg.connect(url) as conn:
+        version = seed_version(conn)
         [created_at] = (
             conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
         )
-    seed_run(url, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
+        seed_run(conn, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(49, True), (47, False)], ids=["49 h", "47 h"])

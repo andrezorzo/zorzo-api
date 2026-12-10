@@ -18,8 +18,10 @@ Recorded for a later cleanup task; none blocks this task.
   **Status (F02-T20):** fixed in F02-T20 (`Tables` in `tests/dashboard/conftest.py`; `test_sources_page.py`'s `_Rows` reads row ids and links, not the same cells, so it stays)
 - `tests/dashboard/test_evals_page.py`, the `lang` cases and the active-tab test: each seeds the same read-only
   scene in its own database. Suggested fix: one module-scoped seeded database for read-only tests.
+  **Status (F02-T20):** fixed in F02-T20 (`current_db`, a module-scoped database seeded once)
 - `tests/dashboard/test_evals_page.py`, seed helpers: one `psycopg.connect` per inserted row. Suggested fix:
   seed a scene over one connection.
+  **Status (F02-T20):** fixed in F02-T20 (`connection` in `tests/conftest.py`: a seed takes a URL or an open connection, and each scene holds one)
 - `apps/dashboard/pages/eval_catalog.py`, `at_most`: the target's direction is declared again in the dashboard,
   while the core decides it (`rag_core/evals/metrics.py`). Suggested fix: the harness stores the bound next to
   the target and the page reads it as stored (a harness change, outside this task).

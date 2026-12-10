@@ -12,6 +12,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -521,6 +522,20 @@ def reset_tables(url: str, *tables: str) -> None:
             conn.execute(f"DELETE FROM {table}")
 
 
+Target = str | psycopg.Connection  # a database URL, or a connection a scene already holds open
+
+
+@contextmanager
+def connection(target: Target) -> Iterator[psycopg.Connection]:
+    """`target` itself when it is an open connection (its owner commits), else a new connection to the
+    database URL, committed on exit: a scene of several seeds holds one connection for all of them."""
+    if isinstance(target, str):
+        with psycopg.connect(target) as conn:
+            yield conn
+    else:
+        yield target
+
+
 def count_rows(url: str, table: str) -> int:
     """The number of rows in `table`."""
     with psycopg.connect(url) as conn:
@@ -529,9 +544,9 @@ def count_rows(url: str, table: str) -> int:
     return int(row[0])
 
 
-def seed_version(url: str, status: str = "active", embed_model_tag: str = "fake") -> int:
+def seed_version(target: Target, status: str = "active", embed_model_tag: str = "fake") -> int:
     """A `corpus_versions` row; returns its version."""
-    with psycopg.connect(url) as conn:
+    with connection(target) as conn:
         row = conn.execute(
             "INSERT INTO corpus_versions (status, embed_model_tag) VALUES (%s, %s) RETURNING version",
             (status, embed_model_tag),
@@ -541,7 +556,7 @@ def seed_version(url: str, status: str = "active", embed_model_tag: str = "fake"
 
 
 def seed_eval_run(
-    url: str,
+    target: Target,
     version: int,
     metrics: Any,
     *,
@@ -554,7 +569,7 @@ def seed_eval_run(
     app_env: str = "local",
 ) -> int:
     """An `eval_runs` row of `version` (the clock's now unless `created_at`); returns its id."""
-    with psycopg.connect(url) as conn:
+    with connection(target) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
             "metrics, passed, judge_model, app_env) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
