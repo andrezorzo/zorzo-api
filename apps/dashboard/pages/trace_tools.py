@@ -56,7 +56,6 @@ class Source:
     # A tool passage's or a hit's calls: "<tool> · <argument>", or "<tool>" for a call with none.
     marks: list[str] = field(default_factory=list)
     link: str | None = None  # a tool source's web link
-    retrieved: bool = False  # a retrieval hit: only a hit has scores
     score: str | None = None  # a hit's rerank score
     similarity: str | None = None  # a hit's; None when only the full-text search found it
     cited: bool = False

@@ -509,8 +509,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "sources": sources,
         "has_marks": any(source.marks for source in sources),
         # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
-        "detailed_sources": bool(sources)
-        and all(source.excerpt is not None for source in sources if source.retrieved),
+        "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
@@ -536,7 +535,6 @@ def _sources(
             hit["title"],
             hit.get("excerpt"),
             marks.get(hit["id"], []),
-            retrieved=True,
             score=fmt.score(hit["score"]),
             similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else None,
         )
@@ -544,10 +542,11 @@ def _sources(
     ]
     cited = {key for claim in claims for key in _cited(claim)}
     numbers = _citation_numbers(claims)
-    for source in [*found, *tool_passages]:
+    listed = [*found, *tool_passages]
+    for source in listed:
         source.cited = source.key in cited
         source.number = numbers.setdefault(source.key, len(numbers) + 1)
-    return sorted([*found, *tool_passages], key=lambda source: source.number)
+    return sorted(listed, key=lambda source: source.number)
 
 
 def _cited(claim: dict[str, Any]) -> list[int | str]:
