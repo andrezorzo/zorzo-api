@@ -46,5 +46,5 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `docs/lld.md` and the docstrings state that LangSmith answers null figures with runs when they are pending; `langsmith-reply.md` never saw a reply with runs. Suggested fix: word it as expected, to confirm at the first production traces.
 - `apps/dashboard/AGENTS.md`, `pull_snapshots` row, and `infra/.env.example`: restate the LLD's per-source key rule and the project names. Suggested fix: point to LLD "7. Background processes" and "Environment variables".
 - Pre-existing: `tests/conftest.py` `api_settings` reads LangSmith settings from the ambient environment; with `infra/.env` sourced, API tests trace to the real project, or fail on a key without a project. Suggested fix: default `langsmith_api_key` and `langsmith_project` to None in `api_settings`.
-  **Status (F02-T18):** fix in F02-T21: pin the `langsmith_*` settings in `api_settings`.
+  **Status (F02-T18):** fix in F02-T21: pin the `langsmith_*` settings in `api_settings`. Fixed in zorzo-api #<n>. (F02-T21)
 - `docs/lld.md`, "LangSmith figures": one rewritten line runs to 129 characters in a paragraph wrapped near 110. Suggested fix: rewrap.

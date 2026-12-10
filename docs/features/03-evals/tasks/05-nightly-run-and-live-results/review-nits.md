@@ -6,6 +6,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 
 - `tests/infra/test_compose.py` `test_a_models_file_set_for_compose_reaches_all_three`: now covers four services
   (`evals` added); rename it to say every models service.
+  **Status (F02-T21):** fixed: renamed `test_a_models_file_set_for_compose_reaches_every_models_service`, in zorzo-api #<n>.
 - `infra/compose.yaml` `ingest` (pre-existing): its comment says `docker compose run --rm ingest --activate`, but the
   service has `command:` and no `entrypoint:`, so the extra arguments replace the command. Give it
   `entrypoint: ["python", "-m", "rag_ingest"]`, as the `evals` service now has.
