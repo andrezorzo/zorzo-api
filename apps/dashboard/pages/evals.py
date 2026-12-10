@@ -17,7 +17,7 @@ from itertools import groupby
 from operator import attrgetter
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from data.models import CorpusVersion, EvalResult, EvalRun, ExternalSnapshot
+from data.models import CorpusVersion, CorpusVersionQuerySet, EvalResult, EvalRun, ExternalSnapshot
 from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, OuterRef, Q, QuerySet
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
@@ -52,7 +52,6 @@ PRE_RELEASE, NIGHTLY = "pre_release", "nightly"
 EVAL_STALE_HOURS = 48
 EVAL_STALE_AFTER = timedelta(hours=EVAL_STALE_HOURS)
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
-WENT_LIVE = ("active", "retired")  # the statuses of a version a run let go live (LLD "6.1 Corpus version")
 SHORT_HASH = 12  # hex digits of `model_config_version` shown, as the eval set version is shortened
 PASS_CLASS, FAIL_CLASS = "is-pass", "is-fail"
 METRIC_FIELDS = ("value", "target", "passed", "n")  # what a stored metric holds (LLD "6.12 Eval run")
@@ -380,9 +379,9 @@ def _seconds(value: float) -> str:
     return str(format.seconds(format.whole_ms(Decimal(repr(value)) * format.MS_PER_S)))
 
 
-def _went_live() -> QuerySet[CorpusVersion]:
-    """The version an outer run let go live: one whose `eval_run_id` it is, `active` or `retired`."""
-    return CorpusVersion.objects.filter(eval_run=OuterRef("pk"), status__in=WENT_LIVE)
+def _went_live() -> CorpusVersionQuerySet:
+    """The version an outer run let go live."""
+    return CorpusVersion.objects.went_live_with(OuterRef("pk"))
 
 
 def current_run() -> tuple[EvalRun | None, bool]:
