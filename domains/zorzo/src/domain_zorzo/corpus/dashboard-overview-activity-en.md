@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/dashboard-overview-activity/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 2
@@ -34,7 +34,7 @@ step of each question.
   saying the answer is not in its sources. Those are the outcomes where the agent did its job from its sources. A
   block, a decline, a search-only answer or an error is not a success.
 - **Fallback:** among the questions that called a model, the share where at least one step had to fall back to
-  the next model of its chain, because the first was rate limited, timed out or failed, or was skipped while it was
+  the next model of its chain, because an earlier entry was rate limited, timed out or failed, or was skipped while it was
   cooling down.
 - **Input and output tokens:** the sums of the tokens all steps sent to the models and got back.
 

@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/dashboard-overview-status/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Lendo o painel
 part: 3
@@ -14,7 +14,7 @@ part: 3
 
 A coluna da direita da [visão geral](https://zorzo.dev.br/dash/?lang=pt) diz se o agente consegue responder agora,
 com quais modelos, e quanto está gastando. O painel de status mostra o estado que a própria API gravou, na tabela
-`gateway_states`, a cada vez que o gateway de modelos mudou. A página mostra o estado como foi gravado e nunca o
+`gateway_states`, na hora em que um cooldown muda e de novo a intervalos regulares. A página mostra o estado como foi gravado e nunca o
 recalcula.
 
 - **O modo:** modo normal, ou modo só busca com o motivo: os modelos estão indisponíveis, o orçamento de hoje
@@ -44,7 +44,8 @@ então só roda quando as gratuitas não conseguem. Uma entrada que está esfria
 
 O painel lê o arquivo com um leitor próprio e pequeno, já que nunca importa o código da API. A cadeia só aparece
 quando o SHA-256 do arquivo bate com o que a API carregou por último, como registrado no estado dela. Do contrário
-o painel diz que a cadeia em execução é desconhecida, já que um arquivo diferente do que a API roda enganaria.
+o painel diz que a cadeia em execução é desconhecida, já que um arquivo diferente do que a API roda enganaria; um
+arquivo que ele não consegue ler mostra a cadeia como indisponível.
 
 # Orçamento de hoje
 
