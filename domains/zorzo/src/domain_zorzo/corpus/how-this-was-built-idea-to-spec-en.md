@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-this-was-built-idea-to-spec/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How this was built
 part: 1
@@ -16,7 +16,7 @@ André builds the site alone. He decides what to build, and AI coding agents (Cl
 code, along one path: a product brief, then the architecture (HLD, LLD and ADRs); per feature, a PRD, a spec and
 its tasks; per task, a plan he approves in its own plan commit, code written test first, a review loop, a pull
 request, and a merge decided by risk tier. Everything is Markdown in the zorzo-api repository, which is also the
-issue tracker. Each step is run by a skill: a set of instructions an agent loads. Most come from two public MIT
+issue tracker. Most steps are run by a skill: a set of instructions an agent loads. Most come from two public MIT
 sources, the [Full Cycle course repository](https://github.com/devfullcycle/imersao-ia1) and
 [Matt Pocock's skills](https://github.com/mattpocock/skills), with a few local changes. The rules live in
 `zorzo-api/AGENTS.md`, and when a skill disagrees with it, `AGENTS.md` wins. This series states them as they were
@@ -74,8 +74,8 @@ rounds: each round holds every question whose prerequisites are settled, numbere
 answer, worded so that "yes" accepts it. Looking up facts is the agent's job; the decisions are André's. It ends
 when no branch is left silently assumed. `domain-modeling` works alongside it: it challenges a term that
 conflicts with the glossary, proposes a precise word for a fuzzy one, tests relations with edge-case scenarios,
-checks claims against the code, and writes glossary terms and ADRs the moment they settle, not in a batch at the
-end.
+checks claims against the code, and writes glossary terms the moment they settle, not in a batch at the end, and
+offers an ADR only when a decision passes the three tests.
 
 # The spec: to-spec
 

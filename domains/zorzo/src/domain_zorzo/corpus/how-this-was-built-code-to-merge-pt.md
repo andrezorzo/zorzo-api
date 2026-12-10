@@ -5,22 +5,24 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/how-this-was-built-code-to-merge/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como este site foi feito
 part: 3
 ---
-# Construindo: implement
+# Construindo: a skill implement
 
 Esta parte segue uma tarefa do plan commit ao código integrado, com as regras como o `zorzo-api/AGENTS.md` as
 dizia na data acima. A `implement`, que começa quando o André a digita, constrói a tarefa e nunca edita o plano.
-Ela chama a `tdd` com os critérios do plano, a marca, o cenário e o teste previsto de cada um, e roda só os
-testes ligados aos arquivos que mudou. Ela escala em vez de decidir: para e pergunta quando o trabalho precisa de
-uma decisão que a tarefa e o plano não tomam e que outra tarefa em andamento também tomaria, ou quando um
-critério, um item do contrato ou uma decisão do plano precisa mudar. A correção aprovada vai para a spec, o LLD
-ou uma tarefa nova. Depois os passos seguem em ordem: o commit, o ciclo de revisão, a conferência da tarefa, os
-registros (o HLD ou o LLD pelo modo atualizar, os critérios e a situação da tarefa) e a verificação completa, uma
-vez. O pull request só é aberto quando o André pede, e o merge nunca é da skill.
+Quando o plano tem critérios com marca de teste, ela chama a `tdd` com eles, a marca, o cenário e o teste
+previsto de cada um, e roda só os testes ligados aos arquivos que mudou. Ela escala em vez de decidir: para e
+pergunta quando o trabalho precisa de uma decisão que a tarefa e o plano não tomam e que outra tarefa em
+andamento também tomaria ou que precisa mudar algo que outra tarefa em andamento usa, ou quando um critério, um
+item do contrato ou uma decisão do plano precisa mudar. A correção aprovada vai para a spec, o LLD ou uma tarefa
+nova. Depois os passos seguem em ordem: o commit, o ciclo de revisão, a conferência da tarefa, os registros (o
+HLD ou o LLD pelo modo atualizar, os critérios e a situação da tarefa, e a virada do roadmap na última tarefa de
+uma funcionalidade) e a verificação completa, uma vez. O pull request só é aberto quando o André pede, e o merge
+nunca é da skill.
 
 # O teste primeiro: tdd
 
@@ -61,13 +63,13 @@ conventional commits (`docs:`, `feat:`, `fix:`), curtos e focados no porquê. A 
 repositório: o pull request de uma tarefa traz o título da tarefa, um resumo, o caminho do plano e uma seção
 "Criteria", com um item por `AC<n>`, dizendo o teste que o prova ou o que quem revisa confere e onde. Qualquer
 outro pull request diz o que muda, por quê e o que revisar. Nem os commits nem os pull requests levam linhas de
-atribuição a IA, e a CI precisa passar antes de um merge.
+atribuição a IA.
 
 # Merge por faixa de risco
 
-O merge é decisão do André, definida pela faixa de risco da mudança. A faixa vem do que o diff toca, não de quem o
-escreveu, e um diff fica com a faixa mais alta entre os seus arquivos. A revisão de um agente nunca conta como a
-aprovação dele. A baixa cobre só registros de decisões que ele já tomou: um plan commit que ele aprovou, os
+O merge é decisão do André, definida pela faixa de risco da mudança. A faixa vem do que o diff toca, não de quem
+o escreveu, e um diff fica com a faixa mais alta entre os seus arquivos. A revisão de um agente nunca conta como
+a aprovação dele. A baixa cobre só registros de decisões que ele já tomou: um plan commit que ele aprovou, os
 registros de uma tarefa, mudanças de situação e caixas marcadas, e texto de documento que ele aprovou. O agente
 faz o merge assim que a CI passa, sem perguntar de novo. A média cobre código, testes, configuração, texto do
 corpus e do conjunto de evals, e texto de design que ele não aprovou; o agente só faz o merge quando ele autoriza

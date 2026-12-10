@@ -5,24 +5,24 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/how-this-was-built-idea-to-spec/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como este site foi feito
 part: 1
 ---
 # O caminho numa visão
 
-O André constrói o site sozinho. Ele decide o que construir, e agentes de código com IA (Claude Code) escrevem
-a maior parte do código, por um caminho só: um product brief, depois a arquitetura (HLD, LLD e ADRs); por
+O André constrói o site sozinho. Ele decide o que construir, e agentes de código com IA (Claude Code) escrevem a
+maior parte do código, por um caminho só: um product brief, depois a arquitetura (HLD, LLD e ADRs); por
 funcionalidade, um PRD, uma spec e as tarefas dela; por tarefa, um plano que ele aprova num plan commit próprio,
 código escrito com o teste primeiro, um ciclo de revisão, um pull request e um merge decidido pela faixa de
-risco. Tudo é Markdown no repositório zorzo-api, que também é o issue tracker. Cada passo é conduzido por uma
-skill: um conjunto de instruções que um agente carrega. A maioria vem de duas fontes públicas com licença MIT, o
-[repositório do curso da Full Cycle](https://github.com/devfullcycle/imersao-ia1) e as
-[skills do Matt Pocock](https://github.com/mattpocock/skills), com algumas mudanças locais. As regras moram em
+risco. Tudo é Markdown no repositório zorzo-api, que também é o issue tracker. A maioria dos passos é conduzida
+por uma skill: um conjunto de instruções que um agente carrega. A maioria vem de duas fontes públicas com licença
+MIT, o [repositório do curso da Full Cycle](https://github.com/devfullcycle/imersao-ia1) e as [skills do Matt
+Pocock](https://github.com/mattpocock/skills), com algumas mudanças locais. As regras moram em
 `zorzo-api/AGENTS.md`, e, quando uma skill discorda dele, o `AGENTS.md` vence. Esta série as descreve como
-estavam na data acima, e esse arquivo é a fonte atual. Esta parte vai da ideia à spec; a parte 2 cobre as
-tarefas e os planos, e a parte 3 o código, a revisão e o merge.
+estavam na data acima, e esse arquivo é a fonte atual. Esta parte vai da ideia à spec; a parte 2 cobre as tarefas
+e os planos, e a parte 3 o código, a revisão e o merge.
 
 # Os documentos do projeto
 
@@ -76,8 +76,8 @@ rodadas: cada rodada traz todas as perguntas cujos pré-requisitos já estão re
 uma resposta recomendada, escrita de modo que "sim" a aceite. Buscar fatos é trabalho do agente; as decisões são
 do André. Ela termina quando nenhum ramo fica pressuposto em silêncio. A `domain-modeling` trabalha junto:
 contesta um termo que conflita com o glossário, propõe uma palavra precisa para uma vaga, testa relações com
-cenários de borda, confere afirmações contra o código e escreve os termos do glossário e os ADRs no momento em
-que se firmam, não num lote no fim.
+cenários de borda, confere afirmações contra o código e escreve os termos do glossário no momento em
+que se firmam, não num lote no fim, e oferece um ADR só quando uma decisão passa nos três testes.
 
 # A spec: to-spec
 
