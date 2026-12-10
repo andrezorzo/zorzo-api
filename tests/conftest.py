@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -132,6 +133,10 @@ def _migrated_template() -> str:
 
 
 def pytest_sessionfinish() -> None:
+    if _corpus_template is not None:
+        drop_database(_url_for(_corpus_template))
+    if _corpus_data is not None:
+        shutil.rmtree(_corpus_data, ignore_errors=True)
     if _template is not None:
         drop_database(_url_for(_template))
 
@@ -141,6 +146,31 @@ def create_migrated_database() -> str:
     name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_migrated_template()}"')
+    return _url_for(name)
+
+
+_corpus_template: str | None = None
+_corpus_data: Path | None = None
+
+
+def _fixture_corpus_template() -> str:
+    """The session's template of a database with the fixture corpus ingested and active, made on first use
+    from a copy of the migrated template (one ingest for every test that needs it)."""
+    global _corpus_template, _corpus_data
+    if _corpus_template is None:
+        url = create_migrated_database()
+        _corpus_data = Path(tempfile.mkdtemp(prefix="zorzo-corpus-data-"))
+        ingest_fixture_corpus(url, _corpus_data)
+        _corpus_template = str(make_url(url).database)
+    return _corpus_template
+
+
+def create_corpus_database() -> str:
+    """A database with the fixture corpus ingested and active, copied from the session's one ingest; returns
+    its URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_fixture_corpus_template()}"')
     return _url_for(name)
 
 

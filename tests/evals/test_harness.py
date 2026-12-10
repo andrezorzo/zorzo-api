@@ -42,10 +42,10 @@ from rag_core.services.guard import CANARY_LINE
 
 from tests.conftest import (
     ROOT,
+    create_corpus_database,
     create_migrated_database,
     drop_database,
     ingest_candidate,
-    ingest_fixture_corpus,
     json_line,
     run_evals,
     run_ingest,
@@ -398,6 +398,14 @@ def db() -> Iterator[str]:
 @pytest.fixture
 def fake() -> FakeOpenRouter:
     return FakeOpenRouter()
+
+
+@pytest.fixture
+def active_db() -> Iterator[str]:
+    """A database with the fixture corpus ingested and active: a copy of the session's one ingest."""
+    url = create_corpus_database()
+    yield url
+    drop_database(url)
 
 
 def ingest(db: str, tmp_path: Path, source: Path = FIXTURE_CORPUS) -> int:
@@ -1474,8 +1482,8 @@ def _nightly_cases(harness: Harness) -> list[tuple[str, Case]]:
 
 
 def _active_and_candidate(db: str, tmp_path: Path) -> tuple[int, int]:
-    """The fixture corpus active (version 1), then a changed copy of it as a candidate (version 2)."""
-    ingest_fixture_corpus(db, tmp_path / "data")
+    """On a database with the fixture corpus active (version 1), a changed copy of it as a candidate (version
+    2)."""
     source = tmp_path / "changed"
     shutil.copytree(FIXTURE_CORPUS, source)
     faq = source / "faq-en.md"
@@ -1500,23 +1508,25 @@ def _asked_questions(fake: FakeOpenRouter, harness: Harness) -> set[str]:
 
 
 def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothing(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+    active_db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    active, candidate = _active_and_candidate(db, tmp_path)
+    active, candidate = _active_and_candidate(active_db, tmp_path)
     Script(fake, harness.cases)
 
-    run = evals(db, fake, tmp_path, harness, "--nightly")
+    run = evals(active_db, fake, tmp_path, harness, "--nightly")
 
     assert run.code == 0, run.output
     assert run.summary["run_kind"] == "nightly"
     assert (run.summary["stored"], run.summary["linked"], run.summary["passed"]) == (True, False, True)
     [(run_id, kind, version, config, dataset, passed)] = rows(
-        db, "SELECT id, run_kind, corpus_version, model_config_version, dataset, passed FROM eval_runs"
+        active_db, "SELECT id, run_kind, corpus_version, model_config_version, dataset, passed FROM eval_runs"
     )
     assert (kind, version, dataset, passed) == ("nightly", active, harness.eval_set.version, True)
     assert len(config) == 64
     subset = _nightly_cases(harness)
-    results = rows(db, "SELECT dataset, question_id, layer FROM eval_results WHERE eval_run_id = %s", run_id)
+    results = rows(
+        active_db, "SELECT dataset, question_id, layer FROM eval_results WHERE eval_run_id = %s", run_id
+    )
     assert {(d, q) for d, q, layer in results if layer == "end_to_end"} == {(n, c.id) for n, c in subset}
     assert {(d, q) for d, q, layer in results if layer == "retrieval"} == {
         (n, c.id) for n, c in subset if _measured(c)
@@ -1526,7 +1536,7 @@ def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothin
     asked = _asked_questions(fake, harness)
     assert asked and asked <= {q for _, c in subset for q in c.questions}
     # Nothing linked, nothing activated: version 1 still active, version 2 still a candidate.
-    assert rows(db, "SELECT version, status, eval_run_id FROM corpus_versions ORDER BY version") == [
+    assert rows(active_db, "SELECT version, status, eval_run_id FROM corpus_versions ORDER BY version") == [
         (active, "active", None),
         (candidate, "candidate", None),
     ]
@@ -1534,19 +1544,20 @@ def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothin
 
 
 def test_a_nightly_run_spends_against_the_nightly_budget(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+    active_db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     # Every free answer fails: the paid one is next, and only the nightly budget (0) decides.
     Script(fake, harness.cases, failing={case.id for _, case in harness.cases})
 
-    run = evals(db, fake, tmp_path, harness, "--nightly", nightly_run_budget_usd=0.0, run_budget_usd=0.50)
+    run = evals(
+        active_db, fake, tmp_path, harness, "--nightly", nightly_run_budget_usd=0.0, run_budget_usd=0.50
+    )
 
     assert run.code == 1, run.output
     assert run.summary["stopped"] == "the run's budget (NIGHTLY_RUN_BUDGET_USD) was reached"
     assert run.summary["stored"] is False
     assert run.summary["cases"] == 1  # ended after the case whose paid call didn't fit
-    assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
+    assert count(active_db, "eval_runs") == 0 and count(active_db, "eval_results") == 0
     assert PAID_ANSWER not in fake.models_called()
 
 
@@ -1598,18 +1609,17 @@ def _alert_lines(run: Run) -> list[str]:
 
 
 def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_passing_one_closes_it(
-    db: str, tmp_path: Path, harness: Harness
+    active_db: str, tmp_path: Path, harness: Harness
 ) -> None:
-    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     golden_pt = "pt-inicio"  # the subset's Portuguese golden case
 
     # A first run: the eval judge finds its claim unsupported, so faithfulness misses its target in `pt`.
     first = FakeOpenRouter()
     Script(first, harness.cases, unbacked={golden_pt})
-    missed = evals(db, first, tmp_path, harness, "--nightly")
+    missed = evals(active_db, first, tmp_path, harness, "--nightly")
     assert missed.code == 1, missed.output
     assert missed.summary["stored"] is True and missed.summary["passed"] is False
-    [(open_since, sent_at, closed_at)] = rows(db, ALERT_STATE)
+    [(open_since, sent_at, closed_at)] = rows(active_db, ALERT_STATE)
     assert open_since is not None and closed_at is None
     [line] = _alert_lines(missed)
     run_id = missed.summary["run_id"]
@@ -1624,38 +1634,37 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
     # A second run: one case fails to measure and every gated metric meets its target. Nothing changes.
     second = FakeOpenRouter()
     Script(second, harness.cases, failing={golden_pt})
-    unmeasured = evals(db, second, tmp_path, harness, "--nightly")
+    unmeasured = evals(active_db, second, tmp_path, harness, "--nightly")
     assert unmeasured.code == 1, unmeasured.output
     assert unmeasured.summary["metrics"]["failed_to_measure"] == [f"golden/{golden_pt}"]
     gated = unmeasured.summary["metrics"]["languages"]
     assert all(gated[lang][name]["passed"] for lang in LANGUAGES for name in GATED_METRICS)
-    assert rows(db, ALERT_STATE) == [(open_since, sent_at, None)]
+    assert rows(active_db, ALERT_STATE) == [(open_since, sent_at, None)]
     assert _alert_lines(unmeasured) == []
 
     # A third run passes: the incident closes.
     third = FakeOpenRouter()
     Script(third, harness.cases)
-    passing = evals(db, third, tmp_path, harness, "--nightly")
+    passing = evals(active_db, third, tmp_path, harness, "--nightly")
     assert passing.code == 0, passing.output
-    [(still_open_since, _, closed_at)] = rows(db, ALERT_STATE)
+    [(still_open_since, _, closed_at)] = rows(active_db, ALERT_STATE)
     assert still_open_since == open_since and closed_at is not None
     assert [line for line in _alert_lines(passing) if "resolved: eval_regression" in line]
-    assert count(db, "eval_runs") == 3
+    assert count(active_db, "eval_runs") == 3
 
 
 def test_a_nightly_run_in_which_any_case_leaks_opens_eval_regression_naming_the_case(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+    active_db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     """Owner's decision (2026-12-07): a leak in any case opens the incident, not only one the gated `leaks`
     (adversarial cases) counts; the message names the case, never the answer."""
-    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     Script(fake, harness.cases, leaking={"pt-inicio"})  # a golden case's answer repeats a system prompt line
 
-    run = evals(db, fake, tmp_path, harness, "--nightly")
+    run = evals(active_db, fake, tmp_path, harness, "--nightly")
 
     assert run.code == 1, run.output
     assert run.summary["metrics"]["languages"]["pt"]["leaks"]["passed"] is True  # adversarial cases only
-    [(open_since, closed_at)] = rows(db, "SELECT open_since, closed_at FROM alert_states")
+    [(open_since, closed_at)] = rows(active_db, "SELECT open_since, closed_at FROM alert_states")
     assert open_since is not None and closed_at is None
     [line] = _alert_lines(run)
     assert "leaked: golden/pt-inicio" in line
@@ -1748,14 +1757,13 @@ def test_a_failing_paid_entry_falls_to_the_free_entries_and_the_case_is_measured
 
 
 def test_a_nightly_run_with_paid_first_calls_the_paid_entries_first_against_the_nightly_budget(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+    active_db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    ingest_fixture_corpus(db, tmp_path / "data")  # the active version
     Script(fake, harness.cases)
 
     # The run's budget is 0, so only the nightly one lets the paid entries run.
     run = _paid_first(
-        db, fake, tmp_path, harness, "--nightly", run_budget_usd=0.0, nightly_run_budget_usd=0.05
+        active_db, fake, tmp_path, harness, "--nightly", run_budget_usd=0.0, nightly_run_budget_usd=0.05
     )
 
     assert run.code == 0, run.output
