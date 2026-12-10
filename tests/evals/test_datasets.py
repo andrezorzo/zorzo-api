@@ -292,6 +292,7 @@ def test_a_tools_cases_args_are_frozen_and_still_dump_as_a_map(make_domain: Doma
     with pytest.raises(TypeError):
         case.expect.args["get_document"] = "narrative-en"  # type: ignore[index]
     assert json.loads(case.expect.model_dump_json())["args"] == {"get_document": "resume-en"}
+    assert type(case.expect.model_dump()["args"]) is dict  # the python dump too, not the frozen mapping
 
 
 @pytest.mark.parametrize(
