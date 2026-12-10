@@ -130,16 +130,6 @@ def check_domain(domain: DomainConfig, intents: Mapping[str, Intent]) -> None:
         raise DomainError(f"domain {domain.name}: an intent with action contact needs contact options")
 
 
-def check_tools(name: str, intents: Mapping[str, Intent], registered: Collection[str]) -> None:
-    """Every tool an intent declares is one the domain's tool registry holds."""
-    unknown = sorted({tool for intent in intents.values() for tool in intent.tools} - set(registered))
-    if unknown:
-        raise DomainError(
-            f"invalid intents in {_package(name)}/intents.yaml: unknown tools {unknown}; the registry's: "
-            f"{sorted(registered)}"
-        )
-
-
 def check_contact(name: str, intents: Mapping[str, Intent], tools: Sequence[Tool]) -> None:
     """An intent with action `contact` declares exactly one tool, one of the domain's with no argument: the
     core calls it, without naming it, for the options the reply carries (LLD "6.3 Agent run", "Routing")."""
@@ -201,13 +191,19 @@ def build_registry(
     each tool before the registry and its checks (the faults the eval injects, F04-T06)."""
     loaded = load_tools(name, ports)
     tools = loaded if wrap_tool is None else [wrap_tool(tool) for tool in loaded]
-    try:
-        registry = ToolRegistry(tools)
-    except ValueError as exc:
-        raise DomainError(f"{_package(name)}.tools: {exc}") from exc
-    check_tools(name, intents, registry.names)
+    names = [tool.name for tool in tools]
+    shared = sorted({n for n in names if names.count(n) > 1})
+    if shared:
+        raise DomainError(f"{_package(name)}.tools: two tools share a name: {shared}")
+    # Every tool an intent declares is one the registry holds.
+    unknown = sorted({tool for intent in intents.values() for tool in intent.tools} - set(names))
+    if unknown:
+        raise DomainError(
+            f"invalid intents in {_package(name)}/intents.yaml: unknown tools {unknown}; the registry's: "
+            f"{sorted(names)}"
+        )
     check_contact(name, intents, tools)
-    return registry
+    return ToolRegistry(tools)
 
 
 class Prompts(BaseModel):

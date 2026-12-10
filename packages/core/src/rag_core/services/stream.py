@@ -19,7 +19,7 @@ from rag_core.events import (
     StageName,
 )
 from rag_core.ports import SearchHit, TraceSink
-from rag_core.units import MS_PER_S
+from rag_core.units import elapsed_ms
 
 # The passage excerpt a `retrieval` hit carries (F02-T12): about one sentence, a display value, so a code
 # constant rather than a `limits.yaml` value (which would change `model_config_version`).
@@ -33,7 +33,7 @@ def stage(sink: TraceSink, name: StageName) -> Iterator[None]:
     started = time.perf_counter()
     sink.record(Stage(name=name, status="start", ms=None))
     yield
-    sink.record(Stage(name=name, status="end", ms=round((time.perf_counter() - started) * MS_PER_S)))
+    sink.record(Stage(name=name, status="end", ms=elapsed_ms(started)))
 
 
 def excerpt(text: str) -> str:

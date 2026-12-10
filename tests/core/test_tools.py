@@ -10,6 +10,7 @@ from rag_core.events import Tool as ToolEvent
 from rag_core.events import ToolSource
 from rag_core.ports import SearchHit, ToolPassage
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope
+from structlog.testing import capture_logs
 
 from tests.conftest import named_in_core
 from tests.core.test_graph import Recorder
@@ -157,3 +158,60 @@ async def test_an_optional_argument_accepts_null_and_run_receives_the_scope() ->
     assert outcome.status == "ok" and tool.scopes == [SCOPE]
     refused = await registry.session(sink).call(menu, "search", "other", deadline_at)
     assert refused.status == "refused" and tool.runs == 1
+
+
+# -- F02-T28: the values reads ---------------------------------------------------------------------------
+
+
+@dataclass
+class ReadingTool(FakeTool):
+    """A `FakeTool` counting its values reads; a read waits for `wait_for` when given."""
+
+    reads: int = 0
+    wait_for: asyncio.Event | None = None
+    started: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        self.reads += 1
+        self.started.set()
+        if self.wait_for is not None:
+            await self.wait_for.wait()
+        return list(self.values)
+
+
+async def test_two_cold_menus_read_a_tools_values_once() -> None:
+    release = asyncio.Event()
+    tool = ReadingTool("declared", wait_for=release)
+    registry = ToolRegistry([tool])
+    deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
+    menus = [asyncio.create_task(registry.menu(["declared"], SCOPE, deadline_at)) for _ in range(2)]
+    await asyncio.wait_for(tool.started.wait(), TIMEOUT_S)
+    release.set()
+    assert [set(menu.items) for menu in await asyncio.gather(*menus)] == [{"declared"}, {"declared"}]
+    assert tool.reads == 1
+
+
+async def test_a_menu_and_the_warm_up_read_the_tools_values_together() -> None:
+    """`first` waits for `second`'s read to start: read one after the other, it would time out first."""
+    second = ReadingTool("second")
+    first = ReadingTool("first", wait_for=second.started)
+    deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
+    menu = await ToolRegistry([first, second]).menu(["first", "second"], SCOPE, deadline_at)
+    assert list(menu.items) == ["first", "second"]
+    second = ReadingTool("second")
+    first = ReadingTool("first", wait_for=second.started)
+    await ToolRegistry([first, second]).warm(VERSION, deadline_at)
+    assert (first.reads, second.reads) == (1, 1)
+
+
+async def test_a_tool_left_out_for_having_no_values_is_logged() -> None:
+    registry = ToolRegistry([FakeTool("declared", values=())])
+    with capture_logs() as logs:
+        menu = await registry.menu(["declared"], SCOPE, asyncio.get_running_loop().time() + DEADLINE_S)
+    assert not menu
+    assert {
+        "event": "tool_without_values",
+        "log_level": "info",
+        "tool": "declared",
+        "corpus_version": VERSION,
+    } in logs
