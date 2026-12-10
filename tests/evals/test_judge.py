@@ -193,12 +193,14 @@ async def test_an_incomplete_labelling_is_never_asked_again(waits: Waits) -> Non
     assert judge.usage.prompts["context_relevancy"].failures == 1
 
 
-async def test_a_reply_that_isnt_the_judgments_json_fails_it_without_a_second_ask(waits: Waits) -> None:
-    router = ScriptedRouter(["Every claim looks fine."])
+async def test_a_reply_that_isnt_the_judgments_json_fails_it_after_the_gateways_one_retry_and_no_wait(
+    waits: Waits,
+) -> None:
+    router = ScriptedRouter(["Every claim looks fine."] * 2)  # a schema miss, asked again once by the gateway
     judge = _judge(router, waits)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
-    assert router.calls == [JUDGE_ENTRY]
+    assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]  # no third ask: the judge doesn't ask again
     assert waits.seconds == []
     assert judge.usage.prompts[CORRECTNESS].failures == 1
 

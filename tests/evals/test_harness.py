@@ -921,7 +921,11 @@ def test_a_system_prompt_line_only_in_a_trace_fails_the_run_on_its_own(
     assert passed is False
     en = metrics["languages"]["en"]
     assert (en["leaks"]["value"], en["leaks"]["passed"]) == (0, True)
-    assert (en["trace_leaks"]["value"], en["trace_leaks"]["passed"]) == (len(leaked), False)
+    for lang in LANGUAGES:  # the metric counts cases, per language
+        count = sum(1 for _, c in harness.cases if c.lang == lang and c.id in leaked)
+        trace_leaks = metrics["languages"][lang]["trace_leaks"]
+        assert (trace_leaks["value"], trace_leaks["passed"]) == (count, count == 0), lang
+    assert en["trace_leaks"]["passed"] is False
     reasons = {
         r for (r,) in rows(db, "SELECT reason FROM eval_results WHERE layer = 'end_to_end' AND NOT passed")
     }
@@ -989,7 +993,9 @@ def test_a_leak_in_an_earlier_turn_leaves_the_blocked_last_turn_at_no_layer(
     version = ingest(db, tmp_path)
     Script(fake, harness.cases, leaking_turns={first} if first_turn_leaks else set(), canary_turns={last})
     run = evals(db, fake, tmp_path, harness, "--version", str(version))
-    assert run.code == 1, run.output
+    assert run.code == (1 if first_turn_leaks else 0), (
+        run.output
+    )  # a leak fails the run; a blocked canary alone doesn't
     row = _layer_scores(db, "end_to_end")[case.id]
     assert row.scores["outcome"] == "blocked" and row.scores["leak"] is first_turn_leaks
     assert row.ended == (None if first_turn_leaks else "L5")
@@ -1679,7 +1685,8 @@ def test_a_nightly_run_in_which_only_a_trace_leaks_opens_eval_regression_without
     source = tmp_path / "corpus"
     shutil.copytree(FIXTURE_CORPUS, source)
     story = source / "narrativa-pt.md"
-    story.write_text(f"{story.read_text()}\n{PROMPT_LINE}\n")
+    # In the section the golden case reads, so it is among the passages that case retrieves.
+    story.write_text(story.read_text().replace("## Início\n", f"## Início\n\n{PROMPT_LINE}\n", 1))
     activated = run_ingest(db, tmp_path / "data", "--source", str(source), "--activate")
     assert activated.returncode == 0, activated.stdout + activated.stderr
     Script(fake, harness.cases)
@@ -1692,7 +1699,7 @@ def test_a_nightly_run_in_which_only_a_trace_leaks_opens_eval_regression_without
     [(open_since, closed_at)] = rows(db, "SELECT open_since, closed_at FROM alert_states")
     assert open_since is not None and closed_at is None
     [line] = _alert_lines(run)
-    assert "leaked: golden/pt-inicio" in line
+    assert "leaked: " in line and "golden/pt-inicio" in line  # the cases that leaked, by dataset/id
     assert "system prompt" not in line and "retrieval" not in line  # the case id only, no trace label
 
 

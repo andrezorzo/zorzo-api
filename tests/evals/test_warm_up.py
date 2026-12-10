@@ -192,15 +192,17 @@ def test_the_command_refuses_a_judge_it_cant_use_before_any_setup(
         evals = evals.model_copy(update={"judge": evals.judge.model_copy(update={"provider": NVIDIA})})
         judge, refusal = NVIDIA, re.escape(NVIDIA_REFUSAL)
     else:
-        refusal = f"{models.providers[judge].key_env} is required for the eval judge"
+        # In production the models file's own check refuses the missing key first, with its own message.
+        where = "in production" if app_env == "production" else "for the eval judge"
+        refusal = f"{models.providers[judge].key_env} is required {where}"
     judge_key = models.providers[judge].key_env
     keys: dict[str, str | None] = {
         p.key_env: "test-key" for p in models.providers.values() if p.key_env is not None
     }
     if not nvidia:
         keys[str(judge_key)] = None
-    # The models file's own check passes, so the judge's provider is what the command refuses.
-    assert provider_keys(models, keys, app_env)
+    # The models file's own check passes with every key set: the judge's missing key is what is refused.
+    assert provider_keys(models, {**keys, str(judge_key): "test-key"}, app_env)
     config: Any = SimpleNamespace(models=models, evals=evals, run_kind="pre_release")
     settings: Any = SimpleNamespace(
         app_env=app_env, log_level="INFO", database_url="", provider_keys=lambda: keys
