@@ -36,6 +36,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`: the language columns follow jsonb key order (Postgres sorts keys by length,
   then bytes); `en`, `pt` come out right by chance. Suggested fix: an explicit order (the domain's, or `en`,
   `pt` first).
+  **Status (F02-T23):** fixed.
 - `apps/dashboard/pages/templates/pages/evals.html`: every row's link reads "definition"; a screen reader's
   link list has a dozen identical entries (WCAG 2.4.4). Suggested fix: visually hidden metric label in the
   link.

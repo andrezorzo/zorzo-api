@@ -9,6 +9,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   in one place.
 - `apps/dashboard/data/models.py`: the two `CheckConstraint`s on `eval_results` differ only by field name;
   a comprehension over the two fields would remove the copy (the generated migration stays as is).
+  **Status (F02-T23):** fixed.
 - `packages/core/src/rag_core/evals/runner.py`, `LAYER_BY_OUTCOME`: the harness maps a decline to `L4` and an
   abstention to `L6` because only `blocked` carries a layer. If a later task gives the stream's decline or
   abstention (or `done`) a layer, the runner can read it from the stream and the mapping goes away. The
