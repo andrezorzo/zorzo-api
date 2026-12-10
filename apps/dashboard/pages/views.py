@@ -527,9 +527,9 @@ def _sources(
     tool_passages: list[trace_tools.Source],
     marks: dict[int, list[str]],
 ) -> list[trace_tools.Source]:
-    """The hits numbered in their order, so "[2]" in a claim is the second, each marked by the tool calls
-    that also returned it, then the tool passages numbered after them (F04-T04); a cited source carries its
-    number. `Source.key` is what a claim cites."""
+    """The hits, each marked by the tool calls that also returned it, and the tool passages (F04-T04),
+    numbered as the site numbers them and listed in number order (LLD "Dashboard pages", "Citation numbers on
+    the trace"). `Source.key` is what a claim cites."""
     found = [
         trace_tools.Source(
             hit["id"],
@@ -543,14 +543,25 @@ def _sources(
         for hit in hits
     ]
     cited = {key for claim in claims for key in _cited(claim)}
-    for number, source in enumerate([*found, *tool_passages], 1):
-        source.cited, source.number = source.key in cited, number
-    return [*found, *tool_passages]
+    numbers = _citation_numbers(claims)
+    for source in [*found, *tool_passages]:
+        source.cited = source.key in cited
+        source.number = numbers.setdefault(source.key, len(numbers) + 1)
+    return sorted([*found, *tool_passages], key=lambda source: source.number)
 
 
 def _cited(claim: dict[str, Any]) -> list[int | str]:
     """What a claim cites: its chunks, then its tool sources (none before F04-T02)."""
     return [*claim["sources"], *(source["id"] for source in claim.get("tool_sources", []))]
+
+
+def _citation_numbers(claims: list[dict[str, Any]]) -> dict[int | str, int]:
+    """The site's number of each cited source: by first use among the published claims, then among the
+    `unsupported` ones, which the site shows with no number."""
+    published = [claim for claim in claims if claim["verdict"] != "unsupported"]
+    removed = [claim for claim in claims if claim["verdict"] == "unsupported"]
+    order = dict.fromkeys(key for claim in [*published, *removed] for key in _cited(claim))
+    return {key: n for n, key in enumerate(order, 1)}
 
 
 def _claims(claims: list[dict[str, Any]], sources: list[trace_tools.Source]) -> list[_Claim]:
