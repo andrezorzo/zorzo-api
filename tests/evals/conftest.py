@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.metrics import CaseScore, StepTime
 from rag_evals.probe import PROBE_CASES
 
 from tests.conftest import (
@@ -77,6 +78,21 @@ def db() -> Iterator[str]:
 @pytest.fixture
 def fake() -> FakeOpenRouter:
     return FakeOpenRouter()
+
+
+def timed(
+    case_id: str,
+    *spans: StepTime,
+    dataset: str = "golden",
+    reason: str | None = None,
+    cut: tuple[str, ...] = (),
+) -> CaseScore:
+    """An English case that answered (or, with a degraded `reason`, degraded), with its step spans and the
+    steps the deadline `cut`: the scores of the step latency tests."""
+    outcome = "answered" if reason is None else "degraded"
+    return CaseScore(
+        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason, cut=cut
+    )
 
 
 @dataclass

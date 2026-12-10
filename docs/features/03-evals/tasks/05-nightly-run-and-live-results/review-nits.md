@@ -67,5 +67,6 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   **Status (F02-T22):** fixed.
 - `tests/evals/test_warm_up.py` `test_the_command_passes_its_pause_to_the_run`: the stub's `run_budget_usd` is dead
   (the code reads `evals.budget(run_kind)`); drop it or stub `budget`.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` `_main` (pre-existing, F02-T14): a `ConfigError` from `open_run` is logged as
   `probe_failed` instead of printed as a refusal; add `except ConfigError: raise` before the generic handler.

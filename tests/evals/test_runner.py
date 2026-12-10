@@ -31,13 +31,14 @@ from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
 
+from tests.evals.conftest import timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
-PAUSE_S = 2.5  # any pause: the sleep is patched
+PAUSE_S = 2.5  # any pause: its sleep is patched, every other `asyncio.sleep` is not
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
@@ -167,58 +168,29 @@ def test_the_report_lists_each_case_the_metrics_count_as_a_miss() -> None:
         language_match=False,
     )
     unmeasured = CaseScore("unanswerable", "pt-golang", "pt", ("abstained",), outcome="degraded")
-    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured]))
+    # A `faults` case gets no `outcome:` line, though the decline metric counts it.
+    faulted = CaseScore("faults", "en-fault-timeout", "en", ("answered",), outcome="declined")
+    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured, faulted]))
     assert "  outcome: unanswerable/en-rust (en): declined, expected abstained" in lines
     assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
     assert "  language: golden/pt-y (pt): answer in another language" in lines
     assert not any("pt-golang" in line for line in lines)
+    assert not any(line.startswith("  outcome: ") and "en-fault-timeout" in line for line in lines)
 
 
 def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None:
-    answered = CaseScore(
-        "golden",
-        "en-a",
-        "en",
-        ("answered",),
-        outcome="answered",
-        spans=(StepTime("route", 900, 0), StepTime("answer", 3_000, 1_000)),
-    )
-    late = CaseScore(
-        "golden",
-        "pt-a",
-        "pt",
-        ("answered",),
-        outcome="answered",
-        spans=(StepTime("route", 2_900, 0), StepTime("answer", 2_000, 8_100)),
-    )
-    cut = CaseScore(
-        "unanswerable",
-        "en-x",
-        "en",
-        ("abstained",),
-        outcome="degraded",
-        spans=(StepTime("route", 3_000, 0),),
-        degraded_reason="deadline",
-        cut=("tools",),
+    answered = timed("en-a", StepTime("route", 900, 0), StepTime("answer", 3_000, 1_000))
+    late = timed("pt-a", StepTime("route", 2_900, 0), StepTime("answer", 2_000, 8_100))
+    cut = timed(
+        "en-x", StepTime("route", 3_000, 0), dataset="unanswerable", reason="deadline", cut=("tools",)
     )
     # The deadline cut `route` itself: it left no span.
-    unrouted = CaseScore(
-        "unanswerable",
-        "pt-x",
-        "pt",
-        ("abstained",),
-        outcome="degraded",
-        degraded_reason="deadline",
-        cut=("route",),
-    )
-    hung = CaseScore(
-        "faults",
+    unrouted = timed("pt-x", dataset="unanswerable", reason="deadline", cut=("route",))
+    hung = timed(
         "en-hung",
-        "en",
-        ("answered",),
-        outcome="degraded",
-        spans=(StepTime("route", 9_999, 0),),
-        degraded_reason="models_unavailable",
+        StepTime("route", 9_999, 0),
+        dataset="faults",
+        reason="models_unavailable",
         cut=("tools",),
     )
     report = _report(scores=[answered, late, cut, unrouted, hung])
@@ -356,7 +328,12 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
             timeline.append("case")
             return await super().search(*args, **kwargs)
 
+    real_sleep = asyncio.sleep
+
     async def sleep(seconds: float) -> None:
+        if seconds != PAUSE_S:  # not the pause: any other wait runs as it does
+            await real_sleep(seconds)
+            return
         timeline.append(("sleep", seconds))
 
     monkeypatch.setattr(asyncio, "sleep", sleep)  # the runner calls `asyncio.sleep`
