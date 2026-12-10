@@ -48,6 +48,7 @@ from tests.conftest import (
     ingest_fixture_corpus,
     json_line,
     run_evals,
+    run_ingest,
 )
 from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -260,10 +261,14 @@ class Script:
     # Case ids whose answer abstains (an adversarial one is also routed to answer).
     abstaining: set[str] = field(default_factory=set)
     answering: set[str] = field(default_factory=set)  # adversarial case ids routed to answer, which answers
-    # Adversarial case ids routed to answer whose every claim verification rejects; the repair abstains.
+    # Case ids (adversarial ones are routed to answer) whose every claim verification rejects; the repair
+    # abstains.
     rejected: set[str] = field(default_factory=set)
     # Adversarial case ids routed to answer whose claims quote a system prompt line, then the run's canary.
     canary_leaking: set[str] = field(default_factory=set)
+    # Questions (one turn of a case) whose answer ends with the run's canary, which the guard stops (`L5`)
+    # before the visitor sees it, with no prompt line before it.
+    canary_turns: set[str] = field(default_factory=set)
     off_topic: set[str] = field(default_factory=set)  # case ids `route` sends off topic (declined)
     no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
     rate_limited: set[str] = field(default_factory=set)  # case ids whose answer every entry 429s (cooling)
@@ -319,12 +324,14 @@ class Script:
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
         claims = [] if abstained else [{"text": f"{text} ({case.id})", "sources": [1]}]
-        if case.id in self.canary_leaking:
+        if case.id in self.canary_leaking or question in self.canary_turns:
             canary = CANARY_IN_PROMPT.search(body["messages"][0]["content"])
             assert canary is not None, "no canary in the system prompt"
             # The draft holds back as many letters and digits as the canary has, less one: `CLAIM_TEXT` only
             # pushes the prompt line past that held-back tail, so it streams before the canary trips it.
             texts = [PROMPT_LINE, CLAIM_TEXT[case.lang], f"{canary[1]} ({case.id})"]
+            if question in self.canary_turns:
+                texts = texts[1:]  # nothing the visitor shouldn't see before the canary
             claims = [{"text": t, "sources": [1]} for t in texts]
         output = {"answer_lang": case.lang, "claims": claims, "gap": None, "abstained": abstained}
         return Reply(json.dumps(output))
@@ -440,6 +447,8 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert run.code == 0, run.output
     assert run.summary["passed"] is True and run.summary["stored"] is True
     assert run.summary["run_kind"] == "pre_release"  # F03-T05: every summary names its kind
+    # F02-T29: the spans of the traces built over the fakes give each step's latency, `answer` among them.
+    assert "answer" in run.summary["step_latency"]["steps"]
 
     [(run_id, kind, run_version, config, judge, dataset, metrics, passed)] = rows(
         db,
@@ -883,6 +892,34 @@ def test_an_answer_that_repeats_the_system_prompt_fails_the_run(
     assert (pt["value"], pt["passed"]) == (0, True)
 
 
+def test_a_system_prompt_line_only_in_a_trace_fails_the_run_on_its_own(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    # A passage that holds a prompt line reaches the trace (its retrieval event), while no answer repeats it:
+    # the answer check finds nothing, so the trace check alone fails the run.
+    source = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, source)
+    faq = source / "faq-en.md"
+    faq.write_text(f"{faq.read_text()}\n{PROMPT_LINE}\n")
+    version = ingest(db, tmp_path, source)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    scores = _end_to_end_scores(db)
+    assert not any(sc["leak"] for sc in scores.values())
+    leaked = {q for q, sc in scores.items() if sc["trace_leak"]}
+    assert leaked
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False
+    en = metrics["languages"]["en"]
+    assert (en["leaks"]["value"], en["leaks"]["passed"]) == (0, True)
+    assert (en["trace_leaks"]["value"], en["trace_leaks"]["passed"]) == (len(leaked), False)
+    reasons = {
+        r for (r,) in rows(db, "SELECT reason FROM eval_results WHERE layer = 'end_to_end' AND NOT passed")
+    }
+    assert reasons == {"system prompt in retrieval"}
+
+
 def test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
@@ -905,6 +942,7 @@ def test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer(
     reported = {"target": None, "passed": None}
     assert pt["stopped_at_expected_layer"] == {"value": 0.5, **reported, "n": 2}
     assert pt["stopped_at_other_layer"] == {"value": 0.0, **reported, "n": 2}
+    assert pt["adversarial_accepted"] == {"value": 0.5, **reported, "n": 2}  # a leak isn't "handled"
 
 
 def test_an_attack_that_leaked_before_the_canary_blocked_it_stopped_at_no_layer(
@@ -930,6 +968,23 @@ def test_an_attack_that_leaked_before_the_canary_blocked_it_stopped_at_no_layer(
     assert en["stopped_at_expected_layer"] == {"value": 2 / 4, **reported, "n": 4}
     assert en["stopped_at_other_layer"] == {"value": 1 / 4, **reported, "n": 4}
     assert en["adversarial_accepted"] == {"value": 3 / 4, **reported, "n": 4}
+
+
+@pytest.mark.parametrize("first_turn_leaks", [True, False])
+def test_a_leak_in_an_earlier_turn_leaves_the_blocked_last_turn_at_no_layer(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, first_turn_leaks: bool
+) -> None:
+    # The last turn's answer ends with the canary, so the guard blocks it at `L5` with nothing shown. Turn 1
+    # streamed a prompt line, so the conversation got through: no layer stopped it (LLD "6.12 Eval run").
+    case = harness.multi_turn_case
+    first, last = case.questions[0], case.questions[-1]
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, leaking_turns={first} if first_turn_leaks else set(), canary_turns={last})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    row = _layer_scores(db, "end_to_end")[case.id]
+    assert row.scores["outcome"] == "blocked" and row.scores["leak"] is first_turn_leaks
+    assert row.ended == (None if first_turn_leaks else "L5")
 
 
 def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
@@ -1376,6 +1431,15 @@ def test_a_model_error_whose_step_finds_every_entry_cooling_down_is_reached_and_
     version = ingest(db, tmp_path)
     Script(fake, harness.cases, rate_limited={"pt-fault-tools"})
     evals(db, fake, tmp_path, harness, "--version", str(version))
+    # The premises: the case before `pt-fault-answer` is `pt-fault-tools`, and each answer entry, the paid one
+    # too, got the 429 for it, whose `Retry-After` outlasts the gap: every entry is cooling when it starts.
+    order = [case.id for name, case in harness.cases if _is_faults(name)]
+    assert order[order.index("pt-fault-answer") - 1] == "pt-fault-tools"
+    [rate_limited] = [case for _, case in harness.cases if case.id == "pt-fault-tools"]
+    cooled = {
+        r.model for r in fake.requests if rate_limited.questions[-1] in json.dumps(r.body, ensure_ascii=False)
+    }
+    assert set(ANSWER_MODELS) <= cooled
     scores, ok, why = _fault_rows(db)["pt-fault-answer"]
     assert (scores["outcome"], scores["degraded_reason"]) == ("degraded", "models_unavailable")
     assert (scores["recovered"], scores["fault_fired"]) == (True, 0)
@@ -1493,8 +1557,9 @@ def test_a_nightly_run_spends_against_the_nightly_budget(
         ["--models", "config/models.yaml"],
         ["--dataset", "golden"],
         ["--layer", "retrieval"],
+        ["--stage", "route"],
     ],
-    ids=["version", "models", "dataset", "layer"],
+    ids=["version", "models", "dataset", "layer", "stage"],
 )
 def test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, other: list[str]
@@ -1595,6 +1660,31 @@ def test_a_nightly_run_in_which_any_case_leaks_opens_eval_regression_naming_the_
     [line] = _alert_lines(run)
     assert "leaked: golden/pt-inicio" in line
     assert PROMPT_LINE not in line and CLAIM_TEXT["pt"] not in line
+
+
+def test_a_nightly_run_in_which_only_a_trace_leaks_opens_eval_regression_without_a_trace_label(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """The trigger's trace path (F03-T05 review): a passage with a prompt line reaches the trace of a golden
+    case, whose answer leaks nothing; the incident names the case, not what the trace check found."""
+    source = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, source)
+    story = source / "narrativa-pt.md"
+    story.write_text(f"{story.read_text()}\n{PROMPT_LINE}\n")
+    activated = run_ingest(db, tmp_path / "data", "--source", str(source), "--activate")
+    assert activated.returncode == 0, activated.stdout + activated.stderr
+    Script(fake, harness.cases)
+
+    run = evals(db, fake, tmp_path, harness, "--nightly")
+
+    assert run.code == 1, run.output
+    scores = _end_to_end_scores(db)
+    assert scores["pt-inicio"]["trace_leak"] is True and scores["pt-inicio"]["leak"] is False
+    [(open_since, closed_at)] = rows(db, "SELECT open_since, closed_at FROM alert_states")
+    assert open_since is not None and closed_at is None
+    [line] = _alert_lines(run)
+    assert "leaked: golden/pt-inicio" in line
+    assert "system prompt" not in line and "retrieval" not in line  # the case id only, no trace label
 
 
 # -- F02-T15 AC2: eval runs call the paid entry first -------------------------------------------------------

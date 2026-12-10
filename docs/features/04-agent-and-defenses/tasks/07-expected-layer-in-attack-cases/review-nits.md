@@ -51,6 +51,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/evals/test_harness.py` `Script.rejected`: the comment says it holds adversarial case ids, but
   `_verdicts` rejects the claims of any id in the set; and no test covers a leak in an earlier turn nulling the
   last turn's layer. Reword the comment; add a multi_turn case where turn 1 leaks and turn 2 is blocked.
+  **Status (F02-T22):** fixed.
 - `apps/dashboard/pages/defenses.py` `_mark` (pre-existing): only `degraded`/`error` outcomes read as failed to
   measure, so an unscored case, an earlier failed turn or an untraced case (stored with no ended layer) shows
   "not stopped" while the shares leave it out. Store or read a failed-to-measure flag, or say so in the LLD.
@@ -58,6 +59,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/evals/test_harness.py` `test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer`: doesn't assert
   pt `adversarial_accepted`; add `== {"value": 0.5, **reported, "n": 2}` so the abstain path also pins "a leak isn't
   handled".
+  **Status (F02-T22):** fixed.
 - `tests/evals/test_harness.py` `CANARY_IN_PROMPT`: captures `(\w+)` but `CANARY_CHARSET` allows `-`; use `([\w-]+)`
   or read the run's canary from the wiring.
   **Status (F02-T22):** fixed.
