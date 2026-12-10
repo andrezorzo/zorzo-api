@@ -93,14 +93,14 @@ def failed_to_measure_list(run: EvalRun) -> list[Any] | None:
 
 def unmeasured_cases(run: EvalRun) -> frozenset[tuple[str, str]] | None:
     """The (dataset, case id) of `run`'s cases that failed to measure, read from its stored
-    `metrics.failed_to_measure`, each `<dataset>/<case id>` split at its first `/`; None when the list isn't
-    stored as a list."""
+    `metrics.failed_to_measure`, each `<dataset>/<case id>` split at its first `/` (an entry without one,
+    which the runner never writes, is left out); None when the list isn't stored as a list."""
     failed = failed_to_measure_list(run)
     if failed is None:
         return None
     return frozenset(
         (dataset, case_id)
-        for entry in failed
-        if isinstance(entry, str)
-        for dataset, _, case_id in [entry.partition("/")]
+        for dataset, case_id in (
+            entry.split("/", 1) for entry in failed if isinstance(entry, str) and "/" in entry
+        )
     )

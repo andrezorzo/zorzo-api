@@ -67,6 +67,7 @@ ErrorCodeReader = Callable[[httpx.Response], str | None]  # a source's own error
 
 def _iso(moment: datetime) -> str:
     """A UTC time as ISO 8601 to the second, in the `Z` form (`isoformat` pads the year to four digits)."""
+    assert moment.utcoffset() == timedelta(0), "a UTC time"
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 

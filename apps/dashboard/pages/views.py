@@ -146,11 +146,13 @@ class _Claim:
 def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
+    now = datetime.now(UTC)  # one clock for the window, the step days, the budget and the "updated" time
 
     def context() -> dict[str, Any]:
-        built = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
-        built.update(_steps_context(figures.step_times()))
-        built.update(_budget_context(spending.budget(window, spending.budget_limits())))
+        built = _activity_context(figures.activity(window, now), lang, now)
+        built |= _status_context(gateway_status.status())
+        built.update(_steps_context(figures.step_times(now)))
+        built.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
         return built
 
     return render_public(request, "pages/activity.html", context)
@@ -218,7 +220,7 @@ class _BarRow:
     kind: str = ""
 
 
-def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
+def _activity_context(activity: figures.Activity, lang: str, rendered_at: datetime) -> dict[str, Any]:
     days = activity.days
     rows = [day.counts for day in days]
     top = charts.column_top(rows, figures.SERIES)
@@ -245,7 +247,7 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         "window": activity.window,
         "windows": figures.WINDOWS,
         "chart_frame": charts.ActivityFrame(),
-        "rendered_at": datetime.now(UTC),
+        "rendered_at": rendered_at,
         "cache_ttl": settings.DASH_CACHE_TTL,
         "headline": _headline(activity.headline),
         "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
