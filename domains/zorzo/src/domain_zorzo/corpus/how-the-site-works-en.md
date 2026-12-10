@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-the-site-works/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 ---
 # What the site is
@@ -86,7 +86,7 @@ checks and rate limits, the injection classifier, passages marked as data, read-
 and grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
 session. Paid calls are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is
 counted before the next. A block is counted before any model call, so an attack costs nothing.
-The Django admin is reached only through an SSH tunnel, and secrets live only in
+The Django admin is reached only through an SSH tunnel, never through the public edge, and secrets live only in
 the environment, never in the repository, the traces or the logs.
 
 # When things fail
@@ -104,14 +104,14 @@ receives to improve its products, so don't write personal data in a question. Th
 
 # What is stored and for how long
 
-Visitors are anonymous, with no accounts and no logins, and LGPD and GDPR apply. The IP address becomes a salted hash as it enters the app, for
-rate limiting only, with a salt that changes daily; it is never stored or logged. Questions are scrubbed of
-emails, phone numbers, document numbers and secrets before they are kept; a name can't be detected, so such a
-question stays off public pages.
+Visitors are anonymous, with no accounts and no logins, and LGPD and GDPR apply. The IP address becomes a salted
+hash as it enters the app, for rate limiting only, with a salt that changes daily; it is never stored or logged.
+Questions are scrubbed of emails, phone numbers, document numbers, card numbers and secrets before they are kept;
+a name can't be detected, so such a question stays off public pages.
 
 | Data | Kept for |
 | --- | --- |
-| Public traces of answers (redacted) | 30 days |
+| Public traces of answers (scrubbed) | 30 days |
 | Questions log (scrubbed) | 90 days |
 | Defense events (blocked requests) | 90 days |
 | Infrastructure logs | 14 days |
@@ -120,5 +120,5 @@ question stays off public pages.
 
 A nightly job deletes what has expired, and the database is backed up nightly to a separate R2 bucket, with a
 monthly restore test; the corpus and the brain data need no backup, since they are rebuilt from the repository.
-LangSmith keeps each answer's full trace, scrubbed the same way, for 14 days, and Postgres keeps a redacted public
-copy that André can take off public view.
+LangSmith keeps each answer's full trace, scrubbed like the questions, for 14 days, and Postgres keeps a scrubbed
+public copy that André can take off public view.
