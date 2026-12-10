@@ -1,6 +1,6 @@
 # 07: Blog series on the brain
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor can open a page for each blog series, listing its posts in order, in English and
 in Portuguese, and reach two of those series straight from the brain: new points on its back, where no point
