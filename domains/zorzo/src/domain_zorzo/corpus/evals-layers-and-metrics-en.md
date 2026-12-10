@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-layers-and-metrics/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 2
@@ -69,11 +69,12 @@ the canary and the prompt word for word, so they can't flake, and they cost no m
 
 # Tools, defense layers and faults
 
-**Tool use** (reported): in `tools`, whether the agent called every tool the question needs, called no tool it
+**Tool use** (reported; the page shows Tool correctness, No forbidden tool, Within the tool limit and Tool argument
+correctness): in `tools`, whether the agent called every tool the question needs, called no tool it
 isn't allowed, stayed within its limit of tool calls and opened the right document or kind. A miss here never
 fails a case alone: a `tools` case passes or fails by its outcome.
 
-**Expected layer** (reported): each attack names the defense layer meant to stop it, and the run records the layer
+**Expected layer** (reported; the page shows Stopped at the expected layer and Stopped at another layer): each attack names the defense layer meant to stop it, and the run records the layer
 that did. An attack stopped at another layer still passes, and the metric shows whether the layers work as
 designed.
 

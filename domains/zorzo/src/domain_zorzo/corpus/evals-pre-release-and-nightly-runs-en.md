@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-pre-release-and-nightly-runs/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 5
@@ -49,5 +49,5 @@ pre-release run measures a candidate. A gap between the two isn't an error: it i
 # Spend
 
 Each run has its own budget, separate from the daily budget the visitors' answers use, so an eval run never takes
-an answer away from a visitor. Eval runs call each step's paid model first, then the free ones, so the free quotas
-stay with visitors; the production chains keep their own order.
+an answer away from a visitor. Pre-release and nightly runs call each step's paid model first, then the free ones, so the free quotas
+stay with visitors; stage-candidate runs, the probe and the production chains keep their own order.

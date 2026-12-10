@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-model-rounds/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 7
@@ -29,8 +29,9 @@ agent's recovery, not a model.
 
 # What a round doesn't do
 
-The rerank step has no round: no free remote reranker allowed in production has passed a probe yet, so it stays on the local model. A
-candidate's run is a partial run: it stores nothing, gives no verdict and can't make a corpus version go live.
+The rerank step has no round: no free remote reranker allowed in production has passed a probe yet, so it stays on
+the local model. A candidate's run is a partial run: it stores nothing, gives no verdict and can't make a corpus
+version go live.
 
 # The results
 
