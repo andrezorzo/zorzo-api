@@ -16,7 +16,7 @@ André builds the site alone. He decides what to build, and AI coding agents (Cl
 code, along one path: a product brief, then the architecture (HLD, LLD and ADRs); per feature, a PRD, a spec and
 its tasks; per task, a plan he approves in its own plan commit, code written test first, a review loop, a pull
 request, and a merge decided by risk tier. Everything is Markdown in the zorzo-api repository, which is also the
-issue tracker. Most steps are run by a skill: a set of instructions an agent loads. Most come from two public MIT
+issue tracker. Each step is run by a skill: a set of instructions an agent loads. Most come from two public MIT
 sources, the [Full Cycle course repository](https://github.com/devfullcycle/imersao-ia1) and
 [Matt Pocock's skills](https://github.com/mattpocock/skills), with a few local changes. The rules live in
 `zorzo-api/AGENTS.md`, and when a skill disagrees with it, `AGENTS.md` wins. This series states them as they were

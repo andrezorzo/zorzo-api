@@ -16,7 +16,7 @@ O André constrói o site sozinho. Ele decide o que construir, e agentes de cód
 maior parte do código, por um caminho só: um product brief, depois a arquitetura (HLD, LLD e ADRs); por
 funcionalidade, um PRD, uma spec e as tarefas dela; por tarefa, um plano que ele aprova num plan commit próprio,
 código escrito com o teste primeiro, um ciclo de revisão, um pull request e um merge decidido pela faixa de
-risco. Tudo é Markdown no repositório zorzo-api, que também é o issue tracker. A maioria dos passos é conduzida
+risco. Tudo é Markdown no repositório zorzo-api, que também é o issue tracker. Cada passo é conduzido
 por uma skill: um conjunto de instruções que um agente carrega. A maioria vem de duas fontes públicas com licença
 MIT, o [repositório do curso da Full Cycle](https://github.com/devfullcycle/imersao-ia1) e as [skills do Matt
 Pocock](https://github.com/mattpocock/skills), com algumas mudanças locais. As regras moram em
