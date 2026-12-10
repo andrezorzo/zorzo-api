@@ -38,7 +38,10 @@ STOP_SLACK_S = 0.5  # scheduling on a loaded machine, on top of the stop's bound
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     base = {
-        k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "DOMAIN", "APP_ENV", "LOG_LEVEL")
+        # MODELS_FILE: a sourced infra/.env's would start the API on the paid chains.
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("DATABASE_URL", "DOMAIN", "APP_ENV", "LOG_LEVEL", "MODELS_FILE")
     }
     return subprocess.run(
         [sys.executable, "-m", "rag_api"],
