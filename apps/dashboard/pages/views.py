@@ -16,8 +16,6 @@ from data.models import PublicTrace, TraceSpan
 from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
-from django.utils import translation
 from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
@@ -31,7 +29,8 @@ from pages import charts, trace_tools
 from pages import format as fmt
 from pages import status as gateway_status
 from pages.defense_catalog import category_label
-from pages.http import public_page
+from pages.http import render_public
+from pages.labels import NO_VALUE, OUTCOMES, label
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -43,18 +42,8 @@ SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
-NO_VALUE = "—"
 TOOL_STEP = "tool"  # a tool call's span (F04-T04)
 
-OUTCOMES = {
-    "answered": pgettext_lazy("outcome", "answered"),
-    "abstained": pgettext_lazy("outcome", "not in my sources"),
-    "declined": pgettext_lazy("outcome", "declined"),
-    "blocked": pgettext_lazy("outcome", "blocked"),
-    "degraded": pgettext_lazy("outcome", "search only"),
-    "cached": pgettext_lazy("outcome", "reused answer"),
-    "error": pgettext_lazy("outcome", "error"),
-}
 VERDICTS = {
     "supported": pgettext_lazy("verdict", "supported"),
     "partial": pgettext_lazy("verdict", "partly supported"),
@@ -102,11 +91,6 @@ NOTICES = {
         _("The owner took this trace off the public pages on purpose."),
     ),
 }
-
-
-def label(labels: dict[str, Any], key: str | None) -> str:
-    """The translated label of a stored value; a value the page doesn't know shows as stored."""
-    return str(labels.get(key, key)) if key is not None else ""
 
 
 @dataclass
@@ -161,26 +145,24 @@ class _Claim:
 def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
-    with translation.override(lang):
-        context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
-        context.update(_steps_context(figures.step_times()))
-        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
-        response = render(request, "pages/activity.html", context)
-    return public_page(response, lang)
+
+    def context() -> dict[str, Any]:
+        built = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
+        built.update(_steps_context(figures.step_times()))
+        built.update(_budget_context(spending.budget(window, spending.budget_limits())))
+        return built
+
+    return render_public(request, "pages/activity.html", context)
 
 
 def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
-    lang = page_language(request)
-    with translation.override(lang):
-        trace = _find(trace_id)
-        if trace is None or trace.removed_at is not None:
-            status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
-            title, heading, body = NOTICES[status]
-            context = {"title": title, "heading": heading, "body": body}
-            response = render(request, "pages/notice.html", context, status=status)
-        else:
-            response = render(request, "pages/trace.html", _trace_context(trace))
-    return public_page(response, lang)
+    trace = _find(trace_id)
+    if trace is None or trace.removed_at is not None:
+        status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
+        title, heading, body = NOTICES[status]
+        notice = {"title": title, "heading": heading, "body": body}
+        return render_public(request, "pages/notice.html", lambda: notice, status=status)
+    return render_public(request, "pages/trace.html", lambda: _trace_context(trace))
 
 
 @dataclass
