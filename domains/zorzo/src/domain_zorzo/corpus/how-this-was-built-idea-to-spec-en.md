@@ -6,7 +6,7 @@ lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-this-was-built-idea-to-spec/
 updated: 2026-12-09
-reviewed_by_owner: false
+reviewed_by_owner: true
 series: How this was built
 part: 1
 ---
