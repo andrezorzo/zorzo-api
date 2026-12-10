@@ -1099,3 +1099,24 @@ def test_a_trace_with_no_tool_span_renders_as_before(
     assert "wf-row--tool" not in html and 'class="via"' not in html
     assert TOOL_TEXT["en"]["legend"] not in text
     shows_the_trace(text, trace)
+
+def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> None:
+    """F02-T24 AC4: the stored `cut` names `tool` when a call never ended; the page draws that call from its
+    `tool` events, so the entry adds no row of its own."""
+    payload = {**TOOL_STATUS_PAYLOAD, "cut": ["tools", "tool"]}
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb(payload),),
+        ).fetchone()
+        assert row
+
+    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    assert steps.count(CUT_MARK) == 2  # the cut `tools` step and the cut call, nothing more
+    assert f"tools {CUT_MARK} cut: started and never ended cut — — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut get_document · site-design — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut — — —" not in steps
+    assert "1 step · 1 tool call · 0 fallbacks" in steps
+

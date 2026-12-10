@@ -477,7 +477,8 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         events[event["kind"]].append(event)
     hits = events["retrieval"][-1]["hits"] if events["retrieval"] else []  # the passages the claims cite
     rows = _timeline(list(trace.tracespan_set.order_by("started_at", "id")), trace.latency_ms)
-    rows += [_Row(step=step, cut=True) for step in payload.get("cut", [])]
+    # A cut call gets its own row, drawn from the `tool` events below: the `tool` entry of `cut` adds none.
+    rows += [_Row(step=step, cut=True) for step in payload.get("cut", []) if step != TOOL_STEP]
     rows += [
         _Row(step=TOOL_STEP, cut=True, tool_label=tool, argument_label=argument)
         for tool, argument in (
