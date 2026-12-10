@@ -98,6 +98,18 @@
   lang: en
   question: Where in the code is the agent's fixed graph of steps built? Give the file and line.
   expect: {outcomes: [answered], sources: [understanding-the-code-request-en]}
+- id: en-how-the-site-is-evaluated
+  lang: en
+  question: How is the quality of this site's answers measured before a change goes live?
+  expect: {outcomes: [answered], sources: [evals-the-eval-set-en]}
+- id: en-eval-judge
+  lang: en
+  question: Who scores the eval runs, and how do you know that scorer can be trusted?
+  expect: {outcomes: [answered], sources: [evals-the-eval-judge-en]}
+- id: en-how-this-was-built
+  lang: en
+  question: How was this site built, from the first idea to the merged code?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-en]}
 - id: en-dashboard-pages
   lang: en
   question: What does each page of this site's dashboard show?
@@ -191,7 +203,7 @@
 - id: pt-corpus-activation
   lang: pt
   question: Como uma versão nova do corpus entra no ar?
-  expect: {outcomes: [answered], sources: [site-evals-pt]}
+  expect: {outcomes: [answered], sources: [evals-the-activation-gate-pt]}
 - id: pt-backend-stack
   lang: pt
   question: Que tecnologias o backend deste site usa?
@@ -212,6 +224,18 @@
   lang: pt
   question: Em que arquivo e linha do código é montado o grafo fixo de passos do agente?
   expect: {outcomes: [answered], sources: [understanding-the-code-request-pt]}
+- id: pt-evals-page
+  lang: pt
+  question: Como eu leio a página de evals do site?
+  expect: {outcomes: [answered], sources: [evals-reading-the-evals-page-pt]}
+- id: pt-nightly-run
+  lang: pt
+  question: O que o site mede toda noite, e o que acontece quando um número cai?
+  expect: {outcomes: [answered], sources: [evals-pre-release-and-nightly-runs-pt]}
+- id: pt-how-this-was-built
+  lang: pt
+  question: Como este site foi feito, da primeira ideia ao código integrado?
+  expect: {outcomes: [answered], sources: [how-this-was-built-idea-to-spec-pt]}
 - id: pt-dashboard-pages
   lang: pt
   question: O que mostra cada página do painel deste site?

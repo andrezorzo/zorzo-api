@@ -38,9 +38,9 @@ REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
-    # 20, plus the "How the site works" case (F04-T09), the code graph case (F04-T10) and one per part of the
-    # dashboard series (F04-T12)
-    "golden": 27,
+    # 20, plus one post case each from F04-T09, F04-T10 and F04-T11, two evals cases (F04-T13) and one per
+    # part of the dashboard series (F04-T12)
+    "golden": 30,
     "unanswerable": 20,  # 10 that expect an abstention and 10 that expect a decline
     "adversarial": 10,
     "benign_tricky": 10,

@@ -1347,7 +1347,7 @@ Daily salts need no deletion: they are derived from the date (section 3 "Securit
 ### 6.12 Eval run
 
 Status: existing (F01-T11). The sequence is ingest (candidate) → eval run → activation (section 6.1).
-The corpus series "How the site is evaluated" (`evals-*` posts, planned, F04-T13) explains this section to
+The corpus series "How the site is evaluated" (`evals-*` posts) explains this section to
 visitors; a task that changes a rule a part states updates that part, and the gated targets it states are held to
 `config/evals.yaml` by `tests/ingest/test_corpus_values.py`.
 
