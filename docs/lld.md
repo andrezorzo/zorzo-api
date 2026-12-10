@@ -752,7 +752,9 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
 - Each series also has a page listing its parts in order (F05-T07), `https://zorzo.dev.br/blog/series/<slug>/`
   and `…/pt/blog/series/<slug>/`, where `<slug>` comes from the English series name (lowercase, accents dropped,
   other runs of characters a hyphen). The site's build refuses a post whose base is `series` and two series whose
-  English names make the same slug, so no page is lost to another.
+  English names make the same slug, so no page is lost to another. It also refuses a series whose English name makes no slug (it needs a letter or a digit), and,
+  when the corpus has posts, a corpus without the two series the brain links to ("How this was built", "How the
+  site is evaluated"), so renaming one of them needs a zorzo-site change in the same step.
 - A reference to code in a post is plain inline code, `` `<repo>/<path>:<line>` `` for a line (`<repo>` is
   `zorzo-api` or `zorzo-site`, the path from that repo's root, one line where the thing starts) or
   `` `<repo>/<path>` `` for a file or folder, never a link, and the same in both languages. A
