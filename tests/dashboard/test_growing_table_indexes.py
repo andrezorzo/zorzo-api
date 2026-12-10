@@ -26,7 +26,12 @@ ROWS_A_DAY = 20
 QUESTION_DAYS = 91
 CACHE_DAYS = 61
 CACHE_TTL_DAYS = 60
-SNAPSHOTS_PER_SOURCE = 96 * 30  # every 15 minutes for 30 days
+SNAPSHOT_EVERY_MIN = 15
+SNAPSHOT_DAYS = 30
+SNAPSHOTS_A_DAY = 24 * 60 // SNAPSHOT_EVERY_MIN
+SNAPSHOTS_PER_SOURCE = SNAPSHOTS_A_DAY * SNAPSHOT_DAYS
+# The newest snapshot is a minute old.
+NEWEST_SNAPSHOT_AGE = "1 minute"
 # Each seeded day's rows sit half a day inside it, away from the window's edge.
 HALF_DAY = "12 hours"
 # The rows past their window: the oldest seeded day of each table.
@@ -113,10 +118,18 @@ def seed_snapshots(url: str) -> None:
         ):
             conn.execute(
                 "INSERT INTO external_snapshots (taken_at, source, kind, payload) "
-                "SELECT now() - interval '1 minute' - make_interval(mins => 15 * k), %s, %s, "
+                "SELECT now() - %s::interval - make_interval(mins => %s * k), %s, %s, "
                 "CASE WHEN k = 0 THEN %s::jsonb ELSE %s::jsonb END "
                 "FROM generate_series(0, %s - 1) k",
-                (source, kind, json.dumps(newest), json.dumps(older), SNAPSHOTS_PER_SOURCE),
+                (
+                    NEWEST_SNAPSHOT_AGE,
+                    SNAPSHOT_EVERY_MIN,
+                    source,
+                    kind,
+                    json.dumps(newest),
+                    json.dumps(older),
+                    SNAPSHOTS_PER_SOURCE,
+                ),
             )
         conn.execute("ANALYZE external_snapshots")
 
