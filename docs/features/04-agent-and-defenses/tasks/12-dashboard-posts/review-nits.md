@@ -42,3 +42,22 @@ Clean on the fix `48789ca`: the four corrected facts match the code. One pre-exi
 Not run: the diff touches only corpus text, eval cases and test tables, none of logs, secrets, configuration,
 errors or authentication (AGENTS.md, "Review before push"). The figures text drafted for zorzo-site isn't
 committed yet; it goes through the same loop when it is.
+
+## zorzo-site: dashboard figures (`feature/f04-t12-dashboard-figures`, 2026-12-10)
+
+**Simplify:** clean (reuse, simplification, efficiency, altitude). **Code review, high:** one important finding,
+merge order: the zorzo-site PR's CI clones zorzo-api `main`, so its build refuses the three figure folders until
+the zorzo-api PR with the dashboard posts is merged. Not a code change: the zorzo-api PR merges first and the
+zorzo-site PR's CI runs again before its merge (PR notes). **Security review:** not run (images and figure text, none
+of secrets, configuration, error handling, user input or model output rendering).
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `src/content/figures/*/figures.yaml:1` | The header comment repeats in all three files and restates the schema comment. | Trim or keep, as the fixture does. |
+| `dashboard-trace-and-sources/trace.png` | 1568 px wide, 2.56× the 612 px column; at 360 px its text renders about 6 px tall. | Recapture narrower (1224 px) or in two crops. |
+| `src/components/CorpusPost.astro:46` (out of diff) | `<Image>` without `widths`/`sizes`: phones load the full-size file. | `widths={[612, 1224]}` and a `sizes`, once figures are common. |
+| `dashboard-overview-activity/overview-activity.png` | Fallback shows 100 % beside Success 84.3 %: the browser-check seed gives model spans to one trace only. | Seed several traces with model calls before a recapture. |
+| `dashboard-overview-status/overview-status.png` | Paid spending today beside a chain with no paid entry (all `ollama/qwen3:1.7b`); "Uptime unavailable" where the alt says uptime; a small glyph at the gauge tip. | Capture with a models file that has a paid last entry and an uptime snapshot. |
+| `dashboard-trace-and-sources/trace.png` | Intent `career`, which no intent in `intents.yaml` produces; a bare `#99` citation no post explains. | Seed the trace with a real intent and without the off-hits citation. |
+| `src/content/figures/*` | The Portuguese posts show the English dashboard: one image per figure. | Per-language images in a later task. |
+| `src/content/figures/*` | Each figure covers several sections but closes only the last (LLD rule). | Split each capture per section, if wanted. |
