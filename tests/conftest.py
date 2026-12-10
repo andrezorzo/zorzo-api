@@ -344,10 +344,9 @@ def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
-def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def corpus_database() -> Iterator[str]:
     """A database with the fixture corpus ingested and active (spec, seam 1)."""
-    url = create_migrated_database()
-    ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
+    url = create_corpus_database()
     yield url
     drop_database(url)
 
