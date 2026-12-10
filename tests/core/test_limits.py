@@ -21,14 +21,14 @@ def test_the_answer_reserve_must_leave_time_before_the_answer() -> None:
 
 def test_the_answer_reserve_must_hold_the_judges_timeout() -> None:
     values = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
-    judge = values["timeout_judge"]
+    judge = float(values["timeout_judge"])
     with pytest.raises(ValidationError, match=rf"answer_reserve \({judge}\).*timeout_judge \({judge}\)"):
         Limits.model_validate({**values, "answer_reserve": judge})
 
 
 def test_the_verify_reserve_must_fit_in_the_judges_timeout() -> None:
     values = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
-    judge = values["timeout_judge"]
+    judge = float(values["timeout_judge"])
     too_long = judge + 1
     with pytest.raises(ValidationError, match=rf"verify_reserve \({too_long}\).*timeout_judge \({judge}\)"):
         Limits.model_validate({**values, "verify_reserve": too_long})

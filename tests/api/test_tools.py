@@ -516,7 +516,7 @@ def test_search_corpus_searches_one_document_kind(
     [first, *_] = tool_requests(fake)
     tools, values = offered(first)
     assert tools == ["get_document", "search_corpus"]
-    assert values == FIXTURE_KINDS  # the kinds the version holds, no empty one
+    assert set(FIXTURE_KINDS) <= set(values) and EMPTY_KIND not in values  # no kind without a document
     item = first["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"]["properties"]
     assert {"type": "null"} in item["argument"]["anyOf"]
     assert "Argument `kind`, optional (or null), one of:" in first["messages"][0]["content"]

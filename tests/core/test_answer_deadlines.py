@@ -163,14 +163,15 @@ async def test_a_contract_fallback_that_fails_with_time_left_is_the_models_faili
 def draft_takes_the_time(
     monkeypatch: pytest.MonkeyPatch, gateway: ModelGateway, ctx: AgentContext, left_s: float
 ) -> None:
-    """Once the gateway's stream ends, the request has `left_s` left. The deadline moves on the test's loop,
+    """As the gateway's stream ends, the request has `left_s` left. The deadline moves on the test's loop,
     not from the fake server's thread."""
     real_stream = gateway.stream
 
     async def stream(*args: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async for item in real_stream(*args, **kwargs):
+            if isinstance(item, Completion):  # the last item: the caller stops reading at it
+                ctx.deadline_at = asyncio.get_running_loop().time() + left_s
             yield item
-        ctx.deadline_at = asyncio.get_running_loop().time() + left_s
 
     monkeypatch.setattr(gateway, "stream", stream)
 
