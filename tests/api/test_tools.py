@@ -41,7 +41,8 @@ from tests.fakes.openrouter import FakeOpenRouter, Reply
 DOCUMENT = "site-design"
 HANG_S = 60  # far past any deadline
 FIXTURE_KEYS = ["faq-en", "narrativa-pt", "site-design"]
-ZORZO_KINDS = ["resume", "narrative", "faq", "repo", "project_doc", "site_doc", "post"]  # zorzo's domain.yaml
+FIXTURE_KINDS = ["narrative", "faq", "site_doc"]  # the fixture corpus's kinds, in zorzo's domain.yaml order
+EMPTY_KIND = "repo"  # a zorzo kind with no document in the fixture corpus
 ADDED_DOCUMENT = """---
 doc_key: notes-en
 title: Notes
@@ -139,7 +140,7 @@ def test_a_tool_intent_opens_a_document_with_get_document_and_its_claims_cite_it
 
     assert stages(stream)[3:7] == ["retrieve", "rerank", "tools", "assess"]
     [first, *_] = tool_requests(fake)
-    assert offered(first) == (["get_document", "search_corpus"], [*FIXTURE_KEYS, *ZORZO_KINDS])
+    assert offered(first) == (["get_document", "search_corpus"], [*FIXTURE_KEYS, *FIXTURE_KINDS])
     assert tool_events(stream) == [
         {"i": 0, "name": "get_document", "argument": DOCUMENT, "status": "start", "ms": None, "cached": None,
          "chunks": []},
@@ -168,8 +169,8 @@ def test_the_document_values_follow_the_active_corpus_version(fake: FakeOpenRout
             assert result.returncode == 0, result.stdout + result.stderr
             ask(client)
         first, second = tool_requests(fake)
-        assert offered(first)[1] == [*FIXTURE_KEYS, *ZORZO_KINDS]
-        assert offered(second)[1] == [*sorted([*FIXTURE_KEYS, "notes-en"]), *ZORZO_KINDS]
+        assert offered(first)[1] == [*FIXTURE_KEYS, *FIXTURE_KINDS]
+        assert offered(second)[1] == [*sorted([*FIXTURE_KEYS, "notes-en"]), *FIXTURE_KINDS]
     finally:
         drop_database(url)
 
@@ -534,7 +535,7 @@ def test_search_corpus_searches_one_document_kind(
     [first, *_] = tool_requests(fake)
     tools, values = offered(first)
     assert tools == ["get_document", "search_corpus"]
-    assert set(ZORZO_KINDS) <= set(values)
+    assert set(FIXTURE_KINDS) <= set(values)
     item = first["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"]["properties"]
     assert {"type": "null"} in item["argument"]["anyOf"]
     assert "Argument `kind`, optional (or null), one of:" in first["messages"][0]["content"]
@@ -565,6 +566,21 @@ def test_a_kind_outside_the_domains_is_refused_without_searching(
     searches = CountingSearches(client, monkeypatch)
     script_answer(fake, tool_calls(("search_corpus", "no-such-kind")), DONE)
     stream = ask(client)
+    assert [(e["name"], e["argument"], e["status"]) for e in tool_events(stream)] == [
+        ("search_corpus", None, "start"),
+        ("search_corpus", None, "refused"),
+    ]
+    assert len(searches.kinds) == 1  # the retrieval's only
+    assert stages(stream)[5:7] == ["tools", "assess"]
+
+
+def test_a_domain_kind_with_no_document_in_the_version_is_refused_without_searching(
+    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    searches = CountingSearches(client, monkeypatch)
+    script_answer(fake, tool_calls(("search_corpus", EMPTY_KIND)), DONE)
+    stream = ask(client)
+    assert EMPTY_KIND not in offered(tool_requests(fake)[0])[1]
     assert [(e["name"], e["argument"], e["status"]) for e in tool_events(stream)] == [
         ("search_corpus", None, "start"),
         ("search_corpus", None, "refused"),
