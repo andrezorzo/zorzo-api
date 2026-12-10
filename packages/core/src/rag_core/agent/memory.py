@@ -21,6 +21,6 @@ async def setup(conn: Conn) -> None:
 
 
 def in_memory() -> InMemorySaver:
-    """A saver in the process's memory, for an eval run: its conversations never reach Postgres and end with
-    the run (LLD "6.12 Eval run")."""
+    """A saver in the process's memory, for an eval run (LLD "6.12 Eval run") and the tests: its conversations
+    never reach Postgres and end with the process."""
     return InMemorySaver(serde=JsonPlusSerializer(allowed_msgpack_modules=None))
