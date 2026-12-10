@@ -36,9 +36,8 @@ def _in(field: str, values: tuple[str, ...]) -> Q:
 
 
 class CorpusVersionQuerySet(models.QuerySet["CorpusVersion"]):
-    def went_live_with(self, run: "EvalRun | int | OuterRef") -> "CorpusVersionQuerySet":
-        """The versions `run` let go live: those whose `eval_run_id` it is, `active` or `retired`. `run` is an
-        `EvalRun`, its id, or an `OuterRef` to one."""
+    def went_live_with(self, run: OuterRef) -> "CorpusVersionQuerySet":
+        """The versions the outer `run` let go live: whose `eval_run_id` it is, `active` or `retired`."""
         return self.filter(eval_run=run, status__in=WENT_LIVE)
 
 

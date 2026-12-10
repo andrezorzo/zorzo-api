@@ -12,7 +12,7 @@ from django.contrib import admin
 from django.core.exceptions import PermissionDenied
 from django.db import models, transaction
 from django.db.models import QuerySet
-from django.db.models.fields.json import KeyTextTransform
+from django.db.models.fields.json import KT
 from django.http import HttpRequest
 from django.template.response import TemplateResponse
 
@@ -92,7 +92,7 @@ class PublicTraceAdmin(ReadOnlyAdmin):
         # Only the question is read from the payload: the whole one (events, cut) stays in the database, and a
         # payload that isn't an object gives a null question instead of an error.
         traces: QuerySet[PublicTrace] = super().get_queryset(request)
-        return traces.annotate(question_text=KeyTextTransform("question", "payload")).defer("payload")
+        return traces.annotate(question_text=KT("payload__question")).defer("payload")
 
     @admin.display(description="Question")
     def question(self, trace: PublicTrace) -> str:

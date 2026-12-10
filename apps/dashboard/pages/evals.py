@@ -41,9 +41,11 @@ from pages.eval_catalog import (
 )
 from pages.eval_runs import (
     PRE_RELEASE,
+    active_version,
     current_run,
     failed_to_measure_list,
     hidden_cases,
+    pick_current_run,
     went_live,
 )
 from pages.eval_runs import (
@@ -257,7 +259,8 @@ def evals_page(request: HttpRequest) -> HttpResponse:
 
 def _evals_context() -> dict[str, Any]:
     trend_runs = list(_trend_query())
-    run, linked = current_run(trend_runs)
+    picked = pick_current_run(active_version(), trend_runs)
+    run, linked = picked if picked is not None else current_run()
     context: dict[str, Any] = {
         "active_tab": "evals",
         "run": run,

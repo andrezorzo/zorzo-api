@@ -17,25 +17,34 @@ def went_live() -> CorpusVersionQuerySet:
     return CorpusVersion.objects.went_live_with(OuterRef("pk"))
 
 
-def current_run(runs: Sequence[EvalRun] | None = None) -> tuple[EvalRun | None, bool]:
-    """The active version's linked run (the one it was released with) and True; without one (a local
-    activation), its newest stored `pre_release` run and False; with no active version, or no run, None.
+def active_version() -> CorpusVersion | None:
+    """The active corpus version, only its number and linked run id."""
+    return CorpusVersion.objects.filter(status="active").only("version", "eval_run_id").first()
 
-    `runs`, when given, are every stored `pre_release` run in creation order (ties by id), as the trend reads
-    them: the run is picked out of them instead of read again."""
-    active = CorpusVersion.objects.filter(status="active").only("version", "eval_run_id").first()
+
+def pick_current_run(
+    active: CorpusVersion | None, runs: Sequence[EvalRun]
+) -> tuple[EvalRun | None, bool] | None:
+    """`current_run`'s answer picked out of `runs`, every stored `pre_release` run in creation order (ties by
+    id), as the trend reads them; None when the active version's linked run isn't among them (one that isn't
+    `pre_release`), so the caller reads it with `current_run`."""
     if active is None:
         return None, False
     if active.eval_run_id is not None:
-        found = runs if runs is not None else []
-        linked = next((run for run in found if run.pk == active.eval_run_id), None)
-        if linked is None:  # a linked run that isn't `pre_release`, or no `runs`
-            linked = EvalRun.objects.filter(pk=active.eval_run_id).first()
-        if linked is not None:
-            return linked, True
-    if runs is not None:
-        own = [run for run in runs if run.corpus_version == active.version]
-        return (own[-1] if own else None), False
+        linked = next((run for run in runs if run.pk == active.eval_run_id), None)
+        return None if linked is None else (linked, True)
+    own = [run for run in runs if run.corpus_version == active.version]
+    return (own[-1] if own else None), False
+
+
+def current_run() -> tuple[EvalRun | None, bool]:
+    """The active version's linked run (the one it was released with) and True; without one (a local
+    activation), its newest stored `pre_release` run and False; with no active version, or no run, None."""
+    active = CorpusVersion.objects.select_related("eval_run").filter(status="active").first()
+    if active is None:
+        return None, False
+    if active.eval_run is not None:
+        return active.eval_run, True
     newest = (
         EvalRun.objects.filter(corpus_version=active.version, run_kind=PRE_RELEASE)
         .order_by("-created_at", "-id")
