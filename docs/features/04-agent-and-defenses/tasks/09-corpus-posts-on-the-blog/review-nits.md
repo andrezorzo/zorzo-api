@@ -9,13 +9,13 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| src/components/CorpusPost.astro, BlogPost.astro, BlogIndex.astro | `AUTHOR` byline written three times | One shared export in src/lib or src/i18n |
-| src/content.config.ts corpusPosts schema | `updated: z.union([z.date(), z.string()])` only so the loader can overwrite it with the written string | Schema takes the string; `writtenDate` supplies it before validation |
-| src/components/BlogIndex.astro | Each list repeats separate `length > 0` guards for `<h2>` and `<ol>`; `<time>` repeated in both item branches; `post: any` | One guarded fragment per list; render `<time>` once |
-| src/content.config.ts `twinNames` | Second pass and a Set only to compare twin series names | Compare `series` in the per-id twin loop (also catches a twin missing its series) |
-| src/lib/zorzo-api.mjs, astro.config.mjs, content.config.ts | `path.join(domainDir(), "corpus")` recomputed in several places | Export `corpusDir()` |
+| src/components/CorpusPost.astro, BlogPost.astro, BlogIndex.astro | `AUTHOR` byline written three times | One shared export in src/lib or src/i18n **Status (F02-T28):** fixed in zorzo-site #TBD-site |
+| src/content.config.ts corpusPosts schema | `updated: z.union([z.date(), z.string()])` only so the loader can overwrite it with the written string | Schema takes the string; `writtenDate` supplies it before validation **Status (F02-T28):** fixed in zorzo-site #TBD-site |
+| src/components/BlogIndex.astro | Each list repeats separate `length > 0` guards for `<h2>` and `<ol>`; `<time>` repeated in both item branches; `post: any` | One guarded fragment per list; render `<time>` once **Status (F02-T28):** fixed in zorzo-site #TBD-site |
+| src/content.config.ts `twinNames` | Second pass and a Set only to compare twin series names | Compare `series` in the per-id twin loop (also catches a twin missing its series) **Status (F02-T28):** fixed in zorzo-site #TBD-site (same rule, one comparison against the first twin's name; no build that passes today is refused) |
+| src/lib/zorzo-api.mjs, astro.config.mjs, content.config.ts | `path.join(domainDir(), "corpus")` recomputed in several places | Export `corpusDir()` **Status (F02-T28):** fixed in zorzo-site #TBD-site |
 | tests/build/content.test.mjs `syncPosts` | About 26 `astro sync` runs, each with a new fixture checkout, git commit and cache | Unit-test the one-file refusals through the check functions, or batch independent edits |
-| src/content.config.ts `checkCorpusPosts` | series/part pairing and `part >= 1` also enforced by the zorzo-api ingest gate, with no cross-reference | Comment pointing at the gate's rule |
+| src/content.config.ts `checkCorpusPosts` | series/part pairing and `part >= 1` also enforced by the zorzo-api ingest gate, with no cross-reference | Comment pointing at the gate's rule **Status (F02-T28):** fixed in zorzo-site #TBD-site |
 
 ### zorzo-api
 
@@ -40,10 +40,10 @@ file too (`AGENTS.md`, "Git conventions").
 | --- | --- | --- |
 | src/content.config.ts `headingsOf` | A fence line with an info string closes an open fence, unlike CommonMark, so a `#` line in a nested code sample counts as a section and the mismatch surfaces only at page render | Close only on the bare marker (`/^ {0,3}(`{3,}\|~{3,})[ \t]*$/`) **Status (F02-T28):** sent to F02-T32: a fence line with an info string would stop closing a fence, which changes the sections a post has |
 | src/components/CorpusPost.astro | Two `#` sections with the same text both get a figure naming it | Sync refuses a figure section matching more than one heading **Status (F02-T28):** sent to F02-T32: the build would refuse a figure section that matches two headings |
-| src/content.config.ts, src/lib/zorzo-api.mjs, src/lib/blog.mjs | Module-level caches keep file text for the process; under `astro dev` an edited post is checked against the old text | Key the cache on mtime or digest, or drop it in dev |
+| src/content.config.ts, src/lib/zorzo-api.mjs, src/lib/blog.mjs | Module-level caches keep file text for the process; under `astro dev` an edited post is checked against the old text | Key the cache on mtime or digest, or drop it in dev **Status (F02-T28):** fixed in zorzo-site #TBD-site (keyed on modification time; the corpus posts read from the collection on each call; `tests/build/caches.test.mjs`) |
 | src/components/SeriesNav.astro | A one-part series renders an empty `<nav>` landmark | Render the nav only with `prev` or `next` **Status (F02-T28):** sent to F02-T32: a one-part series would render no `<nav>` |
-| src/content.config.ts | `writtenDate`'s doc comment now sits above the `files` cache | Move it above `writtenDate` |
-| src/content.config.ts figures loader | Every build warns that `src/content/figures/` doesn't exist (first post has no figure, decision 6) | Commit `src/content/figures/.gitkeep` or load only when the folder exists |
+| src/content.config.ts | `writtenDate`'s doc comment now sits above the `files` cache | Move it above `writtenDate` **Status (F02-T28):** fixed in zorzo-site #TBD-site |
+| src/content.config.ts figures loader | Every build warns that `src/content/figures/` doesn't exist (first post has no figure, decision 6) | Commit `src/content/figures/.gitkeep` or load only when the folder exists **Status (F02-T28):** obsolete: F04-T12 committed three figure folders under `src/content/figures/`, so the build no longer warns that the folder is missing |
 
 ## Code review, round 2 (2026-12-09)
 
@@ -59,7 +59,7 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| src/lib/zorzo-api.mjs `corpusPostFiles` | The catch reports I/O errors (EACCES, EISDIR) as "front matter is not readable YAML" | Wrap only the parse step |
+| src/lib/zorzo-api.mjs `corpusPostFiles` | The catch reports I/O errors (EACCES, EISDIR) as "front matter is not readable YAML" | Wrap only the parse step **Status (F02-T28):** fixed in zorzo-site #TBD-site |
 | tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter |
 | src/scripts/i18n.js | The `search_corpus` step labels ("nos documentos do site" / "nos posts") no longer match the API's kind labels | Align them with `KIND_LABELS` **Status (F02-T28):** sent to F02-T32: the `search_corpus` step labels would change text |
 

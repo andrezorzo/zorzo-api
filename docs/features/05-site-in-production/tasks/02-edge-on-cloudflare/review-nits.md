@@ -7,18 +7,18 @@ Nits from the review rounds of the code PRs (simplify, code-review high, securit
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | `playwright.config.ts` / `tests/edge/serve.mjs` | the edge runtime is a second webServer with a SIGTERM/process-group shutdown spread over three files; a SIGKILLed serve.mjs leaks workerd on 4175, which `reuseExistingServer` then reuses | start/stop it from a Playwright globalSetup or an `edge` fixture with `startEdge()` (the plan fixed the second web server) |
-| `playwright.config.ts` | the edge runtime starts on every run, even `--project=chromium` | start it only when the edge project is selected |
+| `playwright.config.ts` | the edge runtime starts on every run, even `--project=chromium` | start it only when the edge project is selected **Status (F02-T28):** fixed in zorzo-site #TBD-site (`tests/edge/projects.mjs`, `tests/build/playwright-projects.test.mjs`) |
 | `tests/edge/runtime.mjs` `makeProject` / `stop` | repeats `tests/build/helpers.mjs` `tempDir`/`cleanUp`, which only puts `dist`/`cache` prefixes in `.test-tmp` | let `tempDir` take an in-repo flag and reuse it |
 | `tests/edge/runtime.mjs` start loop / `stop` | the `exitCode`/`signalCode` check repeats | an `isRunning()` helper |
 | `src/components/NotFound.astro` | the 404 pages carry og:url and hreflang alternates and no noindex; `/404.html` answers 200 when asked directly | a `noindex` prop on Base, no alternates on 404 pages **Status (F02-T28):** sent to F02-T32: 404 pages would get `noindex` and lose their alternates |
 | `src/lib/not-found.mjs` | throws when `pt/404/index.html` is missing even if Astro already wrote `pt/404.html` | accept the flat file; throw only when neither exists **Status (F02-T28):** sent to F02-T32: the build would accept a flat `pt/404.html` |
 | `tests/edge/routes.test.mjs` `SCRIPT` | computed at module top level, so a missing dist-test/ gives a bare ENOENT, and no .js gives `/_astro/undefined` | compute it in `before()` and assert one was found |
-| `.github/workflows/ci.yml` | dist-test/ is built twice (the plan's `build:test` step, then Playwright's first web server) | let one of them build (needs the plan's CI line changed) |
+| `.github/workflows/ci.yml` | dist-test/ is built twice (the plan's `build:test` step, then Playwright's first web server) | let one of them build (needs the plan's CI line changed) **Status (F02-T28):** kept: it needs the frozen F05-T02 plan's CI line changed |
 | `tests/edge/runtime.mjs` `makeProject` | after the guard went, a missing part makes cpSync throw ENOENT after mkdtemp, leaving `.test-tmp/edge-*` | try/catch that removes the folder, or check the parts first |
 | `tests/edge/serve.mjs` / `runtime.mjs` | a signal before spawn exits before the backstop exists, leaving the temp folder; the comment says the backstop always covers startup | register cleanup right after makeProject, or fix the comment |
 | `tests/edge/runtime.mjs` readiness `fetch` | no timeout: a port that accepts but never answers holds the loop ~300 s past START_TIMEOUT_MS | `signal: AbortSignal.timeout(...)` |
 | `tests/edge/runtime.mjs` `stop()` | a non-ESRCH error from signalGroup rejects before the listener is detached and the folder removed | try/finally |
-| `docs/lld.md` section 10 | the deploy item is settled but still under "Open questions" | move it to section 9 and drop it from section 10 |
+| `docs/lld.md` section 10 | the deploy item is settled but still under "Open questions" | move it to section 9 and drop it from section 10 **Status (F02-T28):** fixed in zorzo-site #TBD-site |
 | `tests/edge/runtime.mjs` `gone` flag | set in the same step that removes the backstop, so never read; a group that dies on its own still gets the backstop's SIGKILL at exit | set it from `child.on("exit")` plus a `signalGroup(0)` check in the backstop, or drop it |
 | `tests/edge/serve.mjs` | under Playwright a forced exit SIGKILLs serve.mjs's group; wrangler, in its own group, keeps running on 4175 and `reuseExistingServer` reuses it | have the runtime watch its parent (stdin pipe / ppid), or the globalSetup design |
 | `tests/edge/runtime.mjs` `stop()` | after SIGKILL, `rmSync` runs at once and can race workerd still writing `.wrangler/` (ENOTEMPTY) | poll `signalGroup(0)` briefly, or `maxRetries` on rmSync |
