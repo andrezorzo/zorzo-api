@@ -12,7 +12,7 @@ client (DEBUG off). Blocks are placed relative to the window start, computed as 
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from html.parser import HTMLParser
+from functools import partial
 from typing import Any
 
 import psycopg
@@ -20,13 +20,15 @@ import pytest
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from tests.conftest import create_migrated_database, drop_database
+from tests.conftest import create_migrated_database, drop_database, seed_eval_run, seed_version
 from tests.dashboard.conftest import (
+    Tables,
     assert_no_inline_style,
     assert_the_light_is_decorative,
     dashboard_client,
     open_page,
     page_scripts,
+    parse_tables,
     visible_text,
 )
 
@@ -175,28 +177,7 @@ def seed_blocks(url: str) -> None:
     seed_block(url, "L2", "injection", now, action="flag")
 
 
-def seed_version(url: str, status: str = "active") -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES (%s, 'fake') RETURNING version",
-            (status,),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
-
-
-def seed_run(
-    url: str, version: int, metrics: Any, created_at: datetime = RUN_AT, run_kind: str = "pre_release"
-) -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
-            "metrics, passed, judge_model, app_env) "
-            "VALUES (%s, %s, %s, %s, %s, %s, true, 'fake/judge', 'local') RETURNING id",
-            (created_at, version, MODELS, run_kind, EVAL_SET, Jsonb(metrics)),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
+seed_run = partial(seed_eval_run, created_at=RUN_AT, models=MODELS, eval_set=EVAL_SET, passed=True)
 
 
 def link(url: str, version: int, run: int) -> None:
@@ -224,66 +205,14 @@ def seed_result(
         conn.execute(insert, list(columns.values()))
 
 
-class _Tables(HTMLParser):
-    """Each table's rows under the `<h2>` before it (`<h2> / <h3>` under a group's `<h3>`): per row, the text
-    of each cell; and every link."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.tables: dict[str, list[list[str]]] = {}
-        self.links: list[str] = []
-        self._heading: list[str] | None = None
-        self._section = ""
-        self._title = ""
-        self._row: list[str] | None = None
-        self._cell: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in ("h2", "h3"):
-            self._heading = []
-        elif tag == "tr" and self._title:
-            self._row = []
-        elif tag in ("td", "th") and self._row is not None:
-            self._cell = []
-        elif tag == "a":
-            self.links.append(dict(attrs).get("href") or "")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ("h2", "h3") and self._heading is not None:
-            heading = " ".join(" ".join(self._heading).split())
-            if tag == "h2":
-                self._section = self._title = heading
-            else:
-                self._title = f"{self._section} / {heading}"
-            self._heading = None
-        elif tag in ("td", "th") and self._cell is not None and self._row is not None:
-            self._row.append(" ".join(" ".join(self._cell).split()))
-            self._cell = None
-        elif tag == "tr" and self._row is not None:
-            self.tables.setdefault(self._title, []).append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._heading is not None:
-            self._heading.append(data)
-        if self._cell is not None:
-            self._cell.append(data)
-
-
-def parse(html: str) -> _Tables:
-    parser = _Tables()
-    parser.feed(html)
-    return parser
-
-
-def body_rows(page: _Tables, heading: str) -> list[list[str]]:
+def body_rows(page: Tables, heading: str) -> list[list[str]]:
     """The rows of the table under `heading`, its header row dropped."""
     return page.tables.get(heading, [])[1:]
 
 
 def example_tables(html: str) -> dict[str, list[list[str]]]:
     """The attack examples' tables by title (`Attack examples / <group>`), each without its header row."""
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     return {title: rows[1:] for title, rows in tables.items() if title.startswith(f"{EXAMPLES} / ")}
 
 
@@ -325,7 +254,7 @@ def test_the_blocks_are_counted_per_layer_and_category_over_7_and_30_days(client
 
     assert response.status_code == 200
     assert response["Content-Type"] == "text/html; charset=utf-8"
-    counts = [[row[0], *row[2:]] for row in body_rows(parse(response.content.decode()), BLOCKS)]
+    counts = [[row[0], *row[2:]] for row in body_rows(parse_tables(response.content.decode()), BLOCKS)]
     assert counts == [
         ["L0 Edge", "1", "2"],
         ["bot check failed", "1", "2"],
@@ -348,7 +277,7 @@ def test_the_blocks_are_counted_per_layer_and_category_over_7_and_30_days(client
 def test_every_guard_layer_is_listed_with_its_sentence_and_link(client: Any, db: str) -> None:
     html = open_defenses(client, db).content.decode()
 
-    page = parse(html)
+    page = parse_tables(html)
     sentences = {row[0]: row[1] for row in body_rows(page, BLOCKS) if row[0].startswith("L")}
     assert list(sentences) == [f"{layer} {name}" for layer, name in LAYER_NAMES.items()]
     for layer, name in LAYER_NAMES.items():
@@ -366,7 +295,7 @@ def test_a_layer_or_category_the_page_doesnt_know_shows_as_stored(client: Any, d
 
     html = open_defenses(client, db).content.decode()
 
-    rows = body_rows(parse(html), BLOCKS)
+    rows = body_rows(parse_tables(html), BLOCKS)
     labels = [row[0] for row in rows]
     assert labels.index("spam") == labels.index("prompt injection") + 1  # under its layer, after the known
     assert labels[UNKNOWN_LAYER_ROW:] == ["L9", "<i>odd</i>", "All layers"]
@@ -569,7 +498,7 @@ def test_the_false_block_rate_is_read_from_the_current_run_per_language(client: 
 
     html = open_defenses(client, db).content.decode()
 
-    rates = body_rows(parse(html), FALSE_BLOCKS)
+    rates = body_rows(parse_tables(html), FALSE_BLOCKS)
     assert rates == [["en", "10% reported n = 10"], ["pt", "0% reported n = 10"]]
     assert f"2026-11-30 14:05 UTC · corpus version {version}" in section_text(html, FALSE_BLOCKS)
 
@@ -579,7 +508,7 @@ def test_a_stored_target_shows_as_the_rates_ceiling(client: Any, db: str) -> Non
 
     html = open_defenses(client, db).content.decode()
 
-    assert body_rows(parse(html), FALSE_BLOCKS) == [
+    assert body_rows(parse_tables(html), FALSE_BLOCKS) == [
         ["en", "10% target ≤ 5% n = 10"],
         ["pt", "not measured reported n = 0"],
     ]
@@ -597,7 +526,7 @@ def test_with_no_run_the_counts_still_show(client: Any, db: str, scene: str) -> 
 
     assert response.status_code == 200
     html = response.content.decode()
-    assert body_rows(parse(html), BLOCKS)[-1] == ["All layers", "", "7", "9"]
+    assert body_rows(parse_tables(html), BLOCKS)[-1] == ["All layers", "", "7", "9"]
     assert NO_RUN in visible_text(html)
     assert f">{EXAMPLES}</h2>" not in html and f">{FALSE_BLOCKS}</h2>" not in html
     assert OTHER_QUESTION not in html
@@ -637,9 +566,9 @@ def test_the_defenses_page_keeps_the_rules_of_every_page(client: Any, db: str) -
     html = responses["run"].content.decode()
     assert "&lt;b&gt;bold&lt;/b&gt; attack" in html and "<b>bold</b>" not in html
     # Every number is in the HTML, with no script to fill it in.
-    blocks = body_rows(parse(html), BLOCKS)
+    blocks = body_rows(parse_tables(html), BLOCKS)
     assert blocks[-1] == ["All layers", "", "7", "9"]
-    assert body_rows(parse(html), FALSE_BLOCKS)[0] == ["en", "10% reported n = 10"]
+    assert body_rows(parse_tables(html), FALSE_BLOCKS)[0] == ["en", "10% reported n = 10"]
 
 
 @pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])

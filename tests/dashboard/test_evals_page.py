@@ -19,6 +19,7 @@ the page is read over HTTP through the dashboard, in-process with Django's test 
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, NamedTuple
 
 import psycopg
@@ -157,26 +158,7 @@ def run_metrics(**extra: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def seed_run(
-    target: Target,
-    version: int,
-    metrics: Any,
-    created_at: datetime = RUN_AT,
-    passed: bool = False,
-    models: str = MODELS,
-    run_kind: str = "pre_release",
-    eval_set: str = EVAL_SET,
-) -> int:
-    return seed_eval_run(
-        target,
-        version,
-        metrics,
-        created_at=created_at,
-        passed=passed,
-        models=models,
-        run_kind=run_kind,
-        eval_set=eval_set,
-    )
+seed_run = partial(seed_eval_run, created_at=RUN_AT, models=MODELS, eval_set=EVAL_SET)  # AC1's run
 
 
 def link(target: Target, version: int, run: int) -> None:
@@ -1284,16 +1266,29 @@ def seed_trend(url: str) -> TrendRuns:
         rejected_run = seed_run(conn, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
         link(conn, rejected, rejected_run)
         retired = seed_version(conn, status="retired")
-        retired_run = seed_run(conn, retired, trend_metrics((0.85, 0.8), (0, 0)), RUN_AT - 3 * HOUR, True)
+        retired_run = seed_run(
+            conn, retired, trend_metrics((0.85, 0.8), (0, 0)), created_at=RUN_AT - 3 * HOUR, passed=True
+        )
         link(conn, retired, retired_run)
         candidate = seed_version(conn, status="candidate")
-        seed_run(conn, candidate, trend_metrics((0.7, None), (2, 1)), RUN_AT - 2 * HOUR)
+        seed_run(conn, candidate, trend_metrics((0.7, None), (2, 1)), created_at=RUN_AT - 2 * HOUR)
         active = seed_version(conn)
-        active_run = seed_run(conn, active, trend_metrics((0.95, 0.925), (0, 0)), RUN_AT - HOUR, True)
+        active_run = seed_run(
+            conn, active, trend_metrics((0.95, 0.925), (0, 0)), created_at=RUN_AT - HOUR, passed=True
+        )
         link(conn, active, active_run)
         unlinked = seed_version(conn, status="candidate")
-        seed_run(conn, unlinked, trend_metrics((0.96, 0.94), (0, 0)), RUN_AT - HOUR, True, OTHER_MODELS)
-        seed_run(conn, active, trend_metrics((0.1, 0.1), (9, 9)), RUN_AT - HOUR / 2, run_kind="nightly")
+        seed_run(
+            conn,
+            unlinked,
+            trend_metrics((0.96, 0.94), (0, 0)),
+            created_at=RUN_AT - HOUR,
+            passed=True,
+            models=OTHER_MODELS,
+        )
+        seed_run(
+            conn, active, trend_metrics((0.1, 0.1), (9, 9)), created_at=RUN_AT - HOUR / 2, run_kind="nightly"
+        )
     return TrendRuns(retired, candidate, active, unlinked, rejected)
 
 
@@ -1383,7 +1378,7 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
 
 def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, db: str) -> None:
     first = seed_version(db, status="candidate")
-    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), RUN_AT - HOUR)
+    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), created_at=RUN_AT - HOUR)
     second = seed_version(db, status="candidate")
     seed_run(db, second, trend_metrics((0.8, 0.75), (0, 1)))
 
@@ -1616,9 +1611,11 @@ def seed_live(url: str) -> tuple[int, int]:
     newer one whose language match misses its target in English; returns the version and the newer run."""
     with psycopg.connect(url) as conn:
         version, _ = seed_linked(conn)
-        seed_run(conn, version, nightly_metrics(1.0), OLDER_NIGHTLY_AT, passed=True, run_kind="nightly")
+        seed_run(
+            conn, version, nightly_metrics(1.0), created_at=OLDER_NIGHTLY_AT, passed=True, run_kind="nightly"
+        )
         newer = seed_run(
-            conn, version, nightly_metrics(), NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly"
+            conn, version, nightly_metrics(), created_at=NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly"
         )
     return version, newer
 
@@ -1676,7 +1673,7 @@ def test_a_missed_live_target_shows_as_failing_with_the_runs_date(client: Any, d
 
 def test_the_live_block_shows_without_an_active_version(client: Any, db: str) -> None:
     version = seed_version(db, status="candidate")
-    seed_run(db, version, nightly_metrics(), NIGHTLY_AT, run_kind="nightly")
+    seed_run(db, version, nightly_metrics(), created_at=NIGHTLY_AT, run_kind="nightly")
 
     html = open_evals(client, db).content.decode()
 
@@ -1692,7 +1689,7 @@ def seed_nightly_ago(url: str, hours: float) -> None:
         [created_at] = (
             conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
         )
-        seed_run(conn, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
+        seed_run(conn, version, nightly_metrics(1.0), created_at=created_at, passed=True, run_kind="nightly")
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(49, True), (47, False)], ids=["49 h", "47 h"])
