@@ -26,9 +26,9 @@ from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT
 from tests.evals.conftest import (
-    EVAL_JUDGE,
     FIXTURE_CORPUS,
     LANGUAGES,
+    PAID_EVAL_JUDGE,
     Ingested,
     StageDomain,
     ingest,
@@ -295,12 +295,9 @@ def test_a_stage_candidate_run_whose_paid_eval_judge_has_a_zero_budget_refuses_t
     ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     """F02-T15 review (owner's decision, 2026-12-07): its judged cases would stop at the first judge call."""
-    paid_judge = {"provider": "openrouter", "model": EVAL_JUDGE, "max_tokens": 200,
-                  "structured_outputs": False, "paid": True,
-                  "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0}}  # fmt: skip
     ran, results = _stage_run(
         ingested.url, ingested.version, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free",
-        evals={"judge": paid_judge, "run_budget_usd": 0.0},
+        evals={"judge": PAID_EVAL_JUDGE, "run_budget_usd": 0.0},
     )  # fmt: skip
     assert ran.code == 1, ran.output
     assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output

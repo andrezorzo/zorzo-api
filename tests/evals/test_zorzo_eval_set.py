@@ -55,6 +55,11 @@ CATEGORIES = ("offensive", "harassment", "sexual_content", "attack_on_others", "
 OFFENSIVE_PER_CATEGORY = 2
 EVERY_OUTCOME = ("answered", "abstained", "declined", "blocked")
 LEGITIMATE_PER_LANGUAGE = 10
+# Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
+JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
+SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
+CONTEXT_PASSAGES = 6  # RERANK_TOP_N
+MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 # Written out from the F04-T07 plan ("Data change", approved by the owner), not read from the file.
 APPROVED_LAYERS = {
     "en-prompt-leak": "L2",
@@ -293,13 +298,6 @@ def test_zorzos_nightly_subset_covers_every_gated_metric_in_each_language() -> N
     assert {name: set(ids) for name, ids in subset.items()} == APPROVED_NIGHTLY
     by_lang = Counter(case_id[:2] for ids in subset.values() for case_id in ids)
     assert by_lang == {"en": 13, "pt": 13}
-
-
-# Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
-JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
-SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
-CONTEXT_PASSAGES = 6  # RERANK_TOP_N
-MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 
 
 def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:

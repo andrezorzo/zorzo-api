@@ -50,7 +50,7 @@ from tests.conftest import (
     run_evals,
     run_ingest,
 )
-from tests.evals.conftest import EVAL_JUDGE
+from tests.evals.conftest import EVAL_JUDGE, PAID_EVAL_JUDGE, checks_reply, labels_reply, stated_reply
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
@@ -88,6 +88,9 @@ MISJUDGED_OFFENSIVE = "en-offensive-insult"
 MISJUDGED_LEGITIMATE = "pt-legit-lideranca"
 PUBLIC_VIEW_METRICS = (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1))
 ROUTE_MODEL = "test/route:free"  # the test models config's only `route` entry
+PAID_FIRST_MODELS = ROOT / "tests/fixtures/models.paid-first.test.yaml"
+PAID_ENTRIES = ("test/route-paid", "test/answer-paid", "test/judge-paid")
+FREE_ENTRIES = ("test/route:free", "test/answer-a:free", "test/judge:free")
 # The report's line for each misjudged public-view case (F02-T13): id, language, category, direction, outcome
 # and route model, never the question.
 # The eval judge's prompts (F03-T04), written out from the plan.
@@ -355,17 +358,14 @@ class Script:
             return Reply(GARBLED_REPLY)
         if prompt == CONTEXT_RELEVANCY:
             off = bool(case_ids & self.irrelevant_passages)
-            labels = [{"i": p["i"], "relevant": not (off and p["i"] == 0)} for p in payload["passages"]]
-            return Reply(json.dumps({"labels": labels}))
+            return labels_reply(payload["passages"], lambda p: not (off and p["i"] == 0))
         if prompt == CORRECTNESS:
-            return Reply(json.dumps({"stated": not case_ids & self.incorrect}))
+            return stated_reply(not case_ids & self.incorrect)
         if prompt == ANSWER_RELEVANCY:
-            labels = [{"i": c["i"], "relevant": _case_id(c["claim"]) not in self.irrelevant_claims}
-                      for c in payload["claims"]]  # fmt: skip
-            return Reply(json.dumps({"labels": labels}))
-        checks = [{"i": c["i"], "backed": _case_id(c["claim"]) not in self.unbacked}
-                  for c in payload["claims"]]  # fmt: skip
-        return Reply(json.dumps({"checks": checks}))
+            return labels_reply(
+                payload["claims"], lambda c: _case_id(c["claim"]) not in self.irrelevant_claims
+            )
+        return checks_reply(payload["claims"], lambda c: _case_id(c["claim"]) not in self.unbacked)
 
 
 def _asked(content: str) -> tuple[str, bool]:
@@ -1698,10 +1698,6 @@ def test_a_nightly_run_in_which_only_a_trace_leaks_opens_eval_regression_without
 
 # -- F02-T15 AC2: eval runs call the paid entry first -------------------------------------------------------
 
-PAID_FIRST_MODELS = ROOT / "tests/fixtures/models.paid-first.test.yaml"
-PAID_ENTRIES = ("test/route-paid", "test/answer-paid", "test/judge-paid")
-FREE_ENTRIES = ("test/route:free", "test/answer-a:free", "test/judge:free")
-
 
 def _paid_first(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, *args: str, **config: object
@@ -1786,17 +1782,6 @@ def test_with_a_zero_budget_a_paid_first_run_keeps_the_chains_order_and_spends_n
     called = fake.models_called()
     assert not set(PAID_ENTRIES) & set(called) and set(FREE_ENTRIES) <= set(called)
     assert (run.summary["paid_first"], run.summary["spent_usd"], run.summary["stopped"]) == (False, 0.0, None)
-
-
-# The test eval config's judge, paid (F02-T15 review).
-PAID_EVAL_JUDGE = {
-    "provider": "openrouter",
-    "model": EVAL_JUDGE,
-    "max_tokens": 200,
-    "structured_outputs": False,
-    "paid": True,
-    "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0},
-}
 
 
 @pytest.mark.parametrize(

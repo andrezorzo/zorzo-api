@@ -2,9 +2,10 @@
 the probe's case ids (`PROBE_CASES`, which name zorzo's own cases), so the probe runs the cases it would run
 on zorzo, on the fixture corpus."""
 
+import json
 import shutil
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,13 +23,23 @@ from tests.conftest import (
     json_line,
     run_evals,
 )
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 STAGE_DOMAIN = "stage"
 EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
+JUDGE_MAX_TOKENS = 200
+JUDGE_INPUT_PER_MTOK, JUDGE_OUTPUT_PER_MTOK = 1.0, 4.0  # US$ per million tokens
+PAID_EVAL_JUDGE = {  # the test eval config's judge, paid (F02-T15 review)
+    "provider": "openrouter",
+    "model": EVAL_JUDGE,
+    "max_tokens": JUDGE_MAX_TOKENS,
+    "structured_outputs": False,
+    "paid": True,
+    "price": {"input_per_mtok": JUDGE_INPUT_PER_MTOK, "output_per_mtok": JUDGE_OUTPUT_PER_MTOK},
+}
 LANGUAGES = ("en", "pt")
 # The fixture cases that take the probe's ids, in `PROBE_CASES`' order: a golden and a multi-turn case per
 # language.
@@ -151,3 +162,26 @@ def run_command(
         models_file=models_file,
     )
     return Ran(result.returncode, result.stdout, result.stdout + result.stderr)
+
+
+# The eval judge's reply shapes, shared by the fake judges of the harness and the agreement tests: a judge
+# contract change is made here. Each takes the per-item verdict.
+def stated_reply(stated: bool, *, cost: float | None = None) -> Reply:
+    """The correctness judgment's reply."""
+    return Reply(json.dumps({"stated": stated}), cost=cost)
+
+
+def labels_reply(
+    items: list[dict[str, Any]], relevant: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """A relevancy judgment's reply: one label per request item (passage or claim), by its `i`."""
+    labels = [{"i": item["i"], "relevant": relevant(item)} for item in items]
+    return Reply(json.dumps({"labels": labels}), cost=cost)
+
+
+def checks_reply(
+    claims: list[dict[str, Any]], backed: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """The faithfulness judgment's reply: one check per claim, by its `i`."""
+    checks = [{"i": claim["i"], "backed": backed(claim)} for claim in claims]
+    return Reply(json.dumps({"checks": checks}), cost=cost)

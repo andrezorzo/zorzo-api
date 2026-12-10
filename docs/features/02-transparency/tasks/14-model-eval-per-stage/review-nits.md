@@ -78,6 +78,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 - `tests/evals/test_probe.py` `test_a_forced_call_that_fails_once_is_asked_again`: sleeps through the fake's
   1 s cooldown, and no test covers a cooldown past `PROBE_COOLDOWN_WAIT_MAX_S` ending the tries. Suggested fix:
   monkeypatch the wait and add a 30 s `rate_limited` case with the cap lowered.
+  **Status (F02-T22):** sent to F02-T32: the probe runs as a subprocess and its wait and cap are not injectable; a test needs a seam in production code.
 - `apps/evals/src/rag_evals/probe.py` `ask_all`: when `_cooled_down` returns False (a cooldown past the cap) the
   tries end with no line saying why. Suggested fix: a probe line or warning naming the cooldown's end.
 - `tests/evals/test_probe.py`: no test makes the first forced try wait out a cooldown left by the case runs.
