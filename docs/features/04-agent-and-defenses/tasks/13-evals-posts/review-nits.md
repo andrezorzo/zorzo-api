@@ -19,7 +19,7 @@ missed expected source fails the retrieval row; the page hides by André's expec
 corpus documents). The fifth: with `site-evals` gone, no document has kind `site_doc`, but `search_corpus`
 `choices()` offers every domain kind, so the tool step can pick the empty kind and spend a call. André's decision
 (2026-12-09): keep the neutral label in this task, and a new task makes `choices()` offer only the kinds the
-corpus version has. The `reviewed_by_owner: false` finding is expected until André's review (AC2). The LLD
+corpus version has (fixed in F04-T15). The `reviewed_by_owner: false` finding is expected until André's review (AC2). The LLD
 pointer below is done by this task's records commit, not left for cleanup.
 
 

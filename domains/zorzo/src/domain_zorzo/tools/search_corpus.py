@@ -16,9 +16,9 @@ KIND_LABELS = {
 
 
 class SearchCorpus:
-    """Values: the domain's document kinds, each labeled; null searches every kind the intent reads. Result:
-    the reranked chunks of the search (`RERANK_TOP_N` at most). A kind the intent doesn't read returns
-    nothing, without searching: a tool never widens what an intent reads."""
+    """Values: the domain's document kinds the version holds, each labeled; null searches every kind the
+    intent reads. Result: the reranked chunks of the search (`RERANK_TOP_N` at most). A kind the intent
+    doesn't read returns nothing, without searching: a tool never widens what an intent reads."""
 
     name = "search_corpus"
     description = (
@@ -36,7 +36,10 @@ class SearchCorpus:
         return self._ports.limits.timeout_search_corpus
 
     async def choices(self, corpus_version: int) -> list[Choice]:
-        return [Choice(kind, KIND_LABELS.get(kind, kind)) for kind in self._ports.document_kinds]
+        held = {document.kind for document in await self._ports.store.documents(corpus_version)}
+        return [
+            Choice(kind, KIND_LABELS.get(kind, kind)) for kind in self._ports.document_kinds if kind in held
+        ]
 
     async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
         if argument is not None and scope.kinds and argument not in scope.kinds:

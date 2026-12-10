@@ -7,13 +7,14 @@ from typing import Any
 from domain_zorzo.tools.search_corpus import SearchCorpus
 from rag_core.domain import load_domain
 from rag_core.limits import load_limits
-from rag_core.ports import SearchHit
+from rag_core.ports import DocumentInfo, SearchHit
 from rag_core.tools import ToolPorts, ToolScope
 
 from tests.conftest import ROOT
 
 ZORZO = load_domain("zorzo")
 HIT = SearchHit(1, "FAQ", "An answer.", 1.0)
+VERSION = 1
 
 
 class RecordingSearch:
@@ -32,19 +33,43 @@ class RecordingSearch:
         return [HIT]
 
 
-def search_corpus(search: RecordingSearch) -> SearchCorpus:
+class FakeStore:
+    """A store whose version holds one document of each kind it is given."""
+
+    def __init__(self, kinds: Sequence[str]) -> None:
+        self.kinds = kinds
+
+    async def documents(self, version: int) -> list[DocumentInfo]:
+        return [DocumentInfo(f"{kind}-en", kind.title(), kind, "en") for kind in self.kinds]
+
+
+def search_corpus(search: RecordingSearch, kinds: Sequence[str] = ()) -> SearchCorpus:
     limits = load_limits(ROOT / "config/limits.yaml")
-    unused: Any = None  # search_corpus reads no store
+    store: Any = FakeStore(kinds)
     ports = ToolPorts(
-        store=unused, limits=limits, search=search, document_kinds=ZORZO.document_kinds, contact=()
+        store=store, limits=limits, search=search, document_kinds=ZORZO.document_kinds, contact=()
     )
     return SearchCorpus(ports)
+
+
+async def test_search_corpus_offers_every_kind_when_the_version_holds_them_all() -> None:
+    held = ["post", "site_doc", "project_doc", "repo", "faq", "narrative", "resume"]  # not the domain's order
+    choices = await search_corpus(RecordingSearch(), held).choices(VERSION)
+    assert [(c.value, c.label) for c in choices] == [
+        ("resume", "his résumé"),
+        ("narrative", "his career narrative"),
+        ("faq", "answers about rates, availability, visa, time zone and working hours"),
+        ("repo", "his code repositories"),
+        ("project_doc", "documents about his projects"),
+        ("site_doc", "other pages about this site"),
+        ("post", "posts about how this site, its code and its AI agent work, also on its blog"),
+    ]
 
 
 async def test_search_corpus_with_a_kind_the_intent_doesnt_read_returns_nothing() -> None:
     search = RecordingSearch()
     tool = search_corpus(search)
-    scope = ToolScope(corpus_version=1, question="What does he charge?", language="en", kinds=("faq",))
+    scope = ToolScope(corpus_version=VERSION, question="What does he charge?", language="en", kinds=("faq",))
     outside = await tool.run("resume", scope)
     assert (list(outside.passages), list(outside.records), search.kinds) == ([], [], [])
     inside = await tool.run("faq", scope)
