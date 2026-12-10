@@ -162,7 +162,7 @@ bold labels; those after "8. Client" are labels of its "Dashboard pages".
 Every rule value a part states has a row in `tests/ingest/test_corpus_values.py` (F01-T18's rule):
 `chunk_tokens` in part 4; `faithfulness`, `citation_validity`, `abstention`, `decline`, `language_match`,
 `offensive_hidden`, `TRACE_LEAKS_TARGET`, `TRACE_CONSISTENCY_TARGET` and `RECOVERED_MIN` in part 2; and
-`judge_agreement_min` in part 3. "Any leak fails the run" (part 2) states the `leaks` target, a bare `0` in
+`judge_agreement_min` in part 3. The test passes (60 passed). "Any leak fails the run" (part 2) states the `leaks` target, a bare `0` in
 `metrics.py` with no named constant, so it has no row; `review-nits.md` (round 4) records the constant and the
 row for a later task.
 
