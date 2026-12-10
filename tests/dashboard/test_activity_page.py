@@ -197,10 +197,10 @@ HEADLINES = {
 def test_the_headline_figures_follow_the_window(pages: Any, db: str) -> None:
     seed(db, headline_rows())
 
-    for window, figures in HEADLINES.items():
+    for window, headline in HEADLINES.items():
         response = open_activity(pages, window=window)
         text = text_of(response)
-        for figure in figures:
+        for figure in headline:
             assert figure in text, (window, figure)
         assert current_window(response.content.decode()) == [window]
 
@@ -286,22 +286,22 @@ def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
     # Questions per day: one row per UTC day of the window, a count per outcome series, then the total.
     assert f"day {' '.join(SERIES)} total" in text
     today, two_days_ago = today_start(), today_start() - timedelta(days=2)
-    eight_days_ago = today - timedelta(days=7)
-    for figures in (text, month_text):
-        assert f"{day_label(today)} 2 1 0 0 0 0 3" in figures  # cached counts as answered
-        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in figures
+    day_before_window = today - timedelta(days=7)  # the 8th day counting today
+    for texts in (text, month_text):
+        assert f"{day_label(today)} 2 1 0 0 0 0 3" in texts  # cached counts as answered
+        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in texts
     for empty in (1, 3, 4, 5, 6):
         assert f"{day_label(today - timedelta(days=empty))} 0 0 0 0 0 0 0" in text
-    assert f"{day_label(eight_days_ago)} 1 0" not in text  # no row for a day before the window
-    assert f"{day_label(eight_days_ago)} 1 0 0 0 0 0 1" in month_text
+    assert f"{day_label(day_before_window)} 1 0" not in text  # no row for a day before the window
+    assert f"{day_label(day_before_window)} 1 0 0 0 0 0 1" in month_text
     assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
     assert month.content.decode().count('class="col-day"') == 30
     assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
     # Topics: each intent's share of the window's questions with one and its count, highest first.
     assert "about_andre 60% 3 off_topic 40% 2" in text
     assert "about_andre 50% 3 off_topic 33.3% 2 project 16.7% 1" in month_text
-    for figures in (text, month_text):
-        assert "expired_topic" not in figures
+    for texts in (text, month_text):
+        assert "expired_topic" not in texts
     # Most cited sources: answers citing each document, with its title and kind.
     assert "01 FAQ faq 2 02 Narrativa de carreira narrative 1" in text
     assert "How this site works" not in text

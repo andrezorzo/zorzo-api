@@ -19,10 +19,11 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables, seed_budget
-from tests.dashboard.conftest import ROOT, run_dashboard, visible_text, write_limits
+from tests.dashboard.conftest import ROOT, parse_tables, run_dashboard, visible_text, write_limits
 
 CAP, CUTOFF = 0.10, 0.8
 SPEND_DAYS = 14  # SPEND_DAYS (LLD "9. Values and configuration")
+SPEND_TABLE = "Daily spending"  # the heading of the panel and the caption of its screen-reader table
 TRACE_LIFE = timedelta(days=31)
 EDGE = timedelta(minutes=1)
 # The gauge's filled arc ends where its share of the half circle does (tests/dashboard/test_charts.py).
@@ -81,7 +82,8 @@ def section(html: str, name: str) -> str:
 
 def spend_rows(panel: str) -> list[tuple[str, str]]:
     """The daily spending's screen-reader table: each day and its spending."""
-    return re.findall(r'<tr[^>]*><th scope="row">([^<]+)</th><td>([^<]+)</td></tr>', panel)
+    rows = parse_tables(panel).figures[SPEND_TABLE][1:]  # the first row is the header
+    return [(day, spent) for day, spent in rows]
 
 
 def day_label(day: date) -> str:
