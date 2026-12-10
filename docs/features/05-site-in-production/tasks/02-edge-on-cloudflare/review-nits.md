@@ -28,9 +28,9 @@ Nits from the review rounds of the code PRs (simplify, code-review high, securit
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `infra/terraform/zone.tf` | `ttl = 1` six times, `proxied = true` twice | a `locals` default, or accept |
+| `infra/terraform/zone.tf` | `ttl = 1` six times, `proxied = true` twice | a `locals` default, or accept **Status (F02-T28):** fixed in zorzo-api #TBD-infra (five `ttl`, two `proxied`, now `local.dns_ttl`/`local.dns_proxied`). |
 | `.github/workflows/site-rebuild.yml` | `test -n ... && curl ...` on one long line | two lines (a guard step, then curl) |
-| `infra/terraform/waf.tf` | `local.free_managed_ruleset_id` used once plus a `check` block validating a constant | inline the id once the owner's first plan confirms it |
+| `infra/terraform/waf.tf` | `local.free_managed_ruleset_id` used once plus a `check` block validating a constant | inline the id once the owner's first plan confirms it **Status (F02-T28):** fixed in zorzo-api #TBD-infra: the id is inlined and the `check` block dropped, since the first apply confirmed it (F05-T02's `terraform-plans.md`, 2026-12-10); the owner's `terraform plan` must say `No changes.` |
 | `.github/workflows/site-rebuild.yml` concurrency comment | says no queued rebuild is cancelled; GitHub keeps one pending run per group and cancels the older pending one | say pending runs collapse into the newest, enough because the hook builds main's HEAD |
 | `.github/workflows/site-rebuild.yml` | a missing `PAGES_DEPLOY_HOOK_URL` fails the step with an empty log | `test -n ... || { echo '::error::...'; exit 1; }` |
 | `.github/workflows/ci.yml` | `hashicorp/setup-terraform@v4.0.1` is a mutable tag (release `immutable: false`); the LLD's delivery section pins actions by SHA | pin `@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1`, with the other actions, in F05-T05 |
