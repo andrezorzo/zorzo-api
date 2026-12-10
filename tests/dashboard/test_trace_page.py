@@ -1176,5 +1176,7 @@ def test_a_trace_with_no_tool_span_renders_as_before(
     assert "tool call" not in text
     assert "wf-row--tool" not in html and 'class="via' not in html
     shows_the_trace(text, trace)
-    for lang, words in TOOL_TEXT.items():  # no legend in either language
-        assert words["legend"] not in visible_text(open_trace(pages, trace["id"], lang).content.decode())
+    for lang, words in TOOL_TEXT.items():  # no legend, not even one of its clauses, in either language
+        shown = visible_text(open_trace(pages, trace["id"], lang).content.decode())
+        for clause in words["legend"].split("; "):
+            assert clause not in shown, (lang, clause)
