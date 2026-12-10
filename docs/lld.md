@@ -603,7 +603,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 **Stored trace** (`public_traces.payload`, planned; read by the trace page, F02): `{question, events,
 cut, done}`. `question` is the scrubbed question; `events` holds, in stream order and redacted (section 3
 "Security"), every stream event except `stage`, `model`, `token`, `usage` and `done`, each as `{kind, …its
-payload}` (the `tool` events too, with the chunk ids each call returned); `cut` names the steps that started and never ended (a deadline or a failure inside them); `done`
+payload}` (the `tool` events too, with the chunk ids each call returned); `cut` names the steps that started and never ended (a deadline or a failure inside them), and `tool` once when a tool call started and never ended (its `start` has no end; F02-T24); `done`
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
 field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
@@ -1544,7 +1544,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   the language match counts as a miss, by id and language, never the question or the answer (F02-T17). Then,
   over the last turn's spans of every case but `faults` (a hung call isn't a slow step), per step: the number of
   spans and their p50, p95 and longest time, leaving out refused and memoized tool calls, and how many cases the
-  deadline cut in that step (a cut step leaves no span, so its time isn't ranked); the time from the turn's first
+  deadline cut in that step (a cut step leaves no span, so its time isn't ranked; a tool call the deadline cut
+  counts under `tool`, F02-T24); the time from the turn's first
   span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
   carries the same as `step_latency` (F02-T29).
 - **Pass:** every gated metric meets its target in every language, no case failed to measure ("Failed to
@@ -1913,9 +1914,11 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     status in the interface language (`ok`, `empty` "nothing found", `unavailable`, `refused`; a status the
     page doesn't know, as stored); "cache hit" when `cache_hit` is true; its time and bar like any span, with
     no model, tokens or cost. `fetched_at` is never shown. A `tool` `start` with no end in the stored events
-    is a call the deadline cut: a cut row with its tool and argument, after the cut steps. The header counts
+    is a call the deadline cut: a cut row with its tool and argument, after the cut steps; the `tool` entry of the
+    stored `cut` adds no row of its own (F02-T24). The header counts
     the steps without the tool rows, plus the tool calls when there is one.
-  - *Tool passages:* under the retrieved chunks, numbered after them, so a claim's `[n]` reaches them too.
+  - *Tool passages:* under the retrieved chunks, numbered with them ("Citation numbers on the trace" below), so
+    a claim's `[n]` reaches them too.
     First the chunks the `tool` ends returned (`chunks`) that aren't among the retrieval hits, in call order,
     each once, with the document's title and an excerpt read from `chunks` and `documents` by id (the excerpt
     rule of the SSE contract's `Hit.excerpt`, at `EXCERPT_CHARS`), and "—" for both scores; a chunk no longer
@@ -1929,6 +1932,13 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     and argument of each call that returned it. A tool passage that isn't a chunk and that no claim cites is
     not stored, so the page can't show it.
   - A trace with no tool span and no `tool` event renders as before.
+- **Citation numbers on the trace** (F02-T24): a published claim's `[n]` on `/dash/t/<id>` is the number the
+  site gave it ("Front against the API", `claim`): the sources the claims with a verdict other than
+  `unsupported` cite are numbered from 1 in order of first use, claim by claim, within a claim its chunks first,
+  then its tool sources, each once. The sources only an `unsupported` claim cites follow, in the same order; then the sources no claim
+  cites, the retrieval hits in their order, then the tool passages. The sources table lists them in number
+  order. A cited source the table doesn't list ("Tool calls on the trace", *Tool passages*) still takes its
+  number, so the listed ones keep the site's, and its reference stays its id.
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
