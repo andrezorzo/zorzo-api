@@ -9,9 +9,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "infra/systemd"
 COMPOSE_FILE_CHECK = 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
-# The nightly eval's wait for Postgres before a catch-up run at boot: 60 tries 5 s apart, 5 minutes.
+# The nightly eval's check of the compose setup, once, before the wait.
+COMPOSE_CONFIG_CHECK = ["/usr/bin/docker", "compose", "config", "-q"]
+# The nightly eval's wait for Postgres before a catch-up run at boot: 5 minutes by the clock, a try every 5 s,
+# a probe that names the role, the database and a TCP host (F02-T28, task 18's named item).
 POSTGRES_WAIT = (
-    "for try in $$(seq 60); do /usr/bin/docker compose exec -T postgres pg_isready -q && exit 0;"
+    'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" -lt "$$end" ]; do'
+    " /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0;"
     " sleep 5; done; exit 1"
 )
 
@@ -84,7 +88,7 @@ def test_the_nightly_eval_timer_runs_the_nightly_mode_at_nightly_eval_schedule()
     # The `evals` service's entrypoint is the eval command: the arguments follow the service name.
     assert command[1:7] == ["compose", "run", "--rm", "--no-deps", "-T", "evals"]
     assert command[7:] == ["--nightly", "--pause", "30"]  # NIGHTLY_EVAL_PAUSE (LLD 9)
-    assert service["TimeoutStartSec"] == "90min"  # about four times the estimated run
+    assert service["TimeoutStartSec"] == "100min"  # three estimated runs (87 min) plus the wait (5 min)
     assert timer["OnCalendar"] == "*-*-* 04:00:00 UTC"  # NIGHTLY_EVAL_SCHEDULE (LLD 9), after retention
     assert timer["Persistent"] == "true"  # a run missed while the VPS was off runs at boot
     assert timer["Unit"] == "zorzo-nightly-eval.service"
@@ -108,11 +112,12 @@ def test_the_nightly_eval_service_fails_without_a_compose_file() -> None:
 
 def test_the_nightly_eval_service_waits_for_postgres_before_running() -> None:
     """A catch-up run at boot (`Persistent=true`) may start before Postgres: the unit waits up to 5 minutes
-    for it, then fails, after the compose file check and before the run."""
+    for it, then fails, after the compose file check and the compose setup check, and before the run."""
     unit = UNITS / "zorzo-nightly-eval.service"
 
     checks = exec_start_pre(unit)
-    assert len(checks) == 2
-    assert checks[1] == ["/bin/sh", "-c", POSTGRES_WAIT]
+    assert len(checks) == 3
+    assert checks[1] == COMPOSE_CONFIG_CHECK  # an error waiting can't fix fails once, not for the whole wait
+    assert checks[2] == ["/bin/sh", "-c", POSTGRES_WAIT]
     command = shlex.split(parse(unit)["Service"]["ExecStart"])
     assert command[1:] == ["compose", "run", "--rm", "--no-deps", "-T", "evals", "--nightly", "--pause", "30"]

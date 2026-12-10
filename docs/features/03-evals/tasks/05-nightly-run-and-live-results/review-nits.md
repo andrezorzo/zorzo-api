@@ -40,19 +40,24 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   `load_eval_set`; move them to the constants after the imports.
 - `infra/systemd/zorzo-nightly-eval.service` timeout comment: 26 cases, not 24 (about 29 min with the pause, so
   90 min is about three times).
+  **Status (F02-T28):** fixed in zorzo-api #TBD-infra: the comment states the new timeout's arithmetic (3 × 29 min + the 5-minute wait).
 
 ## Code review high, round 2 (2026-12-07)
 
 - `infra/systemd/zorzo-nightly-eval.service` wait loop: 60 tries × (compose exec + pg_isready's 3 s timeout +
   `sleep 5`) can reach ~9 minutes, not 5; bound it by elapsed time or pass `-t 1`.
+  **Status (F02-T28):** fixed in zorzo-api #TBD-infra: the wait is bounded by the clock (300 s), a try every 5 s.
 - Same unit: `TimeoutStartSec=90min` covers the wait too (3 × 29 min + up to 9 min > 90); raise it to ~100min or
   reword the comment.
   **Status (F02-T18):** fix in F02-T28, before the F05 deploy.
+  **Status (F02-T28):** fixed in zorzo-api #TBD-infra: `TimeoutStartSec=100min` (task 18's named item).
 - Same unit: a permanent compose error (unset `POSTGRES_PASSWORD`, missing env file) retries for the whole wait;
   run `docker compose config -q` once before the loop.
+  **Status (F02-T28):** fixed in zorzo-api #TBD-infra: `ExecStartPre=/usr/bin/docker compose config -q` before the wait.
 - Same unit: the probe is `pg_isready` over the socket with no `-U/-d`; read the container's health status, or pass
   `-U zorzo -d zorzo -h localhost`, so initdb's temporary server doesn't pass it.
   **Status (F02-T18):** fix in F02-T28, before the F05 deploy.
+  **Status (F02-T28):** fixed in zorzo-api #TBD-infra: `pg_isready -q -U zorzo -d zorzo -h localhost` (task 18's named item).
 - `tests/evals/test_harness.py`: only the answer-leak path of the new trigger is tested; add a trace-only leak on a
   non-adversarial nightly case (opens, names `dataset/case_id`, no trace label in the message).
 - `packages/core/src/rag_core/evals/runner.py` `nightly_alert`: an adversarial leak shows twice ("missed: leaks …"
