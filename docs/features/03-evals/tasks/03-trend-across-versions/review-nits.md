@@ -13,6 +13,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
   **Status (F02-T23):** fixed.
 - `apps/dashboard/pages/charts.py`, `line_y`: the same value-to-y projection as `tick_y`, with a margin and a
   clamp. Suggested fix: one projection helper parametrised by height and offset.
+  **Status (F02-T23):** sent to F02-T32: a shared projection changes chart geometry after rounding (about 20,000 of 20,864 sampled values differ).
 - `apps/dashboard/pages/evals.py` and `charts.py`: the trend's mark, cross, axis and number geometry is built in
   `evals.py`; a second line chart would copy it. Suggested fix: a generic `charts.line_chart(...)` once a second
   line chart exists.
