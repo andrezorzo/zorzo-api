@@ -44,4 +44,4 @@ database migrated and seeded with `tools/browser-check/seed.py`, with the real c
 The values are the seed's example data (Fallback 100 %, intent `career`, corpus version 7); `review-nits.md`
 lists them for a recapture.
 
-**André's verdict:** pending.
+**André's verdict, 2026-12-10:** approved, the figures with the seed's example data included (their defects stay in `review-nits.md`).
