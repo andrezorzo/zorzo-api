@@ -39,6 +39,9 @@ SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
 PAUSE_S = 2.5  # any pause: the sleep is patched
 LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
+TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
+PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
+DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
 
 class RecordingStore:
@@ -375,9 +378,6 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
 
 # -- F04-T02 AC1: the generation layer reads the tools' results (owner decision 4) ---------------------------
 
-TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
-PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
-
 
 @dataclass
 class OpeningTool:
@@ -521,8 +521,6 @@ async def _tool_passages() -> list[Any]:
 
 
 # -- F04-T05 AC1: the registry check of the tools cases ------------------------------------------------------
-
-DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
 
 @dataclass

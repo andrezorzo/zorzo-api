@@ -19,12 +19,11 @@ import psycopg
 import pytest
 import yaml
 from fastapi import FastAPI
-from rag_api.main import create_app
+from rag_api.main import create_app, wire_tools
 from rag_api.settings import ApiSettings
 from rag_core.adapters.factory import build_gateway, rerank_chain
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
-from rag_core.domain import build_registry, tool_ports
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
 from rag_core.ports import SearchHit
@@ -33,11 +32,13 @@ from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
 ROOT = Path(__file__).resolve().parents[1]
+TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
+DONE_CALLS = '{"calls": []}'
 TEST_CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"  # what the API under test puts in its prompts
 # Test-only domain packages (`domain_<name>`), importable once this folder is on the path.
 FIXTURE_DOMAINS = ROOT / "tests/fixtures/domains"
@@ -368,6 +369,18 @@ def doc_keys_by_chunk(url: str) -> dict[int, str]:
         return {int(r[0]): str(r[1]) for r in rows}
 
 
+def document_chunk_ids(url: str, doc_key: str) -> list[int]:
+    """The chunk ids of a document of the active version, in order."""
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "JOIN corpus_versions v ON v.version = c.corpus_version "
+            "WHERE d.doc_key = %s AND v.status = 'active' ORDER BY c.id",
+            (doc_key,),
+        ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
 @pytest.fixture(autouse=True)
 def _empty_answer_cache(request: pytest.FixtureRequest) -> Iterator[None]:
     """The fixture corpus database is shared by the session and its tests reuse the same questions, so an
@@ -480,17 +493,9 @@ def build_app(
     )
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     # The tools again, with the test limits (their timeouts).
-    app.state.tools = build_registry(
-        settings.domain,
-        app.state.intents,
-        tool_ports(
-            app.state.domain,
-            app.state.vector_store,
-            app.state.embedder,
-            app.state.local_rerankers,
-            gate.limits,
-        ),
-    )
+    app.state.tools = wire_tools(app.state, settings.domain, gate.limits)
+    # The tool step's reply when nothing is scripted: done, so a tool intent runs it with no call.
+    fake.responders.setdefault(TOOL_CALLS_TITLE, lambda body: Reply(DONE_CALLS))
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and
     # every later failure in the session would run them all (the cooldown tests then lose the race).
     cast(Any, old.models)._router.discard()

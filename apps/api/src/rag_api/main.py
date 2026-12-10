@@ -4,6 +4,7 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Any
 
 import anyio
 import langsmith
@@ -58,6 +59,7 @@ from rag_core.services.redact import Redactor
 from rag_core.services.status import StatusReporter
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
+from rag_core.tools import ToolRegistry
 
 from rag_api import ask, errors, health
 from rag_api.body_limit import BodyLimit
@@ -190,6 +192,17 @@ def _gateway(
     )
 
 
+def wire_tools(state: Any, domain: str, limits: Limits) -> ToolRegistry:
+    """The domain's tool registry, read through the app state's store, embedder and local rerankers, and
+    checked against the intents' tools; `create_app` and the tests' `build_app` (with the test limits) both
+    build it here."""
+    return build_registry(
+        domain,
+        state.intents,
+        tool_ports(state.domain, state.vector_store, state.embedder, state.local_rerankers, limits),
+    )
+
+
 def create_app(settings: ApiSettings) -> FastAPI:
     configure_logging(settings.app_env, settings.log_level)
     # The domain package (domain_<name>, ADR 0011) holds what makes the generic core about one
@@ -250,11 +263,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
     # stops the API.
-    app.state.tools = build_registry(
-        settings.domain,
-        app.state.intents,
-        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.local_rerankers, limits),
-    )
+    app.state.tools = wire_tools(app.state, settings.domain, limits)
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()
     app.state.gate = Gate(
