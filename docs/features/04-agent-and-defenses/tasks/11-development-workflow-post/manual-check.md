@@ -17,4 +17,4 @@ zorzo-site `c8c5af3` (`main`), built with `ZORZO_API_DIR=<zorzo-api worktree> np
 - **No sideways scroll at 360 px:** `document.documentElement.scrollWidth` is 360 on `/blog/`, `/pt/blog/` and
   each part's page in both languages (eight pages).
 
-**André's verdict:** pending.
+**André's verdict, 2026-12-10:** approved.
