@@ -6,6 +6,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 
 - `packages/core/src/rag_core/evals/metrics.py`, `faithfulness()`: same body as `rate()` (older than this task); the relevancies use `rate`. Suggested fix: drop `faithfulness()` for `rate()`, or name why it differs.
 - `tests/evals/test_harness.py`, `_layer_scores`: a third helper querying `eval_results` by layer next to `_end_to_end_scores` and `_multi_turn_result`. Suggested fix: fold the older two into `_layer_scores`.
+  **Status (F02-T22):** fixed.
 - Skipped, plan-fixed: correctness runs only on the `facts` dataset (plan "Correctness is per answer, on `facts`"), though `case.expect.answer` alone would decide it.
 
 ## Code review high (2026-12-05)

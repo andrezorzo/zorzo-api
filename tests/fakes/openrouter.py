@@ -15,7 +15,9 @@ model, body), so a test can assert which chain entries were called.
   that ends with no text), "stall_after_headers" (a stream that opens and never sends a frame),
   "break_after_first_token" (a stream that dies mid-way);
 - `Reply(...)` for a given text, token counts or reported cost;
-- a request of the tool step (schema title `ToolCalls`) with nothing scripted answers `{"calls": []}` (done);
+- a request no script or responder covers answers the default text: a fixture that wants another reply
+  for a schema title registers it with `respond` (`build_app` does it for the tool step's `ToolCalls`,
+  whose default is "done", no call);
 - `respond(key, fn)`: when a request's queues are empty, `fn(body)` picks its behavior, by schema title first,
   then by model, so a long run (an eval run) is scripted by what each request asks, not by its order.
 """
@@ -35,8 +37,6 @@ DEFAULT_TEXT = "Hello from the fake model"
 GEN_ID = "gen-1"
 CREATED = 1_700_000_000
 RETRY_AFTER_S, BRIEF_RETRY_AFTER_S = 30, 1  # the `Retry-After` of "rate_limited" and "rate_limited_briefly"
-TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
-DONE_CALLS = '{"calls": []}'
 # Fields OpenRouter sends on every streamed frame (LiteLLM reads them).
 FRAME_FIELDS = {"id": GEN_ID, "object": "chat.completion.chunk", "created": CREATED, "model": "fake"}
 # Failures answered with an error status: 500 and 502 may come after the model ran, 503 and 400 before.
@@ -111,9 +111,7 @@ class FakeOpenRouter:
         title = body.get("response_format", {}).get("json_schema", {}).get("schema", {}).get("title")
         queue = self.schema_scripts[title] if title and self.schema_scripts[title] else self.scripts[model]
         responder = self.responders.get(title or "") or self.responders.get(model)
-        behavior: Behavior = (
-            queue.popleft() if queue else responder(body) if responder else self._default(title)
-        )
+        behavior: Behavior = queue.popleft() if queue else responder(body) if responder else Reply()
         if behavior in ("rate_limited", "rate_limited_briefly"):
             retry_after = str(RETRY_AFTER_S if behavior == "rate_limited" else BRIEF_RETRY_AFTER_S)
             return httpx.Response(429, headers={"Retry-After": retry_after}, json={"error": {"code": 429}})
@@ -153,12 +151,6 @@ class FakeOpenRouter:
                 "usage": reply.usage(),
             },
         )
-
-    @staticmethod
-    def _default(title: str | None) -> Reply:
-        """An unscripted request's reply: the tool step's `done`, so a tool intent runs it with no call (not
-        a schema miss walking the whole chain), otherwise the default text."""
-        return Reply(DONE_CALLS) if title == TOOL_CALLS_TITLE else Reply()
 
     def _rerank(self, body: dict[str, Any], reply: Reply) -> httpx.Response:
         scores = self.rerank_scores(body["documents"])

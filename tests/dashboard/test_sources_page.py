@@ -17,7 +17,6 @@ import pytest
 
 from tests.conftest import (
     ROOT,
-    bind_dashboard,
     create_migrated_database,
     drop_database,
     ingest_candidate,
@@ -25,9 +24,10 @@ from tests.conftest import (
     run_ingest,
 )
 from tests.dashboard.conftest import (
-    PLAIN_STATIC_STORAGE,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    dashboard_client,
+    open_page,
     page_scripts,
     visible_text,
 )
@@ -108,22 +108,13 @@ def fresh_database() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(fixture_database: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the trace page;
-    each request binds it to the database it reads (`open_sources`)."""
-    bind_dashboard(fixture_database)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+    """The dashboard's test client; each request binds it to the database it reads (`open_sources`)."""
+    with dashboard_client(fixture_database, tmp_path_factory) as client:
+        yield client
 
 
 def open_sources(client: Any, url: str, lang: str | None = None) -> Any:
-    bind_dashboard(url)
-    query = {"lang": lang} if lang is not None else {}
-    return client.get("/dash/sources", query)
+    return open_page(client, "/dash/sources", url, lang)
 
 
 def active_version(url: str) -> int:
@@ -270,7 +261,7 @@ PORTUGUESE = {
     "other": "en",
     "heading": "O que o agente usa para responder",
     "columns": "documento tipo língua data",
-    "count": "3 fontes · versão do corpus",
+    "count": f"{len(FIXTURE_SOURCES)} fontes · versão do corpus",
     "not": "What the agent answers from",
 }
 ENGLISH = {
@@ -278,7 +269,7 @@ ENGLISH = {
     "other": "pt",
     "heading": "What the agent answers from",
     "columns": "document kind language date",
-    "count": "3 sources · corpus version",
+    "count": f"{len(FIXTURE_SOURCES)} sources · corpus version",
     "not": "O que o agente usa para responder",
 }
 LANGS = [
@@ -311,6 +302,23 @@ def test_the_interface_follows_lang(
     assert expected["not"] not in text
     for row, (_, title, kind, *_) in zip(source_rows(html), FIXTURE_SOURCES, strict=True):
         assert row["text"].startswith(f"{title} {kind} ")
+
+
+@pytest.mark.parametrize(("lang", "count"), [("en", "1 source"), ("pt", "1 fonte")], ids=["en", "pt"])
+def test_one_source_is_counted_in_the_singular(
+    client: Any, fresh_database: str, tmp_path: Path, lang: str, count: str
+) -> None:
+    one = tmp_path / "corpus"
+    one.mkdir()
+    shutil.copy(FIXTURE_CORPUS / "faq-en.md", one)
+    version = ingest_candidate(fresh_database, tmp_path / "data", one)
+    activated = run_ingest(fresh_database, tmp_path / "data", "--activate-version", str(version))
+    assert activated.returncode == 0, activated.stdout + activated.stderr
+
+    text = visible_text(open_sources(client, fresh_database, lang).content.decode())
+
+    assert f"{count} · " in text
+    assert f"{count}s" not in text  # not "1 sources" or "1 fontes"
 
 
 def test_the_sources_tab_shows_as_active(client: Any, fixture_database: str) -> None:

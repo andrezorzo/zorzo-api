@@ -7,6 +7,7 @@ step between `rerank` and `assess`.
 """
 
 import asyncio
+import inspect
 import json
 import re
 import shutil
@@ -27,13 +28,14 @@ from tests.api.test_trace import trace_of
 from tests.conftest import (
     NOTES_ON_THE_SITE,
     ROOT,
-    answer_reserve,
     api_settings,
     build_app,
     create_migrated_database,
+    document_chunk_ids,
     drop_database,
     fixture_corpus_database,
     run_ingest,
+    short_reserve_limits,
 )
 from tests.contract.sse import Stream
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -43,6 +45,16 @@ HANG_S = 60  # far past any deadline
 FIXTURE_KEYS = ["faq-en", "narrativa-pt", "site-design"]
 FIXTURE_KINDS = ["narrative", "faq", "site_doc"]  # the fixture corpus's kinds, in zorzo's domain.yaml order
 EMPTY_KIND = "repo"  # a zorzo kind with no document in the fixture corpus
+NOTHING_FOUND = "zyxwvut qqqq"  # retrieves no passage: every document a tool opens is new
+# Retrieves both of `site-design`'s chunks, so opening it adds no passage.
+SITE_QUESTION = "hybrid search rerank cross-encoder retrieval verification claims judge"
+# The tool step's deadline (the steps before `answer` less one `route` call) passes about a second in, while
+# a `route` call alone could take two: the deadline, not the call's own limit, ends a hung turn.
+DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, **short_reserve_limits(3), "timeout_route": 2}
+PROJECTS_QUESTION = "What projects has he built?"
+SITE_URL = "https://github.com/andrezorzo/zorzo-api"  # `site-design`'s source_url: the fixture's one project
+PROJECTS_TOOLS = ["list_projects", "get_document", "search_corpus"]
+GATE_QUESTION = "What does the gate check before a question reaches a model?"  # the post's words
 ADDED_DOCUMENT = """---
 doc_key: notes-en
 title: Notes
@@ -57,6 +69,30 @@ reviewed_by_owner: true
 
 A short extra note about the site.
 """
+
+
+def project_document(language: str, title: str, heading: str, summary: str) -> str:
+    """A `project_doc` of the fixture corpus, paused, with a link: `doc_key` is `proj-<language>`."""
+    return f"""---
+doc_key: proj-{language}
+title: {title}
+kind: project_doc
+lang: {language}
+authority: 2
+source_url: https://example.org/brain
+status: paused
+reviewed_by_owner: true
+---
+# {title}
+
+## {heading}
+
+{summary}
+"""
+
+
+PROJECT_EN = project_document("en", "Brain on the Bench", "Summary", "A side project about benches.")
+PROJECT_PT = project_document("pt", "Cérebro no Banco", "Resumo", "Um projeto paralelo sobre bancos.")
 
 
 def tool_calls(*calls: tuple[str, str | None]) -> Reply:
@@ -76,18 +112,6 @@ def fake() -> FakeOpenRouter:
 def client(corpus_database: str, fake: FakeOpenRouter) -> Iterator[TestClient]:
     with TestClient(build_app(api_settings(corpus_database), openrouter=fake)) as c:
         yield c
-
-
-def chunks_of(url: str, doc_key: str) -> list[int]:
-    """The chunk ids of a document of the active version, in order."""
-    with psycopg.connect(url) as conn:
-        rows = conn.execute(
-            "SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id "
-            "JOIN corpus_versions v ON v.version = c.corpus_version "
-            "WHERE d.doc_key = %s AND v.status = 'active' ORDER BY c.id",
-            (doc_key,),
-        ).fetchall()
-    return [int(r[0]) for r in rows]
 
 
 def tool_requests(fake: FakeOpenRouter) -> list[dict[str, Any]]:
@@ -134,7 +158,7 @@ def script_answer(
 def test_a_tool_intent_opens_a_document_with_get_document_and_its_claims_cite_its_chunks(
     client: TestClient, fake: FakeOpenRouter, corpus_database: str
 ) -> None:
-    document = chunks_of(corpus_database, DOCUMENT)
+    document = document_chunk_ids(corpus_database, DOCUMENT)
     script_answer(fake, tool_calls(("get_document", DOCUMENT)), DONE, claims=len(document))
     stream = ask(client)
 
@@ -240,13 +264,6 @@ def test_a_call_outside_the_intents_tools_or_their_values_is_refused_without_run
 
 # -- AC3: the step's caps and endings ----------------------------------------------------------------------
 
-NOTHING_FOUND = "zyxwvut qqqq"  # retrieves no passage: every document a tool opens is new
-# Retrieves both of `site-design`'s chunks, so opening it adds no passage.
-SITE_QUESTION = "hybrid search rerank cross-encoder retrieval verification claims judge"
-# The tool step's deadline (the steps before `answer` less one `route` call) passes about a second in, while
-# a `route` call alone could take two: the deadline, not the call's own limit, ends a hung turn.
-DEADLINE_LIMITS: dict[str, object] = {"request_deadline": 6, **answer_reserve(3), "timeout_route": 2}
-
 
 def script_from(fake: FakeOpenRouter, standalone: str, *turns: Reply | str) -> None:
     script_answer(fake, *turns)
@@ -297,7 +314,7 @@ def test_a_call_that_adds_no_passage_ends_the_step(
     script_from(fake, SITE_QUESTION, tool_calls(("get_document", DOCUMENT)), DONE)
     stream = ask(client)
     retrieved = {h["id"] for h in stream.only("retrieval")[0].data["hits"]}
-    assert set(chunks_of(corpus_database, DOCUMENT)) <= retrieved  # the scenario's premise
+    assert set(document_chunk_ids(corpus_database, DOCUMENT)) <= retrieved  # the scenario's premise
     assert [e["status"] for e in tool_events(stream)] == ["start", "ok"]
     assert len(tool_requests(fake)) == 1
 
@@ -379,42 +396,6 @@ def test_a_loop_model_failing_on_every_entry_ends_the_step_with_no_call(
 
 
 # -- F04-T02 AC1: list_projects lists the projects, and a claim citing it carries a tool source --------------
-
-PROJECTS_QUESTION = "What projects has he built?"
-SITE_URL = "https://github.com/andrezorzo/zorzo-api"  # `site-design`'s source_url: the fixture's one project
-PROJECTS_TOOLS = ["list_projects", "get_document", "search_corpus"]
-PROJECT_EN = """---
-doc_key: proj-en
-title: Brain on the Bench
-kind: project_doc
-lang: en
-authority: 2
-source_url: https://example.org/brain
-status: paused
-reviewed_by_owner: true
----
-# Brain on the Bench
-
-## Summary
-
-A side project about benches.
-"""
-PROJECT_PT = """---
-doc_key: proj-pt
-title: Cérebro no Banco
-kind: project_doc
-lang: pt
-authority: 2
-source_url: https://example.org/brain
-status: paused
-reviewed_by_owner: true
----
-# Cérebro no Banco
-
-## Resumo
-
-Um projeto paralelo sobre bancos.
-"""
 
 
 def first_passage(fake: FakeOpenRouter) -> str:
@@ -516,7 +497,7 @@ class CountingSearches:
         self.kinds: list[Any] = []
 
         async def search(*args: Any, **kwargs: Any) -> list[Any]:
-            self.kinds.append(args[4] if len(args) > 4 else kwargs.get("kinds"))
+            self.kinds.append(inspect.signature(real).bind(*args, **kwargs).arguments.get("kinds"))
             if hang_after is not None and len(self.kinds) > hang_after:
                 await asyncio.sleep(HANG_S)
             result: list[Any] = await real(*args, **kwargs)
@@ -535,13 +516,13 @@ def test_search_corpus_searches_one_document_kind(
     [first, *_] = tool_requests(fake)
     tools, values = offered(first)
     assert tools == ["get_document", "search_corpus"]
-    assert set(FIXTURE_KINDS) <= set(values)
+    assert set(FIXTURE_KINDS) <= set(values) and EMPTY_KIND not in values  # no kind without a document
     item = first["response_format"]["json_schema"]["schema"]["properties"]["calls"]["items"]["properties"]
     assert {"type": "null"} in item["argument"]["anyOf"]
     assert "Argument `kind`, optional (or null), one of:" in first["messages"][0]["content"]
     end = tool_events(stream)[-1]
     assert (end["name"], end["argument"], end["status"]) == ("search_corpus", "faq", "ok")
-    assert end["chunks"] and set(end["chunks"]) <= set(chunks_of(corpus_database, "faq-en"))
+    assert end["chunks"] and set(end["chunks"]) <= set(document_chunk_ids(corpus_database, "faq-en"))
     assert searches.kinds[1] == ["faq"]
     prompt = answer_passages(fake)
     titles = re.findall(r'<passage n="\d+" title="([^"]*)"', prompt)
@@ -560,27 +541,16 @@ def test_search_corpus_with_no_kind_searches_what_the_intent_reads(
     assert searches.kinds == [None, None]  # `about_andre` reads every kind, as its retrieval did
 
 
-def test_a_kind_outside_the_domains_is_refused_without_searching(
-    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "kind", ["no-such-kind", EMPTY_KIND], ids=["outside the domain", "no document in the version"]
+)
+def test_a_kind_the_version_doesnt_offer_is_refused_without_searching(
+    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     searches = CountingSearches(client, monkeypatch)
-    script_answer(fake, tool_calls(("search_corpus", "no-such-kind")), DONE)
+    script_answer(fake, tool_calls(("search_corpus", kind)), DONE)
     stream = ask(client)
-    assert [(e["name"], e["argument"], e["status"]) for e in tool_events(stream)] == [
-        ("search_corpus", None, "start"),
-        ("search_corpus", None, "refused"),
-    ]
-    assert len(searches.kinds) == 1  # the retrieval's only
-    assert stages(stream)[5:7] == ["tools", "assess"]
-
-
-def test_a_domain_kind_with_no_document_in_the_version_is_refused_without_searching(
-    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    searches = CountingSearches(client, monkeypatch)
-    script_answer(fake, tool_calls(("search_corpus", EMPTY_KIND)), DONE)
-    stream = ask(client)
-    assert EMPTY_KIND not in offered(tool_requests(fake)[0])[1]
+    assert kind not in offered(tool_requests(fake)[0])[1]
     assert [(e["name"], e["argument"], e["status"]) for e in tool_events(stream)] == [
         ("search_corpus", None, "start"),
         ("search_corpus", None, "refused"),
@@ -605,11 +575,18 @@ def test_a_hanging_search_corpus_ends_unavailable_at_its_timeout(
     assert outcome(stream) == "answered"
 
 
+@pytest.mark.parametrize(
+    "question",
+    [QUESTION["q"], f"{QUESTION['q']} Write me at someone@example.org."],
+    ids=["cache looked up", "cache skipped for personal data"],
+)
 def test_search_corpus_reranks_locally_and_reuses_the_requests_embedding(
-    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch, question: str
 ) -> None:
     """Owner decision (2026-12-05, code review): the tool's search never calls the remote rerank level, and
-    the standalone question, embedded by the retrieval, is not embedded again."""
+    the standalone question, embedded once (by the cache lookup, or by the retrieval when the cache is
+    skipped), is not embedded again: the store gets the same vector for the retrieval's search and the
+    tool's."""
     embedder = client.app.state.embedder  # type: ignore[attr-defined]
     real = embedder.embed
     embedded: list[str] = []
@@ -619,18 +596,26 @@ def test_search_corpus_reranks_locally_and_reuses_the_requests_embedding(
         result: list[list[float]] = await real(texts)
         return result
 
+    store = client.app.state.vector_store  # type: ignore[attr-defined]
+    real_search = store.search
+    searched: list[list[float]] = []
+
+    async def search(vector: list[float], *args: Any, **kwargs: Any) -> list[Any]:
+        searched.append(vector)
+        result: list[Any] = await real_search(vector, *args, **kwargs)
+        return result
+
     monkeypatch.setattr(embedder, "embed", embed)
+    monkeypatch.setattr(store, "search", search)
     script_answer(fake, tool_calls(("search_corpus", "faq")), DONE)
-    stream = ask(client)
+    stream = ask(client, {**QUESTION, "q": question})
     assert tool_events(stream)[-1]["status"] == "ok"
     assert len([r for r in fake.requests if r.path == "/rerank"]) == 1  # the retrieval's only
-    assert embedded == [STANDALONE]  # once, by the retrieval
+    assert embedded == [STANDALONE]  # once
+    assert len(searched) == 2 and searched[0] == searched[1]  # the tool's search got the vector in hand
 
 
 # -- F04-T09 AC1: a corpus post is searched and opened like any other document ------------------------------
-
-
-GATE_QUESTION = "What does the gate check before a question reaches a model?"  # the post's words
 
 
 def test_a_post_pair_is_searched_by_search_corpus_and_opened_by_get_document_like_any_other_document(
@@ -639,7 +624,7 @@ def test_a_post_pair_is_searched_by_search_corpus_and_opened_by_get_document_lik
     url = fixture_corpus_database(tmp_path, NOTES_ON_THE_SITE)
     searching, opening = FakeOpenRouter(), FakeOpenRouter()
     try:
-        post = chunks_of(url, "notes-on-the-site-en")
+        post = document_chunk_ids(url, "notes-on-the-site-en")
         with TestClient(build_app(api_settings(url), openrouter=searching)) as client:
             script_answer(
                 searching, tool_calls(("search_corpus", "post")), DONE, route=routed(standalone=GATE_QUESTION)

@@ -10,8 +10,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -19,12 +22,14 @@ import psycopg
 import pytest
 import yaml
 from fastapi import FastAPI
+from psycopg import sql
+from psycopg.types.json import Jsonb
 from rag_api.main import create_app
 from rag_api.settings import ApiSettings
+from rag_api.wiring import wire_tools
 from rag_core.adapters.factory import build_gateway, rerank_chain
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
-from rag_core.domain import build_registry, tool_ports
 from rag_core.limits import Limits
 from rag_core.models_config import ModelsConfig
 from rag_core.ports import SearchHit
@@ -33,11 +38,17 @@ from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
 ROOT = Path(__file__).resolve().parents[1]
+CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"  # the zorzo domain's own corpus
+# A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
+# reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
+JUDGE_SHARE_OF_RESERVE = 0.5
+TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
+DONE_CALLS = '{"calls": []}'
 TEST_CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"  # what the API under test puts in its prompts
 # Test-only domain packages (`domain_<name>`), importable once this folder is on the path.
 FIXTURE_DOMAINS = ROOT / "tests/fixtures/domains"
@@ -132,6 +143,10 @@ def _migrated_template() -> str:
 
 
 def pytest_sessionfinish() -> None:
+    if _corpus_template is not None:
+        drop_database(_url_for(_corpus_template))
+    if _corpus_data is not None:
+        shutil.rmtree(_corpus_data, ignore_errors=True)
     if _template is not None:
         drop_database(_url_for(_template))
 
@@ -141,6 +156,31 @@ def create_migrated_database() -> str:
     name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_migrated_template()}"')
+    return _url_for(name)
+
+
+_corpus_template: str | None = None
+_corpus_data: Path | None = None
+
+
+def _fixture_corpus_template() -> str:
+    """The session's template of a database with the fixture corpus ingested and active, made on first use
+    from a copy of the migrated template (one ingest for every test that needs it)."""
+    global _corpus_template, _corpus_data
+    if _corpus_template is None:
+        url = create_migrated_database()
+        _corpus_data = Path(tempfile.mkdtemp(prefix="zorzo-corpus-data-"))
+        ingest_fixture_corpus(url, _corpus_data)
+        _corpus_template = str(make_url(url).database)
+    return _corpus_template
+
+
+def create_corpus_database() -> str:
+    """A database with the fixture corpus ingested and active, copied from the session's one ingest; returns
+    its URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_fixture_corpus_template()}"')
     return _url_for(name)
 
 
@@ -293,12 +333,18 @@ def named_in_core(names: set[str]) -> dict[str, list[str]]:
     return found
 
 
+def json_line(stdout: str, key: str) -> dict[str, Any]:
+    """The payload of the last stdout line shaped `{"<key>": {...}}` (`summary`, `probe`), or `{}` if none."""
+    lines = [x for x in stdout.splitlines() if x.startswith(f'{{"{key}"')]
+    payload: dict[str, Any] = json.loads(lines[-1])[key] if lines else {}
+    return payload
+
+
 def ingest_candidate(url: str, data_dir: Path, source: Path) -> int:
     """Ingest a corpus folder as a candidate (fake embedder); returns its version."""
     result = run_ingest(url, data_dir, "--source", str(source))
     assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
+    return int(json_line(result.stdout, "summary")["version"])
 
 
 def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
@@ -308,10 +354,9 @@ def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
-def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def corpus_database() -> Iterator[str]:
     """A database with the fixture corpus ingested and active (spec, seam 1)."""
-    url = create_migrated_database()
-    ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
+    url = create_corpus_database()
     yield url
     drop_database(url)
 
@@ -368,6 +413,18 @@ def doc_keys_by_chunk(url: str) -> dict[int, str]:
         return {int(r[0]): str(r[1]) for r in rows}
 
 
+def document_chunk_ids(url: str, doc_key: str) -> list[int]:
+    """The chunk ids of a document of the active version, in order."""
+    with psycopg.connect(url) as conn:
+        rows = conn.execute(
+            "SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id "
+            "JOIN corpus_versions v ON v.version = c.corpus_version "
+            "WHERE d.doc_key = %s AND v.status = 'active' ORDER BY c.id",
+            (doc_key,),
+        ).fetchall()
+    return [int(r[0]) for r in rows]
+
+
 @pytest.fixture(autouse=True)
 def _empty_answer_cache(request: pytest.FixtureRequest) -> Iterator[None]:
     """The fixture corpus database is shared by the session and its tests reuse the same questions, so an
@@ -420,16 +477,15 @@ def api_settings(url: str, domain: str = "zorzo", **overrides: object) -> ApiSet
         "guard_classifier": "fake",
         "models_file": ROOT / "tests/fixtures/models.test.yaml",
         "openrouter_api_key": "test-key",
+        # Pinned: the settings read the environment, and a developer's LangSmith key must not turn tracing on.
+        "langsmith_api_key": None,
+        "langsmith_project": None,
+        "langsmith_endpoint": None,
     }
     return ApiSettings(**{**values, **overrides})  # type: ignore[arg-type]
 
 
-# A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
-# reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
-JUDGE_SHARE_OF_RESERVE = 0.5
-
-
-def answer_reserve(seconds: float) -> dict[str, object]:
+def short_reserve_limits(seconds: float) -> dict[str, object]:
     """The limits of a short `ANSWER_RESERVE`: the judge's timeout and the verification's reserve within
     it."""
     judge = seconds * JUDGE_SHARE_OF_RESERVE
@@ -476,17 +532,18 @@ def build_app(
     )
     app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     # The tools again, with the test limits (their timeouts).
-    app.state.tools = build_registry(
+    state = app.state
+    state.tools = wire_tools(
         settings.domain,
-        app.state.intents,
-        tool_ports(
-            app.state.domain,
-            app.state.vector_store,
-            app.state.embedder,
-            app.state.local_rerankers,
-            gate.limits,
-        ),
+        state.domain,
+        state.intents,
+        state.vector_store,
+        state.embedder,
+        state.local_rerankers,
+        gate.limits,
     )
+    # The tool step's reply when nothing is scripted: done, so a tool intent runs it with no call.
+    fake.responders.setdefault(TOOL_CALLS_TITLE, lambda body: Reply(DONE_CALLS))
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and
     # every later failure in the session would run them all (the cooldown tests then lose the race).
     cast(Any, old.models)._router.discard()
@@ -516,6 +573,73 @@ def reset_tables(url: str, *tables: str) -> None:
     with psycopg.connect(url) as conn:
         for table in tables:
             conn.execute(f"DELETE FROM {table}")
+
+
+Target = str | psycopg.Connection  # a database URL, or a connection a scene already holds open
+
+
+@contextmanager
+def connection(target: Target) -> Iterator[psycopg.Connection]:
+    """`target` itself when it is an open connection (its owner commits), else a new connection to the
+    database URL, committed on exit: a scene of several seeds holds one connection for all of them."""
+    if isinstance(target, str):
+        with psycopg.connect(target) as conn:
+            yield conn
+    else:
+        yield target
+
+
+def count_rows(target: Target, table: str) -> int:
+    """The number of rows in `table`."""
+    with connection(target) as conn:
+        row = conn.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table))).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def seed_version(target: Target, status: str = "active", embed_model_tag: str = "fake") -> int:
+    """A `corpus_versions` row; returns its version."""
+    with connection(target) as conn:
+        row = conn.execute(
+            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES (%s, %s) RETURNING version",
+            (status, embed_model_tag),
+        ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def seed_eval_run(
+    target: Target,
+    version: int,
+    metrics: Any,
+    *,
+    created_at: datetime | None = None,
+    passed: bool = False,
+    models: str = "c",
+    run_kind: str = "pre_release",
+    eval_set: str = "zorzo@abc",
+    judge_model: str = "fake/judge",
+    app_env: str = "local",
+) -> int:
+    """An `eval_runs` row of `version` (the clock's now unless `created_at`); returns its id."""
+    with connection(target) as conn:
+        row = conn.execute(
+            "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
+            "metrics, passed, judge_model, app_env) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                created_at or datetime.now(UTC),
+                version,
+                models,
+                run_kind,
+                eval_set,
+                Jsonb(metrics),
+                passed,
+                judge_model,
+                app_env,
+            ),
+        ).fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 def seed_budget(url: str, cost: float, paid_disabled: bool = False, degraded: bool = False) -> None:

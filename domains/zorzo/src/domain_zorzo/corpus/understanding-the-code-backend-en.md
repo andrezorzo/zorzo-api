@@ -54,7 +54,7 @@ and the runs.
 
 The public dashboard is a Django app in `zorzo-api/apps/dashboard/`. It never imports the core: it reads what the
 API writes, in Postgres (ADR 0015). Its data app owns the database schema, with the models starting at
-`CorpusVersion` in `zorzo-api/apps/dashboard/data/models.py:32`, and its migrations are the one schema the other
+`CorpusVersion` in `zorzo-api/apps/dashboard/data/models.py:47`, and its migrations are the one schema the other
 apps reflect. The pages app holds the views under /dash/: activity, traces, evals, defenses and sources. Its
 charts are SVG written by the templates, with the geometry computed in Python, so they need no JavaScript and pass
 a strict Content Security Policy. The data app's commands run the retention and pull the outside snapshots, each

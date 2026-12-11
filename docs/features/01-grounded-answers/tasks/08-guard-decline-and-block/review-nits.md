@@ -139,6 +139,7 @@ These were found while reviewing the cleanup itself; they are open.
 - `tests/e2e/guard.spec.ts` offline-suggestion test: the comment "stub answers on the next task" is inaccurate
   (the token is already in hand); a residual CDP ordering race on `page.on("request")`: count through
   `page.route` or an `addInitScript` fetch counter if it ever flakes.
+  **Status (F02-T21):** fixed: the comment is corrected; the CDP race part is kept, since `guard.spec.ts` passed 3 of 3 repeats, in zorzo-site #<n>.
 
 ## From the cleanup reviews
 
@@ -157,13 +158,19 @@ are open.
 
 - zorzo-site `tests/e2e/health.spec.ts`: the comment's "about 1800 software-WebGL renders" is an unverified
   number; say "every animation frame".
+  **Status (F02-T21):** fixed: the comment says "every animation frame", in zorzo-site #<n>.
 - zorzo-site `tests/e2e/health.spec.ts`: `pauseAt(start + 1_000)` uses an arbitrary offset; `start` is enough.
+  **Status (F02-T21):** fixed: `pauseAt(start)`, in zorzo-site #<n>.
 - zorzo-site `tests/e2e/health.spec.ts`: "shows the degraded notice from health" is unchanged; its flake was
   put down to the offline test starving the worker. If it flakes on its own, look again.
+  **Status (F02-T21):** kept: no flake on its own since the T08-S9 fix (`--repeat-each=5`: 50 of 50 passed).
 - zorzo-site `tests/e2e/health.spec.ts`: the fetch-counter init script's URL line is longer than the file's other
   lines; split it.
+  **Status (F02-T21):** fixed: the init-script URL line is split, in zorzo-site #<n>.
 - `tests/api/test_ask.py` `test_sends_pings_while_idle` and `test_streams_an_error_then_done_on_a_bug` still swap
   `app.state.embedder`, while the cache and suggestions keep the startup embedder: if the fake gateway ever
   returned a valid route they would go vacuous (the hung-search trap). Patch `embed` on the one embedder with
   `monkeypatch.setattr`.
+  **Status (F02-T21):** fixed: both tests patch `embed` on the one embedder with `monkeypatch`, in zorzo-api #<n>.
 - `tests/api/test_ask.py`: optional, tie `HANG_S` to the deadline (for example `100 * HUNG_DEADLINE_S`).
+  **Status (F02-T21):** fixed: `HANG_S = 100 * HUNG_DEADLINE_S`, in zorzo-api #<n>.

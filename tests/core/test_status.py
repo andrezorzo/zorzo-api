@@ -33,6 +33,10 @@ WAIT_S = 3.0  # how long a test waits for the loop's next write before failing
 POLL_S = 0.02
 COOLED_FOR_S = 0.3  # a 401 sends no Retry-After: the Router's `BREAKER_COOLDOWN` applies
 STATE_TABLES = ("gateway_states", "budget_daily", "alert_states", "log_events")
+FAILED_TAKE_WATCH_S = 0.5  # how long a failed take is watched, against the quick refresh
+SPACING_FACTOR = (
+    0.9  # tries are at least this share of a refresh apart: the clock and the sleep are not exact
+)
 
 
 @dataclass
@@ -270,6 +274,29 @@ class FailingOnce:
         await self.store.write(row)
 
 
+async def test_a_change_that_arrives_during_a_failed_take_shows_in_a_later_state(rig: Rig) -> None:
+    gateway = rig.gateway()
+    scripted(gateway, {ENTRY: Cooldown("429", 1000.0, 30.0)})  # the cooldown noted while the take fails
+    real_mode = gateway.mode
+    failures: list[Exception] = []
+
+    async def failing_once() -> Any:
+        if not failures:
+            failures.append(StoreUnavailableError("OperationalError"))
+            raise failures[0]
+        return await real_mode()
+
+    gateway.mode = failing_once  # type: ignore[method-assign]
+    gateway.cooldowns_changed.set()  # a change the failed take can't report
+    reporter = rig.reporter(gateway, refresh_s=QUICK_REFRESH_S)
+    reporter.start()
+    try:
+        row = await rig.until(lambda row: bool(row["cooldowns"]))  # within WAIT_S: a few refreshes
+        assert len(failures) == 1 and [c["model"] for c in row["cooldowns"]] == [A]
+    finally:
+        await reporter.stop(WAIT_S)
+
+
 async def test_an_unexpected_error_doesnt_end_the_loop(rig: Rig) -> None:
     store = FailingOnce(rig.store)
     reporter = StatusReporter(rig.gateway(), store, SHA, refresh_s=QUICK_REFRESH_S)
@@ -279,9 +306,6 @@ async def test_an_unexpected_error_doesnt_end_the_loop(rig: Rig) -> None:
         assert store.failed and row["process_id"] == reporter.process_id
     finally:
         await reporter.stop(WAIT_S)
-
-
-FAILED_TAKE_WATCH_S = 0.5  # how long a failed take is watched, against the quick refresh
 
 
 @pytest.mark.parametrize(
@@ -305,4 +329,4 @@ async def test_a_failed_take_waits_a_refresh_before_the_next(rig: Rig, error: Ex
     finally:
         await reporter.stop(WAIT_S)
     assert 1 <= len(tries) <= FAILED_TAKE_WATCH_S / QUICK_REFRESH_S + 1  # one per refresh, never a tight loop
-    assert all(b - a >= QUICK_REFRESH_S * 0.9 for a, b in itertools.pairwise(tries))
+    assert all(b - a >= QUICK_REFRESH_S * SPACING_FACTOR for a, b in itertools.pairwise(tries))

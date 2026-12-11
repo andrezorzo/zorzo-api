@@ -9,7 +9,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | zorzo-site `tools/build_posts.py` `_page()` / index | `<tag class="{lang}" lang="{attr}">` repeated ~5 times; `title_en`/`title_pt` identical in the index | a `_lang_tag` helper; one title argument when both match **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` language switch | the lang/localStorage contract is written in index.html, i18n.js and the generated pages | extract a small `assets/js/lang.js` both load **Status (F02-T18):** obsolete: F05-T01 retired the file and the in-place language switch (one language per page). |
 | zorzo-site `tools/docgen.py` `read_reviewed` / `read_link_hosts` | second parse path for front matter with no body; `TypeError` raised to jump to `except` | append "\n" before the partition; validate after the load **Status (F02-T18):** obsolete: F05-T01 retired the file. |
-| zorzo-site `tests/e2e/blog.spec.ts` brain hub | `toPass` loop of guessed clicks plus `dispatchEvent` for the moving card | freeze the sway in the test (reduced motion, if the brain honours it) and use real clicks **Status (F02-T18):** re-checked after F05-T01: `blog.spec.ts` was kept with the same brain-hub steps; still open. |
+| zorzo-site `tests/e2e/blog.spec.ts` brain hub | `toPass` loop of guessed clicks plus `dispatchEvent` for the moving card | freeze the sway in the test (reduced motion, if the brain honours it) and use real clicks **Status (F02-T18):** re-checked after F05-T01: `blog.spec.ts` was kept with the same brain-hub steps; still open. **Status (F02-T21):** fixed: the hub tests freeze the brain with the page clock (`openStillCard`) and use real `click()`s; no change in `src/`, in zorzo-site #<n>. |
 | zorzo-site `tests/tools/test_build_posts.py` `_drop`/`_set`, `set_front`/`edit_results` | variadic path-plus-value helper; two read-change-write near-duplicates | per-case lambdas; one `edit(path, fn)` **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `.github/workflows/corpus-sections.yml` | `cache-dependency-glob` lists the tool files, so any edit misses the cache | narrow the glob to the dependency pins **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` `_number` / `read_results` | a huge JSON int (OverflowError in `math.isfinite`) or deep nesting (RecursionError) crashes with exit 1, which `--check` reads as "stale" | check ints without `math.isfinite`, catch RecursionError, map to RefusedError (exit 2) **Status (F02-T18):** obsolete: F05-T01 retired the file. |
@@ -26,8 +26,8 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | `packages/core/src/rag_core/services/gateway.py` call recording | recording threaded through the gateway behind `record_calls`, not a `RecordingModels` decorator | a decorator for latency/429/timeout plus one miss hook from the gateway |
 | `apps/evals/src/rag_evals/probe.py` gate in stage mode | the probe keeps asking after the candidate failed, and its cases are asked again by the datasets run | stop at the first failed call when used as a gate; skip probe cases already in the run |
 | `packages/core/src/rag_core/evals/stage.py` `write_results` / `adapters/local_publisher.py` | two ad-hoc atomic-write patterns | one `atomic_write(path, data)` helper |
-| `tests/evals/conftest.py` `Ran.line` | fourth copy of the `{"summary"` JSON-line scan (tests/conftest.py, test_harness.py, test_ingest.py) | one `json_line(stdout, key)` helper |
-| `tests/evals/test_probe.py`, `test_stage_candidate.py` | each subprocess test creates, migrates and ingests its own DB | a module-scoped ingested DB for the read-only runs |
+| `tests/evals/conftest.py` `Ran.line` | fourth copy of the `{"summary"` JSON-line scan (tests/conftest.py, test_harness.py, test_ingest.py) | one `json_line(stdout, key)` helper **Status (F02-T22):** fixed. |
+| `tests/evals/test_probe.py`, `test_stage_candidate.py` | each subprocess test creates, migrates and ingests its own DB | a module-scoped ingested DB for the read-only runs **Status (F02-T22):** fixed. |
 | zorzo-site `tools/build_posts.py` run-date limit | a folder dated 9999-12-31 overflows `date + timedelta` with a traceback (exit 1 read as stale) | catch OverflowError and refuse **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` / `docs/lld.md` run-date comment | says a next-day run is "the same evening", but any next-UTC-day run is accepted | soften the wording, or store a UTC timestamp **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/content.config.ts` and `docs/lld.md` "Blog" ("a run late in his evening"); still open there. **Status (F02-T28):** fixed in zorzo-site #TBD-site |
 | zorzo-site `tools/build_posts.py` `_stage_table` | the run date has no UTC label and can read as after the post | label the column UTC **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro` (the run column); still open there. **Status (F02-T28):** sent to F02-T32: the run column would get a UTC label |
@@ -43,7 +43,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | `packages/core/src/rag_core/evals/stage.py` `probe_entry` | a model free in one stage and paid in another is refused with "different entries" (unclear) | probe it as paid; clearer message |
 | `apps/evals/src/rag_evals/probe.py` source check | the probe command checks every golden/multi_turn case's sources, not only the four PROBE_CASES; the test name says "a probe case" | filter to PROBE_CASES, or rename the test |
 | `packages/core/src/rag_core/evals/stage.py` `candidate_entry` | a candidate paid in another stage gets the "must be a free entry" message, though it is free in some chain | its own message: "is paid in some stage of the models config" |
-| `tests/evals/test_stage_candidate.py` mixed free/paid test | builds the config with `model_copy`/`with_stage`, skipping the ModelsConfig validators | build with `Stage(...)` or re-validate the dump |
+| `tests/evals/test_stage_candidate.py` mixed free/paid test | builds the config with `model_copy`/`with_stage`, skipping the ModelsConfig validators | build with `Stage(...)` or re-validate the dump **Status (F02-T22):** fixed. |
 
 ## bugfix/answer-language-names (simplify, 2026-12-03)
 
@@ -52,10 +52,12 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   appears: a `name` per entry of `languages` in `domain.yaml`, passed to the answer prompt as a slot.
 - `tests/core/test_prompts.py`: a language the domain adds fails the new test with a bare `KeyError` from
   `names[code]`. Suggested fix: assert `code in names` with a message naming `answer.md`.
+  **Status (F02-T21):** fixed: `assert code in names` with a message before `names[code]`, in zorzo-api #<n>.
 - `tests/core/test_prompts.py` and `answer.md`: the code-to-name mapping is written in both. Suggested fix: the
   domain-level `name` above, which the test then reads.
 - `tests/core/test_prompts.py`: the module docstring covers only F01-T07 AC4 (length). Suggested fix: widen it
   to the language rule.
+  **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #<n>.
 - `docs/lld.md` 6.3: the rule "an answer only in the run's language, whatever the passages' or question's" lives
   only in the prompt and its test. Suggested fix: one line in 6.3 through the lld skill.
 - `domains/zorzo/src/domain_zorzo/prompts/answer.md`: "whatever language the passages use" and the superlatives
@@ -69,6 +71,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   valid answer per kind and language, and the re-ask is the only way to get one.
 - `tests/evals/test_probe.py` `_asked`: the `type: ignore[arg-type]` on `outcome` could go with the triple typed
   as `Outcome`.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` `probe_problems`: re-asks add to the share's denominator, so failed first
   tries are diluted (2 of 8 fail, both re-asks valid: 2 of 10 passes). Kept per the LLD wording ("every failed
   try counts toward the share"); revisit if the share should count first tries only.
@@ -77,9 +80,11 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 - `tests/evals/test_probe.py` `test_a_forced_call_that_fails_once_is_asked_again`: sleeps through the fake's
   1 s cooldown, and no test covers a cooldown past `PROBE_COOLDOWN_WAIT_MAX_S` ending the tries. Suggested fix:
   monkeypatch the wait and add a 30 s `rate_limited` case with the cap lowered.
+  **Status (F02-T22):** sent to F02-T32: the probe runs as a subprocess and its wait and cap are not injectable; a test needs a seam in production code.
 - `apps/evals/src/rag_evals/probe.py` `ask_all`: when `_cooled_down` returns False (a cooldown past the cap) the
   tries end with no line saying why. Suggested fix: a probe line or warning naming the cooldown's end.
 - `tests/evals/test_probe.py`: no test makes the first forced try wait out a cooldown left by the case runs.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` constants comment and `docs/lld.md` values row: still say "a new try"
   waits; every forced try does. Also the cap is checked before `COOLDOWN_MARGIN_S` (up to 121 s), the wait and
   `pause_s` add up, and a 401/404 cooldown is waited out three times per language. `docs/lld.md` line 404 needs
@@ -90,7 +95,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | zorzo-site `tools/build_posts.py` `_page` | copies the language scripts of `index.html`, `i18n.js` and `intro.js` and the inline favicon by hand, held together by "keep in sync" comments | one shared script under `assets/js/` that both the site and the generated pages load, and a favicon file **Status (F02-T18):** obsolete: F05-T01 retired the file. |
-| zorzo-site `tools/build_posts.py` `STAGES` / `FAILURE_KINDS` | a copy of `rag_core.evals.stage`'s stages and failure kinds, not tied to the fixture test the plan names | check them against the results-file fixture (or a copied field list) in `tests/tools/test_build_posts.py` **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro`; still open there. |
+| zorzo-site `tools/build_posts.py` `STAGES` / `FAILURE_KINDS` | a copy of `rag_core.evals.stage`'s stages and failure kinds, not tied to the fixture test the plan names | check them against the results-file fixture (or a copied field list) in `tests/tools/test_build_posts.py` **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro`; still open there. **Status (F02-T21):** fixed: a build test checks `STAGES` and `FAILURE_KINDS` of `Results.astro` against the results-file fixture, in zorzo-site #<n>. |
 | zorzo-site `tools/build_posts.py` `stale()` | re-tests `exists()` that `changed()` already did | let `stale()` take `changed()`'s result, or fold the two **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | `config/rounds/models-*.yaml` header | says "other stages keep config/models.yaml's chains", but the files hold the pre-T14 chains (round 1's frozen inputs) | reword: the other stages hold the chains `config/models.yaml` had when round 1 ran |
 | `adapters/litellm_models.py` (83, 97), `services/gateway.py` (`cooldowns`), `models_config.py` (137), `adapters/factory.py` (69), `evals/stage.py` (`probe_entry`) | `for stage in STAGES for entry in config.stage(stage).chain` repeated six times | a `ModelsConfig.entries()` yielding `(stage, entry)` |
