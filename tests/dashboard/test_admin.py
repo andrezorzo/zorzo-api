@@ -532,28 +532,11 @@ def test_the_traces_list_shows_the_question_without_loading_the_payload(owner: A
 
 
 def test_the_admins_session_and_csrf_cookies_have_their_own_names(admin_urls: None, account: Account) -> None:
-    from django.test import Client
+    client = log_in(account)  # the login form and its post
+    assert client.get(ADMIN).status_code == 200
 
-    client = Client(enforce_csrf_checks=True)
-    form = client.get(f"{ADMIN}login/")
-    token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form.content.decode())
-    assert token is not None
-    login = client.post(
-        f"{ADMIN}login/",
-        {
-            "username": account.username,
-            "password": account.password,
-            "next": ADMIN,
-            "csrfmiddlewaretoken": token.group(1),
-        },
-    )
-    assert login.status_code == 302 and login["Location"] == ADMIN
-    index = client.get(ADMIN)
-    assert index.status_code == 200
-
-    set_names = {name for response in (form, login, index) for name in response.cookies}
-    assert set_names == {ADMIN_SESSION_COOKIE, ADMIN_CSRF_COOKIE}
-    assert not set_names & set(DEFAULT_COOKIES)
+    # The client's jar takes every `Set-Cookie` of the form, the login and the index.
+    assert set(client.cookies) == {ADMIN_SESSION_COOKIE, ADMIN_CSRF_COOKIE}  # neither of DEFAULT_COOKIES
 
 
 def test_the_admin_ignores_a_session_under_djangos_default_name(admin_urls: None, account: Account) -> None:
@@ -565,7 +548,8 @@ def test_the_admin_ignores_a_session_under_djangos_default_name(admin_urls: None
     assert under_its_name.get(ADMIN).status_code == 200  # the session is live
 
     default_named = Client()
-    default_named.cookies["sessionid"] = session_key
+    default_session_cookie, _ = DEFAULT_COOKIES
+    default_named.cookies[default_session_cookie] = session_key
     response = default_named.get(ADMIN)
 
     assert response.status_code == 302
