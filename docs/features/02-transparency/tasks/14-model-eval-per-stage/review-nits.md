@@ -26,8 +26,8 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | `packages/core/src/rag_core/services/gateway.py` call recording | recording threaded through the gateway behind `record_calls`, not a `RecordingModels` decorator | a decorator for latency/429/timeout plus one miss hook from the gateway |
 | `apps/evals/src/rag_evals/probe.py` gate in stage mode | the probe keeps asking after the candidate failed, and its cases are asked again by the datasets run | stop at the first failed call when used as a gate; skip probe cases already in the run |
 | `packages/core/src/rag_core/evals/stage.py` `write_results` / `adapters/local_publisher.py` | two ad-hoc atomic-write patterns | one `atomic_write(path, data)` helper |
-| `tests/evals/conftest.py` `Ran.line` | fourth copy of the `{"summary"` JSON-line scan (tests/conftest.py, test_harness.py, test_ingest.py) | one `json_line(stdout, key)` helper |
-| `tests/evals/test_probe.py`, `test_stage_candidate.py` | each subprocess test creates, migrates and ingests its own DB | a module-scoped ingested DB for the read-only runs |
+| `tests/evals/conftest.py` `Ran.line` | fourth copy of the `{"summary"` JSON-line scan (tests/conftest.py, test_harness.py, test_ingest.py) | one `json_line(stdout, key)` helper **Status (F02-T22):** fixed. |
+| `tests/evals/test_probe.py`, `test_stage_candidate.py` | each subprocess test creates, migrates and ingests its own DB | a module-scoped ingested DB for the read-only runs **Status (F02-T22):** fixed. |
 | zorzo-site `tools/build_posts.py` run-date limit | a folder dated 9999-12-31 overflows `date + timedelta` with a traceback (exit 1 read as stale) | catch OverflowError and refuse **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` / `docs/lld.md` run-date comment | says a next-day run is "the same evening", but any next-UTC-day run is accepted | soften the wording, or store a UTC timestamp **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/content.config.ts` and `docs/lld.md` "Blog" ("a run late in his evening"); still open there. |
 | zorzo-site `tools/build_posts.py` `_stage_table` | the run date has no UTC label and can read as after the post | label the column UTC **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro` (the run column); still open there. |
@@ -43,7 +43,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | `packages/core/src/rag_core/evals/stage.py` `probe_entry` | a model free in one stage and paid in another is refused with "different entries" (unclear) | probe it as paid; clearer message |
 | `apps/evals/src/rag_evals/probe.py` source check | the probe command checks every golden/multi_turn case's sources, not only the four PROBE_CASES; the test name says "a probe case" | filter to PROBE_CASES, or rename the test |
 | `packages/core/src/rag_core/evals/stage.py` `candidate_entry` | a candidate paid in another stage gets the "must be a free entry" message, though it is free in some chain | its own message: "is paid in some stage of the models config" |
-| `tests/evals/test_stage_candidate.py` mixed free/paid test | builds the config with `model_copy`/`with_stage`, skipping the ModelsConfig validators | build with `Stage(...)` or re-validate the dump |
+| `tests/evals/test_stage_candidate.py` mixed free/paid test | builds the config with `model_copy`/`with_stage`, skipping the ModelsConfig validators | build with `Stage(...)` or re-validate the dump **Status (F02-T22):** fixed. |
 
 ## bugfix/answer-language-names (simplify, 2026-12-03)
 
@@ -69,6 +69,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   valid answer per kind and language, and the re-ask is the only way to get one.
 - `tests/evals/test_probe.py` `_asked`: the `type: ignore[arg-type]` on `outcome` could go with the triple typed
   as `Outcome`.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` `probe_problems`: re-asks add to the share's denominator, so failed first
   tries are diluted (2 of 8 fail, both re-asks valid: 2 of 10 passes). Kept per the LLD wording ("every failed
   try counts toward the share"); revisit if the share should count first tries only.
@@ -77,9 +78,11 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 - `tests/evals/test_probe.py` `test_a_forced_call_that_fails_once_is_asked_again`: sleeps through the fake's
   1 s cooldown, and no test covers a cooldown past `PROBE_COOLDOWN_WAIT_MAX_S` ending the tries. Suggested fix:
   monkeypatch the wait and add a 30 s `rate_limited` case with the cap lowered.
+  **Status (F02-T22):** sent to F02-T32: the probe runs as a subprocess and its wait and cap are not injectable; a test needs a seam in production code.
 - `apps/evals/src/rag_evals/probe.py` `ask_all`: when `_cooled_down` returns False (a cooldown past the cap) the
   tries end with no line saying why. Suggested fix: a probe line or warning naming the cooldown's end.
 - `tests/evals/test_probe.py`: no test makes the first forced try wait out a cooldown left by the case runs.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` constants comment and `docs/lld.md` values row: still say "a new try"
   waits; every forced try does. Also the cap is checked before `COOLDOWN_MARGIN_S` (up to 121 s), the wait and
   `pause_s` add up, and a 401/404 cooldown is waited out three times per language. `docs/lld.md` line 404 needs

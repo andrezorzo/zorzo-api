@@ -6,7 +6,7 @@ Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review 
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `tests/evals/test_zorzo_eval_set.py:41` | The comment on `"golden": 23` lists the tasks that added a case, so every post task edits it, and its wording already drifted from the earlier one. | Drop the history and keep the "written out from the plan" note above the dict; or, in a task that may change F01-T11's contract, derive the size or keep only a floor plus the per-language parity check. |
+| `tests/evals/test_zorzo_eval_set.py:41` | The comment on `"golden": 23` lists the tasks that added a case, so every post task edits it, and its wording already drifted from the earlier one. | Drop the history and keep the "written out from the plan" note above the dict; or, in a task that may change F01-T11's contract, derive the size or keep only a floor plus the per-language parity check. **Status (F02-T22):** fixed. |
 | `tests/ingest/test_corpus_posts.py:41-43, 145-148` | Three slug constants and three `Ref(..., "zorzo-api/AGENTS.md")` rows differ only in the slug; the "(F04-T11)" comment will rot like the size comment. | Build the rows with one comprehension over the slugs, or let a `Ref` name several posts. |
 | `corpus/how-this-was-built-code-to-merge-{en,pt}.md` | "Building: implement" is the only heading in part 3 that is neither a noun phrase nor a question, which weakens it as a retrieval anchor. | Rename it to a noun phrase at the owner's text review. |
 

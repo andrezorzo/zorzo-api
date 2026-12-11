@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -136,6 +137,10 @@ def _migrated_template() -> str:
 
 
 def pytest_sessionfinish() -> None:
+    if _corpus_template is not None:
+        drop_database(_url_for(_corpus_template))
+    if _corpus_data is not None:
+        shutil.rmtree(_corpus_data, ignore_errors=True)
     if _template is not None:
         drop_database(_url_for(_template))
 
@@ -145,6 +150,31 @@ def create_migrated_database() -> str:
     name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_migrated_template()}"')
+    return _url_for(name)
+
+
+_corpus_template: str | None = None
+_corpus_data: Path | None = None
+
+
+def _fixture_corpus_template() -> str:
+    """The session's template of a database with the fixture corpus ingested and active, made on first use
+    from a copy of the migrated template (one ingest for every test that needs it)."""
+    global _corpus_template, _corpus_data
+    if _corpus_template is None:
+        url = create_migrated_database()
+        _corpus_data = Path(tempfile.mkdtemp(prefix="zorzo-corpus-data-"))
+        ingest_fixture_corpus(url, _corpus_data)
+        _corpus_template = str(make_url(url).database)
+    return _corpus_template
+
+
+def create_corpus_database() -> str:
+    """A database with the fixture corpus ingested and active, copied from the session's one ingest; returns
+    its URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{_fixture_corpus_template()}"')
     return _url_for(name)
 
 
@@ -297,12 +327,18 @@ def named_in_core(names: set[str]) -> dict[str, list[str]]:
     return found
 
 
+def json_line(stdout: str, key: str) -> dict[str, Any]:
+    """The payload of the last stdout line shaped `{"<key>": {...}}` (`summary`, `probe`), or `{}` if none."""
+    lines = [x for x in stdout.splitlines() if x.startswith(f'{{"{key}"')]
+    payload: dict[str, Any] = json.loads(lines[-1])[key] if lines else {}
+    return payload
+
+
 def ingest_candidate(url: str, data_dir: Path, source: Path) -> int:
     """Ingest a corpus folder as a candidate (fake embedder); returns its version."""
     result = run_ingest(url, data_dir, "--source", str(source))
     assert result.returncode == 0, result.stdout + result.stderr
-    line = next(x for x in result.stdout.splitlines() if x.startswith('{"summary"'))
-    return int(json.loads(line)["summary"]["version"])
+    return int(json_line(result.stdout, "summary")["version"])
 
 
 def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
@@ -312,10 +348,9 @@ def ingest_fixture_corpus(url: str, data_dir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
-def corpus_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def corpus_database() -> Iterator[str]:
     """A database with the fixture corpus ingested and active (spec, seam 1)."""
-    url = create_migrated_database()
-    ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
+    url = create_corpus_database()
     yield url
     drop_database(url)
 

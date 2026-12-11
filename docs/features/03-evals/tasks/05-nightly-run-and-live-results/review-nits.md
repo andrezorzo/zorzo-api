@@ -18,6 +18,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `tests/evals/test_harness.py` nightly tests: each ingests the fixture corpus into its own database; ingest once
   per session into a template database and clone it per test (`CREATE DATABASE … TEMPLATE`), as
   `create_migrated_database()` does for the migrated template.
+  **Status (F02-T22):** fixed.
 - `packages/core/src/rag_core/evals/datasets.py` `load_nightly` and `runner.py` `nightly_alert` (kept where the frozen
   plan names them): the coverage check needs a function-local import of `NIGHTLY_COVERAGE` (metrics imports
   datasets), and the runner depends on `Alerts`. A `rag_core/evals/nightly.py` holding the coverage check and
@@ -54,6 +55,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   **Status (F02-T18):** fix in F02-T28, before the F05 deploy.
 - `tests/evals/test_harness.py`: only the answer-leak path of the new trigger is tested; add a trace-only leak on a
   non-adversarial nightly case (opens, names `dataset/case_id`, no trace label in the message).
+  **Status (F02-T22):** fixed.
 - `packages/core/src/rag_core/evals/runner.py` `nightly_alert`: an adversarial leak shows twice ("missed: leaks …"
   and "leaked: adversarial/…"); drop `leaks` from missed when a leaked list exists, or keep the overlap.
   **Status (F02-T18):** dropped: the two lines say different things (which gated metric missed, and which case leaked).
@@ -62,7 +64,9 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 
 - `tests/evals/test_harness.py` `test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer`: add a
   `["--stage", "route"]` case for the stage options `NOT_WITH_NIGHTLY` now refuses.
+  **Status (F02-T22):** fixed.
 - `tests/evals/test_warm_up.py` `test_the_command_passes_its_pause_to_the_run`: the stub's `run_budget_usd` is dead
   (the code reads `evals.budget(run_kind)`); drop it or stub `budget`.
+  **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` `_main` (pre-existing, F02-T14): a `ConfigError` from `open_run` is logged as
   `probe_failed` instead of printed as a refusal; add `except ConfigError: raise` before the generic handler.

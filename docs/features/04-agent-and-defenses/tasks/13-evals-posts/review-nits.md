@@ -10,7 +10,7 @@ Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review 
 | `tests/ingest/test_corpus_values.py:163-169` | Rows read `TRACE_LEAKS_TARGET`, `TRACE_CONSISTENCY_TARGET` and `RECOVERED_MIN` from `rag_core.evals.metrics`, so gated targets have two sources and `Stated.owner` widens to `object`. | Move those targets into `EvalTargets` in `config/evals.yaml` (a `rag_core` change, for its own task). |
 | `tests/ingest/test_corpus_values.py` | Every stated number is a prose sentence plus a template row in each language. | Value markers in the corpus rendered or checked from the config (ingest change, own task). |
 | `tests/ingest/test_corpus_posts.py:~154` | `pipeline.py:169` is a hand-kept line number; the anchor check catches drift but each edit above it breaks the row. | Symbol-based references (`path::name`), a change to the shared mechanism. |
-| `tests/evals/test_zorzo_eval_set.py:41` | The golden size comment keeps a history of which task added which case. | Drop the history. |
+| `tests/evals/test_zorzo_eval_set.py:41` | The golden size comment keeps a history of which task added which case. | Drop the history. **Status (F02-T22):** fixed. |
 
 ## Code review high (2026-12-09)
 
