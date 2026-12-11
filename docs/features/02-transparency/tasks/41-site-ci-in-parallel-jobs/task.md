@@ -1,6 +1,6 @@
 # 41: Site CI in parallel jobs
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A zorzo-site pull request gets its CI verdict in a few minutes instead of about 9.5, so a
 task doesn't wait idle on it. In the run of zorzo-site main after #32 (2026-12-11), the one `browser-tests` job
@@ -26,7 +26,8 @@ build tests in a job of their own. Added after the breakdown (owner's decision, 
 - [ ] **AC1** · A zorzo-site pull request's CI runs the real build, the build tests, the edge tests and every
   Playwright test, none skipped, and its time from start to verdict is at most half of today's 9.5 minutes,
   measured on three runs (CI run links).
-- [ ] **AC2** · A failing test in any job fails the check branch protection requires, shown once with a
+- [ ] **AC2** · A failing test in any job fails the workflow's `browser-tests` check, the one the merge decision
+  reads (zorzo-site's `main` has no branch protection; owner's decision, 2026-12-11), shown once with a
   deliberately failing test on a throwaway branch (CI run link).
 - [ ] **AC3** · A failing Playwright shard uploads its traces (CI run link, from the run of AC2).
 - [ ] **AC4** · The workflow's comments say how the jobs are split and why, and zorzo-site `AGENTS.md` still
