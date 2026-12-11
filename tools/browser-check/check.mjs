@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /* Headless browser check of the dashboard's visual layer (F02-T11): the 3D chart and its fallbacks (AC1), the
    chart's mouse and touch behaviour (AC2), the claim/source highlight on the trace (AC3), the light and
-   reduced motion (AC4), the columns and timeline tooltips, and console/CSP errors. A manual tool, not CI: it
+   reduced motion (AC4), the columns and timeline tooltips, and console/CSP errors. The T35 checks (F02-T35):
+   a throw in the 3D chart's scene setup (AC1, three.js served through a stand-in module), a drag's start
+   hiding the chart's tip and glow (AC2), a wide tip inside the chart at 360 px (AC3), the idle chart
+   stopping (AC4, its renders counted), the trace's taps per finger and within the slop (AC5, synthetic touch
+   pointers), the topic bars lined up across rows (AC6) and a tap on an empty day (AC7). A manual tool, not CI: it
    needs a running dashboard seeded by seed.py (next to this file), and it only reads the pages. Each check
    fails when the thing it claims can't be found or tested.
 
@@ -56,6 +60,7 @@ const GL_ARGS = process.env.CHROMIUM_ARGS ? process.env.CHROMIUM_ARGS.split(/\s+
 const NO_GL_ARGS = ["--disable-webgl", "--disable-3d-apis"];
 const DESKTOP = { viewport: { width: 1536, height: 864 } };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const NARROW = { ...PHONE, viewport: { width: 360, height: 800 } }; // the narrowest phone the layout serves
 const LANGS = ["pt", "en"];
 // The pages' localized strings the checks look for.
 const COPY = {
@@ -79,6 +84,23 @@ const STILL_SHARE = 0.001; // two shots of a still area differ in at most this s
 const NOT_A_COLOR = "#010203"; // a canvas's fillStyle before a step colour is set: it stays when the colour is invalid
 // Hides what moves behind the chart (the light and the panels' lit rims) while its drawing is compared.
 const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before, .panel::after { display: none !important; }"];
+// F02-T35. The owner's values come from docs/lld.md section 9, kept here as an oracle independent of the scripts.
+const SWAY_IDLE_MS = 10_000; // `SWAY_IDLE`: the idle chart stops rendering this long after it last woke
+// Past SWAY_IDLE the chart still eases to the held sway's yaw: a number of frames, not of seconds (EASE is a share
+// per frame). Measured: 64 frames on SwiftShader's 3 to 4 frames a second, where the sway's lag is widest; an estimated
+// 45 at 60 fps by steps3d.js's EASE and STILL. It must stop within this many renders. The wait is capped too, for a
+// browser too slow to draw them (about one frame a second): the check then says the cap ended it.
+const EASE_TAIL_FRAMES = 120;
+const EASE_WAIT_MS = 150_000;
+const COUNT_MS = 2000; // how long the chart's renders are counted, and how long it must render none to have stopped
+const POLL_MS = 250; // between two reads of the render count
+const TAP_SLOP_PX = 10; // `TAP_SLOP`: the farthest a finger may move and still tap on the trace
+const SLOP_STEP_PX = 2; // past or within the slop, by this much
+const OLD_TIP_WIDTH = 140; // the fixed width steps3d.js clamped its tip with: AC3 needs a wider tip
+const EDGE_SLACK = 0.5; // px of rounding between two boxes' edges
+const WIDE_COUNT = "12.345"; // a topic count wider than the seed's, written into one row
+const NO_TIP = ".steps3d .tip { visibility: hidden !important; }"; // the chart's tip kept out of its canvas shots
+const REAL_THREE = "real"; // the query parameter the three.js stand-in fetches the real module with
 
 const dashUrl = (lang) => `${BASE}/dash/?lang=${lang}`;
 const traceUrl = (lang) => `${BASE}/dash/t/${TRACE}?lang=${lang}`;
@@ -122,11 +144,13 @@ async function preflight() {
   const rows = (table.match(/<th scope="row"/g) ?? []).length;
   if (rows !== STEP_DAYS) missing.push(`time per step table has ${rows} day rows, not ${STEP_DAYS}`);
   for (const id of ["daily-1", "daily-14", "spend-1"]) if (!dash.includes(`data-tip="${id}"`)) missing.push(id);
+  // Each day's segments (`rect.seg`), after its hit area (`rect.hit`, F02-T35).
   if (![...table.matchAll(/data-ms="([\d.]+)"/g)].some((m) => Number(m[1]) > 0)) missing.push("no time per step cell above 0 ms");
   for (const kind of ["daily", "spend"]) {
-    const heights = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?((?:<rect class="seg[^>]*>)+)`, "g"))]
-      .flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
+    const days = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?(?:<rect class="hit"[^>]*>)?((?:<rect class="seg[^>]*>)*)</g>`, "g"))];
+    const heights = days.flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
     if (!heights.some((h) => h > 0)) missing.push(`no ${kind} column segment with a height`);
+    if (!days.some((m) => m[1] === "")) missing.push(`no ${kind} day without segments`);
   }
   for (const cites of ["1 2", "1", "3", ""]) if (!trace.includes(`data-cites="${cites}"`)) missing.push(`claim citing [${cites}]`);
   for (const n of ["1", "2", "3"]) if (!trace.includes(`data-source="${n}"`)) missing.push(`source row ${n}`);
@@ -144,7 +168,13 @@ const INIT = `document.addEventListener("securitypolicyviolation", (e) => {
   console.error("CSP violation: " + e.violatedDirective + " " + e.blockedURI);
 });
 window.__cancels = 0;
-document.addEventListener("pointercancel", () => window.__cancels++, true);`;
+document.addEventListener("pointercancel", () => window.__cancels++, true);
+window.__rejections = 0;
+addEventListener("unhandledrejection", () => window.__rejections++);`;
+// Counts the 3D chart's renders: three.js clears the canvas once per render.
+const COUNT_RENDERS = `window.__renders = 0;
+const clear = WebGL2RenderingContext.prototype.clear;
+WebGL2RenderingContext.prototype.clear = function (...args) { window.__renders++; return clear.apply(this, args); };`;
 
 /* A context with one watched page; `fn` gets { page, requests, ctx }. Errors (a navigation included) become a
    FAIL under `label`, and the context always closes. */
@@ -389,6 +419,60 @@ const tableState = (page) =>
     };
   });
 
+/* Runs `fn` on a page held still: reduced motion, and the STILL_RULES and `extra` rules added through the CSSOM
+   (which the page's CSP allows, unlike a <style> tag); undone in `finally`, whatever happens in between. */
+async function heldStill(page, extra, fn) {
+  let added = 0;
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    added = await page.evaluate((rules) => {
+      const sheet = [...document.styleSheets].find((s) => s.href);
+      rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
+      return rules.length;
+    }, [...STILL_RULES, ...extra]);
+    return await fn();
+  } finally {
+    await page.evaluate((n) => {
+      const sheet = [...document.styleSheets].find((s) => s.href);
+      for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
+    }, added);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+}
+
+/* How many times the 3D chart renders over `ms` (COUNT_RENDERS). */
+async function rendersOver(page, ms) {
+  const before = await page.evaluate(() => window.__renders);
+  await sleep(ms);
+  return (await page.evaluate(() => window.__renders)) - before;
+}
+
+/* A synthetic touch pointer event of finger `id` at (x, y), dispatched on the element there, so no browser
+   gesture sends a pointercancel; returns the claim or source row under the point, "" when there is none. */
+const finger = (page, type, id, x, y) =>
+  page.evaluate(([type, id, x, y]) => {
+    const target = document.elementFromPoint(x, y);
+    if (!target) throw new Error(`no element at (${x}, ${y})`);
+    target.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));
+    const node = target.closest("li.claim[data-cites], tr[data-source]");
+    return node ? (node.matches("li.claim") ? `claim[${node.dataset.cites}]` : `row${node.dataset.source}`) : "";
+  }, [type, id, x, y]);
+
+/* The three.js stand-in of T35 AC1: the real module (fetched with REAL_THREE, which the route lets through), its
+   WebGLRenderer recording `dispose`, and a GridHelper (built by the scene setup after the renderer) that throws. */
+const threeStandIn = (real) => `import * as THREE from ${JSON.stringify(real)};
+export * from ${JSON.stringify(real)};
+export class WebGLRenderer extends THREE.WebGLRenderer {
+  constructor(...args) {
+    super(...args);
+    const dispose = this.dispose; // an own property three.js sets in its constructor, not a method to override
+    this.dispose = () => { globalThis.__disposed = (globalThis.__disposed ?? 0) + 1; return dispose.call(this); };
+  }
+}
+export class GridHelper {
+  constructor() { globalThis.__thrown = true; throw new Error("forced throw in the scene setup (T35 AC1)"); }
+}`;
+
 /* ------------------------------------------------------------------------------------------- run */
 await preflight();
 const OUT = outArg ? (mkdirSync(outArg, { recursive: true }), outArg) : mkdtempSync(join(tmpdir(), "dashboard-browser-check-"));
@@ -417,38 +501,27 @@ try {
         await page.mouse.move(away.x, away.y);
         const canvas = page.locator(".steps3d canvas");
         await canvas.scrollIntoViewIfNeeded();
-        // Everything else in the area held still: no sway, no beam, no lit rim (rules added through the CSSOM,
-        // which the page's CSP allows, unlike a <style> tag). Undone in `finally`, whatever happens in between.
+        // Everything else in the area held still (heldStill): no sway, no beam, no lit rim.
         const blank = (on) => page.evaluate((on) => (document.querySelector(".steps3d canvas").style.visibility = on ? "hidden" : ""), on);
         const box = await canvas.boundingBox();
-        let added = 0;
         let shown, shownAgain, hidden, hiddenAgain;
-        try {
-          await page.emulateMedia({ reducedMotion: "reduce" });
-          added = await page.evaluate((rules) => {
-            const sheet = [...document.styleSheets].find((s) => s.href);
-            rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
-            return rules.length;
-          }, STILL_RULES);
-          await settled(page);
-          shown = await page.screenshot({ clip: box });
-          await frames(page, 3);
-          await sleep(STILL_GAP_MS);
-          shownAgain = await page.screenshot({ clip: box });
-          await blank(true);
-          await frames(page, 2);
-          hidden = await page.screenshot({ clip: box });
-          await frames(page, 3);
-          await sleep(STILL_GAP_MS);
-          hiddenAgain = await page.screenshot({ clip: box });
-        } finally {
-          await blank(false);
-          await page.evaluate((n) => {
-            const sheet = [...document.styleSheets].find((s) => s.href);
-            for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
-          }, added);
-          await page.emulateMedia({ reducedMotion: "no-preference" });
-        }
+        await heldStill(page, [], async () => {
+          try {
+            await settled(page);
+            shown = await page.screenshot({ clip: box });
+            await frames(page, 3);
+            await sleep(STILL_GAP_MS);
+            shownAgain = await page.screenshot({ clip: box });
+            await blank(true);
+            await frames(page, 2);
+            hidden = await page.screenshot({ clip: box });
+            await frames(page, 3);
+            await sleep(STILL_GAP_MS);
+            hiddenAgain = await page.screenshot({ clip: box });
+          } finally {
+            await blank(false);
+          }
+        });
         const colors = await page.evaluate(() =>
           [...document.querySelectorAll(".steps-legend .swatch")].map((w) => getComputedStyle(w).getPropertyValue("--step-color").trim()));
         const chartMoved = await pixelDiff(ctx, shown, shownAgain);
@@ -743,6 +816,32 @@ try {
       return [open && swiped && wheeled, `tip open after the tap=${open}; touch-action=${touchAction}; touch swipe over the canvas scrollY ${y0} -> ${y1}; wheel ${y1} -> ${y2}`];
     });
 
+    for (const kind of ["daily", "spend"]) {
+      await attempt(`T35 AC7 a tap on an empty day shows its tip (${kind === "daily" ? "questions" : "spending"})`, async () => {
+        const id = await page.evaluate((kind) =>
+          [...document.querySelectorAll(`[data-tip^="${kind}-"]`)].find((g) => !g.querySelector("rect.seg"))?.dataset.tip ?? null, kind);
+        if (!id) throw new Error(`no ${kind} day without segments`);
+        const hit = page.locator(`[data-tip="${id}"] > rect.hit`);
+        if (!(await hit.count())) throw new Error(`${id} has no rect.hit`);
+        await hit.scrollIntoViewIfNeeded();
+        const b = await hit.boundingBox();
+        const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+        const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-tip]")?.dataset.tip ?? null, [x, y]);
+        const day = await page.evaluate((id) => document.getElementById(id).cells[0].textContent.trim(), id);
+        await page.touchscreen.tap(x, y);
+        const shown = await until(page, (day) => {
+          const open = [...document.querySelectorAll(".tip:not([hidden])")];
+          return open.length === 1 && open[0].firstElementChild?.textContent.trim() === day;
+        }, day);
+        const tips = await visibleTips(page);
+        await shot(page, `t35-ac7-touch-${kind}`);
+        const away = await outsidePoint(page, "[data-tip], .steps3d");
+        await page.touchscreen.tap(away.x, away.y);
+        await until(page, () => document.querySelectorAll(".tip:not([hidden])").length === 0);
+        return [under === id && shown, `${id} (${day}): ${b.width.toFixed(1)}x${b.height.toFixed(1)} px target, under its middle ${under}; tip after the tap ${JSON.stringify(tips.map((t) => t.slice(0, 40)))}`];
+      });
+    }
+
     // The trace, same phone context.
     await page.goto(traceUrl("pt"), { waitUntil: "networkidle" });
     const claims = page.locator("li.claim[data-cites]");
@@ -834,7 +933,224 @@ try {
       const closed = await until(page, () => document.querySelectorAll(".tip:not([hidden])").length === 0);
       return [shown && closed, `tap -> tip with "${COPY.pt.started}"=${shown}; closed after a scroll=${closed}`];
     });
+
+    // T35 AC5: synthetic touch pointers, each finger with its own pointerId.
+    const claim3 = "ref3 row3"; // what a tap on claim[3] highlights (AC3 mouse: its mark and its source row)
+    const middleLeft = async (locator) => {
+      await locator.scrollIntoViewIfNeeded();
+      await frames(page, 2);
+      const b = await locator.boundingBox();
+      return { x: Math.round(b.x + 20), y: Math.round(b.y + b.height / 2) };
+    };
+    await attempt("T35 AC5 a second finger keeps the first finger's tap", async () => {
+      const a = await middleLeft(claims.nth(2));
+      const heading = await page.evaluate(() => {
+        const h2 = [...document.querySelectorAll("h2")].find((h) => {
+          const r = h.getBoundingClientRect();
+          return r.top >= 0 && r.bottom <= innerHeight;
+        });
+        if (!h2) return null;
+        const r = h2.getBoundingClientRect();
+        return { x: Math.round(r.left + 4), y: Math.round(r.top + r.height / 2) };
+      });
+      if (!heading) throw new Error("no h2 on screen beside claim[3]");
+      if (await finger(page, "pointerdown", 21, heading.x, heading.y)) throw new Error("the h2 point is on a claim or source");
+      await finger(page, "pointerup", 21, heading.x, heading.y); // a tap there clears any highlight
+      const before = await linked(page);
+      const onA = await finger(page, "pointerdown", 22, a.x, a.y);
+      await finger(page, "pointerdown", 23, heading.x, heading.y);
+      await finger(page, "pointerup", 23, heading.x, heading.y);
+      const afterB = await linked(page);
+      await finger(page, "pointerup", 22, a.x, a.y);
+      const ok = await linkedIs(page, claim3);
+      return [before === "" && onA === "claim[3]" && ok,
+        `start {${before}}; finger A down on ${onA}, finger B down and up on an h2 -> {${afterB}}; A up -> {${await linked(page)}}`];
+    });
+
+    await attempt("T35 AC5 a move past the slop is not a tap", async () => {
+      const start = await linked(page);
+      const p = await middleLeft(claims.nth(0));
+      const past = TAP_SLOP_PX + SLOP_STEP_PX;
+      const within = TAP_SLOP_PX - SLOP_STEP_PX;
+      const out = [];
+      // Past the slop, lifted there.
+      let on = await finger(page, "pointerdown", 31, p.x, p.y);
+      const offAt = await finger(page, "pointermove", 31, p.x + past, p.y);
+      await finger(page, "pointerup", 31, p.x + past, p.y);
+      await frames(page, 2);
+      out.push({ what: `down on ${on}, moved ${past} px to ${offAt}, lifted`, now: await linked(page), want: start });
+      // Past the slop and back, lifted at the start.
+      on = await finger(page, "pointerdown", 32, p.x, p.y);
+      await finger(page, "pointermove", 32, p.x + past, p.y);
+      await finger(page, "pointermove", 32, p.x, p.y);
+      await finger(page, "pointerup", 32, p.x, p.y);
+      await frames(page, 2);
+      out.push({ what: `down on ${on}, out ${past} px and back, lifted`, now: await linked(page), want: start });
+      // Within the slop: a tap.
+      on = await finger(page, "pointerdown", 33, p.x, p.y);
+      await finger(page, "pointermove", 33, p.x + within, p.y);
+      await finger(page, "pointerup", 33, p.x + within, p.y);
+      await linkedIs(page, want12);
+      out.push({ what: `down on ${on}, moved ${within} px, lifted`, now: await linked(page), want: want12 });
+      return [start === claim3 && on === "claim[1 2]" && offAt === "claim[1 2]" && out.every((o) => o.now === o.want),
+        `start {${start}}; ${out.map((o) => `${o.what} -> {${o.now}} (want {${o.want}})`).join("; ")}`];
+    });
   });
+
+  /* ----------------------------------------------------------------------------------------- F02-T35 */
+  await withContext(gl, DESKTOP, "dash pt scene throws", async ({ page, ctx }) => {
+    await ctx.route((url) => isThree(url.href) && !url.searchParams.has(REAL_THREE), (route) => {
+      const real = new URL(route.request().url());
+      real.searchParams.set(REAL_THREE, "1");
+      return route.fulfill({ contentType: "text/javascript", body: threeStandIn(real.href) });
+    });
+    await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+    await attempt("T35 AC1 [pt] a throw in the scene setup: table shown, renderer disposed, context lost, no rejection", async () => {
+      const thrown = await until(page, () => globalThis.__thrown === true);
+      await frames(page, 3);
+      await sleep(STILL_GAP_MS); // a rejection's or a page error's report is asynchronous
+      const s = await page.evaluate(() => ({
+        disposed: globalThis.__disposed ?? 0,
+        lost: document.querySelector(".steps3d canvas").getContext("webgl2")?.isContextLost() ?? null,
+        host: !document.querySelector(".steps3d").hidden,
+        is3d: document.querySelector(".p-steps").classList.contains("is-3d"),
+        rejections: window.__rejections,
+      }));
+      const t = await tableState(page);
+      const pageErrors = errors.filter((e) => e.startsWith("dash pt scene throws: pageerror"));
+      await page.locator("table.steps-table").scrollIntoViewIfNeeded();
+      await shot(page, "t35-ac1-scene-throws");
+      return [thrown && !t.sr && !t.clipped && t.rows === STEP_DAYS && !s.host && !s.is3d && s.disposed > 0 && s.lost === true && s.rejections === 0 && pageErrors.length === 0,
+        `stand-in GridHelper threw=${thrown}; table sr=${t.sr} clipped=${t.clipped} ${t.w}x${t.h}px ${t.rows} rows; chart host shown=${s.host}, is-3d=${s.is3d}; dispose calls=${s.disposed}; context lost=${s.lost}; unhandledrejection=${s.rejections}; page errors=${pageErrors.length}`];
+    });
+  });
+
+  await withContext(gl, { ...DESKTOP, reducedMotion: "reduce" }, "dash pt drag start", async ({ page, ctx }) => {
+    await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+    await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+    await attempt("T35 AC2 [pt] a mouse drag's start hides the tip and the glow", async () => {
+      await page.locator(".steps3d canvas").scrollIntoViewIfNeeded();
+      await leave(page);
+      return heldStill(page, [NO_TIP], async () => {
+        const unlit = await settled(page);
+        const bar = await scanGrid(page, "mouse");
+        if (!bar) throw new Error("no bar found under the grid of hover points");
+        const lit = await settled(page);
+        await page.mouse.down();
+        const hidden = await chartTipHidden(page);
+        const pressed = await settled(page);
+        await page.mouse.up();
+        await page.mouse.move(bar.x + 1, bar.y);
+        const back = await until(page, () => !document.querySelector(".steps3d .tip").hidden);
+        const glow = await pixelDiff(ctx, unlit, lit);
+        const gone = await pixelDiff(ctx, unlit, pressed);
+        const glowShown = glow.changed > glow.total * STILL_SHARE;
+        const glowGone = gone.changed <= gone.total * STILL_SHARE;
+        return [glowShown && hidden && glowGone && back,
+          `hovered bar at (${bar.x | 0},${bar.y | 0}): ${glow.changed}/${glow.total} px lit; button down: tip hidden=${hidden}, ${gone.changed} px differ from the unlit chart (at most ${Math.floor(gone.total * STILL_SHARE)}); after the button went up a move shows the tip=${back}`];
+      });
+    });
+  });
+
+  await withContext(gl, { ...NARROW, reducedMotion: "reduce" }, "dash pt 360", async ({ page }) => {
+    await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+    await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+    await attempt("T35 AC3 a wide tip stays inside the chart at 360 px (touch)", async () => {
+      const COLS = 30;
+      const ROWS = 8;
+      const [Y0, Y1] = [0.4, 0.85];
+      await page.locator(".steps3d").scrollIntoViewIfNeeded();
+      await frames(page, 2);
+      const box = await page.locator(".steps3d canvas").boundingBox();
+      const opened = [];
+      for (let ix = COLS - 1; ix >= 0; ix--) {
+        for (let iy = 0; iy < ROWS; iy++) {
+          const x = box.x + (box.width * (ix + 0.5)) / COLS;
+          const y = box.y + box.height * (Y0 + ((Y1 - Y0) * iy) / (ROWS - 1));
+          await page.touchscreen.tap(x, y);
+          await frames(page, 1);
+          const m = await page.evaluate(() => {
+            const host = document.querySelector(".steps3d");
+            const tip = host.querySelector(".tip");
+            if (tip.hidden) return null;
+            const [t, h] = [tip.getBoundingClientRect(), host.getBoundingClientRect()];
+            return { text: tip.textContent.trim(), width: t.width, t: [t.left, t.top, t.right, t.bottom], h: [h.left, h.top, h.right, h.bottom] };
+          });
+          if (!m) continue;
+          opened.push(m.width);
+          if (m.width <= OLD_TIP_WIDTH) continue;
+          await shot(page, "t35-ac3-wide-tip-360");
+          const inside = m.t[0] >= m.h[0] - EDGE_SLACK && m.t[1] >= m.h[1] - EDGE_SLACK && m.t[2] <= m.h[2] + EDGE_SLACK && m.t[3] <= m.h[3] + EDGE_SLACK;
+          const r = (a) => a.map((v) => v.toFixed(1)).join(",");
+          return [inside, `tap at (${x | 0},${y | 0}) -> "${m.text}", ${m.width.toFixed(1)} px wide; tip box [${r(m.t)}] in the chart's [${r(m.h)}]=${inside}`];
+        }
+      }
+      return [false, `untestable: no tap opened a tip wider than ${OLD_TIP_WIDTH} px (widths seen: ${opened.map((w) => w.toFixed(0)).join(",") || "none"})`];
+    });
+  });
+
+  await withContext(gl, DESKTOP, "dash pt idle", async ({ page, ctx }) => {
+    await ctx.addInitScript(COUNT_RENDERS);
+    await page.goto(dashUrl("pt"), { waitUntil: "networkidle" });
+    await page.waitForSelector(".panel.is-3d", { timeout: WAIT_MS * 5 });
+    await attempt("T35 AC4 [pt] the idle chart stops rendering", async () => {
+      const canvas = page.locator(".steps3d canvas");
+      await canvas.scrollIntoViewIfNeeded();
+      const box = await canvas.boundingBox();
+      const centre = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(...centre);
+      await leave(page); // the last pointer event on the chart: its last wake
+      const woke = Date.now();
+      const early = await rendersOver(page, COUNT_MS);
+      await sleep(Math.max(0, woke + SWAY_IDLE_MS - Date.now()));
+      // From SWAY_IDLE on: when the count last changed, until it holds for COUNT_MS or the ease's tail runs out.
+      const counted = () => page.evaluate(() => window.__renders);
+      const atIdle = await counted();
+      let [count, changed] = [atIdle, Date.now()];
+      while (Date.now() - changed < COUNT_MS && count - atIdle <= EASE_TAIL_FRAMES && Date.now() < woke + SWAY_IDLE_MS + EASE_WAIT_MS) {
+        await sleep(POLL_MS);
+        const now = await counted();
+        if (now !== count) [count, changed] = [now, Date.now()];
+      }
+      const stopped = Date.now() - changed >= COUNT_MS && count - atIdle <= EASE_TAIL_FRAMES;
+      const capped = !stopped && count - atIdle <= EASE_TAIL_FRAMES; // still easing when the wait ran out
+      await page.mouse.move(...centre);
+      const again = await rendersOver(page, COUNT_MS);
+      await leave(page);
+      return [early > 0 && stopped && again > 0,
+        `renders in the ${COUNT_MS} ms after the pointer left: ${early}; after ${SWAY_IDLE_MS} ms (SWAY_IDLE) ${count - atIdle} more (the ease to the held sway, at most ${EASE_TAIL_FRAMES}), the last ${((changed - woke) / 1000).toFixed(1)} s after the last wake, then none for ${COUNT_MS} ms=${stopped}${capped ? ` (the ${EASE_WAIT_MS} ms wait ran out first: too few frames a second to tell)` : ""}; in the ${COUNT_MS} ms after a move over the chart: ${again}`];
+    });
+  });
+
+  for (const [name, options] of [["1536", DESKTOP], ["390", PHONE], ["360", NARROW]]) {
+    await withContext(gl, options, `dash pt topics ${name}`, async ({ page }) => {
+      await page.goto(`${BASE}/dash/?window=30&lang=pt`, { waitUntil: "networkidle" });
+      await attempt(`T35 AC6 [${name}] topic bars line up across rows`, async () => {
+        const measure = () => page.evaluate(() => [...document.querySelectorAll(".hbars li")].map((li) => {
+          const track = li.querySelector("svg.track").getBoundingClientRect();
+          const count = document.createRange();
+          count.selectNodeContents(li.querySelector(".n"));
+          return { left: track.left, right: track.right, count: li.querySelector(".n").textContent.trim(), countWidth: count.getBoundingClientRect().width };
+        }));
+        const spread = (values) => Math.max(...values) - Math.min(...values);
+        const aligned = (rows) => spread(rows.map((r) => r.left)) <= EDGE_SLACK && spread(rows.map((r) => r.right)) <= EDGE_SLACK;
+        const topics = page.locator(".p-topics");
+        await topics.scrollIntoViewIfNeeded();
+        await topics.screenshot({ path: join(OUT, `t35-ac6-topics-${name}.png`) });
+        const seeded = await measure();
+        if (seeded.length < 2) throw new Error(`${seeded.length} topic rows`);
+        if (spread(seeded.map((r) => r.countWidth)) <= EDGE_SLACK) {
+          return [false, `untestable: every count is ${seeded[0].countWidth.toFixed(1)} px wide (${seeded.map((r) => r.count).join(",")})`];
+        }
+        // And whatever the counts' widths: one row's count made wider than the seed's.
+        await page.evaluate((wide) => (document.querySelector(".hbars li .n").textContent = wide), WIDE_COUNT);
+        const widened = await measure();
+        const r = (rows) => `x ${Math.min(...rows.map((x) => x.left)).toFixed(1)}..${Math.max(...rows.map((x) => x.left)).toFixed(1)} to ${Math.min(...rows.map((x) => x.right)).toFixed(1)}..${Math.max(...rows.map((x) => x.right)).toFixed(1)}`;
+        return [aligned(seeded) && aligned(widened),
+          `${seeded.length} rows, counts ${seeded.map((x) => `${x.count} (${x.countWidth.toFixed(1)} px)`).join(", ")}: bars ${r(seeded)}; with "${WIDE_COUNT}" in the first row: ${r(widened)}`];
+      });
+    });
+  }
 
   if (EXPECTED) {
     const helpers = { settled, until, frames, shot, hoverTip, visibleTips, drag, leave, tipShows };

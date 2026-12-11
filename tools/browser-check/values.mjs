@@ -140,11 +140,12 @@ const readAxis = (page, kind) =>
     height: document.querySelector(`${panel} svg.plot`).viewBox.baseVal.height,
   }), [kind === "daily" ? ".p-daily" : ".p-spend"]);
 
-/* Each day of a columns chart against the oracle: drawn exactly when it has something to show, its tip (hovered
-   with the mouse) or, for an empty day with nothing to hover, its screen-reader row, and its plotted segments:
-   one per series with a count (the spending: one), each as tall as its figure at the chart's one scale, which is
-   the chart's height over the axis's top tick; stacked from the bottom, in the series' order, on one baseline;
-   and the columns in the days' order along x. */
+/* Each day of a columns chart against the oracle: drawn exactly when it has something to show, one hover and
+   tap target (`rect.hit`) per day, its tip (hovered with the mouse, an empty day's included), and its plotted
+   segments (`rect.seg`): one per series with a count (the spending: one), as many over the chart as the
+   oracle's figures above 0, each as tall as its figure at the chart's one scale, which is the chart's height
+   over the axis's top tick; stacked from the bottom, in the series' order, on one baseline; and the columns in
+   the days' order along x. */
 export async function checkColumns({ page, lang, expected, helpers, kind }) {
   const targets = page.locator(`[data-tip^="${kind}-"]`);
   const n = await targets.count();
@@ -161,15 +162,24 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
   const axis = await readAxis(page, kind); // the chart's height is where every column's stack starts
   let lastX = null; // the x of the last drawn column
   let empty = 0;
+  let segmentsDrawn = 0;
+  let segmentsWanted = 0; // the oracle's figures above 0
   for (let i = 0; i < n; i++) {
     const date = dates[i];
     const figuresWanted = kind === "daily" ? want.counts(date) : { spent: micro(want.cost(date)) };
-    const segments = await targets.nth(i).evaluate((g) =>
-      [...g.querySelectorAll("rect")].map((r) => ({ series: [...r.classList].find((c) => c.startsWith("series-"))?.slice(7),
-        x: Number(r.getAttribute("x")), y: Number(r.getAttribute("y")), height: Number(r.getAttribute("height")) })));
+    const { segments, hits } = await targets.nth(i).evaluate((g) => ({
+      segments: [...g.querySelectorAll("rect.seg")].map((r) => ({ series: [...r.classList].find((c) => c.startsWith("series-"))?.slice(7),
+        x: Number(r.getAttribute("x")), y: Number(r.getAttribute("y")), height: Number(r.getAttribute("height")) })),
+      hits: g.querySelectorAll("rect.hit").length,
+    }));
+    if (hits !== 1) problems.push(`column ${i + 1}: ${hits} rect.hit, not 1`);
     const drawn = segments.length > 0;
     const shouldDraw = kind === "daily" ? figuresWanted.total > 0 : figuresWanted.spent > 0;
     if (drawn !== shouldDraw) problems.push(`column ${i + 1} (${label(date, lang)}): drawn=${drawn}, the oracle has ${kind === "daily" ? figuresWanted.total : want.cost(date)}`);
+    if (!drawn) empty++;
+    const wantedKeys = kind === "daily" ? expected.series.filter((k) => figuresWanted[k] > 0) : figuresWanted.spent > 0 ? ["spent"] : [];
+    segmentsDrawn += segments.length;
+    segmentsWanted += wantedKeys.length;
     for (const { series: key, height } of segments) {
       const unit = kind === "daily" ? figuresWanted[key] : figuresWanted.spent / 1e6;
       if (!(unit > 0)) problems.push(`column ${i + 1}: a ${key} segment for a figure of ${unit ?? "none"}`);
@@ -185,24 +195,15 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       if (lastX !== null && !(segments[0].x > lastX)) problems.push(`column ${i + 1}: x ${segments[0].x} isn't after the day before's ${lastX}`);
       lastX = segments[0].x;
     }
-    if (kind === "daily") {
-      const keys = segments.map((g) => g.series).sort().join(",");
-      const wantedKeys = expected.series.filter((k) => figuresWanted[k] > 0).sort().join(",");
-      if (keys !== wantedKeys) problems.push(`column ${i + 1}: segments ${keys || "none"}, the oracle's series ${wantedKeys || "none"}`);
-    }
-    // A day with nothing to draw has no column to hover: its figures are read from the screen-reader row the
-    // tip would copy.
-    let shownOk = true;
-    if (drawn) ({ shownOk } = await helpers.hoverTip(page, targets.nth(i)));
-    else empty++;
-    const lines = await page.evaluate(([drawn, id]) => {
-      if (!drawn) {
-        const row = document.getElementById(id);
-        return row ? [...row.cells].map((c, j) => ({ text: c.textContent.trim(), b: j ? c.textContent.trim() : null })) : [];
-      }
+    const keys = segments.map((g) => g.series).sort().join(",");
+    const wanted = [...wantedKeys].sort().join(",");
+    if (keys !== wanted) problems.push(`column ${i + 1}: segments ${keys || "none"}, the oracle's series ${wanted || "none"}`);
+    // Every day is hovered, an empty one too: its hit area is the target.
+    const { shownOk } = await helpers.hoverTip(page, targets.nth(i));
+    const lines = await page.evaluate(() => {
       const tip = document.querySelector(".tip:not([hidden])");
       return tip ? [...tip.children].map((d) => ({ text: d.textContent.trim(), b: d.querySelector("b")?.textContent ?? null })) : [];
-    }, [drawn, `${kind}-${i + 1}`]);
+    });
     const day = lines[0]?.text;
     if (!shownOk || day !== label(date, lang)) {
       problems.push(`column ${i + 1}: tip day "${day}", expected ${label(date, lang)}`);
@@ -218,6 +219,7 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       problems.push(`${day}: ${figures.join(",")} != US$ ${want.cost(date)}`);
     }
   }
+  if (segmentsDrawn !== segmentsWanted) problems.push(`${segmentsDrawn} rect.seg drawn, the oracle has ${segmentsWanted} figures above 0`);
   await helpers.leave(page);
   const scale = median(scales.map(([u]) => u));
   const top = Math.max(...axis.ticks.map((t) => (kind === "daily" ? parseCount(t, lang) : micro(unlocalize(t.replace(/^\s*US\$\s*/, ""), lang)) / 1e6)));
@@ -229,7 +231,7 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       problems.push(`${day}: a segment ${height} tall, the chart's scale gives ${((height / u) * scale).toFixed(2)}`);
     }
   }
-  return [n > 0 && problems.length === 0, `${n - empty} columns hovered, ${empty} empty day(s) read from the table row; ${scales.length} segments at one scale; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}`];
+  return [n > 0 && empty > 0 && problems.length === 0, `${n} days hovered (${empty} empty), one rect.hit each; ${segmentsDrawn} rect.seg drawn for ${segmentsWanted} figures above 0, ${scales.length} at one scale; ${problems.length ? problems.slice(0, 3).join("; ") : "every tip equals the oracle"}`];
 }
 
 /* The chart's canvas points `stride` px apart, in viewport coordinates. */
