@@ -1,6 +1,6 @@
 # 42: Browser check on the production models file
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The dashboard's browser check (`tools/browser-check/check.mjs`) passes on the scene the posts'
 figures are captured from, not only in its own setup. F02-T38 ran it once with `config/models.yaml` for the seed
