@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ from rag_api.main import create_app
 from rag_api.settings import PUBLISHED_LOCAL_CANARY, PUBLISHED_LOCAL_DB_PASSWORD, PUBLISHED_LOCAL_SEED
 from rag_core.adapters.factory import ConfigError
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
+from rag_core.adapters.postgres import open_checkpoint_pool
 from rag_core.agent import memory
 from rag_core.background import CANCEL_WAIT_S
 from rag_core.domain import DomainError, load_prompts
@@ -38,7 +40,10 @@ STOP_SLACK_S = 0.5  # scheduling on a loaded machine, on top of the stop's bound
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     base = {
-        k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "DOMAIN", "APP_ENV", "LOG_LEVEL")
+        # MODELS_FILE: a sourced infra/.env's would start the API on the paid chains.
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("DATABASE_URL", "DOMAIN", "APP_ENV", "LOG_LEVEL", "MODELS_FILE")
     }
     return subprocess.run(
         [sys.executable, "-m", "rag_api"],
@@ -302,6 +307,31 @@ def test_a_failed_classifier_warm_up_cancels_the_others_before_the_database_clos
     with pytest.raises(ConfigError, match="guard_model_mismatch"), TestClient(app):
         pass
     assert order == ["warm_up_cancelled", "database_closed"]
+
+
+def test_shutdown_closes_the_checkpoint_pool_within_its_own_bound(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F01-T07: the checkpoint pool waits `CHECKPOINT_POOL_CLOSE_S` for its workers, not psycopg_pool's 5 s,
+    so it closes before the `SHUTDOWN_DRAIN_S` drains within Docker's 10 s."""
+    timeouts: list[float] = []
+
+    async def recording_open(url: str) -> Any:
+        pool = await open_checkpoint_pool(url)
+        close = pool.close
+
+        async def recording_close(timeout: float = 5.0) -> None:
+            timeouts.append(timeout)
+            await close(timeout)
+
+        pool.close = recording_close  # type: ignore[method-assign]
+        return pool
+
+    monkeypatch.setattr(main, "open_checkpoint_pool", recording_open)
+    with TestClient(create_app(api_settings(database_url))):
+        pass
+    assert timeouts == [main.CHECKPOINT_POOL_CLOSE_S]
+    assert main.CHECKPOINT_POOL_CLOSE_S < SHUTDOWN_DRAIN_S
 
 
 def test_the_trace_writes_get_part_of_the_shutdown_drain() -> None:

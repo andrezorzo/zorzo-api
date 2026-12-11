@@ -9,7 +9,8 @@ on:
     paths: ["domains/zorzo/src/domain_zorzo/**"]
   workflow_dispatch:
 
-# No queued rebuild is cancelled, so no merge is dropped.
+# The running rebuild is never cancelled. GitHub keeps one pending run per group, so merges that arrive
+# meanwhile collapse into the newest; that is enough, since the hook builds main's HEAD.
 concurrency:
   group: site-rebuild
   cancel-in-progress: false
@@ -24,4 +25,6 @@ jobs:
         # The URL comes from the secret through env, so it never appears in the command; GitHub masks it.
         env:
           PAGES_DEPLOY_HOOK_URL: ${{ secrets.PAGES_DEPLOY_HOOK_URL }}
-        run: test -n "$PAGES_DEPLOY_HOOK_URL" && curl -fsS --retry 3 --retry-all-errors --max-time 30 -X POST -o /dev/null "$PAGES_DEPLOY_HOOK_URL"
+        run: |
+          test -n "$PAGES_DEPLOY_HOOK_URL" || { echo "::error::The PAGES_DEPLOY_HOOK_URL secret is not set."; exit 1; }
+          curl -fsS --retry 3 --retry-all-errors --max-time 30 -X POST -o /dev/null "$PAGES_DEPLOY_HOOK_URL"

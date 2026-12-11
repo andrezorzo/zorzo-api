@@ -220,7 +220,8 @@ def run_ingest(
         [sys.executable, "-m", "rag_ingest", *args],
         cwd=ROOT,
         env={
-            **os.environ,
+            # A sourced infra/.env's MODELS_FILE would point the gated activation at the paid chains.
+            **{k: v for k, v in os.environ.items() if k != "MODELS_FILE"},
             "DATABASE_URL": url,
             "APP_ENV": app_env,
             "DOMAIN": domain,

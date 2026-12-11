@@ -163,16 +163,17 @@ async def _warm_up(app: FastAPI) -> None:
     """Together: the models load in threads, the examples embed over the network. Unlike the rerank levels,
     the classifier has no next level: a guard silently off is worse than a failed deploy, so a file that is
     missing or doesn't match its hash stops the API. Its failure cancels the other warm-ups before the
-    database closes, and is raised as itself (the only warm-up that raises)."""
+    database closes, and is raised as itself, even if another warm-up ever raises too."""
     try:
         async with asyncio.TaskGroup() as warm_ups:
             warm_ups.create_task(_warm_rerankers(app))
-            warm_ups.create_task(anyio.to_thread.run_sync(app.state.classifier.warm))
+            classifier = warm_ups.create_task(anyio.to_thread.run_sync(app.state.classifier.warm))
             warm_ups.create_task(_warm_suggestions(app))
             warm_ups.create_task(_warm_language_detector(app))
             warm_ups.create_task(_warm_tools(app))
     except ExceptionGroup as group:
-        raise group.exceptions[0] from None
+        error = None if classifier.cancelled() else classifier.exception()
+        raise (error or group.exceptions[0]) from None
 
 
 def _gateway(

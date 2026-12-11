@@ -17,6 +17,9 @@ tfplan
 *.tfplan
 tfplan.json
 *.tfplan.json
+# Any other plan export or saved output in the module folder (plan.json, *.out); no JSON is committed there.
+infra/terraform/*.json
+infra/terraform/*.out
 infra/terraform/crash.log
 infra/terraform/crash.*.log
 infra/terraform/.env

@@ -14,16 +14,21 @@ Type=oneshot
 WorkingDirectory=/opt/zorzo-api
 # COMPOSE_FILE has no default: a drop-in (systemctl edit zorzo-nightly-eval.service) sets it to the production
 # compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of measuring the
-# local compose file's stack unnoticed. `$$` is a literal `$` for sh.
+# local compose file's stack unnoticed. It names one file: the check tests it as a single path, so a
+# colon-separated list (a base plus an override) fails here. `$$` is a literal `$` for sh.
 ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# A compose error that waiting can't fix (an unset POSTGRES_PASSWORD, a missing env file) fails here, once.
+ExecStartPre=/usr/bin/docker compose config -q
 # A run missed while the VPS was off starts at boot (the timer's Persistent=true), maybe before Postgres is
-# up: wait for it, up to 5 minutes (60 tries, 5 s apart), and fail after that instead of a run that stores
-# nothing.
-ExecStartPre=/bin/sh -c 'for try in $$(seq 60); do /usr/bin/docker compose exec -T postgres pg_isready -q && exit 0; sleep 5; done; exit 1'
+# up: wait for it, up to 5 minutes by the clock (a try every 5 s), and fail after that instead of a run that
+# stores nothing. The probe names the role, the database and a TCP host, so initdb's temporary server (socket
+# only) doesn't pass it. `%%` is a literal `%` for systemd.
+ExecStartPre=/bin/sh -c 'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" -lt "$$end" ]; do /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0; sleep 5; done; exit 1'
 # `--no-deps`: the run starts no other service (the stack is already up and migrated). The `evals` service's
 # entrypoint is the eval command; `--pause` is NIGHTLY_EVAL_PAUSE, which keeps most free per-minute limits.
 # A run that stores nothing exits with an error, kept in the journal; a failing stored run opens
 # eval_regression (Telegram).
 ExecStart=/usr/bin/docker compose run --rm --no-deps -T evals --nightly --pause 30
-# About three times the estimated run (26 cases, about 29 minutes with the pause), plus the wait above.
-TimeoutStartSec=90min
+# Three runs of the estimate (26 cases, about 29 minutes each with the pause: 87 min) plus the 5-minute wait
+# above is 92 min; 100 min leaves room for the last probe and compose's start.
+TimeoutStartSec=100min

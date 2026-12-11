@@ -1,8 +1,8 @@
 # F02-T14 round 1 (2026-12): the `judge` stage's candidates for stage-candidate runs
-# (`--models` with `--stage judge`); the other stages keep config/models.yaml's chains, so a candidate is
-# judged with production around it. A candidate is pinned alone in its stage with no paid entry
-# (LLD "6.12 Eval run"). Groq's Qwen answers in JSON mode without reasoning (as the eval judge);
-# gpt-oss can't turn reasoning off, so it runs at `low`. Not a production file.
+# (`--models` with `--stage judge`); the other stages hold the chains config/models.yaml had when round 1
+# ran, so a candidate is judged with that production around it. A candidate is pinned alone in its stage
+# with no paid entry (LLD "6.12 Eval run"). Groq's Qwen answers in JSON mode without reasoning (as the
+# eval judge); gpt-oss can't turn reasoning off, so it runs at `low`. Not a production file.
 providers:
   groq:
     base_url: https://api.groq.com/openai/v1

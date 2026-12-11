@@ -7,8 +7,10 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `packages/core/src/rag_core/tools.py`, `_run`: tenacity is used for one retry; a plain two-attempt loop with
   `asyncio.sleep(random.uniform(0, TOOL_RETRY_JITTER_S))` and the same time-left check would drop the
   dependency. The plan adopted tenacity; revisit if no second retry site appears.
+  **Status (F02-T28):** kept: no second retry site has appeared; `tools.py` is still tenacity's only user.
 - `tools.py`, `argument_model`: a `create_model` with `Literal[...]` validates one string; a `frozenset` of
   allowed values would do. LLD "6.5" says arguments are validated by Pydantic, so it stays.
+  **Status (F02-T28):** kept: LLD "6.5 Tools" still says arguments are validated by Pydantic.
 - `packages/core/src/rag_core/agent/graph.py` and `nodes.py`: the tool step's routing rides a tri-state
   `tools_ran` (absent, False, True) plus `tool_passages`, and `retrieve_step` knows which pass it is on. An
   explicit edge condition (a `tools_due` flag the step clears) would keep `retrieve_step` tool-agnostic.
@@ -22,6 +24,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   reworking the early exits (`no_new_passage`, `refused`) and the call numbering.
 - `tools.py`, `menu()` / `warm()`: tools are read sequentially and two cold misses read the same values twice;
   a per-key in-flight future and `asyncio.gather` across tools would avoid it. One tool today.
+  **Status (F02-T28):** fixed in zorzo-api #208 (a per-tool lock and `asyncio.gather` across tools).
 - `adapters/pgvector_store.py`, `document_chunks`: fetches the whole document, then `fit_passages` trims in
   Python; a token-aware limit would read less. Documents are small.
 - `tests/fakes/openrouter.py`: the default reply hardcodes the `ToolCalls` schema title; `tests/conftest.py`,
@@ -32,11 +35,13 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   accessor for "events that carry chunk ids" would serve the next evidence-bearing event.
 - `domain.py`, `load_tools` / `build_registry` / `check_tools`: two layers of try/except re-wrap errors into
   `DomainError`; raise `DomainError` at the source and merge `check_tools` into `build_registry`.
+  **Status (F02-T28):** fixed in zorzo-api #208 (`build_registry` raises `DomainError` itself and holds `check_tools`).
 - `tests/api/test_tools.py`, `chunks_of`: hand-written SQL near `tests/conftest.py`'s `doc_keys_by_chunk`
   (which doesn't filter by the active version).
   **Status (F02-T21):** fixed: one `document_chunk_ids` helper in `tests/conftest.py`, filtered by the active version, in zorzo-api #<n>.
 - `tools.py`, `ToolSession.call`: the elapsed-ms idiom repeats `services/stream.py` and `rag_api/errors.py`;
   an `elapsed_ms(started)` helper would share it.
+  **Status (F02-T28):** fixed in zorzo-api #208 (`rag_core.units.elapsed_ms`).
 
 ## code-review high, round 1
 
@@ -50,6 +55,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   **Status (F02-T18):** accepted risk, see `residual-risk.md`.
 - `ports/__init__.py`, `DocumentInfo`: no `source_url`, though the plan's LLD row for `VectorStore.documents`
   names it; the LLD row is corrected with the records (the link reaches the visitor through each chunk).
+  **Status (F02-T28):** obsolete: F04-T02 (00975fc) added `source_url` to `DocumentInfo` (`ports/__init__.py`).
 - `services/trace.py`: a tool call cut by the step's deadline (a `start` with no end) leaves no span and isn't
   listed in `cut`; emit leftover calls as cut entries in `build`.
   **Status (F02-T18):** fix in F02-T24: list the unended calls in `cut` as `tool`.
@@ -61,6 +67,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 
 - `tools.py`, `argument_model`: the `Literal[None]` branch for empty choices is dead now that such a tool
   leaves the menu and `_valid` refuses a null argument; drop the branch so the rule lives in one place.
+  **Status (F02-T28):** fixed in zorzo-api #208.
 - `tests/core/test_tools.py`: the module and `FakeTool` docstrings don't mention the null-argument refusal or
   the configurable `values`; the null-argument test checks the status but not the `tool` events, as its
   sibling refusal test does.
@@ -75,6 +82,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   **Status (F02-T21):** fixed: a test builds the `MenuItem` by hand to reach `_valid`'s null check, in zorzo-api #<n>.
 - `tools.py`, `menu`: a tool left out for having no values leaves no log line (a values failure logs at
   `warning`); log it at `info` so a `no_tools` ending can be explained.
+  **Status (F02-T28):** fixed in zorzo-api #208 (`tool_without_values`).
 - `tests/core/test_tools.py`, the left-out-of-the-menu test keeps a second tool; also assert a menu whose only
   tool has no values is empty (no model call).
   **Status (F02-T21):** fixed: a menu whose only tool has no values is asserted empty, in zorzo-api #<n>.

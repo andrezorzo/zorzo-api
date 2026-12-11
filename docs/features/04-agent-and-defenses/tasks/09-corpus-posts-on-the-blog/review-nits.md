@@ -21,7 +21,7 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| packages/core/src/rag_core/ingest/frontmatter.py `_series_has_a_part` | Repeats the three-line `PydanticCustomError` / `ValidationError.from_exception_data` raise of `_project_has_a_link` | Shared helper when a third validator needs it |
+| packages/core/src/rag_core/ingest/frontmatter.py `_series_has_a_part` | Repeats the three-line `PydanticCustomError` / `ValidationError.from_exception_data` raise of `_project_has_a_link` | Shared helper when a third validator needs it **Status (F02-T28):** kept: no third validator needs it (`_project_has_a_link` and `_series_has_a_part` only). |
 
 ## Code review, round 1 (2026-12-09)
 

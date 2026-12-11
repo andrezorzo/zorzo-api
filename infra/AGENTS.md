@@ -42,6 +42,8 @@ when the token is made.
 - Terraform and the provider stay pinned (`versions.tf`), and `.terraform.lock.hcl` is committed for
   `linux_amd64`: after a provider change, regenerate it with
   `terraform -chdir=infra/terraform providers lock -platform=linux_amd64`.
+- `*.tfvars` and `*_override.tf` files are not git-ignored, on purpose: they never hold a credential, which
+  lives only in `infra/terraform/.env`, so whatever they hold can be committed.
 - The zone and the Pages project have `prevent_destroy`. An attribute that drifts goes in
   `lifecycle.ignore_changes` with the reason in a comment and in the task's plan record.
 
