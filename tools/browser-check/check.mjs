@@ -278,24 +278,26 @@ const PROBE_ROWS = [0.5, 0.25, 0.75, 0.1, 0.9]; // where pointOn tries a target,
 const STILL_FRAMES = 2; // frames the page's scroll position must hold before a hover or tap
 const SETTLE_MS = 10_000; // the longest wait for the page to stop scrolling (a few frames at SwiftShader's rate)
 
-/* Waits until the page's scroll position (both axes) holds for STILL_FRAMES frames; throws when it is still moving
-   after SETTLE_MS. */
+/* Waits until the page's scroll position (both axes) holds for STILL_FRAMES frames; throws when it hasn't after
+   SETTLE_MS (still moving, or no frames coming). */
 async function settleScroll(page) {
   const settled = await page.evaluate(([still, ms]) => new Promise((resolve) => {
-    const end = performance.now() + ms;
+    let done = false;
+    const finish = (value) => { done = true; resolve(value); };
+    setTimeout(() => finish(false), ms); // a timer, so the limit holds when no frame comes
     let last = `${scrollX},${scrollY}`;
     let held = 0;
     const tick = () => {
+      if (done) return;
       const now = `${scrollX},${scrollY}`;
       held = now === last ? held + 1 : 0;
       last = now;
-      if (held >= still) resolve(true);
-      else if (performance.now() > end) resolve(false);
+      if (held >= still) finish(true);
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }), [STILL_FRAMES, SETTLE_MS]);
-  if (!settled) throw new Error(`the page was still scrolling after ${SETTLE_MS} ms`);
+  if (!settled) throw new Error(`the page's scroll position didn't hold for ${STILL_FRAMES} frames within ${SETTLE_MS} ms`);
 }
 
 /* Scrolls `locator` into view on a still page, and waits for that scroll to end: tips.js closes every tip on scroll,
