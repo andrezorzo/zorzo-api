@@ -3,7 +3,8 @@
 One module for both processes of the dashboard image: the public pages and, with `DASH_ADMIN=on`, the owner's
 admin (LLD "3. Security", admin). The admin's apps and context processors are installed in both, since
 `migrate` runs Django's admin checks; its session, CSRF, auth and message middleware run only in the admin
-process (see MIDDLEWARE), so no public response sets a cookie or varies on `Cookie`.
+process, the session's before `CommonMiddleware` (see MIDDLEWARE), so no public response sets a cookie or
+varies on `Cookie`.
 """
 
 import os
@@ -73,17 +74,20 @@ INSTALLED_APPS = [
     "data",
     "pages",
 ]
+# The admin's session, CSRF, auth and message middleware run only in the admin process: on an empty or short
+# session cookie Django deletes it, and on a malformed CSRF cookie it sets a new one, each with `Vary: Cookie`,
+# which on a public page would reach the edge cache. In Django's documented order: Session before Common, so
+# Common's APPEND_SLASH redirect (`/dash/admin`) keeps the session's `Set-Cookie` and `Vary: Cookie`; the
+# others after it. WhiteNoise stays right after Security, so a static file never gets a cookie. Every admin
+# view, its login and logout are also `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`,
+# `LogoutView`).
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    *(["django.contrib.sessions.middleware.SessionMiddleware"] if DASH_ADMIN else []),
     "django.middleware.common.CommonMiddleware",
-    # The admin's middleware, only in the admin process: on an empty or short `sessionid` cookie Django
-    # deletes it, and on a malformed `csrftoken` it sets a new one, each with `Vary: Cookie`, which on a
-    # public page would reach the edge cache. Every admin view, its login and logout are also
-    # `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`, `LogoutView`).
     *(
         [
-            "django.contrib.sessions.middleware.SessionMiddleware",
             "django.middleware.csrf.CsrfViewMiddleware",
             "django.contrib.auth.middleware.AuthenticationMiddleware",
             "django.contrib.messages.middleware.MessageMiddleware",
