@@ -1,6 +1,6 @@
 # 32: Triage of the cleanups' behavior changes
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing a visitor sees changes in this task. The review items that the cleanup tasks (19 to 28)
 found to change behavior or visible output, or that a review left to the owner, each get André's decision before
