@@ -55,7 +55,9 @@ eval run and `--activate-version` (locally, `--activate` in one run).
   optional `series` and `part` (they place a post in a series on the blog): a series name in the document's
   language and a whole number from 1, both or neither, LLD "6.1 Corpus version"); they live in the domain package's `corpus/` folder.
 - A change to the FAQ or the career narrative (`faq-<lang>.md`, `narrative-<lang>.md`) reaches the site at its
-  next build, which the push to `main` starts through the Pages deploy hook (LLD "5. Interfaces", "Published data").
+  next build. The push to `main` starts that build through the Pages deploy hook once F05-T02 sets
+  `PAGES_DEPLOY_HOOK_URL` (LLD "5. Interfaces", "Published data"); until then `site-rebuild.yml` fails and the
+  site is rebuilt by hand.
 - Never log a gate match: a problem names the file and the rule only.
 - Test documents with a secret or personal data are generated at test time, never committed.
 

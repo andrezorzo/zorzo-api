@@ -33,10 +33,10 @@ across 38 files; owner's decision, 2026-12-08).
 
 **Blocked by:** 18 Triage of the review items that aren't nits.
 
-- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
+- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
   marked obsolete, with the reason, in the `review-nits.md` it came from, each with this task's id (owner's
   decision, 2026-12-10).
-- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.
 - [ ] **AC3** · Corpus or eval-set text that changes is a new corpus version only if a pre-release run passes;
   if it would need one, the item waits for the next corpus task instead, with that noted.
