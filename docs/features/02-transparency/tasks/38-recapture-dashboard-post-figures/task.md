@@ -1,6 +1,6 @@
 # 38: Recapture the dashboard posts' figures
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading the "Reading the dashboard" posts sees figures that are legible on a phone
 and show what the post says: real intents, consistent shares, the chain the status panel describes. Each item
@@ -28,13 +28,13 @@ dashboard. Added after the breakdown, by task 32's triage (owner's decision, 202
 **Blocked by:** 34 Trace page expiry, excerpt mark, order and legend. 35 Dashboard charts: 3D steps, taps and
 activity hit areas.
 
-- [ ] **AC1** · The trace figure is at most 1224 px wide, or two crops, and its text reads at 360 px
+- [x] **AC1** · The trace figure is at most 1224 px wide, or two crops, and its text reads at 360 px
   (image width; screenshot of the post at 360 px).
-- [ ] **AC2** · The trace figure shows an intent `intents.yaml` produces, and no citation the post doesn't
+- [x] **AC2** · The trace figure shows an intent `intents.yaml` produces, and no citation the post doesn't
   explain.
-- [ ] **AC3** · The activity figure's shares agree with each other: several traces have model calls, and the
+- [x] **AC3** · The activity figure's shares agree with each other: several traces have model calls, and the
   fallback share is not 100 % beside a lower success share.
-- [ ] **AC4** · The status figure shows a chain whose last entry is paid and an uptime figure, and its English
+- [x] **AC4** · The status figure shows a chain whose last entry is paid and an uptime figure, and its English
   and Portuguese alt texts describe what it shows.
-- [ ] **AC5** · The figures files' alt texts match the new captures, the site build passes, and each item's
+- [x] **AC5** · The figures files' alt texts match the new captures, the site build passes, and each item's
   `review-nits.md` row is marked fixed with this task's id.

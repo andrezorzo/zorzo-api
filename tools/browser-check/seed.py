@@ -1,10 +1,12 @@
 """Seed a throwaway, migrated database for the browser check of the dashboard's visual layer (F02-T11).
 
-It writes traces on each of the last 30 UTC days but one (spans of every step on those of the last 14), one
-of them with a rare intent, `budget_daily` rows on 13 of the last 14 days, a fresh gateway state (its
-`models_sha256` the models file's, so the chain shows), and one trace with a retrieval of four hits, claims
-citing two sources, one source, a source not among the hits (#99) and none,
-and an `answer` span with a fallback.
+It writes traces on each of the last 30 UTC days but one (spans of every step on those of the last 14, their
+model steps naming the models file's entries, every FALLBACK_EVERY-th with a fallback on `answer`), their
+intents keys of domains/zorzo/src/domain_zorzo/intents.yaml and one of them rare, `budget_daily` rows on 13
+of the last 14 days, a fresh gateway state (its `models_sha256` the models file's, so the chain shows), an
+uptime snapshot, and one trace with a retrieval of four hits, claims citing two sources, one source each and
+none, and an `answer` span with a fallback. The figures of the "Reading the dashboard" posts are captured
+from this scene (F02-T38, with config/models.yaml and figures.mjs next to this file).
 It prints that trace's id (the second argument of check.mjs) and the path of a JSON file of the values the
 dashboard should plot (check.mjs's `--expected`), computed here from the rows written, following docs/lld.md
 "Dashboard pages" (time per step, activity figures, budget figures), not by the dashboard's code.
@@ -17,7 +19,6 @@ rows or a gateway state, and one whose name isn't lowercase letters, digits and 
 """
 
 import argparse
-import hashlib
 import json
 import random
 import re
@@ -33,6 +34,7 @@ from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
+from rag_dashboard.models_file import Chains, Entry, ModelsFileError, read_chains
 
 THROWAWAY_NAME = re.compile(r"[a-z0-9_]*_check")  # a throwaway database's whole name (zorzo_check)
 # The oracle (docs/lld.md "Dashboard pages"): the pipeline's order of the time per step's columns, the
@@ -51,7 +53,7 @@ SMALL_STEP_SHARE_LINE = re.compile(r"^(?:export )?const SMALL_STEP_SHARE = ([0-9
 WHOLE = Decimal(1)
 COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
-MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states")
+MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states", "external_snapshots")
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_MODELS = REPO / "config" / "models.local.yaml"
 SEED = 7  # the random generator's seed, so two runs write the same figures
@@ -83,21 +85,31 @@ STEPS = {
     "verify": 360,
 }
 OUTCOMES = ["answered"] * 6 + ["abstained", "declined", "cached"]
-INTENTS = ["career", "projects", "site", "stack"]
+INTENTS = ["about_andre", "projects_live", "about_system", "career_fact"]  # keys of intents.yaml
 # The empty days and the rare topic of F02-T35: the seed draws the same random numbers on those days and only
 # skips the insert or overrides the intent, so every other figure stays as F02-T22 measured it.
 EMPTY_QUESTION_DAY_BACK = 20  # days back: no question that day, past the 14 span days (3D chart untouched)
 EMPTY_SPEND_DAY_BACK = 9  # days back: no `budget_daily` row that day, inside the 14 spending days
 RARE_INTENT = "contact"  # one question's intent, so the topics' counts differ in width (1 beside tens)
 RARE_INTENT_DAY_BACK = 5  # the day of that question (its first), inside the shortest window
+# The model steps (F02-T38): each step's models file stage, as the recorder names them. A span takes its stage
+# chain's first entry, or its second when it falls back; a step whose chain is empty keeps no model.
+STAGE_OF = {"route": "route", "assess": "route", "answer": "answer", "verify": "judge"}
+# Every 8th day trace with spans, in insert order, falls back on its answer step: no random draw, so the
+# generator's sequence and every measured figure stay.
+FALLBACK_EVERY = 8
+TOKENS_IN = 1800  # a model span's tokens
+TOKENS_OUT = 60
+# The UptimeRobot snapshot of the status panel.
+UPTIME_PERCENT = 99.94
+UPTIME_DAYS = 30
 
 # The trace of the highlight checks.
 TRACE_AGE = timedelta(minutes=5)
 TRACE_LATENCY_MS = 2780
 TRACE_COST = 0.0004
 TRACE_CORPUS = 7
-TOKENS_IN = 1800
-TOKENS_OUT = 60
+TRACE_INTENT = "about_andre"
 HITS = [
     {
         "id": 11,
@@ -149,7 +161,7 @@ EVENTS = [
         "kind": "claim",
         "text": "He also built the API behind this site.",
         "verdict": "partial",
-        "sources": [13, 99],
+        "sources": [13],
     },
     {
         "kind": "claim",
@@ -158,16 +170,16 @@ EVENTS = [
         "sources": [],
     },
 ]
-# (step, start ms, latency ms, model)
+# (step, start ms, latency ms); the model steps' models come from the models file (STAGE_OF)
 SPANS = [
-    ("guard", 0, 140, None),
-    ("route", 140, 210, "groq/llama-3.1-8b"),
-    ("cache", 350, 12, None),
-    ("retrieve", 362, 230, None),
-    ("rerank", 592, 420, None),
-    ("assess", 1012, 310, "groq/llama-3.3-70b"),
-    ("answer", 1322, 1098, "cerebras/llama-3.3-70b"),
-    ("verify", 2420, 360, "groq/llama-3.1-8b"),
+    ("guard", 0, 140),
+    ("route", 140, 210),
+    ("cache", 350, 12),
+    ("retrieve", 362, 230),
+    ("rerank", 592, 420),
+    ("assess", 1012, 310),
+    ("answer", 1322, 1098),
+    ("verify", 2420, 360),
 ]
 FALLBACK_STEP = "answer"
 FALLBACK_REASON = "rate_limited"
@@ -275,10 +287,54 @@ def small_step_at_an_end(values: dict[str, Any]) -> str | None:
     return small[0] if small else None
 
 
-def seed_days(
-    conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime, ledger: Ledger
+def span_entry(chains: Chains, step: str, fell_back: bool) -> Entry | None:
+    """The models file entry a span of `step` names: its stage chain's first, or its second (the first when it
+    has one) on a fallback; None for a step without a model call or an empty chain."""
+    stage = STAGE_OF.get(step)
+    chain = next((c.entries for c in chains.stages if c.name == stage), [])
+    if not chain:
+        return None
+    return chain[min(1, len(chain) - 1)] if fell_back else chain[0]
+
+
+def span_cost(entry: Entry | None) -> float:
+    """A span's cost: TRACE_COST when its entry is paid, else 0."""
+    return TRACE_COST if entry is not None and entry.paid else 0
+
+
+def insert_span(
+    conn: psycopg.Connection,
+    chains: Chains,
+    trace_id: Any,
+    step: str,
+    started: datetime,
+    latency: int,
+    fell_back: bool,
 ) -> None:
-    """Traces on each of the last 30 days, with spans of every step on those of the last 14."""
+    """One span; a model step carries its entry's model and provider (span_entry), tokens and cost."""
+    entry = span_entry(chains, step, fell_back)
+    model_columns: tuple[Any, ...] = (None,) * 5
+    if entry is not None:
+        reason = FALLBACK_REASON if fell_back else None
+        model_columns = (entry.model, entry.provider, reason, TOKENS_IN, TOKENS_OUT)
+    conn.execute(
+        "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, fallback_reason,"
+        " tokens_in, tokens_out, cost_usd) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (trace_id, step, started, latency, *model_columns, span_cost(entry)),
+    )
+
+
+def seed_days(
+    conn: psycopg.Connection,
+    rng: random.Random,
+    now: datetime,
+    today: datetime,
+    chains: Chains,
+    ledger: Ledger,
+) -> None:
+    """Traces on each of the last 30 days, with spans of every step on those of the last 14 (fallbacks:
+    FALLBACK_EVERY)."""
+    with_spans = 0
     for back in range(DAYS_OF_TRACES):
         day = today - timedelta(days=back)
         last_hour = min(LAST_HOUR, now.hour) if back == 0 else LAST_HOUR
@@ -316,21 +372,24 @@ def seed_days(
             ledger.traces.append((created.date(), outcome, expires))
             if back >= DAYS_OF_SPANS:
                 continue
+            with_spans += 1
             started = created
             for step, mean in STEPS.items():
                 factor = JITTER[0] + rng.random() * JITTER[1] + (SLOW_EXTRA if back == SLOW_DAY else 0)
                 latency = round(mean * factor)
-                conn.execute(
-                    "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms)"
-                    " VALUES (%s, %s, %s, %s)",
-                    (trace_id, step, started, latency),
-                )
+                fell_back = step == FALLBACK_STEP and with_spans % FALLBACK_EVERY == 0
+                insert_span(conn, chains, trace_id, step, started, latency, fell_back)
                 ledger.spans.append((created.date(), step, latency, expires))
                 started += timedelta(milliseconds=latency)
 
 
 def seed_budget_and_gateway(
-    conn: psycopg.Connection, rng: random.Random, now: datetime, today: datetime, models: Path, ledger: Ledger
+    conn: psycopg.Connection,
+    rng: random.Random,
+    now: datetime,
+    today: datetime,
+    chains: Chains,
+    ledger: Ledger,
 ) -> None:
     for back in range(DAYS_OF_SPANS):
         cost = Decimal(str(round(BUDGET_COST[0] + rng.random() * BUDGET_COST[1], BUDGET_DIGITS)))
@@ -344,7 +403,17 @@ def seed_budget_and_gateway(
     conn.execute(
         "INSERT INTO gateway_states (id, process_id, seq, taken_at, fresh_until, mode, cooldowns,"
         " models_sha256) VALUES (1, %s, 1, %s, %s, 'normal', '[]', %s)",
-        (uuid.uuid4(), now, now + timedelta(days=1), hashlib.sha256(models.read_bytes()).hexdigest()),
+        (uuid.uuid4(), now, now + timedelta(days=1), chains.sha256),
+    )
+
+
+def seed_snapshot(conn: psycopg.Connection, now: datetime) -> None:
+    """The UptimeRobot uptime the status panel shows, over the last UPTIME_DAYS."""
+    window = {"from": (now - timedelta(days=UPTIME_DAYS)).isoformat(), "to": now.isoformat()}
+    conn.execute(
+        "INSERT INTO external_snapshots (taken_at, source, kind, payload)"
+        " VALUES (%s, 'uptimerobot', 'uptime', %s)",
+        (now, Jsonb({"uptime_percent": UPTIME_PERCENT, **window})),
     )
 
 
@@ -396,22 +465,26 @@ def seed_edge_cases(conn: psycopg.Connection, now: datetime, today: datetime, le
             ledger.spans.append((created.date(), step, latency, expires))
 
 
-def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
-    """The trace with claims and sources; returns its id."""
+def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: Ledger) -> str:
+    """The trace with claims and sources; returns its id. Its cost is its spans' (a paid entry's), and its
+    models config version the models file's SHA-256, standing in for the API's."""
     created = now - TRACE_AGE
     expires = now + timedelta(days=TRACE_TTL_DAYS)
+    cost = sum(span_cost(span_entry(chains, step, step == FALLBACK_STEP)) for step, _, _ in SPANS)
     trace_id = first(
         conn.execute(
             "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, corpus_version,"
-            " latency_ms, public_ok, cost_usd, payload)"
-            " VALUES (%s, %s, 'answered', 'career', 'en', %s, %s, true, %s, %s)"
+            " model_config_version, latency_ms, public_ok, cost_usd, payload)"
+            " VALUES (%s, %s, 'answered', %s, 'en', %s, %s, %s, true, %s, %s)"
             " RETURNING id",
             (
                 created,
                 expires,
+                TRACE_INTENT,
                 TRACE_CORPUS,
+                chains.sha256,
                 TRACE_LATENCY_MS,
-                TRACE_COST,
+                cost,
                 Jsonb(
                     {
                         "question": "What kind of distributed systems has he built on AWS?",
@@ -423,25 +496,10 @@ def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
         )
     )
     ledger.traces.append((created.date(), "answered", expires))
-    for step, start, latency, model in SPANS:
+    for step, start, latency in SPANS:
         ledger.spans.append((created.date(), step, latency, expires))
-        conn.execute(
-            "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider,"
-            " fallback_reason, tokens_in, tokens_out, cost_usd)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (
-                trace_id,
-                step,
-                created + timedelta(milliseconds=start),
-                latency,
-                model,
-                model.split("/")[0] if model else None,
-                FALLBACK_REASON if step == FALLBACK_STEP else None,
-                TOKENS_IN if model else None,
-                TOKENS_OUT if model else None,
-                TRACE_COST if step == FALLBACK_STEP else 0,
-            ),
-        )
+        started = created + timedelta(milliseconds=start)
+        insert_span(conn, chains, trace_id, step, started, latency, step == FALLBACK_STEP)
     return str(trace_id)
 
 
@@ -462,8 +520,10 @@ def main(argv: list[str]) -> int:
         help="where to write the expected values (default: browser-check-expected-<trace id>.json, temp dir)",
     )
     args = parser.parse_args(argv)
-    if not args.models_file.is_file():
-        print(f"models file not found: {args.models_file}", file=sys.stderr)
+    try:
+        chains = read_chains(args.models_file)
+    except ModelsFileError as exc:
+        print(f"models file: {exc}", file=sys.stderr)
         return 2
     rng = random.Random(SEED)
     now = datetime.now(UTC)
@@ -482,10 +542,11 @@ def main(argv: list[str]) -> int:
                 print(f"refusing: {table} already has rows; seed a fresh, migrated database", file=sys.stderr)
                 return 1
         ledger = Ledger()
-        seed_days(conn, rng, now, today, ledger)
-        seed_budget_and_gateway(conn, rng, now, today, args.models_file, ledger)
+        seed_days(conn, rng, now, today, chains, ledger)
+        seed_budget_and_gateway(conn, rng, now, today, chains, ledger)
+        seed_snapshot(conn, now)
         seed_edge_cases(conn, now, today, ledger)
-        trace_id = seed_trace(conn, now, ledger)
+        trace_id = seed_trace(conn, now, chains, ledger)
         values = expected(ledger, now)
         edge = small_step_at_an_end(values)
         if edge:
