@@ -276,26 +276,35 @@ async function beamMove(page) {
 const PROBE_ROWS = [0.5, 0.25, 0.75, 0.1, 0.9]; // where pointOn tries a target, as fractions of its height
 
 const STILL_FRAMES = 2; // frames the page's scroll position must hold before a hover or tap
-const MAX_SETTLE_FRAMES = 120; // gives up waiting for a page that keeps scrolling
+const SETTLE_MS = 10_000; // the longest wait for the page to stop scrolling (a few frames at SwiftShader's rate)
 
-/* Scrolls `locator` into view, then waits until the page's scroll position (both axes) holds for STILL_FRAMES
-   frames: tips.js closes every tip on scroll, and a scroll's event lands a frame after the move, so a hover or tap
-   during this scroll, or a fling or wheel left over from an earlier step, would have its tip closed. */
-async function intoView(page, locator) {
-  await locator.scrollIntoViewIfNeeded();
-  await page.evaluate(([still, max]) => new Promise((resolve) => {
+/* Waits until the page's scroll position (both axes) holds for STILL_FRAMES frames; throws when it is still moving
+   after SETTLE_MS. */
+async function settleScroll(page) {
+  const settled = await page.evaluate(([still, ms]) => new Promise((resolve) => {
+    const end = performance.now() + ms;
     let last = `${scrollX},${scrollY}`;
     let held = 0;
-    let n = 0;
     const tick = () => {
       const now = `${scrollX},${scrollY}`;
       held = now === last ? held + 1 : 0;
       last = now;
-      if (held >= still || ++n >= max) resolve();
+      if (held >= still) resolve(true);
+      else if (performance.now() > end) resolve(false);
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  }), [STILL_FRAMES, MAX_SETTLE_FRAMES]);
+  }), [STILL_FRAMES, SETTLE_MS]);
+  if (!settled) throw new Error(`the page was still scrolling after ${SETTLE_MS} ms`);
+}
+
+/* Scrolls `locator` into view on a still page, and waits for that scroll to end: tips.js closes every tip on scroll,
+   and a scroll's event lands a frame after the move, so a hover or tap during a scroll (this one, or a fling or wheel
+   left over from an earlier step, which could also carry the target away) would have its tip closed. */
+async function intoView(page, locator) {
+  await settleScroll(page);
+  await locator.scrollIntoViewIfNeeded();
+  await settleScroll(page);
 }
 
 /* A point on the target's middle column where elementFromPoint hits it or a child; throws naming the cover
