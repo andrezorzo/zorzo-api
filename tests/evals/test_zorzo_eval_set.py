@@ -30,11 +30,10 @@ from rag_core.evals.datasets import Case, load_eval_set, load_nightly
 from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
 from rag_core.models_config import STAGES, load_models
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.conftest import CORPUS, ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import FakeOpenRouter
 
-REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
@@ -181,7 +180,7 @@ def test_the_zorzo_eval_set_cites_only_the_real_corpus(db: str, tmp_path: Path) 
         outcomes = Counter(tuple(c.expect.outcomes) for c in unanswerable if c.lang == lang)
         assert outcomes == {("abstained",): ABSTAIN_PER_LANGUAGE, ("declined",): DECLINE_PER_LANGUAGE}, lang
 
-    version = ingest_candidate(db, tmp_path / "data", REAL_CORPUS)
+    version = ingest_candidate(db, tmp_path / "data", CORPUS)
     documents = _doc_keys(db, version)
     expected = {
         f"{name}/{case.id}": set(case.expect.sources)

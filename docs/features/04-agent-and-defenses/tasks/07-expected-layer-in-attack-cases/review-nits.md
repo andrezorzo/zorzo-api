@@ -24,6 +24,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
   `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
   parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.
+  **Status (F02-T21):** fixed: the run is inserted at the top of each iteration and every insert is rolled back, in zorzo-api #<n>.
 
 ## code-review high, round 2
 

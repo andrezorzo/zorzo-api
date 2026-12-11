@@ -9,7 +9,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | zorzo-site `tools/build_posts.py` `_page()` / index | `<tag class="{lang}" lang="{attr}">` repeated ~5 times; `title_en`/`title_pt` identical in the index | a `_lang_tag` helper; one title argument when both match **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` language switch | the lang/localStorage contract is written in index.html, i18n.js and the generated pages | extract a small `assets/js/lang.js` both load **Status (F02-T18):** obsolete: F05-T01 retired the file and the in-place language switch (one language per page). |
 | zorzo-site `tools/docgen.py` `read_reviewed` / `read_link_hosts` | second parse path for front matter with no body; `TypeError` raised to jump to `except` | append "\n" before the partition; validate after the load **Status (F02-T18):** obsolete: F05-T01 retired the file. |
-| zorzo-site `tests/e2e/blog.spec.ts` brain hub | `toPass` loop of guessed clicks plus `dispatchEvent` for the moving card | freeze the sway in the test (reduced motion, if the brain honours it) and use real clicks **Status (F02-T18):** re-checked after F05-T01: `blog.spec.ts` was kept with the same brain-hub steps; still open. |
+| zorzo-site `tests/e2e/blog.spec.ts` brain hub | `toPass` loop of guessed clicks plus `dispatchEvent` for the moving card | freeze the sway in the test (reduced motion, if the brain honours it) and use real clicks **Status (F02-T18):** re-checked after F05-T01: `blog.spec.ts` was kept with the same brain-hub steps; still open. **Status (F02-T21):** fixed: the hub tests freeze the brain with the page clock (`openStillCard`) and use real `click()`s; no change in `src/`, in zorzo-site #<n>. |
 | zorzo-site `tests/tools/test_build_posts.py` `_drop`/`_set`, `set_front`/`edit_results` | variadic path-plus-value helper; two read-change-write near-duplicates | per-case lambdas; one `edit(path, fn)` **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `.github/workflows/corpus-sections.yml` | `cache-dependency-glob` lists the tool files, so any edit misses the cache | narrow the glob to the dependency pins **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | zorzo-site `tools/build_posts.py` `_number` / `read_results` | a huge JSON int (OverflowError in `math.isfinite`) or deep nesting (RecursionError) crashes with exit 1, which `--check` reads as "stale" | check ints without `math.isfinite`, catch RecursionError, map to RefusedError (exit 2) **Status (F02-T18):** obsolete: F05-T01 retired the file. |
@@ -52,10 +52,12 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   appears: a `name` per entry of `languages` in `domain.yaml`, passed to the answer prompt as a slot.
 - `tests/core/test_prompts.py`: a language the domain adds fails the new test with a bare `KeyError` from
   `names[code]`. Suggested fix: assert `code in names` with a message naming `answer.md`.
+  **Status (F02-T21):** fixed: `assert code in names` with a message before `names[code]`, in zorzo-api #<n>.
 - `tests/core/test_prompts.py` and `answer.md`: the code-to-name mapping is written in both. Suggested fix: the
   domain-level `name` above, which the test then reads.
 - `tests/core/test_prompts.py`: the module docstring covers only F01-T07 AC4 (length). Suggested fix: widen it
   to the language rule.
+  **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #<n>.
 - `docs/lld.md` 6.3: the rule "an answer only in the run's language, whatever the passages' or question's" lives
   only in the prompt and its test. Suggested fix: one line in 6.3 through the lld skill.
 - `domains/zorzo/src/domain_zorzo/prompts/answer.md`: "whatever language the passages use" and the superlatives
@@ -93,7 +95,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | zorzo-site `tools/build_posts.py` `_page` | copies the language scripts of `index.html`, `i18n.js` and `intro.js` and the inline favicon by hand, held together by "keep in sync" comments | one shared script under `assets/js/` that both the site and the generated pages load, and a favicon file **Status (F02-T18):** obsolete: F05-T01 retired the file. |
-| zorzo-site `tools/build_posts.py` `STAGES` / `FAILURE_KINDS` | a copy of `rag_core.evals.stage`'s stages and failure kinds, not tied to the fixture test the plan names | check them against the results-file fixture (or a copied field list) in `tests/tools/test_build_posts.py` **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro`; still open there. |
+| zorzo-site `tools/build_posts.py` `STAGES` / `FAILURE_KINDS` | a copy of `rag_core.evals.stage`'s stages and failure kinds, not tied to the fixture test the plan names | check them against the results-file fixture (or a copied field list) in `tests/tools/test_build_posts.py` **Status (F02-T18):** F05-T01 retired the file but carried the behavior over to zorzo-site `src/components/Results.astro`; still open there. **Status (F02-T21):** fixed: a build test checks `STAGES` and `FAILURE_KINDS` of `Results.astro` against the results-file fixture, in zorzo-site #<n>. |
 | zorzo-site `tools/build_posts.py` `stale()` | re-tests `exists()` that `changed()` already did | let `stale()` take `changed()`'s result, or fold the two **Status (F02-T18):** obsolete: F05-T01 retired the file. |
 | `config/rounds/models-*.yaml` header | says "other stages keep config/models.yaml's chains", but the files hold the pre-T14 chains (round 1's frozen inputs) | reword: the other stages hold the chains `config/models.yaml` had when round 1 ran |
 | `adapters/litellm_models.py` (83, 97), `services/gateway.py` (`cooldowns`), `models_config.py` (137), `adapters/factory.py` (69), `evals/stage.py` (`probe_entry`) | `for stage in STAGES for entry in config.stage(stage).chain` repeated six times | a `ModelsConfig.entries()` yielding `(stage, entry)` |

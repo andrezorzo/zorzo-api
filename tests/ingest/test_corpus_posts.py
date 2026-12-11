@@ -10,30 +10,38 @@
   the post's number and the row follow, in the same PR. zorzo-site rows are checked only with
   `ZORZO_SITE_DIR` set to a zorzo-site checkout, at each post review (F04-T10 decision 3)."""
 
+import asyncio
+import functools
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from domain_zorzo.tools.get_document import GetDocument
 from rag_core.ingest.chunking import split
 from rag_core.ingest.frontmatter import DocumentMeta, parse
 from rag_core.limits import load_limits
-from rag_core.services.prompts import fitting
+from rag_core.ports import SearchHit
+from rag_core.tools import ToolPorts, ToolScope
 
-from tests.conftest import ROOT
+from tests.conftest import CORPUS, ROOT
 
-CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LIMITS = load_limits(ROOT / "config" / "limits.yaml")
 POST_KIND = "post"
 API_REPO = "zorzo-api"
 SITE_REPO = "zorzo-site"
 SITE_DIR_VARIABLE = "ZORZO_SITE_DIR"
 SITE_DIR = os.environ.get(SITE_DIR_VARIABLE)
+REPOS = "|".join(re.escape(repo) for repo in (API_REPO, SITE_REPO))
 # The reference form: the repo, the path from its root, and an optional line from 1. No ranges.
-REF = re.compile(r"`(zorzo-api|zorzo-site)/([^`\s:]+)(?::(\d+))?`")
+REF = re.compile(rf"`({REPOS})/([^`\s:]+)(?::([1-9]\d*))?`")
 # Any inline code span that names a repo's path: each must be a reference in the form above.
-REPO_CODE = re.compile(r"`(?:zorzo-api|zorzo-site)/[^`]*`")
+REPO_CODE = re.compile(rf"`(?:{REPOS})/[^`]*`")
+# A fenced code block, and a repo's path written in one: references are inline code spans, which a fenced
+# block would hide from the sweep above.
+FENCED = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+REPO_PATH = re.compile(rf"\b(?:{REPOS})/\S*")
 
 REQUEST = "understanding-the-code-request"
 BACKEND = "understanding-the-code-backend"
@@ -45,27 +53,36 @@ ACTIVATION = "evals-the-activation-gate"
 RUNS = "evals-pre-release-and-nightly-runs"
 EVALS_PAGE = "evals-reading-the-evals-page"
 ROUNDS = "evals-model-rounds"
-IDEA_TO_SPEC = "how-this-was-built-idea-to-spec"
-TASKS_AND_PLANS = "how-this-was-built-tasks-and-plans"
-CODE_TO_MERGE = "how-this-was-built-code-to-merge"
+HOW_THIS_WAS_BUILT = [
+    "how-this-was-built-idea-to-spec",
+    "how-this-was-built-tasks-and-plans",
+    "how-this-was-built-code-to-merge",
+]
 DASHBOARD = "reading-the-dashboard"
 
 
 @dataclass(frozen=True)
 class Ref:
     """A code reference of a post: the post's base (without the language), the reference as written without
-    its backticks, and the text its line must contain (None for a file or folder)."""
+    its backticks, and the text its line must start with (None for a file or folder). The reference is
+    parsed once into `repo`, `path` and `line`, and a row that isn't in the form, or has a line with no
+    anchor (or an anchor with no line), fails when the module is imported."""
 
     post: str
     ref: str
     anchor: str | None = None
+    repo: str = field(init=False)
+    path: str = field(init=False)
+    line: int | None = field(init=False)
 
-    @property
-    def parts(self) -> tuple[str, str, int | None]:
+    def __post_init__(self) -> None:
         match = REF.fullmatch(f"`{self.ref}`")
         assert match, f"{self.ref!r} is not in the reference form"
         repo, path, line = match.groups()
-        return repo, path, int(line) if line else None
+        assert (self.anchor is None) == (line is None), f"{self.ref}: a line needs an anchor, a path none"
+        object.__setattr__(self, "repo", repo)
+        object.__setattr__(self, "path", path)
+        object.__setattr__(self, "line", int(line) if line else None)
 
 
 REFS = [
@@ -161,55 +178,74 @@ REFS = [
     Ref(RUNS, "zorzo-api/domains/zorzo/src/domain_zorzo/evals/nightly.yaml"),
     Ref(EVALS_PAGE, "zorzo-api/apps/dashboard/pages/eval_catalog.py"),
     Ref(ROUNDS, "zorzo-site/src/content/rounds/"),
-    # "How this was built" (F04-T11): each part names the rules' current source.
-    Ref(IDEA_TO_SPEC, "zorzo-api/AGENTS.md"),
-    Ref(TASKS_AND_PLANS, "zorzo-api/AGENTS.md"),
-    Ref(CODE_TO_MERGE, "zorzo-api/AGENTS.md"),
+    # "How this was built": each part names the rules' current source.
+    *[Ref(slug, "zorzo-api/AGENTS.md") for slug in HOW_THIS_WAS_BUILT],
     # F04-T12, "Reading the dashboard", part 1.
     Ref(DASHBOARD, "zorzo-api/apps/dashboard/"),
 ]
 
 
-def _documents() -> list[tuple[Path, DocumentMeta, str]]:
-    return [(path, *parse(path.read_text())) for path in sorted(CORPUS.glob("*.md"))]
-
-
-DOCUMENTS = _documents()
+DOCUMENTS = [(path, *parse(path.read_text())) for path in sorted(CORPUS.glob("*.md"))]
 POSTS = [(path, meta, body) for path, meta, body in DOCUMENTS if meta.kind == POST_KIND]
+# The checkouts the references are read in: zorzo-site's only when its path is given.
+CHECKOUTS = {API_REPO: ROOT, **({SITE_REPO: Path(SITE_DIR)} if SITE_DIR else {})}
 
 
-def _rows(repo: str) -> list[Ref]:
-    return [row for row in REFS if row.parts[0] == repo]
+@functools.cache
+def _lines(path: Path) -> list[str]:
+    return path.read_text().splitlines()
 
 
 def _check(row: Ref, checkout: Path) -> None:
-    """The row's file or folder exists in the checkout, and its line, if any, holds the anchor."""
-    _, path, line = row.parts
-    assert ".." not in Path(path).parts, f"{row.ref} leaves its repository"
-    target = checkout / path
-    if line is None:
-        exists = target.is_dir() if path.endswith("/") else target.is_file()
-        assert exists, f"{row.post}: {row.ref} names no {'folder' if path.endswith('/') else 'file'}"
+    """The row's file or folder exists in the checkout, and its line, if any, starts with the anchor."""
+    assert ".." not in Path(row.path).parts, f"{row.ref} leaves its repository"
+    assert not Path(row.path).is_absolute(), f"{row.ref} is not relative to its repository"
+    want_dir = row.path.endswith("/")
+    target = checkout / row.path
+    if row.line is None:
+        exists = target.is_dir() if want_dir else target.is_file()
+        assert exists, f"{row.post}: {row.ref} names no {'folder' if want_dir else 'file'}"
         return
     assert target.is_file(), f"{row.post}: {row.ref} names no file"
-    lines = target.read_text().splitlines()
-    assert line <= len(lines), f"{row.post}: {row.ref} is past the end of the file ({len(lines)} lines)"
-    assert row.anchor and row.anchor in lines[line - 1], (
-        f"{row.post}: line {line} of {path} doesn't hold {row.anchor!r}; it reads "
-        f"{lines[line - 1].strip()!r}. Update the line in both languages of the post and in this table."
+    lines = _lines(target)
+    assert row.line <= len(lines), f"{row.post}: {row.ref} is past the end of the file ({len(lines)} lines)"
+    assert row.anchor and lines[row.line - 1].strip().startswith(row.anchor), (
+        f"{row.post}: line {row.line} of {row.path} doesn't start with {row.anchor!r}; it reads "
+        f"{lines[row.line - 1].strip()!r}. Update the line in both languages of the post and in this table."
     )
+
+
+class ChunkStore:
+    """A store whose version holds the one document it is given, as the ingest's own chunker splits it."""
+
+    def __init__(self, meta: DocumentMeta, chunks: list[str]) -> None:
+        self.meta = meta
+        self.hits = [
+            SearchHit(n, meta.title, text, 0.0, authority=meta.authority) for n, text in enumerate(chunks)
+        ]
+
+    async def document_chunks(self, version: int, doc_key: str) -> list[SearchHit]:
+        return self.hits if doc_key == self.meta.doc_key else []
 
 
 @pytest.mark.parametrize(("path", "meta", "body"), POSTS, ids=[path.name for path, _, _ in POSTS])
 def test_every_corpus_post_opens_whole_within_get_document_cap(
     path: Path, meta: DocumentMeta, body: str
 ) -> None:
-    chunks = split(meta, body, LIMITS.chunk_tokens, LIMITS.chunk_overlap)
-    texts = [chunk.content for chunk in chunks]
-    kept = fitting(texts, LIMITS.context_max_tokens)
-    assert kept == len(chunks), (
-        f"{path.name}: get_document keeps {kept} of its {len(chunks)} chunks within CONTEXT_MAX_TOKENS "
-        f"({LIMITS.context_max_tokens}); shorten it or split it into a series"
+    chunks = [c.content for c in split(meta, body, LIMITS.chunk_tokens, LIMITS.chunk_overlap)]
+    store = ChunkStore(meta, chunks)
+    ports = ToolPorts(
+        store=store,  # type: ignore[arg-type]
+        limits=LIMITS,
+        search=None,  # type: ignore[arg-type]
+        document_kinds=(),
+        contact=(),
+    )
+    scope = ToolScope(corpus_version=1, question="", language=meta.lang)
+    opened = asyncio.run(GetDocument(ports).run(meta.doc_key, scope))
+    assert len(opened.passages) == len(chunks), (
+        f"{path.name}: get_document keeps {len(opened.passages)} of its {len(chunks)} chunks within "
+        f"CONTEXT_MAX_TOKENS ({LIMITS.context_max_tokens}); shorten it or split it into a series"
     )
 
 
@@ -217,14 +253,13 @@ def test_every_code_reference_in_the_corpus_is_in_the_reference_table_and_in_bot
     assert POSTS, "the corpus has no post"
     table = {(row.post, row.ref) for row in REFS}
     assert len(table) == len(REFS), "the reference table has a repeated row"
-    for row in REFS:
-        line = row.parts[2]
-        assert (row.anchor is None) == (line is None), f"{row.ref}: a line needs an anchor, a path none"
 
     found: dict[str, set[tuple[str, str]]] = {}
     for path, meta, body in DOCUMENTS:
         malformed = [code for code in REPO_CODE.findall(body) if not REF.fullmatch(code)]
         assert malformed == [], f"{path.name}: not in the form `<repo>/<path>[:<line>]`: {malformed}"
+        fenced = [mention for block in FENCED.finditer(body) for mention in REPO_PATH.findall(block.group())]
+        assert fenced == [], f"{path.name}: a repo path in a fenced block is never checked: {fenced}"
         post = meta.doc_key.removesuffix(f"-{meta.lang}")
         refs = {(post, match.group(0).strip("`")) for match in REF.finditer(body)}
         found.setdefault(meta.lang, set()).update(refs)
@@ -234,13 +269,11 @@ def test_every_code_reference_in_the_corpus_is_in_the_reference_table_and_in_bot
         assert sorted(table - refs) == [], f"rows of REFS the {lang} corpus doesn't hold"
 
 
-@pytest.mark.parametrize("row", _rows(API_REPO), ids=lambda row: row.ref)
-def test_every_zorzo_api_reference_points_at_its_anchor_line(row: Ref) -> None:
-    _check(row, ROOT)
+@pytest.mark.parametrize("row", [row for row in REFS if row.repo in CHECKOUTS], ids=lambda row: row.ref)
+def test_every_reference_points_at_its_anchor_line(row: Ref) -> None:
+    _check(row, CHECKOUTS[row.repo])
 
 
-@pytest.mark.parametrize("row", _rows(SITE_REPO), ids=lambda row: row.ref)
-def test_every_zorzo_site_reference_points_at_its_anchor_line(row: Ref) -> None:
+def test_the_zorzo_site_references_are_checked_with_its_checkout_given() -> None:
     if not SITE_DIR:
         pytest.skip(f"{SITE_DIR_VARIABLE} is not set: zorzo-site references are checked at each post review")
-    _check(row, Path(SITE_DIR))

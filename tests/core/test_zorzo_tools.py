@@ -75,3 +75,9 @@ async def test_search_corpus_with_a_kind_the_intent_doesnt_read_returns_nothing(
     inside = await tool.run("faq", scope)
     assert list(inside.passages) == [HIT] and search.kinds == [["faq"]]
     assert list((await tool.run(None, scope)).passages) == [HIT] and search.kinds[-1] == ["faq"]
+
+
+async def test_search_corpus_offers_only_the_kinds_the_version_holds_in_the_domains_order() -> None:
+    held = ["post", "faq", "not_a_kind_of_the_domain"]  # a kind the domain doesn't declare is never offered
+    choices = await search_corpus(RecordingSearch(), held).choices(VERSION)
+    assert [c.value for c in choices] == ["faq", "post"]

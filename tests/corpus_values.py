@@ -18,9 +18,9 @@ SECONDS_PER_DAY = 86_400
 PERCENT = 100
 DECIMALS = 2  # the documents write ratios and dollars with two decimals
 EXACT = 1e-9  # float noise allowed when a value is converted to the unit the documents use
-ALL = 1.0  # a rate met by every case
-EVERY = {"en": "every", "pt": "todas as"}  # how the documents write a rate of `ALL`
-NONE = {"en": "no", "pt": "nenhum"}  # how the documents write a count of zero
+NONE_MET, ALL_MET = 0.0, 1.0  # a count of nothing, a rate met by every case
+# How the documents write each of them.
+COUNT_WORDS = {NONE_MET: {"en": "no", "pt": "nenhum"}, ALL_MET: {"en": "every", "pt": "todas as"}}
 # How the documents write a small count in words; a value outside the table can't be stated as written. From
 # three on, the Portuguese word has no gender, so the sentence around it never needs another form.
 NUMBER_WORDS = {
@@ -76,16 +76,13 @@ def as_times(value: Any, lang: str) -> str:
     return TIMES_WORDS[number][lang]
 
 
-def as_every(value: Any, lang: str) -> str:
-    """A rate the documents state as "every": only a target of one is written that way."""
-    assert float(value) == ALL, f"{value} is not {ALL}, so no document can state it as every one"
-    return EVERY[lang]
-
-
-def as_none(value: Any, lang: str) -> str:
-    """A count the documents state as "no": only a target of zero is written that way."""
-    assert float(value) == 0, f"{value} is not 0, so no document can state it as none"
-    return NONE[lang]
+def as_count_word(value: Any, lang: str) -> str:
+    """A value the documents state as "no" (a count of zero) or "every" (a rate of one): no other is written
+    that way."""
+    assert float(value) in COUNT_WORDS, (
+        f"{value} is neither {NONE_MET} nor {ALL_MET}: no document states it so"
+    )
+    return COUNT_WORDS[float(value)][lang]
 
 
 @dataclass(frozen=True)

@@ -21,16 +21,18 @@ def test_the_answer_reserve_must_leave_time_before_the_answer() -> None:
 
 def test_the_answer_reserve_must_hold_the_judges_timeout() -> None:
     values = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
-    with pytest.raises(ValidationError, match=r"answer_reserve \(5\.0\).*timeout_judge \(5\.0\)"):
-        Limits.model_validate({**values, "answer_reserve": values["timeout_judge"]})
+    judge = float(values["timeout_judge"])
+    with pytest.raises(ValidationError, match=rf"answer_reserve \({judge}\).*timeout_judge \({judge}\)"):
+        Limits.model_validate({**values, "answer_reserve": judge})
 
 
 def test_the_verify_reserve_must_fit_in_the_judges_timeout() -> None:
     values = yaml.safe_load((ROOT / "config/limits.yaml").read_text())
-    too_long = values["timeout_judge"] + 1
-    with pytest.raises(ValidationError, match=r"verify_reserve \(6\.0\).*timeout_judge \(5\.0\)"):
+    judge = float(values["timeout_judge"])
+    too_long = judge + 1
+    with pytest.raises(ValidationError, match=rf"verify_reserve \({too_long}\).*timeout_judge \({judge}\)"):
         Limits.model_validate({**values, "verify_reserve": too_long})
-    assert Limits.model_validate({**values, "verify_reserve": values["timeout_judge"]}).verify_reserve == 5
+    assert Limits.model_validate({**values, "verify_reserve": judge}).verify_reserve == judge
 
 
 def test_the_guard_threshold_is_a_probability() -> None:

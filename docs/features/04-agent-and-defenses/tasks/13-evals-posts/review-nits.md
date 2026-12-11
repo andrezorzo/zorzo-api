@@ -6,7 +6,7 @@ Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review 
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `tests/ingest/test_corpus_values.py:86-96` | `_none` and `_every` are near-identical writers for one fixed value each; `_none` compares to a bare `0` where `_every` uses the named `ALL`. | One count-word writer (0 → no/nenhum, 1 → every/todas as) with named constants. |
+| `tests/ingest/test_corpus_values.py:86-96` | `_none` and `_every` are near-identical writers for one fixed value each; `_none` compares to a bare `0` where `_every` uses the named `ALL`. | One count-word writer (0 → no/nenhum, 1 → every/todas as) with named constants. **Status (F02-T21):** fixed: one `as_count_word` in `tests/corpus_values.py` writer with `NONE_MET` and `ALL_MET`, in zorzo-api #<n>. |
 | `tests/ingest/test_corpus_values.py:163-169` | Rows read `TRACE_LEAKS_TARGET`, `TRACE_CONSISTENCY_TARGET` and `RECOVERED_MIN` from `rag_core.evals.metrics`, so gated targets have two sources and `Stated.owner` widens to `object`. | Move those targets into `EvalTargets` in `config/evals.yaml` (a `rag_core` change, for its own task). |
 | `tests/ingest/test_corpus_values.py` | Every stated number is a prose sentence plus a template row in each language. | Value markers in the corpus rendered or checked from the config (ingest change, own task). |
 | `tests/ingest/test_corpus_posts.py:~154` | `pipeline.py:169` is a hand-kept line number; the anchor check catches drift but each edit above it breaks the row. | Symbol-based references (`path::name`), a change to the shared mechanism. |

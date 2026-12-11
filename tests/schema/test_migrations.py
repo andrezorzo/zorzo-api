@@ -13,6 +13,34 @@ from rag_core.ingest.frontmatter import ProjectStatus
 
 from tests.conftest import ROOT, create_migrated_database, drop_database
 
+# F02-T31: the contract's index definitions, written out as `pg_get_indexdef` prints them, not read from the
+# models.
+GROWING_TABLE_INDEXES = {
+    "questions_log_created_at": (
+        "CREATE INDEX questions_log_created_at ON public.questions_log USING btree (created_at)"
+    ),
+    "answer_cache_expires_at": (
+        "CREATE INDEX answer_cache_expires_at ON public.answer_cache USING btree (expires_at)"
+    ),
+    "external_snapshots_newest": (
+        "CREATE INDEX external_snapshots_newest ON public.external_snapshots "
+        "USING btree (source, kind, taken_at DESC, id DESC)"
+    ),
+}
+
+# The migration before F02-T31's, and the tables it indexes.
+BEFORE_INDEXES = "0013"
+INDEXED_TABLES = ("questions_log", "answer_cache", "external_snapshots")
+# What `_rows` compares: every column but the cache's 1024-dimension embedding.
+COMPARED_COLUMNS = {
+    "questions_log": "id, created_at, question_scrubbed, outcome",
+    "answer_cache": "id, question_scrubbed, lang, corpus_version, model_config_version, answer, expires_at",
+    "external_snapshots": "id, taken_at, source, kind, payload",
+}
+EMBEDDING_DIM = 1024  # `answer_cache.embedding` and `chunks.embedding`
+CACHE_TTL_DAYS = 60  # `answer_cache.expires_at` of a row written by the test
+MODEL_CONFIG_VERSION = "v1"
+
 # Independent source of truth: the contract in the F01-T01 plan.
 EXPECTED_COLUMNS: dict[str, set[str]] = {
     "corpus_versions": {"version", "status", "embed_model_tag", "created_at", "activated_at", "eval_run_id"},
@@ -383,11 +411,12 @@ def test_a_guard_layer_outside_l0_to_l6_is_refused(database_url: str, column: st
         run = _eval_run(conn)
         for n, layer in enumerate(("L0", "L6")):
             conn.execute(insert.format(column=column), (run, f"ok-{n}", layer))
+        conn.rollback()  # nothing stays in the session's database
         for layer in ("L7", "decline"):
+            run = _eval_run(conn)
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(insert.format(column=column), (run, f"bad-{layer}", layer))
             conn.rollback()
-            run = _eval_run(conn)
 
 
 def test_allows_one_active_corpus_version(database_url: str) -> None:
@@ -409,7 +438,7 @@ async def test_api_reflection_matches_the_migrations(database_url: str) -> None:
         for table, columns in EXPECTED_COLUMNS.items():
             assert reflected.get(table) == columns, table
         embedding = db.metadata.tables["chunks"].c.embedding.type
-        assert isinstance(embedding, Vector) and embedding.dim == 1024
+        assert isinstance(embedding, Vector) and embedding.dim == EMBEDDING_DIM
     finally:
         await db.close()
 
@@ -435,7 +464,7 @@ def test_delete_rules_live_in_the_database(database_url: str) -> None:
         conn.execute(
             "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash,"
             " embedding, tsv) VALUES (%s, %s, 'FAQ', 'text', 1, 'c',"
-            " array_fill(0.1, ARRAY[1024])::vector, to_tsvector('text'))",
+            f" array_fill(0.1, ARRAY[{EMBEDDING_DIM}])::vector, to_tsvector('text'))",
             (doc, version),
         )
         trace = _one(
@@ -492,57 +521,32 @@ def test_every_delete_rule_lives_in_the_database(database_url: str) -> None:
     assert {(table, column): rule for table, column, rule in rows} == EXPECTED_DELETE_RULES
 
 
-# F02-T31: the contract's index definitions, written out as `pg_get_indexdef` prints them, not read from the
-# models.
-GROWING_TABLE_INDEXES = {
-    "questions_log_created_at": (
-        "CREATE INDEX questions_log_created_at ON public.questions_log USING btree (created_at)"
-    ),
-    "answer_cache_expires_at": (
-        "CREATE INDEX answer_cache_expires_at ON public.answer_cache USING btree (expires_at)"
-    ),
-    "external_snapshots_newest": (
-        "CREATE INDEX external_snapshots_newest ON public.external_snapshots "
-        "USING btree (source, kind, taken_at DESC, id DESC)"
-    ),
-}
-
-
 def test_the_growing_tables_have_their_indexes(database_url: str) -> None:
     with psycopg.connect(database_url) as conn:
         rows = conn.execute(
             "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY(%s)",
             (list(GROWING_TABLE_INDEXES),),
         ).fetchall()
-        # Decision 1: no index of `rate_buckets` has `refilled_at` among its columns.
+        # Decision 1: no index of `rate_buckets` mentions `refilled_at`, whether as a key column, an
+        # expression or a predicate (the definition's text covers all three).
         covering = conn.execute(
-            """
-            SELECT idx.relname
-            FROM pg_index ind
-            JOIN pg_class tbl ON tbl.oid = ind.indrelid
-            JOIN pg_class idx ON idx.oid = ind.indexrelid
-            JOIN pg_attribute att ON att.attrelid = tbl.oid AND att.attnum = ANY(ind.indkey)
-            WHERE tbl.relname = 'rate_buckets' AND att.attname = 'refilled_at'
-            """
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'rate_buckets' AND indexdef LIKE %s",
+            ("%refilled_at%",),
         ).fetchall()
     assert dict(rows) == GROWING_TABLE_INDEXES
     assert covering == []
 
 
-# The migration before F02-T31's, and the tables it indexes.
-BEFORE_INDEXES = "0013"
-INDEXED_TABLES = ("questions_log", "answer_cache", "external_snapshots")
-
-
 def _migrate(url: str, *target: str) -> None:
     """Runs `manage.py migrate` on the database `url`, with the given app and migration as its target, if
     any."""
-    subprocess.run(
+    result = subprocess.run(
         [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "migrate", *target, "--noinput"],
-        check=True,
         env={**os.environ, "DATABASE_URL": url, "APP_ENV": "local"},
         capture_output=True,
+        text=True,
     )
+    assert result.returncode == 0, f"migrate {' '.join(target)} failed:\n{result.stderr}"
 
 
 def _indexes(url: str) -> set[tuple[str, str]]:
@@ -553,7 +557,10 @@ def _indexes(url: str) -> set[tuple[str, str]]:
 
 def _rows(url: str) -> dict[str, list[tuple[object, ...]]]:
     with psycopg.connect(url) as conn:
-        return {t: conn.execute(f"SELECT * FROM {t} ORDER BY id").fetchall() for t in INDEXED_TABLES}
+        return {
+            t: conn.execute(f"SELECT {COMPARED_COLUMNS[t]} FROM {t} ORDER BY id").fetchall()
+            for t in INDEXED_TABLES
+        }
 
 
 def _write_rows(url: str, tag: str) -> None:
@@ -567,9 +574,9 @@ def _write_rows(url: str, tag: str) -> None:
         )
         conn.execute(
             "INSERT INTO answer_cache (question_scrubbed, lang, corpus_version, model_config_version, answer,"
-            " expires_at, embedding) VALUES (%s, 'en', %s, 'v1', '{}', now() + interval '60 days',"
-            " array_fill(0.1, ARRAY[1024])::vector)",
-            (f"q {tag}", version),
+            " expires_at, embedding) VALUES (%s, 'en', %s, %s, '{}', now() + make_interval(days => %s),"
+            " array_fill(0.1, ARRAY[%s])::vector)",
+            (f"q {tag}", version, MODEL_CONFIG_VERSION, CACHE_TTL_DAYS, EMBEDDING_DIM),
         )
         conn.execute(
             "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', %s)",

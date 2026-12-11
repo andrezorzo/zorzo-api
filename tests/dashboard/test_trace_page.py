@@ -32,11 +32,11 @@ from tests.api.test_ask import QUESTION, ask
 from tests.api.test_tools import DOCUMENT, PROJECTS_QUESTION, SITE_URL, tool_calls
 from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
-    answer_reserve,
     api_settings,
     build_app,
     reset_tables,
     seed_budget,
+    short_reserve_limits,
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
@@ -372,7 +372,7 @@ def timeline(text: str) -> str:
 def test_a_cut_step_shows_as_cut(
     make_api: ApiFactory, corpus_database: str, fake: FakeOpenRouter, pages: Any
 ) -> None:
-    client = make_api({"request_deadline": CUT_DEADLINE_S, **answer_reserve(CUT_RESERVE_S)})
+    client = make_api({"request_deadline": CUT_DEADLINE_S, **short_reserve_limits(CUT_RESERVE_S)})
     script(fake, draft="hang")  # the answer never comes back before the request's deadline
     trace = stored(corpus_database, ask(client))
     assert trace["payload"]["cut"] == ["answer"]

@@ -7,7 +7,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,7 +24,6 @@ from rag_core.evals.runner import (
     save,
 )
 from rag_core.events import Claim, Hit, Retrieval
-from rag_core.limits import load_limits
 from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit, TraceSink
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
@@ -33,6 +31,7 @@ from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolScope, ToolSess
 
 from tests.evals.conftest import timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
+from tests.fakes.agent import LIMITS, FixedLanguage
 from tests.fakes.tool import FakeTool
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
@@ -40,7 +39,10 @@ PROMPT_LINE = "using only the numbered passages below from his reviewed sources.
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
 PAUSE_S = 2.5  # any pause: its sleep is patched, every other `asyncio.sleep` is not
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
+ENGLISH = FixedLanguage("en")  # reads every answer as English
+TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
+PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
+DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
 
 class RecordingStore:
@@ -353,9 +355,6 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
 
 # -- F04-T02 AC1: the generation layer reads the tools' results (owner decision 4) ---------------------------
 
-TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
-PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
-
 
 def opening_tool(name: str = "opener") -> FakeTool:
     """A tool with no argument that returns a chunk and a record."""
@@ -417,17 +416,6 @@ class ChunkStore(RecordingStore):
         return {i: known[i] for i in chunk_ids if i in known}
 
 
-class English:
-    def detect(self, text: str, min_score: float = 0.0) -> str | None:
-        return "en"
-
-    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
-        return [("en", 1.0)]
-
-    def warm(self) -> None:
-        pass
-
-
 async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
     case = Case(
         id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
@@ -444,7 +432,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
     tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
     wiring = EvalWiring(
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
     )  # fmt: skip
@@ -491,8 +479,6 @@ async def _tool_passages() -> list[Any]:
 
 
 # -- F04-T05 AC1: the registry check of the tools cases ------------------------------------------------------
-
-DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
 
 def document_tool() -> FakeTool:
@@ -547,7 +533,7 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
     agent: Any = NoModelCall()
     wiring = EvalWiring(
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([document_tool(), opening_tool("contact_options")]),
