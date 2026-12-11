@@ -14,6 +14,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `list_projects` reads every document of the version per call and filters `status` in Python; a store query
   with `WHERE status IS NOT NULL`, or a memo per `(corpus_version, language)`, would cut it.
   **Status (F02-T28):** sent to F02-T32: a kept read per version would let `list_projects` answer from it when the store fails, instead of ending `unavailable` (owner, 2026-12-10).
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - The mirrored-pair rule (`<base>-<lang>`) now lives in `list_projects` (Python) and in the pgvector search SQL,
   with different tie-breaks; a shared core helper (or `VectorStore.documents(lang=...)`) would keep one rule.
 - `retrieval.pipeline` repeats `retrieve`'s search-then-rerank without the stages.
@@ -75,6 +76,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   feeds the answer-cache row and the abstention suggestion; a read-only mapping, or only the question's vector,
   would keep a tool from writing into it.
   **Status (F02-T28):** sent to F02-T32: a read-only memo would stop a tool's search from storing the question's embedding, so a request whose retrieval didn't embed it would embed it again for the answer-cache row and the suggestion.
+  **Status (F02-T32):** dropped: a read-only memo costs an extra embed call per request, and the shared memo is F04-T02's own decision
 - `tests/api/test_tools.py` `test_search_corpus_reranks_locally_and_reuses_the_requests_embedding`: passes the
   same whether retrieval or the cache lookup stored the vector, and doesn't check the tool's search reached the
   store with it; a case with the cache skipped (personal data) would cover the retrieval-only path.

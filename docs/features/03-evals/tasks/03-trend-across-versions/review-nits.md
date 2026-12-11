@@ -14,6 +14,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
 - `apps/dashboard/pages/charts.py`, `line_y`: the same value-to-y projection as `tick_y`, with a margin and a
   clamp. Suggested fix: one projection helper parametrised by height and offset.
   **Status (F02-T23):** sent to F02-T32: a shared projection changes chart geometry after rounding (about 20,000 of 20,864 sampled values differ).
+  **Status (F02-T32):** dropped: a refactor whose only effect is chart geometry nobody asked to change
 - `apps/dashboard/pages/evals.py` and `charts.py`: the trend's mark, cross, axis and number geometry is built in
   `evals.py`; a second line chart would copy it. Suggested fix: a generic `charts.line_chart(...)` once a second
   line chart exists.
@@ -55,6 +56,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
   CSS dots without the cross the chart draws on a blocked run's point. Suggested fix: small inline SVG glyphs for
   the legend marks.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** fix in F02-T33
 
 ## code-review high, round 3 (2026-12-04)
 
@@ -62,6 +64,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
   of them is the live version's" is said while a retired version's run can carry the live mark. Suggested fix:
   a second wording when no version is active.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `tests/dashboard/test_evals_page.py`: no scene with stored runs but no gated metric (runs, no charts), where
   the sentence must stay hidden. Suggested fix: add it to the parametrized no-results test.
   **Status (F02-T20):** fixed in F02-T20

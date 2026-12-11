@@ -71,3 +71,4 @@ These were found while reviewing the cleanup itself; they are open.
 
 - `apps/dashboard/data/management/commands/retention.py`: the output "log_events: 1 rows" is always plural;
   cosmetic, and the tests pin it.
+  **Status (F02-T32):** dropped: a cron log line only the owner reads

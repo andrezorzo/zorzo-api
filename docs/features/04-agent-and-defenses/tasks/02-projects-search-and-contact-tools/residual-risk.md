@@ -15,3 +15,8 @@ Accepted risks the reviews found and this task doesn't close.
   lines, and one partial run on the development machine (warm reranker, one case at a time) is recorded in
   `../05-tool-use-eval/search-corpus-timing.md`; the target CPU, the cold start and the concurrent load are
   measured at the publish step, on the VPS.
+
+- **`list_projects` reads the version's documents on every call (T32-75).** It reads every document of the
+  version and filters `status` in Python; a kept read per version would also let it answer when the store fails.
+  Accepted: one query per call, with no latency measured (F04-T15's nit: "if it shows in latency"). What would
+  show it: `list_projects` showing in a tool call's latency. (F02-T32)

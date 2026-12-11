@@ -10,6 +10,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   could carry `.e-table` as a second class and keep only the column widths. The dim small-text rule repeats on
   four classes. Left as is so the approved screenshots still match.
   **Status (F02-T24):** sent to F02-T32: with `.e-table` as a second class the defenses tables take its cell padding (9 px against 8 px) and its row borders, which the blocks table doesn't draw.
+  **Status (F02-T32):** dropped: a CSS dedupe whose only effect is a visual change to the approved screenshots
 - The page has no server-side cache, only the edge `Cache-Control`, like the other dashboard pages.
   **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - The tests write the seven layer names and sentences as literals, a second copy of `defense_catalog.py`;
@@ -41,9 +42,11 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T18):** dropped: adversarial rows never carry `public_ok_expected`, so both pages get the same empty hidden set; the plan fixes "the current run".
 - `pages/defenses.py` `_complement`: a stored share that isn't a number shows as is in the rate slot (and a
   stored target as "target ≤ <raw>"); show "not measured" instead.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `templates/pages/defenses.html`: block counts print as raw ints; other pages group digits per language with
   `format.count`.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `tests/dashboard/test_defenses_page.py`: the window-edge rows are seeded from `window_start(7)` at seed time
   while the page computes it at request time, so a run across 00:00 UTC can fail (same exposure as the
   activity tests); constants (`LAYER_ROWS`, `OTHER_QUESTION`, `OFFENSIVE`, `LANGS`) sit between tests and some
