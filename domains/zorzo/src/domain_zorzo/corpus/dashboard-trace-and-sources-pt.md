@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/dashboard-trace-and-sources/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Lendo o painel
 part: 4
@@ -21,7 +21,7 @@ Um trace fica público por 30 dias, e o cabeçalho da página diz quando a pergu
 Depois disso, a página responde "Este trace expirou", com status 404, como faz para um id que não existe. André
 também pode tirar um trace das páginas públicas de propósito, e então a página responde "Este trace foi removido",
 com status 410. A página lê uma linha da tabela `public_traces` e os spans dela em `trace_spans`, gravados pela
-API quando a resposta terminou, e, para os trechos que uma ferramenta devolveu, os chunks e documentos deles nas
+API quando a resposta terminou, e, para os trechos que só uma ferramenta devolveu, os chunks e documentos deles nas
 tabelas `chunks` e `documents`.
 
 # O cabeçalho
@@ -68,7 +68,8 @@ um deles. Os que a resposta cita levam o número entre colchetes. Cada um tem o 
 
 Depois deles, na sequência da numeração, vêm os trechos que só uma ferramenta devolveu, sem scores: um documento
 aberto inteiro ou uma busca por tipo, marcados pela ferramenta e pelo argumento da chamada. Os trechos deles são
-lidos do corpus, que é público. Um trecho que a busca também encontrou leva a mesma marca.
+lidos do corpus, que é público. Um trecho que a busca também encontrou leva a mesma marca. Uma fonte de ferramenta citada que não é um chunk do corpus, como um
+projeto, é listada com o link quando tem um, senão com o id da passagem, e sem trecho.
 
 # A página de fontes
 

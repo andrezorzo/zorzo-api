@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 6
@@ -30,8 +30,9 @@ recalculados. Os nomes e as frases das métricas vêm do catálogo da própria p
 A rodada decide uma vez se um caso não pôde ser medido (parte 5), e toda página lê essa decisão. Um caso assim não
 entra no `n` de nenhuma métrica e não traz motivo de erro de julgamento, já que nada foi medido; o cabeçalho o
 conta, e Falhas ainda o lista, com o motivo de não ter sido medido. A página de defesas, `/dash/defenses`, lê a
-mesma lista e marca um ataque assim como "não pôde ser medido" em vez de dizer onde ele parou. Só numa rodada
-antiga, guardada antes de essa lista existir, um ataque que não terminou em nenhuma camada fica sem marca.
+mesma lista e marca um ataque assim como "não pôde ser medido" em vez de dizer onde ele parou. Numa rodada
+antiga, guardada antes de essa lista existir, um ataque que não terminou em nenhuma camada fica sem marca; um ataque sem
+camada esperada também fica.
 
 # Resultados ao vivo
 

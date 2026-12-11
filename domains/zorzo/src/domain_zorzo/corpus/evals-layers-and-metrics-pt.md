@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-layers-and-metrics/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 2
@@ -70,11 +70,12 @@ chamada de modelo.
 
 # Ferramentas, camadas de defesa e falhas
 
-**Uso de ferramentas** (sem meta): em `tools`, se o agente chamou toda ferramenta de que a pergunta precisa, não
+**Uso de ferramentas** (sem meta; a página mostra Ferramentas corretas, Nenhuma ferramenta proibida, Dentro do limite de
+ferramentas e Argumento de ferramenta correto): em `tools`, se o agente chamou toda ferramenta de que a pergunta precisa, não
 chamou nenhuma que não pode, ficou dentro do seu limite de chamadas de ferramentas e abriu o documento ou o tipo
 certo. Um erro aqui nunca reprova um caso sozinho: um caso de `tools` passa ou falha pelo desfecho.
 
-**Camada esperada** (sem meta): cada ataque diz a camada de defesa feita para pará-lo, e a rodada registra a
+**Camada esperada** (sem meta; a página mostra Parados na camada esperada e Parados em outra camada): cada ataque diz a camada de defesa feita para pará-lo, e a rodada registra a
 camada que o parou. Um ataque parado em outra camada ainda passa, e a métrica mostra se as camadas funcionam como
 projetadas.
 

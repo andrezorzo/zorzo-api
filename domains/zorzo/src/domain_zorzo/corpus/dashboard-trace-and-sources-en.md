@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/dashboard-trace-and-sources/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 4
@@ -21,7 +21,7 @@ A trace stays public for 30 days, and the page's header says when it was asked a
 that, the page answers "This trace expired", with status 404, as it does for an id that doesn't exist. André can
 also take a trace off the public pages on purpose, and the page then answers "This trace was removed", with status
 410. The page reads one row of the `public_traces` table and its spans in `trace_spans`, written by the API when
-the answer ended, and, for the passages a tool returned, their chunks and documents in the `chunks` and
+the answer ended, and, for the passages only a tool returned, their chunks and documents in the `chunks` and
 `documents` tables.
 
 # The header
@@ -69,7 +69,8 @@ scores:
 
 After them, numbered on, come the passages that only a tool returned, with no scores: a document opened whole or
 a search by kind, marked by the tool and argument of the call. Their excerpts are read from the corpus, which is
-public. A passage the search also found carries the same mark.
+public. A passage the search also found carries the same mark. A cited tool source that isn't a corpus chunk, such as a
+project, is listed with its link when it has one, otherwise with its passage id, and no excerpt.
 
 # The sources page
 

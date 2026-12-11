@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/dashboard-overview-status/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 3
@@ -14,7 +14,7 @@ part: 3
 
 The right column of [the overview](https://zorzo.dev.br/dash/) says whether the agent can answer right now, with
 which models, and what it is spending. The status panel shows the state the API itself wrote, in the
-`gateway_states` table, each time the model gateway changed. The page shows it as written and never works it out
+`gateway_states` table, at once when a cooldown changes and again at regular intervals. The page shows it as written and never works it out
 again.
 
 - **The mode:** normal mode, or search-only mode with its reason: the models are unavailable, today's budget is
@@ -43,7 +43,8 @@ runs only when the free ones can't. An entry that is cooling down is shown pause
 
 The dashboard reads the file with its own small reader, since it never imports the API's code. The chain shows
 only when the file's SHA-256 matches the one the API last loaded, as recorded in its state. Otherwise the panel
-says the running chain is unknown, since a file that differs from what the API runs would mislead.
+says the running chain is unknown, since a file that differs from what the API runs would mislead; a file it can't
+read shows the chain as unavailable.
 
 # Today's budget
 

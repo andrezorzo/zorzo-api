@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/reading-the-dashboard/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 1
@@ -39,7 +39,7 @@ The overview's header says when the page was rendered, in UTC, and for how many 
 
 Every figure and every text is in the HTML. Scripts only add on top: the 3D chart of the time per step, the
 tooltips of the charts and of the trace's timeline, and on the trace, the highlight between a claim and its
-sources. Without JavaScript, or without WebGL, each figure is still there, as a table.
+sources. Without JavaScript, or without WebGL, each figure is still there in the HTML, and each chart also has a table.
 
 Some things never show on a public page. A question André hasn't cleared for public view reads "[hidden: not
 shown in public]". A real attack shows only as a count, never as its text. A conversation is counted by a keyed
@@ -53,7 +53,7 @@ page works out on its own.
 
 | Page | What it reads |
 | --- | --- |
-| Overview | the public traces and their spans, the daily budget, the uptime snapshots, the gateway state the API writes, and the models file |
+| Overview | the public traces and their spans, the daily budget, the uptime snapshots, the gateway state the API writes, the models file, and the corpus chunks and documents behind the most cited sources |
 | Trace | one public trace and its spans, plus the corpus chunks and documents a tool returned |
 | Evals | the eval runs, their per-case results, and the LangSmith snapshots |
 | Defenses | the defense events, and the current eval run |

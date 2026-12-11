@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-reading-the-evals-page/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 6
@@ -29,8 +29,8 @@ never recomputed. The page's metric names and sentences come from its own catalo
 The run decides once whether a case failed to measure (part 5), and every page reads that decision. Such a case is
 in no metric's `n` and carries no misjudgment reason, since nothing was measured; the header counts it, and
 Failures still lists it, with why it couldn't be measured. The defenses page, `/dash/defenses`, reads the same list
-and marks such an attack "failed to measure" instead of saying where it stopped. Only for an older run, stored
-before that list existed, an attack that ended at no layer gets no mark.
+and marks such an attack "failed to measure" instead of saying where it stopped. For an older run, stored
+before that list existed, an attack that ended at no layer gets no mark; neither does an attack with no expected layer.
 
 # Live results
 

@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-the-eval-set/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 1
@@ -24,7 +24,7 @@ rounds.
 
 The eval set is the set of questions the evals ask. Each question is a case: an id, its language, the question
 (or the turns of a conversation), and what the case expects: the outcomes it accepts (an answer, an abstention, a
-decline or a block), the documents its answer should come from and, for a career fact, the expected answer. Every
+decline or a block, or, in `faults`, a degraded answer), the documents its answer should come from and, for a career fact, the expected answer. Every
 dataset has cases in English and in Portuguese, and each language is measured on its own. The cases are written
 and reviewed by André and are public, one YAML file per dataset, in
 `zorzo-api/domains/zorzo/src/domain_zorzo/evals/`. A real visitor's question enters a dataset only anonymized and
