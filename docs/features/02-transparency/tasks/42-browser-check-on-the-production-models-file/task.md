@@ -1,6 +1,6 @@
 # 42: Browser check on the production models file
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The dashboard's browser check (`tools/browser-check/check.mjs`) passes on the scene the posts'
 figures are captured from, not only in its own setup. F02-T38 ran it once with `config/models.yaml` for the seed
@@ -28,9 +28,9 @@ the dashboard). Added after F02-T38 (owner's decision, 2026-12-11).
 
 **Blocked by:** F02-T38.
 
-- [ ] **AC1** · The cause of each of the five failures is recorded in the task folder, with the evidence that
+- [x] **AC1** · The cause of each of the five failures is recorded in the task folder, with the evidence that
   places it in the check or in the dashboard (document).
-- [ ] **AC2** · A fault in the dashboard is fixed with a test that fails before the fix and passes after it
+- [x] **AC2** · A fault in the dashboard is fixed with a test that fails before the fix and passes after it
   (test).
-- [ ] **AC3** · The browser check passes every item on the dashboard seeded and served with `config/models.yaml`,
+- [x] **AC3** · The browser check passes every item on the dashboard seeded and served with `config/models.yaml`,
   and still with `config/models.local.yaml` (browser check runs, recorded in the task folder).
