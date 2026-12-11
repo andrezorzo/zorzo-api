@@ -29,6 +29,8 @@ Run from the repository root, with Postgres up (`docker compose -f infra/compose
 
 ## Full verification
 
-From the repository root: `uv run ruff check . && uv run ruff format --check . && uv run mypy . &&
-uv run pytest -n auto -q && uv run pytest -m network -q` (the `network` tests call Cloudflare's real `siteverify` with its test secrets; mypy needs `DATABASE_URL` set to any value and `APP_ENV=local`; the import contracts run inside pytest).
+From the repository root: `tools/verify.sh`: ruff check and format, mypy, `pytest -n auto` and `pytest -m network`
+(the `network` tests call Cloudflare's real `siteverify` with its test secrets; the import contracts run inside
+pytest), with CI's `APP_ENV` and `DATABASE_URL` when they are unset, which mypy's Django plugin needs. A second run
+on the same machine waits for the first.
 `-n auto` spreads the tests over pytest-xdist workers (scheduling options in `pyproject.toml` `addopts`); the other pytest commands of the `AGENTS.md` files run serially, `-n 0` turns a run serial, and `--pdb` with `-n auto` does it on its own.
