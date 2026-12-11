@@ -19,19 +19,17 @@ export APP_ENV DATABASE_URL TEST_DATABASE_ADMIN_URL ORT_DISABLE_TELEMETRY
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-# The script holds the lock on fd 9 and runs each check with fd 9 closed, so a check's leftover subprocess can't keep
-# the lock after the run; a stopped run stops its checks too, so the lock never frees while they still run.
+# The script holds the lock on fd 9 and runs each check in the foreground with fd 9 closed: a check's leftover
+# subprocess can't keep the lock after the run, and Ctrl-C reaches pytest, which drops its test databases. A signal
+# sent to this script alone (not its process group) frees the lock while the running check goes on, an accepted
+# gap: Ctrl-C and a tool timeout stop the whole group.
 exec 9>>"$LOCK_FILE"
 if ! flock -n 9; then
     echo "verify: another full verification is running; waiting for it to finish" >&2
     flock 9
 fi
-trap 'trap - INT TERM; kill -- $(jobs -p) 2>/dev/null; pkill -TERM -P $$ 2>/dev/null; exit 143' INT TERM
-
-check() { "$@" 9>&- & wait $!; }
-
-check uv run ruff check .
-check uv run ruff format --check .
-check uv run mypy .
-check uv run pytest -n auto -q
-check uv run pytest -m network -q
+uv run ruff check . 9>&-
+uv run ruff format --check . 9>&-
+uv run mypy . 9>&-
+uv run pytest -n auto -q 9>&-
+uv run pytest -m network -q 9>&-
