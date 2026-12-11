@@ -5,6 +5,7 @@
 - **`tests/dashboard/test_trace_page.py`, `test_a_trace_with_no_tool_span_renders_as_before`:** the check
   `'class="via"' not in html` can never fail, because the template renders `class="via mono"`. Fix: assert on
   `'class="via'`.
+  **Status (F02-T20):** fixed in F02-T20
 - **`apps/dashboard/pages/trace_tools.py`, `TOOL_CHUNKS_SQL`:** the excerpt is built from
   `left(c.content, EXCERPT_READ_CHARS)`. When whitespace runs in those 640 characters flatten to 160 or fewer, a
   longer chunk loses the "..." mark. Fix: also select `length(c.content)` and add the mark when the read was cut.
@@ -65,3 +66,4 @@
   **Status (F02-T24):** fixed.
 - **`tests/dashboard/test_trace_page.py`, legend checks:** only the first clause is checked, and the absence
   check runs in EN only; check the whole sentence, and absence in PT too.
+  **Status (F02-T20):** fixed in F02-T20

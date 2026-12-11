@@ -7,16 +7,21 @@ Recorded for a later cleanup task; none blocks this task.
 - `tests/dashboard/test_evals_page.py`, `client` fixture and `open_evals`: a copy of `test_sources_page.py`'s
   `client` and `open_sources`. Suggested fix: a shared client factory and `open_page(client, path, url, lang)`
   in `tests/dashboard/conftest.py`.
+  **Status (F02-T20):** fixed in F02-T20 (`dashboard_client` and `open_page` in `tests/dashboard/conftest.py`, used by the evals, sources, defenses and growing-table tests)
 - `tests/dashboard/test_evals_page.py`, `seed_version` / `seed_run`: the same `corpus_versions` and
   `eval_runs` INSERTs as `tests/evals/test_harness.py` (`_version`, `_run`). Suggested fix: one seed helper in
   `tests/conftest.py`.
+  **Status (F02-T20):** fixed in F02-T20 (`seed_version` and `seed_eval_run` in `tests/conftest.py`, used by `test_harness.py`)
 - `tests/dashboard/test_evals_page.py`, `_Tables`: a third hand-rolled HTMLParser next to conftest's `_Text`
   and `test_sources_page.py`'s `_Rows`. Suggested fix: move to `tests/dashboard/conftest.py` when a second page
   needs table cells.
+  **Status (F02-T20):** fixed in F02-T20 (`Tables` in `tests/dashboard/conftest.py`; `test_sources_page.py`'s `_Rows` reads row ids and links, not the same cells, so it stays)
 - `tests/dashboard/test_evals_page.py`, the `lang` cases and the active-tab test: each seeds the same read-only
   scene in its own database. Suggested fix: one module-scoped seeded database for read-only tests.
+  **Status (F02-T20):** fixed in F02-T20 (`current_db`, a module-scoped database seeded once)
 - `tests/dashboard/test_evals_page.py`, seed helpers: one `psycopg.connect` per inserted row. Suggested fix:
   seed a scene over one connection.
+  **Status (F02-T20):** fixed in F02-T20 (`connection` in `tests/conftest.py`: a seed takes a URL or an open connection, and each scene holds one)
 - `apps/dashboard/pages/eval_catalog.py`, `at_most`: the target's direction is declared again in the dashboard,
   while the core decides it (`rag_core/evals/metrics.py`). Suggested fix: the harness stores the bound next to
   the target and the page reads it as stored (a harness change, outside this task).
@@ -38,6 +43,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`: the language columns follow jsonb key order (Postgres sorts keys by length,
   then bytes); `en`, `pt` come out right by chance. Suggested fix: an explicit order (the domain's, or `en`,
   `pt` first).
+  **Status (F02-T23):** fixed.
 - `apps/dashboard/pages/templates/pages/evals.html`: every row's link reads "definition"; a screen reader's
   link list has a dozen identical entries (WCAG 2.4.4). Suggested fix: visually hidden metric label in the
   link.

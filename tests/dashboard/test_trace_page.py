@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
+from rag_core.services.gateway import MAX_COST_OVER_ESTIMATE
 from rag_core.services.stream import excerpt
 
 from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, JUDGE, answer, routed, script, verdicts
@@ -54,7 +55,7 @@ FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 MS = Decimal(1)  # the timeline's starts, in whole ms
-TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
+US_PER_MS = 1000
 # What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
 # `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
 # `Vary: Cookie`.
@@ -63,6 +64,14 @@ ADMIN_COOKIES = (
     "sessionid=x",
     "sessionid=",
 )
+# F02-T08 AC3: the paid entry's settle paths.
+REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
+FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
+NOT_THE_CONTRACT_COST = 0.000123
+NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
+# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
+USAGE_X_PRICE = Decimal("0.000180")
+COST_STEP = Decimal("0.000001")  # `cost_usd` keeps six decimals
 
 
 @pytest.fixture
@@ -140,7 +149,7 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     for span in trace["spans"]:
         assert f"{span['step']} " in text
         assert f"{en_number(span['latency_ms'])} ms" in text
-        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / 1000
+        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / US_PER_MS
         assert f"started at {en_number(int(start.quantize(MS, ROUND_HALF_UP)))} ms" in text  # F02-T11
         if span["model"] is not None:
             assert f"{span['model']} · {span['provider']}" in text
@@ -237,7 +246,8 @@ MIGRATION = (
     "Liderou a migração de um monólito para serviços orientados a eventos, com filas e processamento "
     "assíncrono, reduzindo o tempo de resposta das integrações."
 )
-# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1; none passes the vector floor ("—").
+# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1; none passes the vector floor ("—"). The
+# trace with a similarity is `ask_vector_question`'s (F02-T12).
 RERANKED = (
     f"[1] FAQ {EXPERIENCE} — 4.000 [2] FAQ {CLOUD} — 3.000 3 Narrativa de carreira {START} — 2.000 "
     f"4 Narrativa de carreira {MIGRATION} — 1.000"
@@ -268,6 +278,7 @@ def test_the_trace_of_each_outcome_renders(
     outcome: str,
     label: str,
     note: str | None,
+    away_from_midnight: None,
 ) -> None:
     stream = ask(api, ask_for(fake=fake, url=corpus_database, api=api))
     trace = stored(corpus_database, stream)
@@ -385,6 +396,17 @@ def an_answered_trace(
     return stored(url, ask(api))
 
 
+def rewrite_retrieval(conn: psycopg.Connection, trace_id: object, expression: str) -> None:
+    """Replaces each retrieval event `e` of a stored trace by the SQL `expression` (the other events stay)."""
+    conn.execute(
+        "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
+        f"  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN {expression} ELSE e END ORDER BY n)"
+        "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
+        ")) WHERE id = %s",
+        (trace_id,),
+    )
+
+
 def set_column(url: str, trace_id: object, assignment: str) -> None:
     with psycopg.connect(url) as conn:
         conn.execute(f"UPDATE public_traces SET {assignment} WHERE id = %s", (trace_id,))
@@ -432,6 +454,18 @@ def test_a_hidden_question_keeps_the_rest_of_the_trace(
     assert "Trace of one answer answered [hidden: not shown in public]" in text
     assert trace["payload"]["question"] not in text
     shows_the_trace(text, trace)
+
+
+def test_another_spelling_of_an_existing_uuid_opens_the_trace(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    trace = an_answered_trace(api, fake, corpus_database)
+    canonical = str(trace["id"])
+
+    for spelling in (canonical.upper(), canonical.replace("-", "")):
+        response = open_trace(pages, spelling)
+        assert response.status_code == 200, spelling
+        assert trace["payload"]["question"] in visible_text(response.content.decode()), spelling
 
 
 # -- AC4: the interface follows `lang` ----------------------------------------------------------------------
@@ -594,6 +628,12 @@ def raise_error(request: Any) -> Any:
     raise RuntimeError("a bug")
 
 
+def raise_permission_denied(request: Any) -> Any:
+    from django.core.exceptions import PermissionDenied
+
+    raise PermissionDenied
+
+
 def assert_no_cookie(response: Any) -> None:
     assert not response.cookies, response.status_code
     assert "Set-Cookie" not in response
@@ -616,19 +656,32 @@ def test_error_pages_set_no_cookie(pages: Any) -> None:
             assert_no_cookie(response)
     assert pages.get("/dash/nope").content == b"Not found"
     # A flood of query parameters (past DATA_UPLOAD_MAX_NUMBER_FIELDS) stays a 404: it reads no query.
-    flood = "&".join(f"p{n}=1" for n in range(TOO_MANY_FIELDS))
-    assert pages.get(f"/dash/nope?{flood}").status_code == 404
+    from django.conf import settings
+
+    flood = "&".join(f"p{n}=1" for n in range(settings.DATA_UPLOAD_MAX_NUMBER_FIELDS + 1))
+    response = pages.get(f"/dash/nope?{flood}")
+    assert response.status_code == 404 and response.content == b"Not found"
 
     # A bug in a view: the public URLconf's handlers, with one route that raises.
     failing = ModuleType("failing_urls")
-    failing.urlpatterns = [path("dash/fail", raise_error), *public_urls.urlpatterns]  # type: ignore[attr-defined]
-    failing.handler500 = public_urls.handler500  # type: ignore[attr-defined]
-    with override_settings(ROOT_URLCONF=failing):
+    failing.urlpatterns = [  # type: ignore[attr-defined]
+        path("dash/fail", raise_error),
+        path("dash/denied", raise_permission_denied),
+        *public_urls.urlpatterns,
+    ]
+    for handler in ("handler400", "handler403", "handler500"):
+        setattr(failing, handler, getattr(public_urls, handler))
+    with override_settings(ROOT_URLCONF=failing, ALLOWED_HOSTS=["testserver"]):
         client = Client(raise_request_exception=False)
         for cookies in ADMIN_COOKIES:
-            response = client.get("/dash/fail", HTTP_COOKIE=cookies)
-            assert response.status_code == 500
-            assert_no_cookie(response)
+            for route, status, host in (
+                ("/dash/fail", 500, "testserver"),
+                ("/dash/denied", 403, "testserver"),
+                ("/dash/", 400, "not-allowed.invalid"),  # a bad Host header
+            ):
+                response = client.get(route, HTTP_COOKIE=cookies, HTTP_HOST=host)
+                assert response.status_code == status, route
+                assert_no_cookie(response)
 
 
 def test_stored_text_is_escaped(
@@ -650,13 +703,8 @@ def test_a_stored_excerpt_is_escaped(
 ) -> None:
     trace = an_answered_trace(api, fake, corpus_database)
     with psycopg.connect(corpus_database) as conn:  # an excerpt holding HTML, as a passage could
-        conn.execute(
-            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
-            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits,0,excerpt}', "
-            "    to_jsonb('<b>y</b> & more'::text)) ELSE e END ORDER BY n)"
-            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
-            ")) WHERE id = %s",
-            (trace["id"],),
+        rewrite_retrieval(
+            conn, trace["id"], "jsonb_set(e, '{hits,0,excerpt}', to_jsonb('<b>y</b> & more'::text))"
         )
 
     html = open_trace(pages, trace["id"]).content.decode()
@@ -664,6 +712,9 @@ def test_a_stored_excerpt_is_escaped(
     assert "&lt;b&gt;y&lt;/b&gt; &amp; more" in html
     assert "<b>y</b>" not in html
 
+
+# The two stylesheets every page links, by their hashed names (`fonts.css` first).
+STYLESHEETS = (re.compile(r"pages/fonts/fonts\.[0-9a-f]+\.css"), re.compile(r"pages/styles\.[0-9a-f]+\.css"))
 
 # -- The static files the templates name exist (the image's collectstatic doesn't check them) ---------------
 
@@ -686,6 +737,13 @@ def test_every_static_file_the_pages_name_exists(
             assert linked, trace_id
             for path in linked:
                 assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected
+            for sheet in STYLESHEETS:  # losing either stylesheet must fail, not just all of them
+                assert any(sheet.fullmatch(path) for path in linked), (trace_id, sheet.pattern)
+        fonts = next(path for path in linked if STYLESHEETS[0].fullmatch(path))
+        references = re.findall(r"url\(([^)]+)\)", (tmp_path / fonts).read_text())
+        assert references  # the collected sheet names its font files by their hashed names
+        for reference in references:
+            assert (tmp_path / fonts).with_name(reference.strip("\"'")).is_file(), reference
 
 
 # -- F02-T12 AC2: the excerpt and both scores ---------------------------------------------------------------
@@ -752,15 +810,13 @@ def test_an_older_trace_shows_its_single_score(
 ) -> None:
     trace = stored(corpus_database, ask_vector_question(api, fake))
     with psycopg.connect(corpus_database) as conn:  # the hits as a trace stored before F02-T12 holds them
-        conn.execute(
-            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
-            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits}', ("
-            "    SELECT coalesce(jsonb_agg(h - 'similarity' - 'excerpt'), '[]')"
-            "    FROM jsonb_array_elements(e->'hits') h"
-            "  )) ELSE e END ORDER BY n)"
-            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
-            ")) WHERE id = %s",
-            (trace["id"],),
+        rewrite_retrieval(
+            conn,
+            trace["id"],
+            "jsonb_set(e, '{hits}', ("
+            "  SELECT coalesce(jsonb_agg(h - 'similarity' - 'excerpt'), '[]')"
+            "  FROM jsonb_array_elements(e->'hits') h"
+            "))",
         )
     older = stored_by_id(corpus_database, trace["id"])
     hits = last_hits(older)
@@ -784,13 +840,6 @@ def test_an_older_trace_shows_its_single_score(
 
 # -- F02-T08 AC3: the trace's cost equals what its request settled in budget_daily --------------------------
 
-REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
-FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
-NOT_THE_CONTRACT_COST = 0.000123
-NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
-# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
-USAGE_X_PRICE = Decimal("0.000180")
-
 
 def paid_reply(cost: float | None) -> Reply:
     return dataclasses.replace(answer(CLAIMS), cost=cost)
@@ -811,7 +860,7 @@ SETTLE_PATHS = {
     ),
     "estimate": SettlePath([paid_reply(None)], None, 1),  # a stream's counts are never billed from
     "capped": SettlePath([paid_reply(FAR_ABOVE_ESTIMATE)], None, 1),
-    "refused": SettlePath(["bad_request", "bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
+    "refused": SettlePath(["bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
 }
 
 
@@ -824,18 +873,31 @@ def today_spent(url: str) -> tuple[Decimal, int]:
     return row[0], row[1]
 
 
-@pytest.mark.parametrize("path", list(SETTLE_PATHS))
-def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, path: str
-) -> None:
+def settle_path(
+    api: TestClient, fake: FakeOpenRouter, url: str, path: str
+) -> tuple[dict[str, Any], Decimal, int]:
+    """Asks with the paid entry scripted as `SETTLE_PATHS[path]`; returns the stored trace, today's spend and
+    today's paid requests."""
     script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
     fake.script(ANSWER_A, "error")
     fake.script(ANSWER_B, "error", "error")
-    settle = SETTLE_PATHS[path]
-    fake.script(PAID, *settle.replies)
+    fake.script(PAID, *SETTLE_PATHS[path].replies)
+    trace = stored(url, ask(api))
+    return (trace, *today_spent(url))
 
-    trace = stored(corpus_database, ask(api))
-    spent, requests = today_spent(corpus_database)
+
+@pytest.mark.parametrize("path", list(SETTLE_PATHS))
+def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
+    api: TestClient,
+    fake: FakeOpenRouter,
+    pages: Any,
+    corpus_database: str,
+    path: str,
+    away_from_midnight: None,
+) -> None:
+    settle = SETTLE_PATHS[path]
+
+    trace, spent, requests = settle_path(api, fake, corpus_database, path)
 
     assert trace["cost_usd"] == spent
     assert requests == settle.paid_calls == fake.models_called().count(PAID)  # one reservation per paid call
@@ -847,6 +909,17 @@ def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
     assert f"Total cost {en_cost(spent)} " in page
     dash = visible_text(pages.get("/dash/").content.decode())
     assert f"today {en_cost(spent)} of " in dash
+
+
+def test_a_settle_far_above_the_estimate_is_capped_at_the_ceiling_multiple_of_it(
+    api: TestClient, fake: FakeOpenRouter, corpus_database: str, away_from_midnight: None
+) -> None:
+    _, estimate, _ = settle_path(api, fake, corpus_database, "estimate")  # an unbilled stream settles at it
+    reset_tables(corpus_database, *TRACE_TABLES, "answer_cache")  # the same question must not be a cache hit
+
+    _, capped, _ = settle_path(api, fake, corpus_database, "capped")
+
+    assert capped == pytest.approx(MAX_COST_OVER_ESTIMATE * estimate, abs=COST_STEP)
 
 
 # -- F04-T04 AC3: the tool calls in the timeline and the tool passages next to the retrieved chunks ----------
@@ -861,15 +934,20 @@ TOOL_TEXT = {
         "cache_hit": "cache hit",
         "calls": "3 tool calls",
         "fallbacks": "0 fallbacks",
-        "legend": "A mark names the tool call (the tool and its argument) that returned the passage;",
+        "legend": (
+            "A mark names the tool call (the tool and its argument) that returned the passage; a passage "
+            "with no scores came only from a tool, and its excerpt is read from the corpus, which is public."
+        ),
     },
     "pt": {
         "steps": "passos",
         "cache_hit": "do cache",
         "calls": "3 chamadas de ferramenta",
         "fallbacks": "0 fallback",
-        "legend": "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o "
-        "trecho;",
+        "legend": (
+            "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o trecho; "
+            "um trecho sem scores veio só de uma ferramenta, e o texto dele é lido do corpus, que é público."
+        ),
     },
 }
 
@@ -1121,9 +1199,12 @@ def test_a_trace_with_no_tool_span_renders_as_before(
     text = visible_text(html)
 
     assert "tool call" not in text
-    assert "wf-row--tool" not in html and 'class="via"' not in html
-    assert TOOL_TEXT["en"]["legend"] not in text
+    assert "wf-row--tool" not in html and 'class="via' not in html
     shows_the_trace(text, trace)
+    for lang, words in TOOL_TEXT.items():  # no legend, not even one of its clauses, in either language
+        shown = visible_text(open_trace(pages, trace["id"], lang).content.decode())
+        for clause in words["legend"].split("; "):
+            assert clause not in shown, (lang, clause)
 
 
 def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> None:
