@@ -17,4 +17,8 @@ terraform -chdir=infra/terraform plan
 
 **Expected:** `No changes.`
 
-**Owner's verdict:** pending.
+**Owner's verdict (2026-12-11):** `0 to add, 1 to change, 0 to destroy`. The one change is
+`cloudflare_pages_project.site`, which this task doesn't touch: provider-computed attributes (`root_dir`,
+`web_analytics_*`, `build_image_auto_upgrade`, `path_excludes`, `preview_branch_excludes`) shown as "known after
+apply", the drift `pages.tf` already says goes in `ignore_changes`. The zone, DNS records and rulesets this task
+refactors plan with no change. The Pages drift is fixed in its own infra PR, outside this task (owner's decision).
