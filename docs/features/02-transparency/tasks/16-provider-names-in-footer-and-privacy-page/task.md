@@ -10,6 +10,9 @@ the paid fallback only, but the footer still says "the free tiers of OpenRouter 
 lists OpenRouter, Groq, NVIDIA NIM and Google AI Studio as free tiers. The corpus text is a new corpus version,
 so this task comes after task 15's full run (owner's decision, 2026-12-07; `docs/lld.md`, "Open questions",
 free-tier notice).
+The same corpus version fixes a stale code reference: the "Understanding the code" site post cites
+`zorzo-site/src/content.config.ts:312` for `corpusPosts`, which now sits further down (F04-T10 review nits;
+T32-08, added by task 32's triage, owner's decision, 2026-12-11).
 
 **Decisions owned:**
 - The wording of the footer line and of the privacy page and site overview passages, in English and Portuguese.
@@ -37,3 +40,7 @@ free-tier notice).
   pre-release eval run passes, recorded in the task folder in the format of task 15's `eval-run.md`, with its time
   and cost.
 - [ ] **AC4** · `docs/lld.md` "Open questions": the free-tier notice item is checked, pointing to this task.
+- [ ] **AC5** · The "Understanding the code" site post (corpus `understanding-the-code-site-en.md` and
+  `-pt.md`) and its row in `tests/ingest/test_corpus_posts.py` cite the line where `const corpusPosts` sits in
+  zorzo-site's `src/content.config.ts`, and `test_corpus_posts` passes with `ZORZO_SITE_DIR` set; the change
+  rides AC3's corpus version.
