@@ -1,9 +1,10 @@
 """Seed a throwaway, migrated database for the browser check of the dashboard's visual layer (F02-T11).
 
-It writes traces on each of the last 30 UTC days (spans of every step on those of the last 14),
-14 `budget_daily` rows, a fresh gateway state (its `models_sha256` the models file's, so the chain shows),
-and one trace with a retrieval of four hits, claims citing two sources, one source, a source not among the
-hits (#99) and none, and an `answer` span with a fallback.
+It writes traces on each of the last 30 UTC days but one (spans of every step on those of the last 14), one
+of them with a rare intent, `budget_daily` rows on 13 of the last 14 days, a fresh gateway state (its
+`models_sha256` the models file's, so the chain shows), and one trace with a retrieval of four hits, claims
+citing two sources, one source, a source not among the hits (#99) and none,
+and an `answer` span with a fallback.
 It prints that trace's id (the second argument of check.mjs) and the path of a JSON file of the values the
 dashboard should plot (check.mjs's `--expected`), computed here from the rows written, following docs/lld.md
 "Dashboard pages" (time per step, activity figures, budget figures), not by the dashboard's code.
@@ -83,6 +84,12 @@ STEPS = {
 }
 OUTCOMES = ["answered"] * 6 + ["abstained", "declined", "cached"]
 INTENTS = ["career", "projects", "site", "stack"]
+# The empty days and the rare topic of F02-T35: the seed draws the same random numbers on those days and only
+# skips the insert or overrides the intent, so every other figure stays as F02-T22 measured it.
+EMPTY_QUESTION_DAY_BACK = 20  # days back: no question that day, past the 14 span days (3D chart untouched)
+EMPTY_SPEND_DAY_BACK = 9  # days back: no `budget_daily` row that day, inside the 14 spending days
+RARE_INTENT = "contact"  # one question's intent, so the topics' counts differ in width (1 beside tens)
+RARE_INTENT_DAY_BACK = 5  # the day of that question (its first), inside the shortest window
 
 # The trace of the highlight checks.
 TRACE_AGE = timedelta(minutes=5)
@@ -281,6 +288,13 @@ def seed_days(
                 created = max(today, now - timedelta(minutes=n + 1))
             outcome = rng.choice(OUTCOMES)
             expires = now + timedelta(days=TTL_DAYS)
+            intent = rng.choice(INTENTS)
+            latency_ms = rng.randint(*LATENCY_MS)
+            session = f"{rng.randint(0, SESSIONS):064x}"
+            if back == EMPTY_QUESTION_DAY_BACK:
+                continue  # the same draws, nothing written; no spans that far back
+            if back == RARE_INTENT_DAY_BACK and n == 0:
+                intent = RARE_INTENT
             trace_id = first(
                 conn.execute(
                     "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms,"
@@ -291,10 +305,10 @@ def seed_days(
                         created,
                         expires,
                         outcome,
-                        rng.choice(INTENTS),
-                        rng.randint(*LATENCY_MS),
+                        intent,
+                        latency_ms,
                         ANSWERED_COST if outcome == "answered" else 0,
-                        f"{rng.randint(0, SESSIONS):064x}",
+                        session,
                         Jsonb({"question": "Which AWS services has he used?", "events": [], "cut": []}),
                     ),
                 )
@@ -320,6 +334,8 @@ def seed_budget_and_gateway(
 ) -> None:
     for back in range(DAYS_OF_SPANS):
         cost = Decimal(str(round(BUDGET_COST[0] + rng.random() * BUDGET_COST[1], BUDGET_DIGITS)))
+        if back == EMPTY_SPEND_DAY_BACK:
+            continue  # the same draw, no row: a day with no spending
         ledger.budget[(today - timedelta(days=back)).date()] = cost
         conn.execute(
             "INSERT INTO budget_daily (day, cost_usd, requests) VALUES (%s, %s, %s)",
