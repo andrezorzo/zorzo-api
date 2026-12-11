@@ -275,12 +275,27 @@ async function beamMove(page) {
 
 const PROBE_ROWS = [0.5, 0.25, 0.75, 0.1, 0.9]; // where pointOn tries a target, as fractions of its height
 
-/* Scrolls `locator` into view and, when the page moved, waits for the scroll's event: tips.js closes every tip on
-   scroll, and the event lands a frame later, after a hover or tap that follows at once would have opened one. */
+const STILL_FRAMES = 2; // frames the page's scroll position must hold before a hover or tap
+const MAX_SETTLE_FRAMES = 120; // gives up waiting for a page that keeps scrolling
+
+/* Scrolls `locator` into view, then waits until the page's scroll position (both axes) holds for STILL_FRAMES
+   frames: tips.js closes every tip on scroll, and a scroll's event lands a frame after the move, so a hover or tap
+   during this scroll, or a fling or wheel left over from an earlier step, would have its tip closed. */
 async function intoView(page, locator) {
-  const before = await scrollY(page);
   await locator.scrollIntoViewIfNeeded();
-  if ((await scrollY(page)) !== before) await frames(page);
+  await page.evaluate(([still, max]) => new Promise((resolve) => {
+    let last = `${scrollX},${scrollY}`;
+    let held = 0;
+    let n = 0;
+    const tick = () => {
+      const now = `${scrollX},${scrollY}`;
+      held = now === last ? held + 1 : 0;
+      last = now;
+      if (held >= still || ++n >= max) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), [STILL_FRAMES, MAX_SETTLE_FRAMES]);
 }
 
 /* A point on the target's middle column where elementFromPoint hits it or a child; throws naming the cover
