@@ -221,13 +221,34 @@ class FailingTool(FakeTool):
         raise ConnectionError("store down")
 
 
-async def test_a_failing_warm_up_read_cancels_the_others_before_it_raises() -> None:
-    """A read still running after `warm` returned would outlive the startup that owns the pool."""
-    slow = ReadingTool("slow", wait_for=asyncio.Event())  # never released
+async def test_a_failing_warm_up_read_lets_the_others_finish_before_it_raises() -> None:
+    """Best effort: the healthy tool's read ends and stays cached, and no read outlives `warm`."""
+    release = asyncio.Event()
+    slow = ReadingTool("slow", wait_for=release)
     registry = ToolRegistry([slow, FailingTool("failing")])
+    deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
+    warm = asyncio.create_task(registry.warm(VERSION, deadline_at))
+    await asyncio.wait_for(slow.started.wait(), TIMEOUT_S)
+    for _ in range(3):  # the failing read has ended; `warm` still waits for the slow one
+        await asyncio.sleep(0)
+    assert not warm.done()
+    release.set()
     with pytest.raises(ConnectionError):
-        await registry.warm(VERSION, asyncio.get_running_loop().time() + DEADLINE_S)
-    assert slow.reads == 1 and slow.cancelled
+        await warm
+    assert await registry.argument_values("slow", VERSION, deadline_at) == ("doc",)
+    assert slow.reads == 1 and not slow.cancelled
+
+
+async def test_a_cancelled_warm_up_cancels_its_reads() -> None:
+    slow = ReadingTool("slow", wait_for=asyncio.Event())  # never released
+    warm = asyncio.create_task(
+        ToolRegistry([slow]).warm(VERSION, asyncio.get_running_loop().time() + DEADLINE_S)
+    )
+    await asyncio.wait_for(slow.started.wait(), TIMEOUT_S)
+    warm.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await warm
+    assert slow.cancelled
 
 
 async def test_a_tool_left_out_for_having_no_values_is_logged() -> None:
