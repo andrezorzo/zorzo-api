@@ -57,6 +57,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
   the legend marks.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 
 ## code-review high, round 3 (2026-12-04)
 

@@ -22,11 +22,13 @@ Recorded for a later cleanup task; none blocks this task.
   counts as present, so the fold reads "expected and answer" over an empty answer. Suggested fix: treat `""`
   as missing.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 - `apps/dashboard/pages/templates/pages/evals.html` and `eval_side.html`: a flipped career-fact row prints the
   "not shown" note three times (question cell and both sides). Suggested fix: show it once, in the question
   cell.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 - `tests/dashboard/test_evals_page.py`: `FAILURES`, `FLIPPED`, `HIDDEN` and `CAREER_NOTE` sit mid-module, not in
   the constants block after the imports (PEP 8 project rule). Suggested fix: move them up.
   **Status (F02-T20):** fixed in F02-T20

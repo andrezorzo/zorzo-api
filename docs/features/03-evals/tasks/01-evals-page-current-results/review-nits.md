@@ -51,11 +51,13 @@ Recorded for a later cleanup task; none blocks this task.
   link.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 - `apps/dashboard/pages/static/pages/styles.css` and `evals.html`: a reported metric renders an empty verdict
   span with margins (uneven gap); on mobile the datasets cards show the case count with no label. Suggested
   fix: render the span only with a verdict; a `data-label` on the count cell.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 
 ## manual check
 
@@ -63,6 +65,7 @@ Recorded for a later cleanup task; none blocks this task.
   "n = 28" across two lines. Suggested fix: `white-space: nowrap` on the `n` span.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T33
+  **Status (F02-T33):** fixed.
 
 ## code-review high, round 2
 
