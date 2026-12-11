@@ -1,6 +1,6 @@
 # 33: Evals page texts and layout
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading `/dash/evals` gets texts that say what is stored, and a layout that holds on
 a phone and for a screen reader. Each item comes from a review and is listed by its F02-T32 id and source
