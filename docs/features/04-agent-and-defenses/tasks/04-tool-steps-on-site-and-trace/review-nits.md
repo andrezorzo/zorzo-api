@@ -28,6 +28,7 @@
   tool source has no text to open). Fix: use a non-interactive element with the same styling.
   **Status (F02-T28):** sent to F02-T32: a tool source would stop being a focusable button
   **Status (F02-T32):** fix in F02-T37
+  **Status (F02-T37):** fixed in zorzo-site #34
 - **`apps/dashboard/pages/static/pages/styles.css`, trace sources table:** at 1536 px the cited number badge
   in the first column wraps ("[1" over "]"). This was already so before this task (seen in the AC4 screenshots).
   Fix: `white-space: nowrap` on the badge, or a wider first column.
@@ -37,6 +38,7 @@
   already so before this task (seen in the AC4 screenshots). Fix: a larger size in the narrow-screen rules.
   **Status (F02-T28):** sent to F02-T32: `.src-link` would get larger at 390 px
   **Status (F02-T32):** fix in F02-T37
+  **Status (F02-T37):** fixed in zorzo-site #34
 
 ## code-review high, round 2
 

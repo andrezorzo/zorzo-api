@@ -1,6 +1,6 @@
 # 37: Site texts, accessibility and 404 markup
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** On zorzo-site, a visitor with a screen reader hears no stray marks or empty focus stops, the
 results tables say which commit and config each row ran on and in which time zone, small links are larger on a
@@ -28,15 +28,15 @@ triage (owner's decision, 2026-12-11).
 **Blocked by:** none (task 32 decided these items). T32-72 waited for F05-T02 Edge on Cloudflare, which owns
 the 404 pages; its site code is merged, so the owner ruled the gate met (2026-12-11).
 
-- [ ] **AC1** · The FAQ questions' accessible names, in English and Portuguese, don't start with the ">" mark, and the
+- [x] **AC1** · The FAQ questions' accessible names, in English and Portuguese, don't start with the ">" mark, and the
   mark still shows; the answer panel's marks (its question, its example and suggestion buttons, the steps list's
   "› ") are not read either (e2e test).
-- [ ] **AC2** · Each results table shows each commit and config hash beside its row or stage, as the owner chose,
+- [x] **AC2** · Each results table shows each commit and config hash beside its row or stage, as the owner chose,
   and no flat list of all of them remains (build test on the fixture rounds).
-- [ ] **AC3** · The run column's header names UTC in English and Portuguese (build test).
-- [ ] **AC4** · A tool source in an answer's sources is not a button and gets no keyboard focus, with the same
+- [x] **AC3** · The run column's header names UTC in English and Portuguese (build test).
+- [x] **AC4** · A tool source in an answer's sources is not a button and gets no keyboard focus, with the same
   look (e2e test of the tab order; screenshot).
-- [ ] **AC5** · At 390 px `.src-link` renders at the owner's size (e2e test of the computed style).
-- [ ] **AC6** · The English and Portuguese 404 pages carry `<meta name="robots" content="noindex">` and no
+- [x] **AC5** · At 390 px `.src-link` renders at the owner's size (e2e test of the computed style).
+- [x] **AC6** · The English and Portuguese 404 pages carry `<meta name="robots" content="noindex">` and no
   `og:url` or hreflang alternates, and every other page keeps them (build test).
-- [ ] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
