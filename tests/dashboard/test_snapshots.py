@@ -3,10 +3,8 @@ UptimeRobot server (spec "Testing decisions", seam 3); F03-T06: its LangSmith so
 server too. No test calls a real API."""
 
 import json
-import os
 import socket
 import subprocess
-import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,6 +13,7 @@ import psycopg
 import pytest
 
 from tests.conftest import create_migrated_database, drop_database
+from tests.dashboard.conftest import run_dashboard
 from tests.fakes.langsmith import (
     ERROR_RATE,
     LATENCY_P50_S,
@@ -66,14 +65,8 @@ def db() -> Iterator[str]:
 def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
     """The command as a subprocess. A key of the developer's own shell (`UPTIMEROBOT_*`, `LANGSMITH_*`) never
     reaches it: a test passes what it needs in `env`."""
-    base = {k: v for k, v in os.environ.items() if not k.startswith(ENV_PREFIXES)}
-    return subprocess.run(
-        [sys.executable, str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"],
-        cwd=ROOT,
-        env={**base, "DATABASE_URL": url, "APP_ENV": "local", **env},
-        capture_output=True,
-        text=True,
-        timeout=COMMAND_TIMEOUT_S,
+    return run_dashboard(
+        [str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"], url, env=env, drop_prefixes=ENV_PREFIXES
     )
 
 
@@ -282,15 +275,15 @@ def test_a_good_langsmith_pull_adds_its_project_stats(db: str) -> None:
     ]
     assert rows[0] == (earlier_id, earlier_at, "langsmith", "project_stats", EARLIER_STATS)
     _, taken_at, _, _, payload = rows[2]
+    window_to = str(payload.pop("to"))  # checked below, against the clock
     assert payload == {
         "runs": RUNS,
         "latency_p50_s": LATENCY_P50_S,
         "latency_p99_s": LATENCY_P99_S,
         "error_rate": ERROR_RATE,
         "from": body["start_time"],
-        "to": payload["to"],
     }
-    window_from, window_to = str(payload["from"]), str(payload["to"])
+    window_from = str(payload["from"])
     assert window_from.endswith("Z") and window_to.endswith("Z")
     assert parse_time(window_to) - parse_time(window_from) == LANGSMITH_STATS_WINDOW
     assert started <= parse_time(window_to) <= finished
@@ -325,6 +318,11 @@ FIGURES = {"latency_p50_s": LATENCY_P50_S, "latency_p99_s": LATENCY_P99_S, "erro
     [
         pytest.param({"error_rate": None}, {**FIGURES, "error_rate": None}, id="null_error_rate"),
         pytest.param({"latency_p99": None}, {**FIGURES, "latency_p99_s": None}, id="null_latency"),
+        pytest.param(
+            {"latency_p50": None, "latency_p99": None, "error_rate": None},
+            {name: None for name in FIGURES},
+            id="all_null",
+        ),
     ],
 )
 def test_pending_runs_store_their_figures_as_null(
@@ -344,34 +342,56 @@ def test_pending_runs_store_their_figures_as_null(
 
 MISSING = object()  # a stats override that deletes the key
 
-# (fake mode, project list, stats overrides, env overrides, error class, HTTP status); a `None` override
-# unsets it.
+# The failures of the transport and the project lookup: (fake mode, project list, env overrides, error class,
+# HTTP status); a `None` override unsets it.
 LANGSMITH_FAILURES = [
-    pytest.param("server_error", None, {}, {}, "HTTPStatusError", 500, id="server_error"),
-    pytest.param("sessions_error", None, {}, {}, "HTTPStatusError", 500, id="sessions_error"),
-    pytest.param("garbage", None, {}, {}, "InvalidResponse", 200, id="garbage"),
-    pytest.param("ok", [], {}, {}, "ProjectNotFound", 200, id="project_not_found"),
-    pytest.param("ok", [{"name": PROJECT_NAME}], {}, {}, "InvalidResponse", 200, id="project_without_id"),
-    pytest.param("ok", None, {"run_count": -1}, {}, "InvalidResponse", 200, id="negative_count"),
-    pytest.param("ok", None, {"run_count": True}, {}, "InvalidResponse", 200, id="boolean_count"),
-    pytest.param("ok", None, {"run_count": 3.0}, {}, "InvalidResponse", 200, id="float_count"),
-    pytest.param("ok", None, {"run_count": MISSING}, {}, "InvalidResponse", 200, id="no_count"),
-    pytest.param("ok", None, {"error_rate": 1.5}, {}, "InvalidResponse", 200, id="error_rate_above_1"),
-    pytest.param("ok", None, {"error_rate": -0.1}, {}, "InvalidResponse", 200, id="negative_error_rate"),
-    pytest.param("ok", None, {"error_rate": MISSING}, {}, "InvalidResponse", 200, id="no_error_rate"),
-    pytest.param("ok", None, {"latency_p50": -0.5}, {}, "InvalidResponse", 200, id="negative_latency"),
-    pytest.param("ok", None, {"latency_p50": "2.3"}, {}, "InvalidResponse", 200, id="string_latency"),
-    pytest.param("ok", None, {"latency_p99": 10**400}, {}, "InvalidResponse", 200, id="huge_latency"),
-    pytest.param("ok", None, {"latency_p99": MISSING}, {}, "InvalidResponse", 200, id="no_latency"),
-    pytest.param("ok", None, {}, {"LANGSMITH_ENDPOINT": REFUSED}, "ConnectError", None, id="refused"),
-    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": None}, "ConfigError", None, id="no_project"),
-    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": ""}, "ConfigError", None, id="empty_project"),
-    pytest.param("ok", None, {}, {"LANGSMITH_PROJECT": "  "}, "ConfigError", None, id="blank_project"),
+    pytest.param("server_error", None, {}, "HTTPStatusError", 500, id="server_error"),
+    pytest.param("sessions_error", None, {}, "HTTPStatusError", 500, id="sessions_error"),
+    pytest.param("garbage", None, {}, "InvalidResponse", 200, id="garbage"),
+    pytest.param("ok", [], {}, "ProjectNotFound", 200, id="project_not_found"),
+    pytest.param("ok", [{"name": PROJECT_NAME}], {}, "InvalidResponse", 200, id="project_without_id"),
+    pytest.param("ok", None, {"LANGSMITH_ENDPOINT": REFUSED}, "ConnectError", None, id="refused"),
+    pytest.param("ok", None, {"LANGSMITH_PROJECT": None}, "ConfigError", None, id="no_project"),
+    pytest.param("ok", None, {"LANGSMITH_PROJECT": ""}, "ConfigError", None, id="empty_project"),
+    pytest.param("ok", None, {"LANGSMITH_PROJECT": "  "}, "ConfigError", None, id="blank_project"),
 ]
+# The stats replies the pull refuses as invalid, by id: the overrides of the fake's stats.
+INVALID_STATS = {
+    "negative_count": {"run_count": -1},
+    "boolean_count": {"run_count": True},
+    "float_count": {"run_count": 3.0},
+    "no_count": {"run_count": MISSING},
+    "error_rate_above_1": {"error_rate": 1.5},
+    "negative_error_rate": {"error_rate": -0.1},
+    "no_error_rate": {"error_rate": MISSING},
+    "negative_latency": {"latency_p50": -0.5},
+    "string_latency": {"latency_p50": "2.3"},
+    "huge_latency": {"latency_p99": 10**400},
+    "no_latency": {"latency_p99": MISSING},
+}
 
 
-@pytest.mark.parametrize(("mode", "projects", "stats", "overrides", "error", "status"), LANGSMITH_FAILURES)
+@pytest.mark.parametrize(("mode", "projects", "overrides", "error", "status"), LANGSMITH_FAILURES)
 def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
+    db: str,
+    refused_endpoint: str,
+    mode: str,
+    projects: list[dict[str, object]] | None,
+    overrides: dict[str, str | None],
+    error: str,
+    status: int | None,
+) -> None:
+    assert_langsmith_failure(db, refused_endpoint, mode, projects, {}, overrides, error, status)
+
+
+@pytest.mark.parametrize("stats", INVALID_STATS.values(), ids=INVALID_STATS)
+def test_an_invalid_langsmith_stats_reply_is_logged_and_keeps_the_last_snapshot(
+    db: str, refused_endpoint: str, stats: dict[str, object]
+) -> None:
+    assert_langsmith_failure(db, refused_endpoint, "ok", None, stats, {}, "InvalidResponse", 200)
+
+
+def assert_langsmith_failure(
     db: str,
     refused_endpoint: str,
     mode: str,
@@ -381,6 +401,8 @@ def test_a_failed_langsmith_pull_is_logged_and_keeps_the_last_snapshot(
     error: str,
     status: int | None,
 ) -> None:
+    """The pull against a LangSmith that fails as given: it exits non-zero, logs the failure, keeps the last
+    snapshot, and UptimeRobot is pulled as before."""
     earlier = seed_earlier_stats(db)
     langsmith, uptimerobot = FakeLangSmith(), FakeUptimeRobot()
     langsmith.mode = mode

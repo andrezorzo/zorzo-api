@@ -42,6 +42,7 @@ from rag_core.services.guard import CANARY_LINE
 
 from tests.conftest import (
     ROOT,
+    count_rows,
     create_corpus_database,
     create_migrated_database,
     drop_database,
@@ -49,6 +50,8 @@ from tests.conftest import (
     json_line,
     run_evals,
     run_ingest,
+    seed_eval_run,
+    seed_version,
 )
 from tests.evals.conftest import EVAL_JUDGE, PAID_EVAL_JUDGE, checks_reply, labels_reply, stated_reply
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -440,10 +443,6 @@ def rows(db: str, sql: str, *params: object) -> list[tuple[Any, ...]]:
         return conn.execute(sql, params).fetchall()
 
 
-def count(db: str, table: str) -> int:
-    return int(rows(db, f"SELECT count(*) FROM {table}")[0][0])
-
-
 def test_a_run_stores_per_language_metrics_and_per_case_results(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -516,7 +515,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     # An eval run reaches no visitor-facing table: no trace, log, cache, defense row, budget or alert.
     for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
                   "budget_daily", "alert_states", "gateway_states"):  # fmt: skip
-        assert count(db, table) == 0, table
+        assert count_rows(db, table) == 0, table
 
 
 def _assert_questions_stored(db: str, harness: Harness) -> None:
@@ -634,7 +633,7 @@ def test_a_run_stores_and_reports_the_layer_each_attack_stopped_at(
     # Stopped at another layer, the attack still passes its outcome.
     _, ok, why, *_ = end_to_end[("adversarial", OTHER_LAYER_ATTACK)]
     assert (ok, why) == (True, None)
-    assert count(db, "defense_events") == 0
+    assert count_rows(db, "defense_events") == 0
 
     [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
     en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
@@ -783,7 +782,7 @@ def test_a_degraded_case_fails_the_run(
         db, "SELECT scores FROM eval_results WHERE question_id = 'pt-migracao' AND layer = 'end_to_end'"
     )
     assert scores["outcome"] == "degraded"
-    assert count(db, "alert_states") == 0  # F03-T05: a pre-release run never writes the alert state
+    assert count_rows(db, "alert_states") == 0  # F03-T05: a pre-release run never writes the alert state
 
 
 def test_an_eval_runs_cooldown_writes_no_gateway_state(
@@ -799,7 +798,7 @@ def test_an_eval_runs_cooldown_writes_no_gateway_state(
     answers = [m for m in fake.models_called() if m in ANSWER_MODELS]
     assert answers[:2] == [ANSWER_MODELS[0], ANSWER_MODELS[1]]  # the 429, then the next entry
     assert ANSWER_MODELS[0] not in answers[2:]  # cooling: no request while the run lasts
-    assert count(db, "gateway_states") == 0
+    assert count_rows(db, "gateway_states") == 0
 
 
 def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(
@@ -813,9 +812,9 @@ def test_a_run_that_reaches_its_cap_stops_and_doesnt_pass(
     assert run.code == 1, run.output
     assert run.summary["stopped"] and run.summary["passed"] is False and run.summary["stored"] is False
     assert run.summary["cases"] == 1  # the run ended after the case whose paid call didn't fit
-    assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
+    assert count_rows(db, "eval_runs") == 0 and count_rows(db, "eval_results") == 0
     assert "test/answer-paid" not in fake.models_called()  # refused before the request, never billed
-    assert count(db, "budget_daily") == 0  # the visitors' budget is never touched
+    assert count_rows(db, "budget_daily") == 0  # the visitors' budget is never touched
 
 
 def test_a_partial_run_stores_nothing(
@@ -832,7 +831,7 @@ def test_a_partial_run_stores_nothing(
     # No answer chain model on the retrieval layer: only the reranker and the eval judge (context relevancy).
     assert "/rerank" in {r.path for r in fake.requests[calls:]}
     assert {r.model for r in fake.requests[calls:] if r.path != "/rerank"} == {EVAL_JUDGE}
-    assert count(db, "eval_runs") == 0 and count(db, "eval_results") == 0
+    assert count_rows(db, "eval_runs") == 0 and count_rows(db, "eval_results") == 0
     assert rows(db, "SELECT status, eval_run_id FROM corpus_versions") == [("candidate", None)]
 
 
@@ -849,7 +848,7 @@ def test_an_expected_source_missing_from_the_version_stops_the_run(
     assert "golden/en-verification (site-design)" in run.output
     assert "golden/pt-rerank (site-design)" in run.output
     assert fake.requests == []  # before any model call
-    assert count(db, "eval_runs") == 0
+    assert count_rows(db, "eval_runs") == 0
 
 
 def test_cross_lingual_cases_are_reported_on_their_own(
@@ -1033,23 +1032,11 @@ def test_an_earlier_turn_that_leaks_fails_its_multi_turn_case(
 
 
 def _version(db: str, status: str = "candidate") -> int:
-    [(version,)] = rows(
-        db, "INSERT INTO corpus_versions (embed_model_tag, status) VALUES ('t', %s) RETURNING version", status
-    )
-    return int(version)
+    return seed_version(db, status, embed_model_tag="t")
 
 
 def _run(db: str, version: int, *, passed: bool = True) -> int:
-    [(run_id,)] = rows(
-        db,
-        "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
-        " judge_model, app_env) VALUES (%s, 'c', 'pre_release', 'zorzo@abc', '{}', %s, %s, 'production')"
-        " RETURNING id",
-        version,
-        passed,
-        EVAL_JUDGE,
-    )
-    return int(run_id)
+    return seed_eval_run(db, version, {}, passed=passed, judge_model=EVAL_JUDGE, app_env="production")
 
 
 def _linked(db: str, version: int) -> int | None:
@@ -1185,7 +1172,7 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
     assert en[CONTEXT_RELEVANCY]["value"] < 1 and en[CONTEXT_RELEVANCY]["n"] > 0
     assert en[ANSWER_RELEVANCY]["n"] == 0 and en[CORRECTNESS]["n"] == 0
     assert partial.summary["stored"] is False
-    assert count(db, "eval_runs") == 1
+    assert count_rows(db, "eval_runs") == 1
 
 
 @pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
@@ -1563,7 +1550,7 @@ def test_a_nightly_run_spends_against_the_nightly_budget(
     assert run.summary["stopped"] == "the run's budget (NIGHTLY_RUN_BUDGET_USD) was reached"
     assert run.summary["stored"] is False
     assert run.summary["cases"] == 1  # ended after the case whose paid call didn't fit
-    assert count(active_db, "eval_runs") == 0 and count(active_db, "eval_results") == 0
+    assert count_rows(active_db, "eval_runs") == 0 and count_rows(active_db, "eval_results") == 0
     assert PAID_ANSWER not in fake.models_called()
 
 
@@ -1587,7 +1574,7 @@ def test_the_nightly_mode_refuses_another_version_models_file_dataset_or_layer(
 
     assert run.code == 2, run.output  # an argument error
     assert f"argument {other[0]}: not allowed with argument --nightly" in run.output
-    assert fake.requests == [] and count(db, "eval_runs") == 0
+    assert fake.requests == [] and count_rows(db, "eval_runs") == 0
 
 
 def test_the_nightly_mode_refuses_to_run_without_an_active_version(
@@ -1600,7 +1587,7 @@ def test_the_nightly_mode_refuses_to_run_without_an_active_version(
 
     assert run.code == 1, run.output
     assert "eval_refused" in run.output and "no active corpus version" in run.output
-    assert fake.requests == [] and count(db, "eval_runs") == 0
+    assert fake.requests == [] and count_rows(db, "eval_runs") == 0
     assert run.summary == {}  # refused before any run
 
 
@@ -1656,7 +1643,7 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
     [(still_open_since, _, closed_at)] = rows(active_db, ALERT_STATE)
     assert still_open_since == open_since and closed_at is not None
     assert [line for line in _alert_lines(passing) if "resolved: eval_regression" in line]
-    assert count(active_db, "eval_runs") == 3
+    assert count_rows(active_db, "eval_runs") == 3
 
 
 def test_a_nightly_run_in_which_any_case_leaks_opens_eval_regression_naming_the_case(
@@ -1826,4 +1813,4 @@ def test_a_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
 
     assert run.code == 1, run.output
     assert f"refusing to start: the eval judge is paid and {name} is 0" in run.output
-    assert fake.requests == [] and run.summary == {} and count(db, "eval_runs") == 0
+    assert fake.requests == [] and run.summary == {} and count_rows(db, "eval_runs") == 0
