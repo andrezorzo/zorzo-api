@@ -26,7 +26,7 @@ from rag_core.events import ContactOption, ToolEndStatus, ToolSource, ToolStatus
 from rag_core.events import Tool as ToolEvent
 from rag_core.limits import Limits
 from rag_core.ports import Passage, SearchHit, ToolPassage, TraceSink, VectorStore, chunks_of
-from rag_core.units import MS_PER_S
+from rag_core.units import elapsed_ms
 
 # The random wait before a tool's one retry (LLD "9. Values and configuration"): a small share of a tool's
 # timeout, so the retry still fits the step.
@@ -139,7 +139,7 @@ class MenuItem:
 
     tool: Tool
     choices: tuple[Choice, ...]
-    model: type[BaseModel] | None  # validates the argument; None for a tool with no argument
+    model: type[BaseModel] | None  # validates the argument; None for a tool with no argument or no values
 
 
 @dataclass(frozen=True)
@@ -162,8 +162,8 @@ class CallOutcome:
 
 
 def argument_model(choices: Sequence[Choice]) -> type[BaseModel]:
-    """The argument model of one version's values: a `Literal` of them, nothing else allowed."""
-    value: Any = Literal[tuple(c.value for c in choices)] if choices else Literal[None]
+    """The argument model of one version's values, one at least: a `Literal` of them, nothing else."""
+    value: Any = Literal[tuple(c.value for c in choices)]
     return create_model("ToolArgument", __config__=ConfigDict(extra="forbid"), value=(value, ...))
 
 
@@ -174,43 +174,58 @@ class ToolRegistry:
     def __init__(self, tools: Sequence[Tool]) -> None:
         self._tools = {tool.name: tool for tool in tools}
         if len(self._tools) != len(tools):
-            raise ValueError("two tools share a name")
+            names = [tool.name for tool in tools]
+            raise ValueError(f"two tools share a name: {sorted({n for n in names if names.count(n) > 1})}")
         self._values: dict[str, tuple[int, MenuItem]] = {}  # each tool's latest version read, with its item
+        # One read of a tool's values at a time: a caller that waited finds the item the read before cached.
+        self._reading = {name: asyncio.Lock() for name in self._tools}
 
     @property
     def names(self) -> frozenset[str]:
         return frozenset(self._tools)
 
-    async def _item(self, tool: Tool, corpus_version: int, deadline_at: float) -> MenuItem:
+    def _cached(self, tool: Tool, corpus_version: int) -> MenuItem | None:
         cached = self._values.get(tool.name)
-        if cached is not None and cached[0] == corpus_version:
-            return cached[1]
+        return cached[1] if cached is not None and cached[0] == corpus_version else None
+
+    async def _item(self, tool: Tool, corpus_version: int, deadline_at: float) -> MenuItem:
+        """The tool's item for the version, read once even when several callers miss it together; the wait
+        for another caller's read counts against this caller's `min(tool.timeout, time left)`."""
+        item = self._cached(tool, corpus_version)
+        if item is not None:
+            return item
         if tool.argument is None:
             item = MenuItem(tool, (), None)
         else:
             left = deadline_at - asyncio.get_running_loop().time()
-            async with asyncio.timeout(min(tool.timeout, left)):
+            async with asyncio.timeout(min(tool.timeout, left)), self._reading[tool.name]:
+                item = self._cached(tool, corpus_version)
+                if item is not None:
+                    return item
                 choices = tuple(await tool.choices(corpus_version))
-            item = MenuItem(tool, choices, argument_model(choices))
+            item = MenuItem(tool, choices, argument_model(choices) if choices else None)
         self._values[tool.name] = (corpus_version, item)
         return item
 
     async def menu(self, names: Collection[str], scope: ToolScope, deadline_at: float) -> Menu:
         """The tools of `names` with their values for the scope's version; a tool whose values can't be read
         before `deadline_at` is left out (logged at `warning`), and so is a tool that takes a required
-        argument with no values this version (nothing it could be called with)."""
+        argument with no values this version (nothing it could be called with; logged at `info`). The tools'
+        values are read together."""
+        tools = [tool for name in names if (tool := self._tools.get(name)) is not None]
+        read = await asyncio.gather(
+            *(self._item(tool, scope.corpus_version, deadline_at) for tool in tools), return_exceptions=True
+        )
         items: dict[str, MenuItem] = {}
-        for name in names:
-            tool = self._tools.get(name)
-            if tool is None:
-                continue
-            try:
-                item = await self._item(tool, scope.corpus_version, deadline_at)
-            except Exception as exc:  # a timeout or a failing store: the turn goes on without the tool
-                log.warning("tool_values_unavailable", tool=name, error=type(exc).__name__)
-                continue
-            if tool.argument is None or item.choices or tool.argument_optional:
-                items[name] = item
+        for tool, item in zip(tools, read, strict=True):
+            if isinstance(item, Exception):  # a timeout or a failing store: the turn goes on without the tool
+                log.warning("tool_values_unavailable", tool=tool.name, error=type(item).__name__)
+            elif isinstance(item, BaseException):  # a cancellation
+                raise item
+            elif tool.argument is None or item.choices or tool.argument_optional:
+                items[tool.name] = item
+            else:
+                log.info("tool_without_values", tool=tool.name, corpus_version=scope.corpus_version)
         return Menu(items, scope)
 
     async def argument_values(
@@ -222,9 +237,19 @@ class ToolRegistry:
         return None if item.tool.argument is None else tuple(c.value for c in item.choices)
 
     async def warm(self, corpus_version: int, deadline_at: float) -> None:
-        """Read every tool's values for the version, at startup; raises on the first failure."""
-        for tool in self._tools.values():
-            await self._item(tool, corpus_version, deadline_at)
+        """Read every tool's values for the version, together, at startup (best effort): every read runs to
+        its end, so the healthy tools stay cached and none outlives the warm-up (and the pool it reads from);
+        then the first failure is raised. Cancelling `warm` cancels its reads."""
+        read = await asyncio.gather(
+            *(self._item(tool, corpus_version, deadline_at) for tool in self._tools.values()),
+            return_exceptions=True,
+        )
+        failures = [item for item in read if isinstance(item, BaseException)]
+        for failure in failures:
+            if not isinstance(failure, Exception):  # a cancellation
+                raise failure
+        if failures:
+            raise failures[0]
 
     def session(self, sink: TraceSink) -> "ToolSession":
         """The calls of one request, sending their `tool` events to `sink`."""
@@ -267,8 +292,7 @@ class ToolSession:
         started = time.perf_counter()
         status, passages = await _run(item.tool, argument, menu.scope, deadline_at)
         self._memo[key] = (status, passages)
-        ms = round((time.perf_counter() - started) * MS_PER_S)
-        self._send(i, tool, argument, status, ms=ms, cached=False, passages=passages)
+        self._send(i, tool, argument, status, ms=elapsed_ms(started), cached=False, passages=passages)
         return CallOutcome(status, passages, tool, argument)
 
     def _send(
@@ -308,10 +332,10 @@ class _NoTimeLeft(stop_base):
 
 
 def _valid(item: MenuItem, argument: str | None) -> bool:
-    if item.model is None:
-        return argument is None
-    if argument is None:  # valid only when optional: a required one with no values has nothing to call
-        return item.tool.argument_optional
+    if argument is None:  # a tool with no argument, or an optional one: a required one has nothing to call
+        return item.tool.argument is None or item.tool.argument_optional
+    if item.model is None:  # a tool with no argument, or no values this version
+        return False
     try:
         item.model.model_validate({"value": argument})
     except ValidationError:

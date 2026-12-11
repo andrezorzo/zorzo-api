@@ -3,6 +3,8 @@ of document or every kind the intent reads."""
 
 from rag_core.tools import Choice, ToolPorts, ToolResult, ToolScope, ToolUnavailableError
 
+from domain_zorzo.tools.documents import VersionDocuments
+
 # What the tool step's prompt says each document kind holds; a kind with no label shows its own name.
 KIND_LABELS = {
     "resume": "his résumé",
@@ -28,15 +30,16 @@ class SearchCorpus:
     argument = "kind"
     argument_optional = True
 
-    def __init__(self, ports: ToolPorts) -> None:
+    def __init__(self, ports: ToolPorts, documents: VersionDocuments) -> None:
         self._ports = ports
+        self._documents = documents
 
     @property
     def timeout(self) -> float:
         return self._ports.limits.timeout_search_corpus
 
     async def choices(self, corpus_version: int) -> list[Choice]:
-        held = {document.kind for document in await self._ports.store.documents(corpus_version)}
+        held = {document.kind for document in await self._documents(corpus_version)}
         return [
             Choice(kind, KIND_LABELS.get(kind, kind)) for kind in self._ports.document_kinds if kind in held
         ]

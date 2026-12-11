@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Generic core: services, ports and adapters"
 requires-python = ">=3.13,<3.14"
 dependencies = [
-    "pydantic>=2.8",
+    "pydantic>=2.12",  # `Field(exclude_if=...)` (models_config.py)
     "pydantic-settings>=2.4",
     "pyyaml>=6",
     "sqlalchemy[asyncio]>=2.0.30",

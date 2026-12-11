@@ -89,6 +89,7 @@ These were found while reviewing the cleanup itself; they are open.
 
 - `apps/api/src/rag_api/ask.py`: `DEGRADED_TURN_WRITE_S = 3.0` repeats the `timeout_route` value (a deliberate
   decoupling; a note).
+  **Status (F02-T28):** kept: a note on a deliberate decoupling; it asks for no change.
 - `tests/api/test_ask.py::test_a_hung_search_in_a_degraded_mode_ends_with_error_then_done`: pre-existing flake on
   `main`; it fails when run alone (`-k hung_search`) or in a subset, and passes in the full suite.
   **Status (F02-T18):** fix in F02-T21: stub the rate-limit stage's deadline in the hung-search tests. Fixed in zorzo-api #<n>. (F02-T21)

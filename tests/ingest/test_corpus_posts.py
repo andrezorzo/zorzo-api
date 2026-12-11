@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from domain_zorzo.tools.documents import VersionDocuments
 from domain_zorzo.tools.get_document import GetDocument
 from rag_core.ingest.chunking import split
 from rag_core.ingest.frontmatter import DocumentMeta, parse
@@ -91,7 +92,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/pyproject.toml"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/domain.py:65", "def load_domain"),
     Ref(REQUEST, "zorzo-api/apps/api/"),
-    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/main.py:193", "def create_app"),
+    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/main.py:194", "def create_app"),
     Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/ask.py:127", "async def ask"),
     Ref(REQUEST, "zorzo-api/contracts/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/events.py:267", "def sse_schema"),
@@ -242,7 +243,8 @@ def test_every_corpus_post_opens_whole_within_get_document_cap(
         contact=(),
     )
     scope = ToolScope(corpus_version=1, question="", language=meta.lang)
-    opened = asyncio.run(GetDocument(ports).run(meta.doc_key, scope))
+    documents = VersionDocuments(store)  # type: ignore[arg-type]
+    opened = asyncio.run(GetDocument(ports, documents).run(meta.doc_key, scope))
     assert len(opened.passages) == len(chunks), (
         f"{path.name}: get_document keeps {len(opened.passages)} of its {len(chunks)} chunks within "
         f"CONTEXT_MAX_TOKENS ({LIMITS.context_max_tokens}); shorten it or split it into a series"

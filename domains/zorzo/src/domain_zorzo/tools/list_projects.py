@@ -11,7 +11,12 @@ from rag_core.tools import Choice, ToolPorts, ToolRecord, ToolResult, ToolScope,
 class ListProjects:
     """No argument. Result: one record per project (a document that declares a `status`), by `doc_key`: of a
     mirrored pair, the document in the answer's language. Its text is one line (title, status, link), and
-    its link is the document's `source_url`. Whole records up to `CONTEXT_MAX_TOKENS`."""
+    its link is the document's `source_url`. Whole records up to `CONTEXT_MAX_TOKENS`.
+
+    It ignores `scope.kinds`: a project is any kind's document that declares a `status`, and only
+    `projects_live`, which reads every kind, declares the tool. An intent that reads only some kinds would get
+    projects of every kind, so declaring the tool there needs a kinds filter first ("a tool never widens what
+    an intent reads", `search_corpus`)."""
 
     name = "list_projects"
     description = (
