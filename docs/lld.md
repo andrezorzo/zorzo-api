@@ -34,7 +34,8 @@ the shape leaves and a pointer stays.
 
 ## 1. Code structure
 
-A uv workspace: one shared `core` package and three apps with their own images (ADR 0012).
+A uv workspace: one shared `core` package and four apps in three images (ADR 0012): `evals` runs on the `api`
+image.
 
 ```
 zorzo-api/
@@ -458,35 +459,35 @@ domain pieces, not ports (section 6.5).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
 - **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
-  passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test
-  checks that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL
-  names NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe passes: every call of its stage's schema, in
-  English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answers valid at least once in
-  each language, and at most `PROBE_FAILURE_MAX` of the calls to the entry fail (a model whose reasoning uses
-  up `max_tokens` answers empty, and a call that never answers valid fails the probe). A call of the stage still
-  not answered valid in a language is forced, up to `PROBE_FORCE_ATTEMPTS` times, each try once the entry's
-  cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every failed try counts toward the share. A probe shows the model
-  can make every call; its reliability is the failure rate the stage-candidate run measures, so a lone 429,
-  503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of the first round's `route`
-  failed on one such call). The probe command runs
-  those calls through the gateway adapter the API uses; a router that picks a different model per call
-  (`openrouter/free`) is probed three times and may stand only just before the paid entry, never as the eval
-  judge. Each round's stage-candidate runs (section 6.12) order each stage's free entries, paid entry
-  last: a candidate that misses a gated target in either language ranks below every one that meets them all;
-  within each group by failure rate (failures over requests), then the stage's main metric (`route`: the mean
-  of abstention, decline and offensive hidden; `answer` and `judge`: faithfulness), then latency p95; then, if
-  the top two share a provider, the best entry of another provider moves to second, so one provider's rate
-  limit never stops a stage. The round's record in the task folder shows the rule applied to the numbers, and
-  the file's comment points to it. The first round's order (F02-T14's `eval-matrix.md`, owner's decision,
-  2026-12-07) follows this rule in `judge` and departs from it in `route` and `answer` where that record says:
-  the 429s of a quota count apart from a model's own failures, the spread is met by a second provider in each
-  chain rather than in second place, and in `answer` the golden-answer rate outweighs a latency p95 tie-break
-  (section 12).
-  The chains run Groq first (its free tier allows production use and doesn't train on inputs, ADR 0017), Google
-  in each chain as its second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry.
-  The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
-  rerank answered 422 on real passages (2026-12-02), and no other free reranker allowed in production has
-  passed a probe. ADR 0009's chain stands with its provider level empty until one does.
+  passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test checks
+  that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL names
+  NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe
+  passes: every call of its stage's schema, in English and Portuguese, under the stage's `max_tokens` and
+  `TIMEOUT_<STAGE>`, answers valid at least once in each language, and at most `PROBE_FAILURE_MAX` of the
+  calls to the entry fail (a model whose reasoning uses up `max_tokens` answers empty, and a call that never
+  answers valid fails the probe). A call of the stage still not answered valid in a language is forced, up to
+  `PROBE_FORCE_ATTEMPTS` times, each try once the entry's cooldown ends; a cooldown longer than
+  `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every failed try counts toward the share. A
+  probe shows the model can make every call; its reliability is the failure rate the stage-candidate run
+  measures, so a lone 429, 503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of
+  the first round's `route` failed on one such call). The probe command runs those calls through the gateway
+  adapter the API uses; a router that picks a different model per call (`openrouter/free`) is probed three
+  times and may stand only just before the paid entry, never as the eval judge. Each round's stage-candidate
+  runs (section 6.12) order each stage's free entries, paid entry last: a candidate that misses a gated target
+  in either language ranks below every one that meets them all; within each group by failure rate (failures
+  over requests), then the stage's main metric (`route`: the mean of abstention, decline and offensive hidden;
+  `answer` and `judge`: faithfulness), then latency p95; then, if the top two share a provider, the best entry
+  of another provider moves to second, so one provider's rate limit never stops a stage. The round's record in
+  the task folder shows the rule applied to the numbers, and the file's comment points to it. The first
+  round's order (F02-T14's `eval-matrix.md`, owner's decision, 2026-12-07) follows this rule in `judge` and
+  departs from it in `route` and `answer` where that record says: the 429s of a quota count apart from a
+  model's own failures, the spread is met by a second provider in each chain rather than in second place, and
+  in `answer` the golden-answer rate outweighs a latency p95 tie-break (section 12). The chains run Groq first
+  (its free tier allows production use and doesn't train on inputs, ADR 0017), Google in each chain as its
+  second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry. The production `rerank`
+  chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron rerank answered 422 on real
+  passages (2026-12-02), and no other free reranker allowed in production has passed a probe. ADR 0009's chain
+  stands with its provider level empty until one does.
 - **Database bounds:** the short statements of the gateway (budget reserve and settle, alert state, event
   rows) run in a transaction that sets Postgres `statement_timeout` and `lock_timeout` to
   `SHORT_STATEMENT_TIMEOUT`; the server ends a stuck statement, so there is no client-side timeout to cancel
@@ -595,7 +596,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `budget_daily` | existing | Day in UTC |
 | `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`; `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped (an answer, or a leak of the system prompt) or failed to measure (section 6.12, "Failed to measure"), and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
-| `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data"); indexed (`external_snapshots_newest`) for the newest row of a source and kind, which `/dash/` and `/dash/evals` read (section 8, "Dashboard pages") |
+| `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or, as expected (to confirm at the first production traces), when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data"); indexed (`external_snapshots_newest`) for the newest row of a source and kind, which `/dash/` and `/dash/evals` read (section 8, "Dashboard pages") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
 | `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
 | `entities`, `facts` | to detail | Phase 2, career graph |
@@ -938,6 +939,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   didn't answer) by cosine similarity of their Embedder vectors: a local model, no model gateway call. The
   examples are embedded once at startup, and again on first use if that failed; when an embedding fails or
   the request's deadline has passed, `suggestion` is null. A block, an answer and search-only carry none.
+- **Answer language:** an answer is only in the run's answer language, whatever the language of the passages
+  or of the question; the `answer` prompt states it (`$language`) and a test pins it, and the language check
+  (section 6.4) catches a miss.
 - **Length:** answers aim at `ANSWER_WORDS_DEFAULT` words, and up to `ANSWER_WORDS_MAX` when the visitor asks
   for more detail. The `answer` prompt gets both numbers (`$words_default`, `$words_max`, required slots,
   like `$language` and `$passages`: a prompt without one stops the API), and the model reads a request for
@@ -957,7 +961,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `repair` and a second verification at their measured p95 (F02-T29, 2026-12-08). After the draft, `repair`, the
   contract fallback (the schema-bound call when the draft isn't the contract) and the language retry run to the
   request's deadline less `VERIFY_RESERVE`, so the judge after them keeps its measured time; when that time is
-  already gone, the step makes no model call, as when the chain can't answer (F02-T30). The streamed draft runs
+  already gone, the step makes no model call; the contract fallback with no time left ends as `deadline`
+  (section 6.3, "Failures by moment"), and `repair` still abstains (F02-T30). The streamed draft runs
   to the request's deadline.
 - **Failures by moment:** `route`, `assess` or `reformulate` failing on every entry, or `answer` failing
   before its first token, sends the run to search-only (`degraded {reason: models_unavailable}`, or `deadline`
@@ -1051,14 +1056,15 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
   replaces the claim's). If no claim is `supported` or `partial`: repair once (the answer stage again, with
   the passages and the verdicts), verify again, then abstain.
-- **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined;
-  when it reads one of the domain's languages other than the answer language at or above
-  `LANGUAGE_DETECT_MIN`, the answer stage is asked once more, with the same messages and one more user line
-  naming the answer language, through the schema-bound call (no more tokens), within the time that leaves the
-  judge `VERIFY_RESERVE` (6.3 "Deadlines propagate"); that second answer is the one verified, whatever its language, unless it doesn't
+- **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined; when
+  it reads one of the domain's languages other than the answer language at or above `LANGUAGE_DETECT_MIN`, the
+  answer stage is asked once more, with the same messages and one more user line naming the answer language,
+  through the schema-bound call (no more tokens), within the time that leaves the judge `VERIFY_RESERVE` (6.3
+  "Deadlines propagate"); that second answer is the one verified, whatever its language, unless it doesn't
   come in time, abstains or has no claim, when the first one is. The retry has its own call name in the call
-  record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers it (a short Portuguese
-  claim reads as Spanish). The draft already sent is replaced by the checked claims, as after an extra object.
+  record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers
+  it (a short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as
+  after an extra object.
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
@@ -1258,9 +1264,10 @@ gateway walks the chain.
   idle past `SESSION_TTL` starts over, and a state that can't be read counts as a follow-up) is looked up with
   the raw question and a local language detector (section 1, language detection), without `route`; a language
   that isn't one of the domain's, or personal data in the question, is a miss. The language is detected once
-  per degraded question, first question or follow-up, and the search-only search uses it too (section 6.3,
-  "Mirrored documents"); a detection below `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and
-  the search keeps a mirrored document by its best hit.
+  per degraded question, first question or follow-up, and the search-only search uses it too, a language the
+  domain doesn't declare becoming the default one (section 6.3, "Mirrored documents"); a detection below
+  `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and the search keeps a mirrored document by
+  its best hit.
 - **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
   search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
   its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
@@ -1559,20 +1566,21 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 - **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
   the ruler never changes during a run. It draws on no free quota the chains use, since a quota that runs out
   mid-run leaves cases unscored and fails the run, and it is a model no chain holds, so it never judges its
-  own answers. Owner's decision, 2026-12-07 (F02-T15): it leaves Groq's free Qwen 3.8, whose daily
-  quota the `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing
-  run, for a paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving
-  against the run's budget ("Spend"); it was adopted once its agreement check reached
-  `JUDGE_AGREEMENT_MIN` ("Judge agreement"; 0.936 on 2026-12-08). A model
-  without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
-  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A call that
-  fails while the judge's entry is cooling (a 429, section 6.6) is asked again once the cooldown ends, up to
-  `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota):
-  the judge isn't latency-bound, and during a cooldown every call to its one entry fails at once (F02-T15's
-  first full run lost 78 of 285 judge calls that way). A judge that fails with no cooldown, or a reply that
-  doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
-  judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
-  `judge` stage of the models config is part of what is measured.
+  own answers. Owner's decision, 2026-12-07 (F02-T15): it leaves Groq's free Qwen 3.8, whose daily quota the
+  `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing run, for a
+  paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving against the
+  run's budget ("Spend"); it was adopted once its agreement check reached `JUDGE_AGREEMENT_MIN` ("Judge
+  agreement"; 0.936 on 2026-12-08). A model without structured outputs is asked for JSON mode and its reply is
+  validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and
+  answer relevancy, context relevancy and correctness (F03-T04); a reported metric's low value is never a
+  row's reason. A call that fails while the judge's entry is cooling for a 429 (section 6.6) is asked again
+  once the cooldown ends, up to `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than
+  `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota): the judge isn't latency-bound, and during a cooldown every call
+  to its one entry fails at once (F02-T15's first full run, `eval-run.md`, run 1, lost judge calls that way).
+  A judge that fails with no 429 cooldown (any other cooldown, a 5xx, a timeout), or a reply that doesn't
+  validate, in any of the four, leaves the case unscored and fails the run. A change of judge still needs its
+  agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The `judge` stage of
+  the models config is part of what is measured.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
   domain package's `evals/judge_sample.yaml` and compares its verdicts with the owner's labels. The sample holds
   items of the four judgments, in every language of the domain, each with the inputs as the judge receives
@@ -1669,7 +1677,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 
 | Task | Trigger | What it does | On failure | Status |
 | --- | --- | --- | --- | --- |
-| Deploy | `deploy.yml` when the CI of a push to `main` passes (`workflow_run`, only for a `push` from this repository), or by hand (`workflow_dispatch`, with `rehearse_rollback`); one run at a time (`concurrency: deploy`, never cancelled) | Builds the `api`, `dashboard`, `ingest` and `backup` targets, tagged with the commit, pushes them to `ghcr.io/andrezorzo/zorzo-api/<target>`, then over SSH (section 3 "Security", deploy access) the forced command checks out the commit and runs its `infra/deploy.sh <commit>`, which, under `flock` with `DEPLOY_LOCK_WAIT`, sets `IMAGE_TAG` in `infra/.env` (the timers' runs use the same images), pulls, runs `migrate` and then `docker compose up -d`; the smoke test is `/api/healthz` through the edge answering `200` with `status` `ok` within `SMOKE_HEALTH_TIMEOUT`, then the smoke run (section 6.12, "Smoke run") in the new `evals` image; on a pass it prints the previous tag for the corpus step and removes the images of other tags but the previous one | A failed pull or `migrate` restores the previous checkout and `IMAGE_TAG` with no container changed; a failed `up` or smoke test restores the previous checkout and `IMAGE_TAG`, runs `up -d` and checks health again; migrations are never reverted (section 3 "Transactions"). The run fails either way (GitHub emails); a previous tag that isn't a commit (the first deploy after the VPS built its own images) means no rollback, only the failure. `rehearse-rollback` takes the rollback path after `up`, without the smoke run, to prove it | planned (F05-T05) |
+| Deploy | `deploy.yml` when the CI of a push to `main` passes (`workflow_run`, only for a `push` from this repository), or by hand (`workflow_dispatch`, with `rehearse_rollback`); one run at a time (`concurrency: deploy`, never cancelled) | Builds the `api`, `dashboard`, `ingest` and `backup` targets, tagged with the commit, pushes them to `ghcr.io/andrezorzo/zorzo-api/<target>`, then over SSH (section 3 "Security", deploy access) the forced command checks out the commit and runs its `infra/deploy.sh <commit>`, which, under `flock` with `DEPLOY_LOCK_WAIT`, sets `IMAGE_TAG` in `infra/.env` (the timers' runs use the same images), pulls, runs `migrate` and then `docker compose up -d`; the smoke test is `/api/healthz` through the edge answering `200` with `status` `ok` within `SMOKE_HEALTH_TIMEOUT`, then the smoke run (section 6.12, "Smoke run") on the new `api` image, which also holds the `evals` app; on a pass it prints the previous tag for the corpus step and removes the images of other tags but the previous one | A failed pull or `migrate` restores the previous checkout and `IMAGE_TAG` with no container changed; a failed `up` or smoke test restores the previous checkout and `IMAGE_TAG`, runs `up -d` and checks health again; migrations are never reverted (section 3 "Transactions"). The run fails either way (GitHub emails); a previous tag that isn't a commit (the first deploy after the VPS built its own images) means no rollback, only the failure. `rehearse-rollback` takes the rollback path after `up`, without the smoke run, to prove it | planned (F05-T05) |
 | Ingest | After a passing deploy, `deploy.yml` calls `corpus-ingest.yml` when `git diff` between the previous deployed commit and the new one touches `domains/*/src/domain_*/corpus/`; also by hand (`workflow_dispatch`), on the image deployed | Over SSH, `infra/ingest.sh` on the VPS, under the same `flock`: `rag_ingest` (a new candidate; HLD flow 6.3), then `rag_evals --version <N>` (a full pre-release run, which links the version when it passes), then `rag_ingest --activate-version <N>` (the gate of section 6.1, then publishing); idempotent by hash, one ingest at a time (advisory lock) | A gate rejection leaves the candidate `rejected`; a failing or stopped eval run leaves it `candidate`, never active; a refused activation leaves it `candidate`; a failed publish leaves it active and unpublished (section 6.1). Each stops the script with the step's exit code and the report in the run's log, and the Action fails (GitHub emails) | planned (F05-T05) |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith project stats (F03-T06: `GET /sessions?name=<LANGSMITH_PROJECT>&limit=1` for the project id, then `POST /runs/stats` for its root runs since `LANGSMITH_STATS_WINDOW` ago, `x-api-key`; the stats query has only a start bound (`start_time`), and the stored `to` is the pull's own time, taken just before the call; a reply that isn't valid figures writes nothing, while a null latency or error rate with any run count is valid; a key without a project fails the source) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, null for LangSmith, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
@@ -1851,7 +1859,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   point (above). The header gives its date (UTC), corpus version, the first 12 hex of `model_config_version`,
   its verdict and the number of cases that failed to measure, like the current run's; one sentence says what
   each kind of run does (the whole eval set before a version goes live; a fixed subset every night on the
-  live version and the models file visitors get, where one miss weighs more), so a gap between them doesn't read as
+  live version and the models file visitors get, calling the paid model first so the free quota stays with
+  visitors, where one miss weighs more), so a gap between them doesn't read as
   an error. Its table holds only the metrics with a stored target, per language, with value, target, verdict
   and `n` as stored (reported figures over a small subset would read as measurements they aren't); a metric
   that missed its target shows as failing, with the run's date as the date the drop was detected. A notice
@@ -1861,9 +1870,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   active version. It reads the newest `external_snapshots` row of source `langsmith`, kind `project_stats`, and
   shows one sentence (every answer is also traced in LangSmith, LangChain's observability tool), the traces,
   the median and p99 latency in seconds, the error rate as a share, the window in days from the payload and
-  the row's `taken_at` (UTC); a null latency or error rate (zero traces, or only pending ones) shows as no data, never 0. With no
-  row it says no LangSmith figures were pulled yet. No staleness rule, as with the uptime: the time is shown.
-  It names no project and links nowhere, since the project is private.
+  the row's `taken_at` (UTC); a null latency or error rate (zero traces, or only pending ones) shows as no
+  data, never 0. With no row it says no LangSmith figures were pulled yet. No staleness rule, as with the
+  uptime: the time is shown. It names no project and links nowhere, since the project is private.
 - **Evals trend** (F03-T03): one chart per gated metric (a metric with a stored target in any
   `pre_release` run; reported metrics have none), with an English and a Portuguese line over every stored
   `pre_release` run in creation order (ties by `id`), evenly spaced, and the latest stored target as a line.
@@ -2077,8 +2086,8 @@ endpoints and per-environment switches.
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
-| `JUDGE_ATTEMPTS` / `JUDGE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Attempts of an eval judge call that fails while its entry is cooling, and the longest cooldown a new attempt waits out (section 6.12 "Eval judge") | Code (`rag_core/evals/judge.py`) |
-| `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a new try waits out (section 3 "Configuration", production chains) | Code (`rag_evals/probe.py`) |
+| `JUDGE_ATTEMPTS` / `JUDGE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Attempts of an eval judge call that fails while its entry is cooling for a 429, and the longest cooldown a new attempt waits out (section 6.12 "Eval judge") | Code (`rag_core/evals/judge.py`) |
+| `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a try waits out (section 3 "Configuration", production chains); every forced try waits, the cap is checked before the gateway's 1 s margin (a wait runs up to 121 s) and adds to `--pause`, and any cooldown, a 401 or 404 too, is waited out on each try | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry, called first with `EVAL_PAID_FIRST`, and a paid eval judge (owner's decisions, 2026-12-02, when it was 0, and 2026-12-07); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `EVAL_PAID_FIRST` | On (owner's decision, 2026-12-07; F02-T15) | An eval run calls each stage's paid entry first (section 6.12, "Spend"), so the free quotas stay with visitors; off, it walks the chain's order | `config/evals.yaml` |
 | `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50 | `config/evals.yaml` |
@@ -2111,7 +2120,7 @@ endpoints and per-environment switches.
 | `ORT_DISABLE_TELEMETRY` | api | `1`: onnxruntime sends no usage telemetry to Microsoft (also set in code) | image |
 | `DATA_DIR` | ingest | Folder the local DataPublisher writes | env file |
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`, `GOOGLE_AI_API_KEY` | api, evals | Model providers: the key of each provider a chain uses (section 3 "Configuration"); NVIDIA's only for local tests and evals, never in production (ADR 0017) | secret |
-| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith and the pull skips LangSmith; a key without a project fails the pull's LangSmith source, and the API refuses to start with one, in any environment (LangSmith would file its traces under its `default` project). One project per environment: `zorzo-dev-br-local` on a developer's machine, `zorzo-dev-br-production` on the VPS, so local traces never count in the production figures | secret / env file |
+| `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | api, dashboard | Tracing and stats pull; without the key the API sends nothing to LangSmith and the pull skips LangSmith; a key without a project fails the pull's LangSmith source, and the API refuses to start with one, in any environment (LangSmith would file its traces under its `default` project). One project per environment: `zorzo-dev-br-local` on a developer's machine, `zorzo-dev-br-production` on the VPS (set in its env file, which the Deploy row of section 7 "Background processes" plans), so local traces never count in the production figures | secret / env file |
 | `LANGSMITH_ENDPOINT` | api, dashboard | LangSmith's API URL; unset is LangSmith's own; the tests point it at a fake | env file |
 | `TURNSTILE_SECRET` | api | Bot check (the public site key is in the front) | secret |
 | `TUNNEL_TOKEN` | cloudflared | The Tunnel's credential, from `terraform output -raw tunnel_token` (F05-T03) | secret (VPS env file) |

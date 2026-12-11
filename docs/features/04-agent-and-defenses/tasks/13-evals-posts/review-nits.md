@@ -1,6 +1,7 @@
 # F04-T13 review nits
 
 Recorded for a later cleanup task; never fixed in this task (AGENTS.md, "Review findings").
+The prose of rounds 3 and 4 below records fixed findings: it is history, and the tables are the nits.
 
 ## Simplify (2026-12-09)
 
@@ -29,7 +30,7 @@ pointer below is done by this task's records commit, not left for cleanup.
 | `evals-reading-the-evals-page-{en,pt}.md`, "A case that failed to measure" | "Only for an older run… an attack that ended at no layer gets no mark": an attack without an expected layer gets no mark either (`apps/dashboard/pages/defenses.py:221`, LLD "Defenses figures"). | Drop "Only", or add the no-expected-layer case. |
 | `evals-the-eval-set-{en,pt}.md`, "The eval set" | The accepted outcomes list (answer, abstention, decline, block) leaves out `degraded`, which a `faults` case may expect (LLD "6.12", "Eval set"). | Add "or, in `faults`, a degraded answer". |
 | `evals-layers-and-metrics-{en,pt}.md`, "Tools, defense layers and faults" | "Tool use" and "Expected layer" aren't labels `/dash/evals` shows (`eval_catalog.py`: Tool correctness, No forbidden tool, Within the tool limit, Tool argument correctness; Stopped at the expected / another layer), against the plan's "the post and the page use the same names". | Name the page's labels in each paragraph. |
-| `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). |
+| `docs/lld.md:1350` | The "6.12" pointer still says the series is "planned, F04-T13" once this PR delivers it. | Drop "planned" in the PR (lld skill, update mode). **Status (F02-T19):** obsolete: the LLD 6.12 pointer to the series already reads as delivered, with no "planned". |
 
 ## Code review, high, round 2 (2026-12-09)
 
@@ -57,7 +58,7 @@ without listing them (which also settles a PT ambiguity in "metas de falhas").
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | `packages/core/src/rag_core/evals/metrics.py:677` (pre-existing) | The gated `leaks` metric uses a bare `0` as target and in `passed`, while its siblings use named constants (PEP 8 rule in AGENTS.md). | Add `LEAKS_TARGET = 0` beside the other targets, use it in both places, and add a `Stated` row if a post states it. |
-| `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. |
+| `review-nits.md` | Rounds 3 and 4 record fixed findings as prose, beside the nit tables. | Keep the history as context only; the tables are the nits. **Status (F02-T19):** fixed: a note under the title says the rounds 3 and 4 prose is history and the tables are the nits. |
 
 ## Code review, high, round 5 (2026-12-09)
 

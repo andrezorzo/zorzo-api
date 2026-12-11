@@ -84,8 +84,9 @@ async def run_degraded(
 ) -> list[Claim] | None:
     """A question asked in a degraded mode (LLD "6.9 Answer cache", in degraded mode): the first question of
     a conversation is looked up in the answer cache with no model call, and a hit is served as a cached
-    answer; everything else, a miss included, is search-only. Never raises. Returns the claims of a hit, or
-    None."""
+    answer; everything else, a miss included, is search-only, searched in the detected language, or in the
+    default one when the detector's code isn't in `languages` (the domain's languages; LLD "6.3 Agent run",
+    "Mirrored documents"). Never raises. Returns the claims of a hit, or None."""
     started = asyncio.get_running_loop().time()
     vectors: dict[str, list[float]] = {}
     # Once, for the lookup and the search; a short question is often misread, so a low score is no language.
