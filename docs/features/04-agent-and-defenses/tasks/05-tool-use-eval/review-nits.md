@@ -11,6 +11,7 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
   today. Fix if one ever needs to: store `args` as a sorted tuple of pairs, exposing a mapping property.
 - **`tests/evals/test_datasets.py`, frozen-args test:** pins the JSON dump only; also assert
   `type(case.expect.model_dump()["args"]) is dict`.
+  **Status (F02-T22):** fixed.
 - **`packages/core/src/rag_core/evals/runner.py`, `_check_tools`:** a store error or timeout while reading a tool's
   values escapes as a bare `eval_failed error=<type>`, naming neither the tool nor the pre-run check. Fix: catch
   around `registry.argument_values` and raise `ToolExpectationError` naming the tool and case.

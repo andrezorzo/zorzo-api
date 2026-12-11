@@ -24,17 +24,17 @@ from typing import Any
 import psycopg
 import pytest
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
 from tests.conftest import ROOT, reset_tables
-from tests.dashboard.conftest import visible_text
+from tests.dashboard.conftest import insert_public_trace, run_dashboard, visible_text
 
 ADMIN = "/dash/admin/"
 TRACES = f"{ADMIN}data/publictrace/"
 LOGIN_FORM = 'name="password"'
 OWNER = "owner"
 PASSWORD_BYTES = 24  # a fresh random password per test run, never written to a file
-TRACE_LIFETIME = timedelta(days=31)
+FIRST_REMOVAL_AGO = timedelta(days=1)  # a removal earlier than the one the test makes
+JUST_BEFORE = timedelta(minutes=1)
 ACTION = "remove_from_public_view"
 LOGIN_TABLES = ("django_session", "django_admin_log")
 WRITE_CONTROLS = (
@@ -146,9 +146,8 @@ def account(pages: Any, corpus_database: str) -> Iterator[Account]:
     """The owner's staff account, made by the real `createsuperuser --noinput`, its password only in the
     command's environment (LLD "3. Security", admin)."""
     owner = Account(OWNER, secrets.token_urlsafe(PASSWORD_BYTES))
-    result = subprocess.run(
+    result = run_dashboard(
         [
-            sys.executable,
             str(ROOT / "apps/dashboard/manage.py"),
             "createsuperuser",
             "--noinput",
@@ -157,14 +156,8 @@ def account(pages: Any, corpus_database: str) -> Iterator[Account]:
             "--email",
             "owner@example.invalid",
         ],
-        env={
-            **os.environ,
-            "DATABASE_URL": corpus_database,
-            "APP_ENV": "local",
-            "DJANGO_SUPERUSER_PASSWORD": owner.password,
-        },
-        capture_output=True,
-        text=True,
+        corpus_database,
+        env={"DJANGO_SUPERUSER_PASSWORD": owner.password},
     )
     assert result.returncode == 0, result.stderr
     yield owner
@@ -237,25 +230,15 @@ def seed_trace(
     removed_at: datetime | None = None,
     created_at: datetime | None = None,
 ) -> uuid.UUID:
-    now = datetime.now(UTC)
     with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, latency_ms, "
-            "public_ok, removed_at, payload) "
-            "VALUES (%s, %s, %s, 'about_andre', 'en', 1000, %s, %s, %s) RETURNING id",
-            (
-                created_at or now,
-                now + TRACE_LIFETIME,
-                outcome,
-                public_ok,
-                removed_at,
-                Jsonb(
-                    {"question": question, "events": [], "cut": [], "done": {"cached": False, "contact": []}}
-                ),
-            ),
-        ).fetchone()
-    assert row is not None
-    return uuid.UUID(str(row[0]))
+        return insert_public_trace(
+            conn,
+            created_at=created_at,
+            outcome=outcome,
+            public_ok=public_ok,
+            removed_at=removed_at,
+            question=question,
+        )
 
 
 def run_action(
@@ -314,7 +297,7 @@ def test_the_removal_and_the_trace_share_one_time(owner: Any, db: str) -> None:
 
 
 def test_a_trace_already_removed_keeps_its_first_removal(owner: Any, db: str) -> None:
-    first_removal = datetime.now(UTC) - timedelta(days=1)
+    first_removal = datetime.now(UTC) - FIRST_REMOVAL_AGO
     fresh = seed_trace(db, "Fresh question?")
     removed = seed_trace(db, "Removed question?", removed_at=first_removal)
 
@@ -333,7 +316,7 @@ def test_a_removed_trace_answers_410_and_leaves_the_recent_questions(
     pages: Any, db: str, account: Account
 ) -> None:
     question = "Which databases has he designed?"
-    trace_id = seed_trace(db, question, created_at=datetime.now(UTC) - timedelta(minutes=1))
+    trace_id = seed_trace(db, question, created_at=datetime.now(UTC) - JUST_BEFORE)
     assert pages.get(f"/dash/t/{trace_id}").status_code == 200
     assert question in visible_text(pages.get("/dash/").content.decode())
 
@@ -492,6 +475,31 @@ def test_the_hidden_questions_are_listed_for_review(owner: Any, db: str) -> None
     assert "<b>question</b>" not in html  # escaped, like the public pages
     for question in public:
         assert question not in text
+
+
+def test_the_traces_list_shows_the_question_without_loading_the_payload(owner: Any, db: str) -> None:
+    """F02-T23: the list reads only the payload's question, and a payload that isn't an object lists with an
+    empty question cell instead of answering 500."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    question = "Which payload does the list read?"
+    seed_trace(db, question)
+    not_an_object = seed_trace(db, "Overwritten below")
+    with psycopg.connect(db) as conn:
+        conn.execute("UPDATE public_traces SET payload = '[1, 2]' WHERE id = %s", (not_an_object,))
+
+    with CaptureQueriesContext(connection) as queries:
+        response = owner.get(TRACES)
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert question in visible_text(html)
+    # The array's row: the admin's empty marker as the link text.
+    link = f'<a href="{TRACES}{not_an_object}/change/">-</a>'
+    assert f'<th class="field-question">{link}</th>' in html
+    [listing] = [q["sql"] for q in queries.captured_queries if "->> 'question'" in q["sql"]]
+    assert '"payload"' not in listing.replace('"public_traces"."payload" ->> \'question\'', "")
 
 
 # -- AC5: the public dashboard has no admin -----------------------------------------------------------------

@@ -8,7 +8,7 @@ from django.contrib.postgres.functions import RandomUUID
 from django.contrib.postgres.indexes import GinIndex
 from django.contrib.postgres.search import SearchVectorField
 from django.db import models
-from django.db.models import Q
+from django.db.models import OuterRef, Q
 from django.db.models.functions import Now
 from pgvector.django import HnswIndex, VectorField
 
@@ -16,6 +16,10 @@ from pgvector.django import HnswIndex, VectorField
 TOOL_STATUSES = ("ok", "empty", "unavailable", "refused")
 TOOL_STEP = "tool"
 OUTCOMES = ("answered", "abstained", "declined", "blocked", "degraded", "cached", "error")
+# The API's gateway state (F02-T07): its modes and a degraded mode's reasons, and its single row's id.
+GATEWAY_MODES = ("normal", "degraded")
+GATEWAY_REASONS = ("models_unavailable", "budget_exhausted", "quota_exhausted")
+GATEWAY_STATE_ID = 1
 # Every candidate embedding model has 1024 dimensions (LLD "Open questions"), so a model change is a
 # re-ingest, not a migration.
 EMBEDDING_DIM = 1024
@@ -23,10 +27,21 @@ EMBEDDING_DIM = 1024
 GUARD_LAYERS = ("L0", "L1", "L2", "L3", "L4", "L5", "L6")
 # A project's status (LLD "6.1 Corpus version"), the core's values written out here like the guard layers.
 DOCUMENT_STATUSES = ("active", "maintained", "paused", "archived")
+# The corpus version visitors are served (LLD "6.1 Corpus version"); ingest writes its own copy of the value,
+# since the apps share no code (ADR 0015).
+ACTIVE_VERSION = "active"
+# The statuses of a version a run let go live (LLD "6.1 Corpus version").
+WENT_LIVE = (ACTIVE_VERSION, "retired")
 
 
 def _in(field: str, values: tuple[str, ...]) -> Q:
     return Q(**{f"{field}__in": values})
+
+
+class CorpusVersionQuerySet(models.QuerySet["CorpusVersion"]):
+    def went_live_with(self, run: OuterRef) -> "CorpusVersionQuerySet":
+        """The versions the outer `run` let go live: whose `eval_run_id` it is, `active` or `retired`."""
+        return self.filter(eval_run=run, status__in=WENT_LIVE)
 
 
 class CorpusVersion(models.Model):
@@ -37,15 +52,17 @@ class CorpusVersion(models.Model):
     activated_at = models.DateTimeField(null=True)
     eval_run = models.ForeignKey("EvalRun", null=True, on_delete=models.SET_NULL, related_name="+")
 
+    objects = CorpusVersionQuerySet.as_manager()
+
     class Meta:
         db_table = "corpus_versions"
         constraints = [
             models.CheckConstraint(
-                condition=_in("status", ("candidate", "active", "retired", "rejected")),
+                condition=_in("status", ("candidate", ACTIVE_VERSION, "retired", "rejected")),
                 name="corpus_versions_status_check",
             ),
             models.UniqueConstraint(
-                fields=["status"], condition=Q(status="active"), name="corpus_versions_one_active"
+                fields=["status"], condition=Q(status=ACTIVE_VERSION), name="corpus_versions_one_active"
             ),
         ]
 
@@ -321,12 +338,9 @@ class EvalResult(models.Model):
                 condition=_in("layer", ("retrieval", "generation", "end_to_end")),
                 name="eval_results_layer_check",
             ),
-            models.CheckConstraint(
-                condition=_in("guard_layer_ended", GUARD_LAYERS), name="eval_results_guard_layer_ended_check"
-            ),
-            models.CheckConstraint(
-                condition=_in("guard_layer_expected", GUARD_LAYERS),
-                name="eval_results_guard_layer_expected_check",
+            *(
+                models.CheckConstraint(condition=_in(field, GUARD_LAYERS), name=f"eval_results_{field}_check")
+                for field in ("guard_layer_ended", "guard_layer_expected")
             ),
         ]
 
@@ -377,15 +391,11 @@ class AlertState(models.Model):
         ]
 
 
-GATEWAY_MODES = ("normal", "degraded")
-GATEWAY_REASONS = ("models_unavailable", "budget_exhausted", "quota_exhausted")
-
-
 class GatewayState(models.Model):
     """The API's gateway state as it last wrote it (F02-T07; LLD "4. Data"): one row, rewritten in place by
     the API, read by `/dash/`. Never deleted by retention."""
 
-    id = models.SmallIntegerField(primary_key=True, db_default=1)
+    id = models.SmallIntegerField(primary_key=True, db_default=GATEWAY_STATE_ID)
     process_id = models.UUIDField()
     seq = models.BigIntegerField()
     taken_at = models.DateTimeField()
@@ -398,7 +408,7 @@ class GatewayState(models.Model):
     class Meta:
         db_table = "gateway_states"
         constraints = [
-            models.CheckConstraint(condition=Q(id=1), name="gateway_states_single_row"),
+            models.CheckConstraint(condition=Q(id=GATEWAY_STATE_ID), name="gateway_states_single_row"),
             models.CheckConstraint(condition=_in("mode", GATEWAY_MODES), name="gateway_states_mode_check"),
             models.CheckConstraint(
                 condition=Q(reason__isnull=True) | _in("reason", GATEWAY_REASONS),

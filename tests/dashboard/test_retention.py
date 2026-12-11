@@ -18,7 +18,7 @@ from rag_core.adapters.postgres import checkpoint_setup_connection, open_checkpo
 from rag_core.agent import memory
 
 from tests.conftest import create_migrated_database, drop_database
-from tests.dashboard.conftest import LIMITS, ROOT, run_dashboard
+from tests.dashboard.conftest import LIMITS, ROOT, insert_public_trace, run_dashboard
 
 MARGIN_S = 600  # seconds between a seeded row and its limit; well under the shortest window (SESSION_TTL)
 HOUR_S = 3600
@@ -54,11 +54,14 @@ def ids(url: str, table: str, column: str = "id") -> set[object]:
 
 
 def seed_trace(conn: psycopg.Connection, expires_at: str) -> str:
-    row = conn.execute(
-        f"INSERT INTO public_traces (expires_at, outcome) VALUES ({expires_at}, 'answered') RETURNING id"
-    ).fetchone()
+    """A trace with a span, expiring at the SQL expression `expires_at`, read off the database's clock."""
+    row = conn.execute(f"SELECT {expires_at}").fetchone()
     assert row
-    trace_id = str(row[0])
+    trace_id = str(
+        insert_public_trace(
+            conn, expires_at=row[0], intent=None, lang=None, latency_ms=None, question="Retention question?"
+        )
+    )
     conn.execute(
         "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms) VALUES (%s, 'answer', now(), 1)",
         (trace_id,),

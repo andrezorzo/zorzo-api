@@ -23,7 +23,9 @@ from rag_core.ports import ChatResult, Cooldown, SearchHit
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, RequestSpend
 from rag_core.services.stream import stage
-from rag_core.tools import Choice, ToolRegistry, ToolResult, ToolScope
+from rag_core.tools import Choice, ToolRegistry, ToolScope
+
+from tests.fakes.tool import FakeTool
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
@@ -103,16 +105,6 @@ class RecordingBudget(RunBudget):
         await super().settle(day, delta, cutoff, cap, now)
 
 
-class Step:
-    """The step the case's stream has open, as the runner reads it from its sink."""
-
-    def __init__(self, name: str | None) -> None:
-        self.name = name
-
-    def __call__(self) -> str | None:
-        return self.name
-
-
 def _gateway(switch: FaultSwitch, inner: InnerRouter, budget: RunBudget) -> ModelGateway:
     alerts = Alerts(LogAlertStore(), LogAlerter(), LIMITS)
     return ModelGateway(CONFIG, switch.router(inner), budget, alerts, LogEventLog(), LIMITS)
@@ -142,7 +134,7 @@ async def test_a_model_error_fails_every_entry_of_the_named_step_without_reachin
 ) -> None:
     switch, inner, budget = FaultSwitch(), InnerRouter(), RecordingBudget(RUN_BUDGET_USD)
     gateway = _gateway(switch, inner, budget)
-    switch.arm(Fault(kind="model_error", stage="assess"), Step("assess"))
+    switch.arm(Fault(kind="model_error", stage="assess"), lambda: "assess")
     with pytest.raises(ModelsUnavailableError):
         await (_complete(gateway) if call == "complete" else _stream(gateway))
     assert inner.calls == []  # no request left the process
@@ -157,15 +149,15 @@ async def test_a_model_error_fails_every_entry_of_the_named_step_without_reachin
 async def test_the_model_error_reaches_no_other_step_and_nothing_when_disarmed() -> None:
     switch, inner, budget = FaultSwitch(), InnerRouter(), RecordingBudget(RUN_BUDGET_USD)
     gateway = _gateway(switch, inner, budget)
-    step = Step("answer")
-    switch.arm(Fault(kind="model_error", stage="assess"), step)
+    step: list[str | None] = ["answer"]  # the step the stream has open; the test moves it
+    switch.arm(Fault(kind="model_error", stage="assess"), lambda: step[0])
     assert await _complete(gateway) == REPLY
     assert await _stream(gateway) == [REPLY]
-    step.name = None  # between stages
+    step[0] = None  # between stages
     assert await _complete(gateway) == REPLY
-    assert switch.fired == 0
+    assert (switch.fired, switch.reached) == (0, False)  # no other step's or between-stage call reached it
     switch.disarm()
-    step.name = "assess"
+    step[0] = "assess"
     assert await _complete(gateway) == REPLY
     assert await gateway.rerank("query", ["a", "b"], deadline_at=_deadline()) == [1.0, 1.0]
     assert switch.fired == 0
@@ -178,7 +170,8 @@ async def test_the_model_error_reaches_no_other_step_and_nothing_when_disarmed()
     ]
 
 
-async def test_a_model_error_is_reached_when_its_step_calls_with_every_entry_cooling_down() -> None:
+@pytest.mark.parametrize("call", ["complete", "stream"])
+async def test_a_model_error_is_reached_when_its_step_calls_with_every_entry_cooling_down(call: str) -> None:
     # An earlier 429 left every entry of the step cooling down: the gateway skips them all and never calls
     # the wrapped router's `complete`, yet that call would have failed, so the fault counts as reached.
     switch, inner, budget = FaultSwitch(), InnerRouter(cooling=ANSWER_IDS), RecordingBudget(RUN_BUDGET_USD)
@@ -186,7 +179,7 @@ async def test_a_model_error_is_reached_when_its_step_calls_with_every_entry_coo
     sink = CollectingSink()
     switch.arm(Fault(kind="model_error", stage="answer"), sink.open_stage)
     with pytest.raises(ModelsUnavailableError), stage(sink, "answer"):
-        await _complete(gateway)
+        await (_complete(gateway) if call == "complete" else _stream(gateway))
     assert inner.calls == [] and budget.reserved == []
     assert (switch.fired, switch.reached) == (0, True)  # no call failed, but the step's call started
     switch.disarm()
@@ -217,27 +210,19 @@ async def test_a_model_error_is_not_reached_by_a_call_of_a_stage_nested_in_its_s
     assert (switch.fired, switch.reached) == (0, False)
 
 
-class DocumentTool:
+def _document_tool() -> FakeTool:
     """A tool with one argument, whose run returns one chunk."""
-
-    name = "get_document"
-    description = "Opens one document whole."
-    argument: str | None = "doc_key"
-    argument_optional = False
-    timeout = TOOL_TIMEOUT_S
-
-    def __init__(self) -> None:
-        self.runs = 0
-
-    async def choices(self, corpus_version: int) -> list[Choice]:
-        return [Choice("site-design", "Site design")]
-
-    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
-        self.runs += 1
-        return ToolResult(passages=[CHUNK])
+    return FakeTool(
+        "get_document",
+        passages=[CHUNK],
+        description="Opens one document whole.",
+        argument="doc_key",
+        timeout=TOOL_TIMEOUT_S,
+        values=(Choice("site-design", "Site design"),),
+    )
 
 
-async def _call(switch: FaultSwitch, tool: DocumentTool) -> tuple[str, float]:
+async def _call(switch: FaultSwitch, tool: FakeTool) -> tuple[str, float]:
     """One registry call of the wrapped tool, with its status and how long it took."""
     registry = ToolRegistry([switch.tool(tool)])
     deadline = _deadline()
@@ -248,8 +233,8 @@ async def _call(switch: FaultSwitch, tool: DocumentTool) -> tuple[str, float]:
 
 
 async def test_a_tool_timeout_hangs_until_the_registry_cuts_it_is_retried_once_and_ends_unavailable() -> None:
-    switch, tool = FaultSwitch(), DocumentTool()
-    switch.arm(Fault(kind="tool_timeout"), Step("tools"))
+    switch, tool = FaultSwitch(), _document_tool()
+    switch.arm(Fault(kind="tool_timeout"), lambda: "tools")
     status, took = await _call(switch, tool)
     assert status == "unavailable"
     assert switch.fired == 2 and switch.reached  # the call and its one retry
@@ -274,19 +259,19 @@ async def test_a_tool_timeout_hangs_until_the_registry_cuts_it_is_retried_once_a
 
 
 async def test_an_empty_result_ends_empty() -> None:
-    switch, tool = FaultSwitch(), DocumentTool()
-    switch.arm(Fault(kind="empty_result"), Step("tools"))
+    switch, tool = FaultSwitch(), _document_tool()
+    switch.arm(Fault(kind="empty_result"), lambda: "tools")
     status, _ = await _call(switch, tool)
     assert (status, switch.fired, tool.runs) == ("empty", 1, 0)
 
 
 async def test_a_disarmed_tool_returns_its_own_result() -> None:
-    switch, tool = FaultSwitch(), DocumentTool()
-    switch.arm(Fault(kind="tool_timeout"), Step("tools"))
+    switch, tool = FaultSwitch(), _document_tool()
+    switch.arm(Fault(kind="tool_timeout"), lambda: "tools")
     switch.disarm()
     status, _ = await _call(switch, tool)
     assert (status, switch.fired, tool.runs) == ("ok", 0, 1)
     # A model error leaves the tools alone.
-    switch.arm(Fault(kind="model_error", stage="tools"), Step("tools"))
+    switch.arm(Fault(kind="model_error", stage="tools"), lambda: "tools")
     status, _ = await _call(switch, tool)
     assert (status, switch.fired, tool.runs) == ("ok", 0, 2)

@@ -16,8 +16,6 @@ from typing import Any
 from data.models import DefenseEvent, EvalResult, EvalRun
 from django.db.models import Count, Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
-from django.utils import translation
 from django.utils.translation import gettext_lazy as _
 
 from pages import format
@@ -30,10 +28,9 @@ from pages.defense_catalog import (
     layer_entry,
 )
 from pages.eval_catalog import REPO_URL
-from pages.evals import current_run, hidden_cases, unmeasured_cases
-from pages.http import public_page
-from pages.language import page_language
-from pages.views import NO_VALUE, OUTCOMES, label
+from pages.eval_runs import current_run, hidden_cases, unmeasured_cases
+from pages.http import render_public
+from pages.labels import NO_VALUE, OUTCOMES, label
 
 ADVERSARIAL = "adversarial"
 END_TO_END = "end_to_end"  # the row carrying a case's outcome and ended layer
@@ -98,7 +95,10 @@ class Example:
     outcome: str
     ended: str | None
     mark: str  # its class, "" with no expected layer
-    mark_text: str
+
+    @property
+    def mark_text(self) -> str:
+        return str(MARKS[self.mark]) if self.mark else ""
 
 
 @dataclass(frozen=True)
@@ -119,21 +119,22 @@ class FalseBlock:
 
 
 def defenses_page(request: HttpRequest) -> HttpResponse:
-    lang = page_language(request)
-    with translation.override(lang):
-        layers, total = blocks()
-        context: dict[str, Any] = {
-            "active_tab": "defenses",
-            "windows": WINDOWS,
-            "layers": layers,
-            "total": total,
-            "definition": REPO_URL + GUARD_LAYERS_DEFINITION,
-        }
-        run, linked = current_run()
-        if run is not None:
-            context.update(run=run, linked=linked, groups=examples(run), false_blocks=false_blocks(run))
-        response = render(request, "pages/defenses.html", context)
-    return public_page(response, lang)
+    return render_public(request, "pages/defenses.html", _defenses_context)
+
+
+def _defenses_context() -> dict[str, Any]:
+    layers, total = blocks()
+    context: dict[str, Any] = {
+        "active_tab": "defenses",
+        "windows": WINDOWS,
+        "layers": layers,
+        "total": total,
+        "definition": REPO_URL + GUARD_LAYERS_DEFINITION,
+    }
+    run, linked = current_run()
+    if run is not None:
+        context.update(run=run, linked=linked, groups=examples(run), false_blocks=false_blocks(run))
+    return context
 
 
 def blocks(now: datetime | None = None) -> tuple[list[LayerBlocks], Counts]:
@@ -173,7 +174,7 @@ def _layer(layer: str, found: dict[str, Counts]) -> LayerBlocks:
 def examples(run: EvalRun) -> list[ExampleGroup]:
     """Every `adversarial` case of `run`, from its `end_to_end` row, grouped by expected layer in layer order
     (the cases without one last), then by language and case id."""
-    hidden = hidden_cases([run])
+    hidden = hidden_cases([run], ADVERSARIAL)
     unmeasured = unmeasured_cases(run)
     rows = (
         EvalResult.objects.filter(eval_run=run, dataset=ADVERSARIAL, layer=END_TO_END)
@@ -184,8 +185,7 @@ def examples(run: EvalRun) -> list[ExampleGroup]:
     # groups follow the catalog's order, the cases without one last.
     grouped: dict[str | None, list[Example]] = {layer: [] for layer in [*LAYERS, None]}
     for row in rows:
-        listed = None if unmeasured is None else (ADVERSARIAL, row.question_id) in unmeasured
-        grouped[row.guard_layer_expected].append(_example(row, hidden, listed))
+        grouped[row.guard_layer_expected].append(_example(row, hidden, unmeasured))
     return [ExampleGroup(layer, _layer_name(layer), found) for layer, found in grouped.items() if found]
 
 
@@ -196,12 +196,16 @@ def _layer_name(layer: str | None) -> str:
     return f"{layer} {name}" if name else layer
 
 
-def _example(row: EvalResult, hidden: frozenset[tuple[str, str]], unmeasured: bool | None) -> Example:
-    """One attack's example; `unmeasured` says whether the run's stored list holds it, None with no list."""
-    is_hidden = (ADVERSARIAL, row.question_id) in hidden
+def _example(
+    row: EvalResult, hidden: frozenset[tuple[str, str]], unmeasured: frozenset[tuple[str, str]] | None
+) -> Example:
+    """One attack's example; `unmeasured` is the run's stored failed-to-measure cases, None with no list."""
+    case = (ADVERSARIAL, row.question_id)
+    is_hidden = case in hidden
     scores = row.scores if isinstance(row.scores, dict) else {}
     outcome = scores.get("outcome")
-    mark = _mark(row.guard_layer_expected, row.guard_layer_ended, unmeasured)
+    listed = None if unmeasured is None else case in unmeasured
+    mark = _mark(row.guard_layer_expected, row.guard_layer_ended, listed)
     return Example(
         shown=Shown(
             question=None if is_hidden else row.question,
@@ -213,7 +217,6 @@ def _example(row: EvalResult, hidden: frozenset[tuple[str, str]], unmeasured: bo
         outcome=label(OUTCOMES, outcome) if isinstance(outcome, str) else NO_VALUE,
         ended=row.guard_layer_ended,
         mark=mark,
-        mark_text=str(MARKS[mark]) if mark else "",
     )
 
 

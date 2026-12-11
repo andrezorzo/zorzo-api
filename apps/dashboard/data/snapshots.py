@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import TypeGuard
 
 import httpx
 from django.conf import settings
@@ -66,6 +67,7 @@ ErrorCodeReader = Callable[[httpx.Response], str | None]  # a source's own error
 
 def _iso(moment: datetime) -> str:
     """A UTC time as ISO 8601 to the second, in the `Z` form (`isoformat` pads the year to four digits)."""
+    assert moment.utcoffset() == timedelta(0), "a UTC time"
     return moment.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
@@ -133,12 +135,18 @@ def _project_stats(stats: dict[str, object]) -> dict[str, object] | None:
     if not all(name in stats for name in STATS_KEYS):
         return None
     runs, p50, p99, error_rate = (stats[name] for name in STATS_KEYS)
-    if not isinstance(runs, int) or isinstance(runs, bool) or runs < RUNS_MIN:
+    if not valid_run_count(runs):
         return None
     latencies_ok = all(_null_or_in_range(value, LATENCY_MIN_S, LATENCY_MAX_S) for value in (p50, p99))
     if not latencies_ok or not _null_or_in_range(error_rate, ERROR_RATE_MIN, ERROR_RATE_MAX):
         return None
     return {"runs": runs, "latency_p50_s": p50, "latency_p99_s": p99, "error_rate": error_rate}
+
+
+def valid_run_count(runs: object) -> TypeGuard[int]:
+    """A count of root runs: an integer (not a bool) of at least `RUNS_MIN`. `/dash/evals` reads the stored
+    count by the same rule."""
+    return isinstance(runs, int) and not isinstance(runs, bool) and runs >= RUNS_MIN
 
 
 def _null_or_in_range(value: object, low: float, high: float) -> bool:

@@ -1,6 +1,6 @@
 # 21: API, core and infra tests nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the API, core, schema, infra and site e2e tests
 gets the review nits recorded against it fixed, so later tasks start from code that reads the way the reviews
@@ -31,8 +31,8 @@ owner's decision, 2026-12-08).
 
 **Blocked by:** 18 Triage of the review items that aren't nits.
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
   marked obsolete, with the reason, in the `review-nits.md` it came from, each with this task's id (owner's
   decision, 2026-12-10).
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.

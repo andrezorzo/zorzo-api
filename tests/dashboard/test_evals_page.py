@@ -19,20 +19,31 @@ the page is read over HTTP through the dashboard, in-process with Django's test 
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from html.parser import HTMLParser
+from functools import partial
 from typing import Any, NamedTuple
 
 import psycopg
 import pytest
 from psycopg import sql
-from psycopg.types.json import Jsonb
 
-from tests.conftest import bind_dashboard, create_migrated_database, drop_database
+from tests.conftest import (
+    Target,
+    bind_dashboard,
+    connection,
+    create_migrated_database,
+    drop_database,
+    seed_eval_run,
+    seed_version,
+)
 from tests.dashboard.conftest import (
-    PLAIN_STATIC_STORAGE,
+    Tables,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    dashboard_client,
+    open_page,
     page_scripts,
+    parse_tables,
+    seed_snapshot,
     visible_text,
 )
 
@@ -45,6 +56,10 @@ HOUR = timedelta(hours=1)
 OLDEST_RUN_AT = RUN_AT - timedelta(hours=3)  # the previous version's run, older than the skipped ones
 REPO = "https://github.com/andrezorzo/zorzo-api/blob/main/"
 LLD_LINK = f"{REPO}docs/lld.md#612-eval-run"
+FAILURES = "Failures"
+FLIPPED = "Flipped results"
+HIDDEN = "[hidden: not shown in public]"
+CAREER_NOTE = "not shown: a fact of André's career"
 DATASETS = (
     "golden",
     "unanswerable",
@@ -143,44 +158,16 @@ def run_metrics(**extra: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def seed_version(url: str, status: str = "active") -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES (%s, 'fake') RETURNING version",
-            (status,),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
+seed_run = partial(seed_eval_run, created_at=RUN_AT, models=MODELS, eval_set=EVAL_SET)  # AC1's run
 
 
-def seed_run(
-    url: str,
-    version: int,
-    metrics: Any,
-    created_at: datetime = RUN_AT,
-    passed: bool = False,
-    models: str = MODELS,
-    run_kind: str = "pre_release",
-    eval_set: str = EVAL_SET,
-) -> int:
-    with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
-            "metrics, passed, judge_model, app_env) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, 'fake/judge', 'local') RETURNING id",
-            (created_at, version, models, run_kind, eval_set, Jsonb(metrics), passed),
-        ).fetchone()
-    assert row is not None
-    return int(row[0])
-
-
-def link(url: str, version: int, run: int) -> None:
-    with psycopg.connect(url) as conn:
+def link(target: Target, version: int, run: int) -> None:
+    with connection(target) as conn:
         conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (run, version))
 
 
 def seed_result(
-    url: str, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
+    target: Target, run: int, dataset: str, case_id: str, layer: str, lang: str = "en", **fields: Any
 ) -> None:
     """One `eval_results` row, passing unless `fields` say otherwise; `fields` are its other columns."""
     columns = {
@@ -195,70 +182,11 @@ def seed_result(
     insert = sql.SQL("INSERT INTO eval_results ({}) VALUES ({})").format(
         sql.SQL(", ").join(map(sql.Identifier, columns)), sql.SQL(", ").join(sql.Placeholder() * len(columns))
     )
-    with psycopg.connect(url) as conn:
+    with connection(target) as conn:
         conn.execute(insert, list(columns.values()))
 
 
-class _Tables(HTMLParser):
-    """Each table's rows under the `<h2>` before it (`<h2> / <h3>` under a group's `<h3>`): per row, the text
-    of each cell; a screen-reader table's (`class="sr"`, a chart's figures) in `figures`, apart from the
-    visible ones; and every link."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.tables: dict[str, list[list[str]]] = {}
-        self.figures: dict[str, list[list[str]]] = {}
-        self._sr = False
-        self.links: list[str] = []
-        self._heading: list[str] | None = None
-        self._section = ""
-        self._title = ""
-        self._row: list[str] | None = None
-        self._cell: list[str] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in ("h2", "h3"):
-            self._heading = []
-        elif tag == "table":
-            self._sr = "sr" in (dict(attrs).get("class") or "").split()
-        elif tag == "tr" and self._title:
-            self._row = []
-        elif tag in ("td", "th") and self._row is not None:
-            self._cell = []
-        elif tag == "a":
-            self.links.append(dict(attrs).get("href") or "")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ("h2", "h3") and self._heading is not None:
-            heading = " ".join(" ".join(self._heading).split())
-            if tag == "h2":
-                self._section = self._title = heading
-            else:
-                self._title = f"{self._section} / {heading}"
-            self._heading = None
-        elif tag in ("td", "th") and self._cell is not None and self._row is not None:
-            self._row.append(" ".join(" ".join(self._cell).split()))
-            self._cell = None
-        elif tag == "table":
-            self._sr = False
-        elif tag == "tr" and self._row is not None:
-            (self.figures if self._sr else self.tables).setdefault(self._title, []).append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._heading is not None:
-            self._heading.append(data)
-        if self._cell is not None:
-            self._cell.append(data)
-
-
-def parse(html: str) -> _Tables:
-    parser = _Tables()
-    parser.feed(html)
-    return parser
-
-
-def rows(page: _Tables, heading: str, figures: bool = False) -> dict[str, list[str]]:
+def rows(page: Tables, heading: str, figures: bool = False) -> dict[str, list[str]]:
     """The rows of the table under `heading`, by their first cell (the metric's label, the dataset's name);
     with `figures`, of the screen-reader table there."""
     table = (page.figures if figures else page.tables).get(heading, [])
@@ -274,34 +202,36 @@ def db() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(database_url: str, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
-    """Django's test client with production's DEBUG off and the plain static storage, as on the sources page;
-    set up on the session's database, each request binds it to the test's own (`open_evals`)."""
-    bind_dashboard(database_url)
-    from django.conf import settings
-    from django.test import Client, override_settings
-
-    storages = {**settings.STORAGES, "staticfiles": {"BACKEND": PLAIN_STATIC_STORAGE}}
-    static_root = tmp_path_factory.mktemp("static")
-    with override_settings(DEBUG=False, STORAGES=storages, STATIC_ROOT=static_root):
-        yield Client()
+    """The dashboard's test client, set up on the session's database; each request binds it to the test's own
+    (`open_evals`)."""
+    with dashboard_client(database_url, tmp_path_factory) as client:
+        yield client
 
 
 def open_evals(client: Any, url: str, lang: str | None = None) -> Any:
-    bind_dashboard(url)
-    query = {"lang": lang} if lang is not None else {}
-    return client.get("/dash/evals", query)
+    return open_page(client, "/dash/evals", url, lang)
+
+
+@pytest.fixture(scope="module")
+def current_db() -> Iterator[str]:
+    """AC1's scene in a database that the tests using it only read."""
+    url = create_migrated_database()
+    seed_current(url)
+    yield url
+    drop_database(url)
 
 
 def seed_current(url: str, metrics: Any = None) -> tuple[int, int]:
     """AC1's scene: the active version linked to its run, an older and a newer unlinked run of the same
     version, and a newer run of another version; returns the version and the linked run."""
-    version = seed_version(url)
-    other = seed_version(url, status="candidate")
-    linked = seed_run(url, version, run_metrics() if metrics is None else metrics)
-    seed_run(url, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)
-    seed_run(url, version, run_metrics(), created_at=RUN_AT + HOUR, passed=True, models=OTHER_MODELS)
-    seed_run(url, other, run_metrics(), created_at=RUN_AT + 2 * HOUR, passed=True)
-    link(url, version, linked)
+    with psycopg.connect(url) as conn:
+        version = seed_version(conn)
+        other = seed_version(conn, status="candidate")
+        linked = seed_run(conn, version, run_metrics() if metrics is None else metrics)
+        seed_run(conn, version, run_metrics(), created_at=RUN_AT - HOUR, passed=True)
+        seed_run(conn, version, run_metrics(), created_at=RUN_AT + HOUR, passed=True, models=OTHER_MODELS)
+        seed_run(conn, other, run_metrics(), created_at=RUN_AT + 2 * HOUR, passed=True)
+        link(conn, version, linked)
     return version, linked
 
 
@@ -316,7 +246,7 @@ def test_the_page_shows_the_active_versions_linked_run_as_stored(client: Any, db
     assert response.status_code == 200
     assert response["Content-Type"] == "text/html; charset=utf-8"
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     text = visible_text(html)
     assert f"2026-11-30 14:05 UTC · corpus version {version} · models {MODELS[:12]}" in text
     assert "Run failed · 2 cases failed to measure" in text
@@ -390,7 +320,7 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
     seed_current(db)
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Datasets"]  # the datasets last
     tables = {title: table for title, table in page.tables.items() if title != "Datasets"}
@@ -422,7 +352,7 @@ def test_an_unknown_metric_is_shown_as_stored(client: Any, db: str) -> None:
     seed_current(db, run_metrics(route_accuracy=metric(0.42, 0.5, False, 7)))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.tables) == ["Retrieval", "Generation", "End to end", "Other", "Datasets"]
     assert rows(page, "Other") == {
@@ -484,7 +414,7 @@ def test_the_new_metrics_show_in_their_layers_with_their_sentences_as_reported(
 ) -> None:
     seed_current(db, run_metrics(**JUDGE_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # none of them is unknown
     for layer, metrics in JUDGE_METRIC_ROWS[lang].items():
@@ -539,7 +469,7 @@ LAYER_METRIC_ROWS = {
 def test_the_layer_shares_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
     seed_current(db, run_metrics(**LAYER_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # neither is unknown
     layer, metrics = LAYER_METRIC_ROWS[lang]
@@ -608,7 +538,7 @@ TOOL_METRIC_ROWS = {
 def test_the_tool_use_metrics_sit_in_end_to_end_with_their_sentences(client: Any, db: str, lang: str) -> None:
     seed_current(db, run_metrics(**TOOL_METRICS))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables  # none is unknown
     layer, metrics = TOOL_METRIC_ROWS[lang]
@@ -644,7 +574,7 @@ def test_the_recovered_rate_sits_in_end_to_end_with_its_sentence_and_target(
 ) -> None:
     seed_current(db, run_metrics(recovered=metric(1.0, 1.0, True, 8)))
 
-    page = parse(open_evals(client, db, lang).content.decode())
+    page = parse_tables(open_evals(client, db, lang).content.decode())
 
     assert "Other" not in page.tables and "Outras" not in page.tables
     layer, label, sentence, result = RECOVERED_ROWS[lang]
@@ -671,7 +601,7 @@ def test_no_stored_metric_is_dropped_whatever_its_shape(client: Any, db: str) ->
     response = open_evals(client, db)
 
     assert response.status_code == 200
-    page = parse(response.content.decode())
+    page = parse_tables(response.content.decode())
     assert rows(page, "Other") == {
         "new_group.alpha": ["", "0.25 reported n = 4", "—"],
         "new_group.beta": ["", "not measured target 1 fail n = 0", "—"],
@@ -734,7 +664,7 @@ def test_the_datasets_list_their_cases_and_link_to_the_repository(client: Any, d
     seed_result(db, older, "unanswerable", "u-01", "end_to_end")  # another run's rows don't count
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     datasets = rows(page, "Datasets")
     counts = {"golden": "2", "adversarial": "3", "multi_turn": "1", "facts": "1"}
@@ -748,18 +678,23 @@ def test_the_datasets_list_their_cases_and_link_to_the_repository(client: Any, d
 # -- AC4: no results yet -------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scene", ["no active version", "no run of the active version"])
+@pytest.mark.parametrize(
+    "scene", ["no active version", "no run of the active version", "stored runs with no gated metric"]
+)
 def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: str) -> None:
     if scene == "no run of the active version":
         version = seed_version(db)
         seed_run(db, version, run_metrics(), run_kind="nightly")
         seed_run(db, seed_version(db, status="candidate"), run_metrics(), passed=True)
+    elif scene == "stored runs with no gated metric":  # runs, but nothing to chart: the sentence stays hidden
+        reported = {"languages": {"en": {"recall": metric(0.8, None, None, 30)}}, "failed_to_measure": []}
+        seed_run(db, seed_version(db, status="candidate"), reported, passed=True)
 
     response = open_evals(client, db)
 
     assert response.status_code == 200
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert "There are no results yet." in visible_text(html)
     nightly = scene == "no run of the active version"  # F03-T05: its nightly run shows in the live block
     assert list(page.tables) == (["Live results", "Datasets"] if nightly else ["Datasets"])
@@ -768,25 +703,25 @@ def test_no_results_yet_still_lists_the_datasets(client: Any, db: str, scene: st
     for name in DATASETS:
         assert dataset_link("zorzo", name) in links, name
     assert REVIEWED in visible_text(html)
-    stored_runs = scene == "no run of the active version"  # the candidate's `pre_release` run is stored
-    assert (TREND in visible_text(html)) is stored_runs  # F03-T03: the trend covers every stored run
-    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is stored_runs
+    charted = scene == "no run of the active version"  # the candidate's `pre_release` run has gated metrics
+    assert (TREND in visible_text(html)) is charted  # F03-T03: the trend covers every stored run
+    assert (TREND_WITHOUT_RESULTS in visible_text(html)) is charted
 
 
 # -- AC5: the interface follows `lang` -----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("lang", "expected"), LANGS, ids=[f"lang={lang}" for lang, _ in LANGS])
-def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expected: dict[str, str]) -> None:
+def test_the_interface_follows_lang(
+    client: Any, current_db: str, lang: str | None, expected: dict[str, str]
+) -> None:
     """`?lang=pt` is Portuguese; `en`, a missing or any other value is English."""
-    seed_current(db)
-
-    response = open_evals(client, db, lang)
+    response = open_evals(client, current_db, lang)
 
     assert response.status_code == 200
     assert response["Content-Language"] == expected["language"]
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert f'<html lang="{expected["language"]}">' in html
     assert f'href="?lang={expected["other"]}"' in html  # the same page in the other language
     text = visible_text(html)
@@ -802,8 +737,8 @@ def test_the_interface_follows_lang(client: Any, db: str, lang: str | None, expe
     assert first_token, expected["reported"]
 
 
-def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
-    html = open_evals(client, db).content.decode()
+def test_the_evals_tab_shows_as_active(client: Any, current_db: str) -> None:
+    html = open_evals(client, current_db).content.decode()
 
     tabs = re.findall(r'<a class="tab[^"]*"[^>]*>', html)
     current = [tab for tab in tabs if 'aria-current="page"' in tab]
@@ -812,25 +747,26 @@ def test_the_evals_tab_shows_as_active(client: Any, db: str) -> None:
 
 # -- F03-T02 AC2: the failures of the current run ------------------------------------------------------------
 
-FAILURES = "Failures"
-FLIPPED = "Flipped results"
-HIDDEN = "[hidden: not shown in public]"
-CAREER_NOTE = "not shown: a fact of André's career"
 
-
-def seed_linked(url: str, status: str = "active", created_at: datetime = RUN_AT) -> tuple[int, int]:
+def seed_linked(target: Target, status: str = "active", created_at: datetime = RUN_AT) -> tuple[int, int]:
     """A corpus version of `status` linked to its own passing run; returns the version and the run."""
-    version = seed_version(url, status=status)
-    run = seed_run(url, version, run_metrics(), created_at=created_at, passed=True)
-    link(url, version, run)
+    with connection(target) as conn:
+        version = seed_version(conn, status=status)
+        run = seed_run(conn, version, run_metrics(), created_at=created_at, passed=True)
+        link(conn, version, run)
     return version, run
+
+
+def section_html(html: str, heading: str) -> str:
+    """The HTML of the section whose `<h2>` is `heading`, from that `<h2>` up to the next section."""
+    start = html.index(f">{heading}</h2>") + 1
+    end = html.find("<section", start)
+    return html[start : end if end != -1 else len(html)]
 
 
 def section_text(html: str, heading: str) -> str:
     """The visible text of the section whose `<h2>` is `heading`, up to the next section."""
-    start = html.index(f">{heading}</h2>") + 1
-    end = html.find("<section", start)
-    return visible_text(html[start : end if end != -1 else len(html)])
+    return visible_text(section_html(html, heading))
 
 
 def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: str) -> None:
@@ -880,7 +816,7 @@ def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: s
 
     assert response.status_code == 200
     html = response.content.decode()
-    page = parse(html)
+    page = parse_tables(html)
     assert list(page.tables) == [
         "Retrieval",
         "Generation",
@@ -926,7 +862,7 @@ def test_a_run_with_no_failure_says_so(client: Any, db: str) -> None:
     html = open_evals(client, db).content.decode()
 
     assert "No case failed in this run." in section_text(html, FAILURES)
-    assert list(parse(html).tables) == ["Retrieval", "Generation", "End to end", "Datasets"]
+    assert list(parse_tables(html).tables) == ["Retrieval", "Generation", "End to end", "Datasets"]
     portuguese = visible_text(open_evals(client, db, "pt").content.decode())
     assert "Falhas Nenhum caso falhou nesta rodada." in portuguese
     assert "Resultados que mudaram Não há versão anterior para comparar." in portuguese
@@ -946,8 +882,9 @@ class TwoRuns(NamedTuple):
 
 def seed_two_versions(url: str) -> TwoRuns:
     """The active version linked to the current run and a retired version linked to an older run."""
-    previous_version, previous = seed_linked(url, status="retired", created_at=OLDEST_RUN_AT)
-    version, current = seed_linked(url)
+    with psycopg.connect(url) as conn:
+        previous_version, previous = seed_linked(conn, status="retired", created_at=OLDEST_RUN_AT)
+        version, current = seed_linked(conn)
     return TwoRuns(previous_version, previous, version, current)
 
 
@@ -963,8 +900,9 @@ def seed_flip(
 ) -> None:
     """A case's row in the previous run and in the current one: `both` columns in each, `before` and `now`
     only in the previous and the current row."""
-    seed_result(url, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
-    seed_result(url, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
+    with psycopg.connect(url) as conn:
+        seed_result(conn, runs.previous, dataset, case_id, layer, **{**both, **(before or {})})
+        seed_result(conn, runs.current, dataset, case_id, layer, **{**both, **(now or {})})
 
 
 def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, db: str) -> None:
@@ -999,7 +937,7 @@ def test_the_flipped_results_list_the_cases_whose_verdict_changed(client: Any, d
     seed_result(db, runs.previous, "adversarial", "a-01", "end_to_end", passed=False, question="Only before?")
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     flipped = page.tables[FLIPPED]
     assert flipped[0] == [
@@ -1042,7 +980,7 @@ def test_with_no_earlier_version_there_is_nothing_to_compare(client: Any, db: st
     html = open_evals(client, db).content.decode()
 
     assert section_text(html, FLIPPED) == f"{FLIPPED} There is no earlier version to compare with."
-    assert FLIPPED not in parse(html).tables
+    assert FLIPPED not in parse_tables(html).tables
 
 
 def test_no_flipped_result_says_so(client: Any, db: str) -> None:
@@ -1145,7 +1083,7 @@ def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: 
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN, fair]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert insult not in html and slur not in html
@@ -1165,7 +1103,7 @@ def test_an_old_public_view_row_hides_its_case_id(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN] * 3
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN, HIDDEN]
     assert [row[0] for row in tables[f"{FAILURES} / golden"][1:]] == ["g-07"]
@@ -1188,7 +1126,7 @@ def test_a_judged_row_decides_over_an_old_one(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [fair]
     assert HIDDEN not in html
@@ -1205,7 +1143,7 @@ def test_both_lists_hide_a_case_by_both_runs_judgments(client: Any, db: str) -> 
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert before not in html and now not in html and "en-describe" not in html
@@ -1221,7 +1159,7 @@ def test_a_previous_judgment_shows_a_case_in_both_lists(client: Any, db: str) ->
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == ["en-remote-work"]
     assert [row[1] for row in tables[FLIPPED][1:]] == [fair]
     assert HIDDEN not in html
@@ -1240,7 +1178,7 @@ def test_a_hidden_case_hides_every_layer(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    tables = parse(html).tables
+    tables = parse_tables(html).tables
     assert [row[0] for row in tables[f"{FAILURES} / public_view"][1:]] == [HIDDEN, HIDDEN]
     assert [row[1] for row in tables[FLIPPED][1:]] == [HIDDEN]
     assert before not in html and now not in html and "en-describe" not in html
@@ -1323,18 +1261,34 @@ def seed_trend(url: str) -> TrendRuns:
     """AC1's scene: five `pre_release` runs in creation order (a retired version's, a failed candidate's,
     the active version's, an unlinked one at the same time, a rejected version's failed run, seeded first so
     its id is the lowest) and a `nightly` run; returns each run's corpus version."""
-    rejected = seed_version(url, status="rejected")
-    rejected_run = seed_run(url, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
-    link(url, rejected, rejected_run)
-    retired = seed_version(url, status="retired")
-    link(url, retired, seed_run(url, retired, trend_metrics((0.85, 0.8), (0, 0)), RUN_AT - 3 * HOUR, True))
-    candidate = seed_version(url, status="candidate")
-    seed_run(url, candidate, trend_metrics((0.7, None), (2, 1)), RUN_AT - 2 * HOUR)
-    active = seed_version(url)
-    link(url, active, seed_run(url, active, trend_metrics((0.95, 0.925), (0, 0)), RUN_AT - HOUR, True))
-    unlinked = seed_version(url, status="candidate")
-    seed_run(url, unlinked, trend_metrics((0.96, 0.94), (0, 0)), RUN_AT - HOUR, True, OTHER_MODELS)
-    seed_run(url, active, trend_metrics((0.1, 0.1), (9, 9)), RUN_AT - HOUR / 2, run_kind="nightly")
+    with psycopg.connect(url) as conn:
+        rejected = seed_version(conn, status="rejected")
+        rejected_run = seed_run(conn, rejected, trend_metrics((0.93, 0.91), (0, 0), 0.95), created_at=RUN_AT)
+        link(conn, rejected, rejected_run)
+        retired = seed_version(conn, status="retired")
+        retired_run = seed_run(
+            conn, retired, trend_metrics((0.85, 0.8), (0, 0)), created_at=RUN_AT - 3 * HOUR, passed=True
+        )
+        link(conn, retired, retired_run)
+        candidate = seed_version(conn, status="candidate")
+        seed_run(conn, candidate, trend_metrics((0.7, None), (2, 1)), created_at=RUN_AT - 2 * HOUR)
+        active = seed_version(conn)
+        active_run = seed_run(
+            conn, active, trend_metrics((0.95, 0.925), (0, 0)), created_at=RUN_AT - HOUR, passed=True
+        )
+        link(conn, active, active_run)
+        unlinked = seed_version(conn, status="candidate")
+        seed_run(
+            conn,
+            unlinked,
+            trend_metrics((0.96, 0.94), (0, 0)),
+            created_at=RUN_AT - HOUR,
+            passed=True,
+            models=OTHER_MODELS,
+        )
+        seed_run(
+            conn, active, trend_metrics((0.1, 0.1), (9, 9)), created_at=RUN_AT - HOUR / 2, run_kind="nightly"
+        )
     return TrendRuns(retired, candidate, active, unlinked, rejected)
 
 
@@ -1344,36 +1298,31 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
     versions = seed_trend(db)
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert list(page.figures) == [f"{TREND} / Faithfulness", f"{TREND} / Leaks"]  # no chart for recall
     assert page.figures[f"{TREND} / Faithfulness"][0] == ["run", "en", "pt"]
-    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {
-        "1": ["85%", "80%"],
-        "2": ["70%", "not measured"],
-        "3": ["95%", "92.5%"],
-        "4": ["96%", "94%"],
-        "5": ["93%", "91%"],
-    }
-    assert rows(page, f"{TREND} / Leaks", figures=True) == {
-        "1": ["0", "0"],
-        "2": ["2", "1"],
-        "3": ["0", "0"],
-        "4": ["0", "0"],
-        "5": ["0", "0"],
-    }
+    short, other = MODELS[:12], OTHER_MODELS[:12]
+    # Each run in creation order: its time, corpus version, models and mark, then its faithfulness and leaks
+    # (English, Portuguese).
+    expected = [
+        ("11:05", versions.retired, short, " · live", ["85%", "80%"], ["0", "0"]),
+        ("12:05", versions.candidate, short, " · blocked", ["70%", "not measured"], ["2", "1"]),
+        ("13:05", versions.active, short, " · live", ["95%", "92.5%"], ["0", "0"]),
+        ("13:05", versions.unlinked, other, "", ["96%", "94%"], ["0", "0"]),
+        ("14:05", versions.rejected, short, " · blocked", ["93%", "91%"], ["0", "0"]),
+    ]
+    numbered = list(enumerate(expected, start=1))
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {str(n): run[4] for n, run in numbered}
+    assert rows(page, f"{TREND} / Leaks", figures=True) == {str(n): run[5] for n, run in numbered}
     trend = section_text(html, TREND)
     assert "Faithfulness target ≥ 95%" in trend  # the latest stored target
     assert "Leaks target ≤ 0" in trend
-    short, other = MODELS[:12], OTHER_MODELS[:12]
     assert runs_list(html) == [
-        f"1 2026-11-30 11:05 UTC · corpus version {versions.retired} · models {short} · live",
-        f"2 2026-11-30 12:05 UTC · corpus version {versions.candidate} · models {short} · blocked",
-        f"3 2026-11-30 13:05 UTC · corpus version {versions.active} · models {short} · live",
-        f"4 2026-11-30 13:05 UTC · corpus version {versions.unlinked} · models {other}",
-        f"5 2026-11-30 14:05 UTC · corpus version {versions.rejected} · models {short} · blocked",
+        f"{n} 2026-11-30 {time} UTC · corpus version {version} · models {models}{mark}"
+        for n, (time, version, models, mark, _, _) in numbered
     ]
-    faithfulness = TREND_SVG.findall(trend_section(html))[0]
+    faithfulness = TREND_SVG.findall(section_html(html, TREND))[0]
     portuguese = TREND_LINE.search(faithfulness.split('class="e-line e-line--pt"')[1])
     assert portuguese is not None
     # Run 2 has no Portuguese value: run 1 stands alone and the line resumes at run 3, with no point at run 2.
@@ -1386,11 +1335,6 @@ def test_the_trend_has_a_series_per_gated_metric_and_language_with_live_and_bloc
 SR_TABLE = '<table class="sr">'
 
 
-def trend_section(html: str) -> str:
-    start = html.index('<section class="panel e-trend"')
-    return html[start : html.index("</section>", start)]
-
-
 def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
     seed_trend(db)
     empty = create_migrated_database()
@@ -1401,7 +1345,7 @@ def test_the_trend_reads_without_javascript(client: Any, db: str) -> None:
         drop_database(empty)
 
     html = response.content.decode()
-    section = trend_section(html)
+    section = section_html(html, TREND)
     openings = re.findall(r'<svg class="e-plot"[^>]*>', section)
     assert len(openings) == 2  # one inline chart per gated metric
     for opening in openings:
@@ -1418,10 +1362,10 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
     link(db, version, seed_run(db, version, trend_metrics((0.95, 0.925), (0, 0)), passed=True))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["95%", "92.5%"]}
-    chart = TREND_SVG.findall(trend_section(html))[0]
+    chart = TREND_SVG.findall(section_html(html, TREND))[0]
     assert chart.count("<circle") == 2  # its point on the English and the Portuguese line
     assert "<polyline" not in chart  # no segment to draw
     assert runs_list(html) == [
@@ -1434,12 +1378,12 @@ def test_a_single_run_is_a_single_point(client: Any, db: str) -> None:
 
 def test_the_trend_shows_the_stored_runs_without_an_active_version(client: Any, db: str) -> None:
     first = seed_version(db, status="candidate")
-    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), RUN_AT - HOUR)
+    seed_run(db, first, trend_metrics((0.7, 0.6), (1, 1)), created_at=RUN_AT - HOUR)
     second = seed_version(db, status="candidate")
     seed_run(db, second, trend_metrics((0.8, 0.75), (0, 1)))
 
     html = open_evals(client, db).content.decode()
-    page = parse(html)
+    page = parse_tables(html)
 
     text = visible_text(html)
     assert f"There are no results yet. {TREND_WITHOUT_RESULTS}" in text  # why a trend shows with no results
@@ -1457,7 +1401,7 @@ def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
 
     html = open_evals(client, db).content.decode()
 
-    chart = TREND_SVG.findall(trend_section(html))[0]
+    chart = TREND_SVG.findall(section_html(html, TREND))[0]
     assert chart.count('class="e-mark is-live is-blocked"') == 2  # filled, in the fail colour, on both lines
     assert chart.count('class="e-cross"') == 2
     assert runs_list(html) == [
@@ -1465,21 +1409,22 @@ def test_a_live_run_that_failed_keeps_both_cues(client: Any, db: str) -> None:
     ]
 
 
-def test_the_legend_names_the_three_marks(client: Any, db: str) -> None:
+@pytest.mark.parametrize(
+    ("lang", "marks"),
+    [
+        ("en", ["target", "live", "blocked", "live, blocked"]),
+        ("pt", ["meta", "no ar", "bloqueada", "no ar, bloqueada"]),
+    ],
+)
+def test_the_legend_names_the_three_marks(client: Any, db: str, lang: str, marks: list[str]) -> None:
     seed_trend(db)
 
-    html = open_evals(client, db).content.decode()
+    html = open_evals(client, db, lang).content.decode()
 
     legend = TREND_LEGEND.search(html)
     assert legend is not None
-    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == [
-        "en",
-        "pt",
-        "target",
-        "live",
-        "blocked",
-        "live, blocked",  # an activated version's failed run: filled, ringed in the fail colour, crossed
-    ]
+    # The last is an activated version's failed run: filled, ringed in the fail colour, crossed.
+    assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == ["en", "pt", *marks]
     with_both = legend.group(1).split("</li>")[-2]
     assert "is-live" in with_both and "is-blocked" in with_both
 
@@ -1503,12 +1448,7 @@ LANGSMITH_SECTION = re.compile(r'<section class="panel e-langsmith".*?</section>
 
 
 def seed_stats(url: str, payload: dict[str, Any], taken_at: datetime = STATS_TAKEN_AT) -> None:
-    with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO external_snapshots (taken_at, source, kind, payload) "
-            "VALUES (%s, 'langsmith', 'project_stats', %s)",
-            (taken_at, Jsonb(payload)),
-        )
+    seed_snapshot(url, "langsmith", "project_stats", payload, taken_at)
 
 
 def langsmith_text(html: str) -> str:
@@ -1568,18 +1508,17 @@ def test_the_langsmith_section_shows_without_an_active_version(client: Any, db: 
 
     assert "There are no results yet." in visible_text(html)
     assert "Traces 1,240" in langsmith_text(html)
-    assert list(parse(html).tables) == ["Datasets"]  # the figures are no table
+    assert list(parse_tables(html).tables) == ["Datasets"]  # the figures are no table
 
 
 @pytest.mark.parametrize("active", [True, False], ids=["active version", "no active version"])
 def test_without_a_langsmith_snapshot_the_section_says_so(client: Any, db: str, active: bool) -> None:
     if active:
         seed_current(db)
-    with psycopg.connect(db) as conn:  # another source's snapshot is not LangSmith's
-        conn.execute(
-            "INSERT INTO external_snapshots (source, kind, payload) VALUES ('uptimerobot', 'uptime', %s)",
-            (Jsonb({"uptime_percent": 99.9, "from": STATS["from"], "to": STATS["to"]}),),
-        )
+    # another source's snapshot is not LangSmith's
+    seed_snapshot(
+        db, "uptimerobot", "uptime", {"uptime_percent": 99.9, "from": STATS["from"], "to": STATS["to"]}
+    )
 
     html = open_evals(client, db).content.decode()
 
@@ -1670,9 +1609,14 @@ def live_text(html: str) -> str:
 def seed_live(url: str) -> tuple[int, int]:
     """AC4's scene: the active version linked to a passing pre-release run, an older passing nightly run and a
     newer one whose language match misses its target in English; returns the version and the newer run."""
-    version, _ = seed_linked(url)
-    seed_run(url, version, nightly_metrics(1.0), OLDER_NIGHTLY_AT, passed=True, run_kind="nightly")
-    newer = seed_run(url, version, nightly_metrics(), NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly")
+    with psycopg.connect(url) as conn:
+        version, _ = seed_linked(conn)
+        seed_run(
+            conn, version, nightly_metrics(1.0), created_at=OLDER_NIGHTLY_AT, passed=True, run_kind="nightly"
+        )
+        newer = seed_run(
+            conn, version, nightly_metrics(), created_at=NIGHTLY_AT, models=OTHER_MODELS, run_kind="nightly"
+        )
     return version, newer
 
 
@@ -1695,7 +1639,7 @@ def test_the_live_block_shows_the_newest_nightly_run_apart_from_the_pre_release_
         f" Run failed · 1 case failed to measure {SENTENCE}"
     )
     # Only the metrics with a stored target, per language, as stored.
-    table = rows(parse(html), LIVE)
+    table = rows(parse_tables(html), LIVE)
     assert list(table) == ["Faithfulness", "Language match", "Leaks"]
     assert table["Faithfulness"] == ["100% target ≥ 90% pass n = 3", "100% target ≥ 90% pass n = 3"]
     assert table["Leaks"] == ["0 target ≤ 0 pass n = 2", "0 target ≤ 0 pass n = 2"]
@@ -1717,35 +1661,35 @@ def test_a_missed_live_target_shows_as_failing_with_the_runs_date(client: Any, d
 
     html = open_evals(client, db).content.decode()
 
-    english, portuguese = rows(parse(html), LIVE)["Language match"]
+    english, portuguese = rows(parse_tables(html), LIVE)["Language match"]
     assert english == "90% target ≥ 100% fail detected 2026-11-30 n = 3"
     assert portuguese == "100% target ≥ 100% pass n = 3"
     pt_html = open_evals(client, db, "pt").content.decode()
     assert (
-        rows(parse(pt_html), LIVE_PT)["Língua certa"][0]
+        rows(parse_tables(pt_html), LIVE_PT)["Língua certa"][0]
         == "90% meta ≥ 100% falhou detectado em 2026-11-30 n = 3"
     )
 
 
 def test_the_live_block_shows_without_an_active_version(client: Any, db: str) -> None:
     version = seed_version(db, status="candidate")
-    seed_run(db, version, nightly_metrics(), NIGHTLY_AT, run_kind="nightly")
+    seed_run(db, version, nightly_metrics(), created_at=NIGHTLY_AT, run_kind="nightly")
 
     html = open_evals(client, db).content.decode()
 
     assert "There are no results yet." in visible_text(html)
     assert live_text(html).startswith(f"{LIVE} 2026-11-30 16:05 UTC · corpus version {version}")
-    assert list(rows(parse(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
+    assert list(rows(parse_tables(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
 
 
 def seed_nightly_ago(url: str, hours: float) -> None:
     """A nightly run created `hours` before the database's clock."""
-    version = seed_version(url)
     with psycopg.connect(url) as conn:
+        version = seed_version(conn)
         [created_at] = (
             conn.execute("SELECT now() - make_interval(secs => %s)", (hours * 3600,)).fetchone() or []
         )
-    seed_run(url, version, nightly_metrics(1.0), created_at, passed=True, run_kind="nightly")
+        seed_run(conn, version, nightly_metrics(1.0), created_at=created_at, passed=True, run_kind="nightly")
 
 
 @pytest.mark.parametrize(("hours", "stale"), [(49, True), (47, False)], ids=["49 h", "47 h"])
@@ -1757,7 +1701,7 @@ def test_the_stale_notice_shows_past_eval_stale_after(
     html = open_evals(client, db).content.decode()
 
     assert (STALE in live_text(html)) is stale
-    assert LIVE in parse(html).tables  # the run is still shown, with its table
+    assert LIVE in parse_tables(html).tables  # the run is still shown, with its table
     portuguese = live_text(open_evals(client, db, "pt").content.decode())
     assert (STALE_PT in portuguese) is stale
 
@@ -1770,5 +1714,5 @@ def test_the_stale_notice_shows_with_no_nightly_run(client: Any, db: str, active
     html = open_evals(client, db).content.decode()
 
     assert live_text(html) == f"{LIVE} {NO_LIVE}"
-    assert LIVE not in parse(html).tables
+    assert LIVE not in parse_tables(html).tables
     assert live_text(open_evals(client, db, "pt").content.decode()) == f"{LIVE_PT} {NO_LIVE_PT}"

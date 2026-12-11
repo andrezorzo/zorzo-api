@@ -50,6 +50,9 @@ REDACTABLE = [kind for kind in LEAKS if kind != "system prompt"]
 # The recorder redacts the payload; a span's strings (step, model, provider, fallback reason) come from the
 # code and the models config, never from the visitor, and are stored as they are.
 REDACTED_PARTS = [part for part in PARTS if part != "span"]
+PROJECTS = ToolSource(
+    id="tool:list_projects:", tool="list_projects", argument=None, url="https://example.org/p"
+)
 
 
 class MissingRedactor(Redactor):
@@ -163,11 +166,6 @@ def test_a_cited_chunk_a_tool_returned_is_consistent_with_the_trace() -> None:
     ]
     trace, claims = _answer(cited=[1, 8], hits=[1, 2], steps=[tool, _step("answer", 0.0)])
     assert consistency(trace, claims) == []
-
-
-PROJECTS = ToolSource(
-    id="tool:list_projects:", tool="list_projects", argument=None, url="https://example.org/p"
-)
 
 
 def _tool_call(name: str, argument: str | None, status: str) -> list[StreamEvent]:

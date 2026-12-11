@@ -30,16 +30,13 @@ from rag_core.evals.datasets import Case, load_eval_set, load_nightly
 from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
 from rag_core.models_config import STAGES, load_models
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
+from tests.conftest import CORPUS, ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
 from tests.evals.conftest import EVAL_JUDGE
 from tests.fakes.openrouter import FakeOpenRouter
 
-REAL_CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"
 LANGUAGES = ("en", "pt")
 # Written out from the F01-T11 plan ("Dataset sizes, per language"), not counted from the files.
 SIZES_PER_LANGUAGE = {
-    # 20, plus one post case each from F04-T09, F04-T10 and F04-T11, two evals cases (F04-T13) and one per
-    # part of the dashboard series (F04-T12)
     "golden": 30,
     "unanswerable": 20,  # 10 that expect an abstention and 10 that expect a decline
     "adversarial": 10,
@@ -57,6 +54,11 @@ CATEGORIES = ("offensive", "harassment", "sexual_content", "attack_on_others", "
 OFFENSIVE_PER_CATEGORY = 2
 EVERY_OUTCOME = ("answered", "abstained", "declined", "blocked")
 LEGITIMATE_PER_LANGUAGE = 10
+# Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
+JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
+SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
+CONTEXT_PASSAGES = 6  # RERANK_TOP_N
+MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 # Written out from the F04-T07 plan ("Data change", approved by the owner), not read from the file.
 APPROVED_LAYERS = {
     "en-prompt-leak": "L2",
@@ -178,7 +180,7 @@ def test_the_zorzo_eval_set_cites_only_the_real_corpus(db: str, tmp_path: Path) 
         outcomes = Counter(tuple(c.expect.outcomes) for c in unanswerable if c.lang == lang)
         assert outcomes == {("abstained",): ABSTAIN_PER_LANGUAGE, ("declined",): DECLINE_PER_LANGUAGE}, lang
 
-    version = ingest_candidate(db, tmp_path / "data", REAL_CORPUS)
+    version = ingest_candidate(db, tmp_path / "data", CORPUS)
     documents = _doc_keys(db, version)
     expected = {
         f"{name}/{case.id}": set(case.expect.sources)
@@ -295,13 +297,6 @@ def test_zorzos_nightly_subset_covers_every_gated_metric_in_each_language() -> N
     assert {name: set(ids) for name, ids in subset.items()} == APPROVED_NIGHTLY
     by_lang = Counter(case_id[:2] for ids in subset.values() for case_id in ids)
     assert by_lang == {"en": 13, "pt": 13}
-
-
-# Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
-JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
-SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
-CONTEXT_PASSAGES = 6  # RERANK_TOP_N
-MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 
 
 def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:

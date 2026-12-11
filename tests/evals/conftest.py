@@ -5,23 +5,41 @@ on zorzo, on the fixture corpus."""
 import json
 import shutil
 import sys
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.metrics import CaseScore, StepTime
 from rag_evals.probe import PROBE_CASES
 
-from tests.conftest import ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.conftest import (
+    ROOT,
+    create_migrated_database,
+    drop_database,
+    ingest_candidate,
+    json_line,
+    run_evals,
+)
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 STAGE_DOMAIN = "stage"
 EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
+JUDGE_MAX_TOKENS = 200
+JUDGE_INPUT_PER_MTOK, JUDGE_OUTPUT_PER_MTOK = 1.0, 4.0  # US$ per million tokens
+PAID_EVAL_JUDGE = {  # the test eval config's judge, paid (F02-T15 review)
+    "provider": "openrouter",
+    "model": EVAL_JUDGE,
+    "max_tokens": JUDGE_MAX_TOKENS,
+    "structured_outputs": False,
+    "paid": True,
+    "price": {"input_per_mtok": JUDGE_INPUT_PER_MTOK, "output_per_mtok": JUDGE_OUTPUT_PER_MTOK},
+}
 LANGUAGES = ("en", "pt")
 # The fixture cases that take the probe's ids, in `PROBE_CASES`' order: a golden and a multi-turn case per
 # language.
@@ -73,6 +91,36 @@ def fake() -> FakeOpenRouter:
     return FakeOpenRouter()
 
 
+@dataclass(frozen=True)
+class Ingested:
+    url: str
+    version: int
+
+
+@pytest.fixture(scope="module")
+def ingested(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ingested]:
+    """A database with the fixture corpus ingested as a candidate, for the module's runs that only read it
+    (the probe and the stage-candidate run store nothing)."""
+    url = create_migrated_database()
+    yield Ingested(url, ingest_candidate(url, tmp_path_factory.mktemp("data"), FIXTURE_CORPUS))
+    drop_database(url)
+
+
+def timed(
+    case_id: str,
+    *spans: StepTime,
+    dataset: str = "golden",
+    reason: str | None = None,
+    cut: tuple[str, ...] = (),
+) -> CaseScore:
+    """An English case that answered (or, with a degraded `reason`, degraded), with its step spans and the
+    steps the deadline `cut`: the scores of the step latency tests."""
+    outcome = "answered" if reason is None else "degraded"
+    return CaseScore(
+        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason, cut=cut
+    )
+
+
 @dataclass
 class Ran:
     code: int
@@ -81,9 +129,8 @@ class Ran:
 
     def line(self, key: str) -> dict[str, Any]:
         """The last stdout JSON line keyed `key` (`summary`, `probe`)."""
-        lines = [x for x in self.stdout.splitlines() if x.startswith(f'{{"{key}"')]
-        assert lines, self.output
-        payload: dict[str, Any] = json.loads(lines[-1])[key]
+        payload = json_line(self.stdout, key)
+        assert payload, self.output
         return payload
 
 
@@ -115,3 +162,26 @@ def run_command(
         models_file=models_file,
     )
     return Ran(result.returncode, result.stdout, result.stdout + result.stderr)
+
+
+# The eval judge's reply shapes, shared by the fake judges of the harness and the agreement tests: a judge
+# contract change is made here. Each takes the per-item verdict.
+def stated_reply(stated: bool, *, cost: float | None = None) -> Reply:
+    """The correctness judgment's reply."""
+    return Reply(json.dumps({"stated": stated}), cost=cost)
+
+
+def labels_reply(
+    items: list[dict[str, Any]], relevant: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """A relevancy judgment's reply: one label per request item (passage or claim), by its `i`."""
+    labels = [{"i": item["i"], "relevant": relevant(item)} for item in items]
+    return Reply(json.dumps({"labels": labels}), cost=cost)
+
+
+def checks_reply(
+    claims: list[dict[str, Any]], backed: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """The faithfulness judgment's reply: one check per claim, by its `i`."""
+    checks = [{"i": claim["i"], "backed": backed(claim)} for claim in claims]
+    return Reply(json.dumps({"checks": checks}), cost=cost)
