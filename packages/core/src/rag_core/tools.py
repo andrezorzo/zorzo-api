@@ -237,10 +237,14 @@ class ToolRegistry:
         return None if item.tool.argument is None else tuple(c.value for c in item.choices)
 
     async def warm(self, corpus_version: int, deadline_at: float) -> None:
-        """Read every tool's values for the version, together, at startup; raises the first failure."""
-        await asyncio.gather(
-            *(self._item(tool, corpus_version, deadline_at) for tool in self._tools.values())
-        )
+        """Read every tool's values for the version, together, at startup; raises the first failure, with the
+        other reads cancelled before it returns, so none outlives the warm-up (and the pool it reads from)."""
+        try:
+            async with asyncio.TaskGroup() as reads:
+                for tool in self._tools.values():
+                    reads.create_task(self._item(tool, corpus_version, deadline_at))
+        except BaseExceptionGroup as failed:
+            raise failed.exceptions[0] from None
 
     def session(self, sink: TraceSink) -> "ToolSession":
         """The calls of one request, sending their `tool` events to `sink`."""

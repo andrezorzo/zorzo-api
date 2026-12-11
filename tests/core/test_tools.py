@@ -166,17 +166,24 @@ async def test_an_optional_argument_accepts_null_and_run_receives_the_scope() ->
 
 @dataclass
 class ReadingTool(FakeTool):
-    """A `FakeTool` counting its values reads; a read waits for `wait_for` when given."""
+    """A `FakeTool` counting its values reads; a read waits for `wait_for` when given and records a
+    cancellation."""
 
     reads: int = 0
     wait_for: asyncio.Event | None = None
     started: asyncio.Event = field(default_factory=asyncio.Event)
 
+    cancelled: bool = False
+
     async def choices(self, corpus_version: int) -> list[Choice]:
         self.reads += 1
         self.started.set()
-        if self.wait_for is not None:
-            await self.wait_for.wait()
+        try:
+            if self.wait_for is not None:
+                await self.wait_for.wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
         return list(self.values)
 
 
@@ -205,6 +212,22 @@ async def test_a_menu_and_the_warm_up_read_the_tools_values_together(read: str) 
     else:
         await registry.warm(VERSION, deadline_at)
     assert (first.reads, second.reads) == (1, 1)
+
+
+class FailingTool(FakeTool):
+    """A `FakeTool` whose values read fails at once."""
+
+    async def choices(self, corpus_version: int) -> list[Choice]:
+        raise ConnectionError("store down")
+
+
+async def test_a_failing_warm_up_read_cancels_the_others_before_it_raises() -> None:
+    """A read still running after `warm` returned would outlive the startup that owns the pool."""
+    slow = ReadingTool("slow", wait_for=asyncio.Event())  # never released
+    registry = ToolRegistry([slow, FailingTool("failing")])
+    with pytest.raises(ConnectionError):
+        await registry.warm(VERSION, asyncio.get_running_loop().time() + DEADLINE_S)
+    assert slow.reads == 1 and slow.cancelled
 
 
 async def test_a_tool_left_out_for_having_no_values_is_logged() -> None:
