@@ -96,8 +96,8 @@ class CountingStore(FakeStore):
 
 
 async def test_the_tools_that_list_documents_share_one_read_per_version() -> None:
-    """F02-T28: `get_document`'s and `search_corpus`'s values and `list_projects`' calls read the version's
-    documents once; a failed read is not kept, and a new version is read again."""
+    """F02-T28: `get_document`'s and `search_corpus`'s values read the version's documents once; a failed
+    read is not kept, and a new version is read again. `list_projects` reads on each call."""
     store = CountingStore(["faq", "resume"], failures=1)
     limits = load_limits(ROOT / "config/limits.yaml")
     ports = ToolPorts(
@@ -112,7 +112,8 @@ async def test_the_tools_that_list_documents_share_one_read_per_version() -> Non
     with pytest.raises(StoreUnavailableError):
         await tools["get_document"].choices(VERSION)
     await asyncio.gather(tools["get_document"].choices(VERSION), tools["search_corpus"].choices(VERSION))
-    await tools["list_projects"].run(None, scope)
     assert store.reads == 2
-    await tools["search_corpus"].choices(VERSION + 1)
+    await tools["list_projects"].run(None, scope)
     assert store.reads == 3
+    await tools["search_corpus"].choices(VERSION + 1)
+    assert store.reads == 4

@@ -12,10 +12,10 @@ from domain_zorzo.tools.search_corpus import SearchCorpus
 
 
 def build_tools(ports: ToolPorts) -> Sequence[Tool]:
-    documents = VersionDocuments(ports.store)  # one read per version for the three tools that list them
+    documents = VersionDocuments(ports.store)  # one read per version for the two tools' values
     return [
         GetDocument(ports, documents),
-        ListProjects(ports, documents),
+        ListProjects(ports),
         SearchCorpus(ports, documents),
         ContactOptions(ports),
     ]

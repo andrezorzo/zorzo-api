@@ -13,7 +13,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T18):** fix in F02-T27: return the hits `retrieve` already has.
 - `list_projects` reads every document of the version per call and filters `status` in Python; a store query
   with `WHERE status IS NOT NULL`, or a memo per `(corpus_version, language)`, would cut it.
-  **Status (F02-T28):** fixed in zorzo-api #TBD-code (one `documents()` read per version, `domain_zorzo/tools/documents.py`).
+  **Status (F02-T28):** sent to F02-T32: a kept read per version would let `list_projects` answer from it when the store fails, instead of ending `unavailable` (owner, 2026-12-10).
 - The mirrored-pair rule (`<base>-<lang>`) now lives in `list_projects` (Python) and in the pgvector search SQL,
   with different tie-breaks; a shared core helper (or `VectorStore.documents(lang=...)`) would keep one rule.
 - `retrieval.pipeline` repeats `retrieve`'s search-then-rerank without the stages.
@@ -38,6 +38,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T28):** kept: each narrowing left (`chunks_of`, `ToolSession.tool_passages`, `contact_step`, `verification`) reads one kind's own fields, which a common protocol wouldn't carry; separate state keys are the agent's (F02-T27's files).
 - `Menu` carries the request scope only so `call` can reach it; binding the scope to `ToolSession` would keep
   `Menu` about choices.
+  **Status (F02-T28):** sent to F02-T27: binding the scope to `ToolSession` changes how `agent/nodes.py` builds and passes it, and that file is F02-T27's (owner, 2026-12-10).
 - `argument` plus `argument_optional` allow an inconsistent pair; a single `ToolArgument(name, required)` or
   `None` would not. No-argument tools repeat `choices -> []` and `argument_optional = False`. Plan-fixed
   protocol.
