@@ -82,6 +82,7 @@ try {
       viewport: { width: figure.width, height: HEIGHT },
       deviceScaleFactor: figure.scale,
       bypassCSP: true, // the page's CSP allows no <style> tag, and the staging hides a panel with one
+      reducedMotion: "reduce", // light.js's beam and the panels' lit rims stay still, so a recapture repeats
     });
     try {
       const page = await context.newPage();
