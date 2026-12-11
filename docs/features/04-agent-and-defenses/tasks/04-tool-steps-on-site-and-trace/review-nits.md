@@ -12,6 +12,7 @@
   **Status (F02-T24):** sent to F02-T32.
 - **zorzo-site `assets/js/i18n.js`, `toolStatus`:** an `ok` end with `ms: null` is valid under the schema, and
   it renders "null ms". Fix: show the bare label (no time) when `ms` is null.
+  **Status (F02-T28):** sent to F02-T32: an `ok` tool step with no time would show the bare label instead of "null ms"
 - **`apps/dashboard/pages/views.py`, timeline order `(started_at, id)`:** if a tool span and its `tools` span
   start at the same moment, the tool row can sort above its `tools` row. Fix: break ties with the stage
   first (non-tool spans before tool spans).
@@ -22,12 +23,14 @@
   **Status (F02-T24):** kept: a record of a plan deviation that asks for no change.
 - **zorzo-site `assets/js/ui/ask.js`, `toolSourceItem`:** the item is a focusable `<button>` with no action (a
   tool source has no text to open). Fix: use a non-interactive element with the same styling.
+  **Status (F02-T28):** sent to F02-T32: a tool source would stop being a focusable button
 - **`apps/dashboard/pages/static/pages/styles.css`, trace sources table:** at 1536 px the cited number badge
   in the first column wraps ("[1" over "]"). This was already so before this task (seen in the AC4 screenshots).
   Fix: `white-space: nowrap` on the badge, or a wider first column.
   **Status (F02-T24):** sent to F02-T32.
 - **zorzo-site `assets/styles.css`, `.src-link`:** the link under a source item is small at 390 px. This was
   already so before this task (seen in the AC4 screenshots). Fix: a larger size in the narrow-screen rules.
+  **Status (F02-T28):** sent to F02-T32: `.src-link` would get larger at 390 px
 
 ## code-review high, round 2
 
@@ -47,11 +50,13 @@
 
 - zorzo-site `assets/js/ui/ask.js`, `showClaims`: build `{key, render}` items instead of branching on the
   key's type when drawing the sources.
+  **Status (F02-T28):** fixed in zorzo-site #32
 - `apps/dashboard/pages/views.py`, `_Row`: precomputed `detail` and `tip_lines` for the template.
   **Status (F02-T24):** fixed.
 - `apps/dashboard/pages/views.py` and `trace_tools.py`: merge `_Source` and `ToolPassage`.
   **Status (F02-T24):** fixed.
 - zorzo-site `assets/js/ui/ask.js`: build the `docTitles` map lazily.
+  **Status (F02-T28):** fixed in zorzo-site #32
 
 ## code-review high, round 3
 

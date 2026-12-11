@@ -1,6 +1,6 @@
 # 28: Infra and site nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the infrastructure and the site gets the review
 nits recorded against it fixed, so later tasks start from code that reads the way the reviews asked. The items
@@ -34,10 +34,10 @@ Every `review-nits.md` written after that count is in scope too; the plan commit
 
 **Blocked by:** 18 Triage of the review items that aren't nits.
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
   or marked obsolete, with the reason, in the `review-nits.md` it came from, each with this task's id
   (owner's decision, 2026-12-10).
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.
-- [ ] **AC3** · An `infra/` change goes in its own PR, high tier (`AGENTS.md`, "Merge, by risk"); zorzo-site
+- [x] **AC3** · An `infra/` change goes in its own PR, high tier (`AGENTS.md`, "Merge, by risk"); zorzo-site
   changes go in a zorzo-site PR, with zorzo-site's verification.

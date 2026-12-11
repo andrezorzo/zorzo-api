@@ -21,3 +21,9 @@ Nits from the review rounds of F02-T28's branches, kept for a later cleanup task
 | zorzo-site `src/lib/allowlist.mjs` (`sectionName`) | Duplicates `src/content.config.ts` `SECTION_FILE`. | One mapping, imported by both. |
 | zorzo-site `tools/serve.py` | `normalized(raw)` is computed twice, and `do_GET`/`do_HEAD` are near-copies. | Compute it once; one handler with a body flag. |
 | zorzo-api `infra/systemd/zorzo-nightly-eval.service` (`ExecStartPre` wait) | The `pg_isready` loop runs `date +%s` twice per iteration. | `seq 60`, with `TimeoutStartSec` as the outer bound. |
+
+## Full verification of zorzo-site `feature/f02-t28-site-nits`
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| zorzo-site `tests/build/content.test.mjs` ("refuses a corpus post named like a round") | Failed in two full `test:build` runs on the site branch (the refusal's output didn't name the file), and passed alone and in a third full run, on the branch and on `main` alike: a flaky test, not this task's change. | Find what the case shares with its neighbours (the fixture api dir, the rebase of `notes-on-the-site`) and make it independent. |
