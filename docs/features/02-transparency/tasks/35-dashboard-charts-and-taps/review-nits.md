@@ -1,0 +1,17 @@
+# Review nits left for later
+
+Findings the F02-T35 reviews rated as nits or left out on purpose. None of them changes a figure a visitor reads
+or breaks a fallback. A later cleanup task picks them up.
+
+| File | Problem | Suggested fix | Status |
+| --- | --- | --- | --- |
+| `tools/browser-check/check.mjs` | T35 AC3's grid of taps from the right edge repeats `scanGrid`'s loop with its own columns and rows, because it needs the first tip wider than 140 px rather than the first tip (simplify). | Give `scanGrid` an order and an accept predicate, and call it from AC3. | open |
+| `tools/browser-check/check.mjs` | T35 AC5 finds an on-screen `h2` for finger B by hand, where `outsidePoint(page, claimOrSource)` already gives a checked point outside claims and sources (simplify). The plan names "the first `h2`", so it was kept. | Use `outsidePoint` if the plan's wording isn't needed. | open |
+| `tools/browser-check/check.mjs` | The comment "Each day's segments (`rect.seg`), after its hit area" sits above the `data-ms` check, not above the regex it describes (simplify). | Move it down one statement. | open |
+| `apps/dashboard/pages/static/pages/js/trace.js` | `touches.has(id) && strayed(event)` in the `pointermove` handler: `strayed` is already true for an unknown finger, and deleting a missing key does nothing (simplify). | `if (strayed(event)) touches.delete(event.pointerId);` | open |
+| `apps/dashboard/pages/static/pages/js/steps3d.js` | `probe()` rebuilds the tip and reads `tip.offsetWidth` (a layout) on every probe, once a frame while the mouse moves over a bar, even when the bar is the same (simplify, efficiency). | Rebuild the tip and read its width only when the hovered bar changes; on plain moves set `left`/`top` from the stored width. | open |
+| `apps/dashboard/pages/static/pages/js/steps3d.js` | The failure path disconnects the observers but leaves the pointer listeners on the host, the canvas's `webglcontextlost` and the module-level `motion` listener, whose closure keeps the disposed scene reachable (simplify, altitude). | One `AbortController` per setup: `{ signal }` on every listener, the observers disconnected on abort, `abort()` in the catch. | open |
+| `apps/dashboard/pages/static/pages/js/steps3d.js` | `FRAME_GAP_MS` guesses a pause from a long frame gap; `lastSway` isn't reset when the chart goes off screen (simplify, altitude). A hidden tab pauses requestAnimationFrame without breaking the chain, so a cap is still needed there. | Reset `lastSway` when the chart leaves the view, keep the cap for a hidden tab. | open |
+| `apps/dashboard/pages/charts.py` | `Column.slot_width` is the same for every column of a chart (simplify). The plan names both fields, so it was kept. | One slot width per chart, `slot_x` per column. | open |
+| `tools/browser-check/seed.py` | The empty days and the rare intent keep the other figures by drawing the same random numbers in the same order, which every later seed change must preserve by hand (simplify, altitude). The plan fixes this way. | A random generator per day, `random.Random(f"{SEED}-{back}")`, at the cost of re-measuring F02-T22's figures once. | open |
+| `tools/browser-check/check.mjs` | T35 AC4 sleeps through `SWAY_IDLE` and the ease's tail (14 to 34 s) one context after another (simplify, efficiency). | Run it beside the AC6 contexts, if parallel pages don't skew SwiftShader's frame counts. | open |
