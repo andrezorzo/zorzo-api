@@ -74,5 +74,5 @@ No finding; two nits.
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `domains/zorzo/src/domain_zorzo/corpus/evals-model-rounds-pt.md:34` | The fixed sentence says "passou num teste", while the rest of the post calls the probe "sonda". | Write "passou numa sonda até agora", with André's OK on the text. **Status (F02-T19):** fixed: "passou numa sonda até agora" (drafted for André's review). |
+| `domains/zorzo/src/domain_zorzo/corpus/evals-model-rounds-pt.md:34` | The fixed sentence says "passou num teste", while the rest of the post calls the probe "sonda". | Write "passou numa sonda até agora", with André's OK on the text. **Status (F02-T19):** fixed: "passou numa sonda até agora". |
 | `domains/zorzo/src/domain_zorzo/corpus/evals-model-rounds-{en,pt}.md` | The fixed first line wasn't rewrapped (133 and 139 characters against about 115). | Rewrap the paragraph in both files. **Status (F02-T19):** fixed: the paragraph is rewrapped in both files. |

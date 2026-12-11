@@ -31,7 +31,7 @@ For André's text review of the corpus diff (`git diff origin/main...HEAD -- dom
 
 ## Your OK
 
-The one **drafted** item (F04-T13 L77, "passou numa sonda até agora") needs your approval or decline; a declined
-one becomes "kept" in its `review-nits.md`. The two kept items above can be taken up with a trim you choose.
+The drafted item (F04-T13 L77, "passou numa sonda até agora") is approved and fixed. The kept items above can be
+taken up later with a trim you choose.
 
-André's OK on the corpus diff: _pending_.
+André's OK on the corpus diff and on the drafted F04-T13 L77 sentence: given 2026-12-10.

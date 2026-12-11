@@ -1,6 +1,6 @@
 # 19: Docs and comments nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code and documents gets the review nits recorded against
 it fixed, so later tasks start from code that reads the way the reviews asked. The items come from every
@@ -38,5 +38,5 @@ across 38 files; owner's decision, 2026-12-08).
   decision, 2026-12-10).
 - [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.
-- [ ] **AC3** · Corpus or eval-set text that changes is a new corpus version only if a pre-release run passes;
+- [x] **AC3** · Corpus or eval-set text that changes is a new corpus version only if a pre-release run passes;
   if it would need one, the item waits for the next corpus task instead, with that noted.
