@@ -51,6 +51,11 @@ ADMIN_MIDDLEWARE = (
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 )
+# F02-T36: the admin's own cookie names (LLD "3. Security", admin), written out so a settings change that drops
+# them fails; Django's defaults, which any other Django app on 127.0.0.1 shares, are never read or set.
+ADMIN_SESSION_COOKIE = "zorzo_admin_session"
+ADMIN_CSRF_COOKIE = "zorzo_admin_csrf"
+DEFAULT_COOKIES = ("sessionid", "csrftoken")
 # Django's `never_cache` on every admin view (contract, response headers).
 NEVER_CACHE = {"max-age=0", "no-cache", "no-store", "must-revalidate", "private"}
 # One row in each `data` table the fixture corpus leaves empty; the corpus fills `corpus_versions`,
@@ -180,7 +185,7 @@ def admin_urls() -> Iterator[None]:
 
 
 def csrf_token(client: Any) -> str:
-    return str(client.cookies["csrftoken"].value)
+    return str(client.cookies[ADMIN_CSRF_COOKIE].value)
 
 
 def log_in(account: Account) -> Any:
@@ -500,6 +505,50 @@ def test_the_traces_list_shows_the_question_without_loading_the_payload(owner: A
     assert f'<th class="field-question">{link}</th>' in html
     [listing] = [q["sql"] for q in queries.captured_queries if "->> 'question'" in q["sql"]]
     assert '"payload"' not in listing.replace('"public_traces"."payload" ->> \'question\'', "")
+
+
+# -- F02-T36 AC1: the admin's cookies have their own names --------------------------------------------------
+
+
+def test_the_admins_session_and_csrf_cookies_have_their_own_names(admin_urls: None, account: Account) -> None:
+    from django.test import Client
+
+    client = Client(enforce_csrf_checks=True)
+    form = client.get(f"{ADMIN}login/")
+    token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', form.content.decode())
+    assert token is not None
+    login = client.post(
+        f"{ADMIN}login/",
+        {
+            "username": account.username,
+            "password": account.password,
+            "next": ADMIN,
+            "csrfmiddlewaretoken": token.group(1),
+        },
+    )
+    assert login.status_code == 302 and login["Location"] == ADMIN
+    index = client.get(ADMIN)
+    assert index.status_code == 200
+
+    set_names = {name for response in (form, login, index) for name in response.cookies}
+    assert set_names == {ADMIN_SESSION_COOKIE, ADMIN_CSRF_COOKIE}
+    assert not set_names & set(DEFAULT_COOKIES)
+
+
+def test_the_admin_ignores_a_session_under_djangos_default_name(admin_urls: None, account: Account) -> None:
+    from django.test import Client
+
+    session_key = logged_in(account).cookies[ADMIN_SESSION_COOKIE].value
+    under_its_name = Client()
+    under_its_name.cookies[ADMIN_SESSION_COOKIE] = session_key
+    assert under_its_name.get(ADMIN).status_code == 200  # the session is live
+
+    default_named = Client()
+    default_named.cookies["sessionid"] = session_key
+    response = default_named.get(ADMIN)
+
+    assert response.status_code == 302
+    assert response["Location"].startswith(f"{ADMIN}login/?next=")
 
 
 # -- AC5: the public dashboard has no admin -----------------------------------------------------------------

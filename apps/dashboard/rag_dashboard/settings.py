@@ -53,6 +53,11 @@ LANGSMITH_ENDPOINT = os.environ.get("LANGSMITH_ENDPOINT", "").strip() or "https:
 # `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
 # public pages, which have no admin route (LLD "9. Values and configuration").
 DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
+# The admin's own cookie names, not Django's `sessionid` and `csrftoken`: cookies don't keep ports apart, so
+# any other Django app on 127.0.0.1 would read and overwrite the admin's (LLD "3. Security", admin). Only the
+# admin process runs the middleware that reads and sets them.
+SESSION_COOKIE_NAME = "zorzo_admin_session"
+CSRF_COOKIE_NAME = "zorzo_admin_csrf"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
     # No autodiscovery: the owner's admin site (`data.admin.owner_site`) is the only admin, so the user and
