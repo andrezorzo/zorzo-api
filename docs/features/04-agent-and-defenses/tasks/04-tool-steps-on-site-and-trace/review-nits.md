@@ -11,6 +11,7 @@
   longer chunk loses the "..." mark. Fix: also select `length(c.content)` and add the mark when the read was cut.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T34
+  **Status (F02-T34):** fixed
 - **zorzo-site `assets/js/i18n.js`, `toolStatus`:** an `ok` end with `ms: null` is valid under the schema, and
   it renders "null ms". Fix: show the bare label (no time) when `ms` is null.
   **Status (F02-T28):** sent to F02-T32: an `ok` tool step with no time would show the bare label instead of "null ms"
@@ -20,6 +21,7 @@
   first (non-tool spans before tool spans).
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T34
+  **Status (F02-T34):** fixed
 - **`apps/dashboard/pages/trace_tools.py`, interface:** the plan's `tool_rows(spans, events) -> (rows,
   cut_rows)` became `cut_calls(events)` plus the tool fields filled in `views._row`. The behavior matches the
   plan, so nothing changes; recorded for whoever compares the code with the plan.
@@ -33,6 +35,7 @@
   Fix: `white-space: nowrap` on the badge, or a wider first column.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T34
+  **Status (F02-T34):** fixed
 - **zorzo-site `assets/styles.css`, `.src-link`:** the link under a source item is small at 390 px. This was
   already so before this task (seen in the AC4 screenshots). Fix: a larger size in the narrow-screen rules.
   **Status (F02-T28):** sent to F02-T32: `.src-link` would get larger at 390 px
@@ -73,6 +76,7 @@
   msgstr, then rebuild the `.mo`.
   **Status (F02-T24):** sent to F02-T32.
   **Status (F02-T32):** fix in F02-T34
+  **Status (F02-T34):** fixed
 - **`apps/dashboard/pages/views.py`, `has_tool_passages`:** true also when the only mark is on a retrieval hit;
   rename to `has_marks` (views and the template's `{% if %}`), per AGENTS.md's "names that say what a thing is".
   **Status (F02-T24):** fixed.

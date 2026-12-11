@@ -234,6 +234,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .found tbody tr { transition: background .12s; }
 .found tbody tr.is-linked { background: rgba(159, 225, 203, .07); }
 .found tr.is-linked .ref { background: rgba(192, 192, 224, .3); color: #fff; }
+.found .ref { white-space: nowrap; }  /* "[12]" stays on one line in the 44 px column (F02-T34) */
 /* The detailed table (F02-T12): excerpt whole and wrapping, scores as numbers, no bars */
 .found--detailed th:nth-child(1) { width: calc(44 * var(--px)); }
 .found--detailed th:nth-child(2) { width: calc(200 * var(--px)); }

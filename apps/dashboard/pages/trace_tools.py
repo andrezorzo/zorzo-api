@@ -26,11 +26,12 @@ TOOL_STATUSES = {
     "unavailable": pgettext_lazy("tool status", "unavailable"),
     "refused": pgettext_lazy("tool status", "refused"),
 }
-# Only the start of a chunk is read: enough for its excerpt, with room for whitespace runs that flatten.
+# Only the start of a chunk is read: enough for its excerpt, with room for whitespace runs that flatten; a
+# chunk longer than the read is flagged cut, so its excerpt ends with the mark (F02-T34).
 EXCERPT_READ_FACTOR = 4
 EXCERPT_READ_CHARS = EXCERPT_READ_FACTOR * fmt.EXCERPT_CHARS
 TOOL_CHUNKS_SQL = """
-SELECT c.id, d.title, left(c.content, %(read)s)
+SELECT c.id, d.title, left(c.content, %(read)s), length(c.content) > %(read)s
 FROM chunks c JOIN documents d ON d.id = c.document_id
 WHERE c.id = ANY(%(ids)s)
 """
@@ -110,7 +111,7 @@ def _chunk_passages(marks: dict[int, list[str]], hits: list[dict[str, Any]]) -> 
     new = {chunk: shown for chunk, shown in marks.items() if chunk not in hit_ids}
     rows = _chunk_rows(list(new))
     return [
-        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1]), shown)
+        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1], cut=rows[chunk][2]), shown)
         if chunk in rows
         else Source(chunk, f"#{chunk}", None, shown)
         for chunk, shown in new.items()
@@ -131,10 +132,11 @@ def _source_passages(ends: list[dict[str, Any]], claims: list[dict[str, Any]]) -
     return list(passages.values())
 
 
-def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str]]:
-    """Each chunk's document title and content, by id; a chunk that is gone is missing."""
+def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str, bool]]:
+    """Each chunk's document title, the start of its content and whether the content goes on past it, by id;
+    a chunk that is gone is missing."""
     if not ids:
         return {}
     with connection.cursor() as cursor:
         cursor.execute(TOOL_CHUNKS_SQL, {"read": EXCERPT_READ_CHARS, "ids": ids})
-        return {chunk: (title, content) for chunk, title, content in cursor.fetchall()}
+        return {chunk: (title, content, cut) for chunk, title, content, cut in cursor.fetchall()}

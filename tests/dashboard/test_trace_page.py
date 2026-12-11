@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
@@ -25,7 +25,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 from rag_core.services.gateway import MAX_COST_OVER_ESTIMATE
-from rag_core.services.stream import excerpt
+from rag_core.services.stream import EXCERPT_CHARS, excerpt
 
 from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, JUDGE, answer, routed, script, verdicts
 from tests.api.test_ask import QUESTION, ask
@@ -624,6 +624,56 @@ def test_pages_send_the_cache_and_security_headers(
             assert policy[directive] == ["'self'"], (status, directive)
 
 
+# F02-T34 AC1 and AC2: a trace near its expiry
+SECONDS_LEFT = {"under_a_minute": 30, "under_the_ttl": 20, "over_a_minute": 90}
+EXPIRES_IN = {
+    "en": {"under": "the link expires in less than a minute", "over": "the link expires in 1 minute"},
+    "pt": {"under": "o link expira em menos de um minuto", "over": "o link expira em 1 minuto"},
+}
+ZERO_MINUTES = ("0 minutes", "0 minutos")
+MAX_AGE = re.compile(r"^public, max-age=(\d+)$")
+
+
+def seed_expiring_trace(url: str, seconds_left: int) -> object:
+    """A stored trace with `seconds_left` to its `expires_at`, by the database's clock."""
+    with psycopg.connect(url) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + make_interval(secs => %s), 'error', 2000, 0, %s) RETURNING id",
+            (seconds_left, Jsonb({"question": "When does it expire?", "events": []})),
+        ).fetchone()
+    assert row
+    return row[0]
+
+
+def max_age(response: Any) -> int:
+    found = MAX_AGE.match(response["Cache-Control"])
+    assert found, response["Cache-Control"]
+    return int(found[1])
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_a_trace_near_its_expiry_says_less_than_a_minute_and_is_cached_no_longer_than_its_time_left(
+    pages: Any, corpus_database: str, lang: str
+) -> None:
+    from django.test import override_settings
+
+    traces = {name: seed_expiring_trace(corpus_database, left) for name, left in SECONDS_LEFT.items()}
+
+    with override_settings(DASH_CACHE_TTL=TEST_CACHE_TTL_S):
+        responses = {name: open_trace(pages, trace_id, lang) for name, trace_id in traces.items()}
+
+    texts = {name: visible_text(response.content.decode()) for name, response in responses.items()}
+    for name in ("under_a_minute", "under_the_ttl"):
+        assert EXPIRES_IN[lang]["under"] in texts[name], name
+        assert 0 <= max_age(responses[name]) <= SECONDS_LEFT[name], name
+    assert EXPIRES_IN[lang]["over"] in texts["over_a_minute"]
+    assert max_age(responses["over_a_minute"]) == TEST_CACHE_TTL_S
+    for name, text in texts.items():
+        assert responses[name].status_code == 200, name
+        assert not any(zero in text for zero in ZERO_MINUTES), name
+
+
 def raise_error(request: Any) -> Any:
     raise RuntimeError("a bug")
 
@@ -935,8 +985,9 @@ TOOL_TEXT = {
         "calls": "3 tool calls",
         "fallbacks": "0 fallbacks",
         "legend": (
-            "A mark names the tool call (the tool and its argument) that returned the passage; a passage "
-            "with no scores came only from a tool, and its excerpt is read from the corpus, which is public."
+            "A mark names the tool call (the tool and its argument) that returned the passage. A passage "
+            "with no scores came only from a tool; a document's excerpt is read from the corpus, which is "
+            "public."
         ),
     },
     "pt": {
@@ -945,11 +996,16 @@ TOOL_TEXT = {
         "calls": "3 chamadas de ferramenta",
         "fallbacks": "0 fallback",
         "legend": (
-            "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o trecho; "
-            "um trecho sem scores veio só de uma ferramenta, e o texto dele é lido do corpus, que é público."
+            "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o trecho. "
+            "Um trecho sem scores veio só de uma ferramenta; o texto de um documento é lido do corpus, que é "
+            "público."
         ),
     },
 }
+
+
+# The legend before F02-T34, which claimed a corpus excerpt for every passage with no scores.
+OLD_LEGEND_CLAUSE = {"en": "and its excerpt is read from the corpus", "pt": "e o texto dele é lido do corpus"}
 
 
 def cite_tool_passages(body: dict[str, Any]) -> Reply:
@@ -1038,6 +1094,7 @@ def test_each_tool_call_shows_in_the_timeline_and_its_passages_next_to_the_retri
         assert f"{mark} {title} get_document · site-design {excerpt(content)} — —" in found
     assert f"[{tool_number}] {SITE_URL} list_projects —" in found
     assert words["legend"] in found
+    assert OLD_LEGEND_CLAUSE[lang] not in text
     assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
     if lang == "en":
         assert f"The site runs a hybrid search. supported [{numbers[cited_chunk]}]" in text
@@ -1188,6 +1245,123 @@ def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_da
     assert TOOL_TEXT["en"]["legend"] in found  # a mark on a hit alone still gets the legend
 
 
+# F02-T34 AC3: chunks of a `candidate` version (never live, so no search finds them), each a tool passage.
+# Only the first `EXCERPT_READ_CHARS` (640) of a chunk are read; `EXCERPT_CHARS` is 160.
+READ_CHARS = 640
+CUT_WORDS = ["word"] * 31 + ["words"]  # flattens to exactly 160 characters
+CUT_CHUNKS = {
+    # A short sentence, then a whitespace run past the read: the read flattens to under 160.
+    "short_then_spaces": (
+        "A short sentence.".ljust(READ_CHARS) + "and the chunk goes on.".rjust(60),
+        "A short sentence....",
+    ),
+    # Longer than the read, whose read flattens to exactly 160: cut at its last space that leaves room.
+    "read_flattens_to_the_limit": (
+        (" " * 15).join(CUT_WORDS).ljust(READ_CHARS) + "and the chunk goes on.",
+        " ".join(["word"] * 31) + "...",
+    ),
+    # Read whole: shown whole, with no mark.
+    "read_whole": ("A whole passage.".ljust(600), "A whole passage."),
+}
+CUT_DOCUMENT = "Cut passages"
+
+
+@pytest.fixture
+def cut_chunks(corpus_database: str) -> Iterator[dict[str, int]]:
+    """The `CUT_CHUNKS` in one document of a new `candidate` version, by name to id; removed afterwards, since
+    the corpus database is shared by the session."""
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES ('candidate', 'tag') "
+            "RETURNING version"
+        ).fetchone()
+        assert row
+        version = row[0]
+        document = conn.execute(
+            "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash) "
+            "VALUES (%s, 'cut', %s, 'faq', 'en', 1, 'h') RETURNING id",
+            (version, CUT_DOCUMENT),
+        ).fetchone()
+        assert document
+        ids = {}
+        for name, (content, _) in CUT_CHUNKS.items():
+            chunk = conn.execute(
+                "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash, "
+                "embedding, tsv) VALUES (%s, %s, '', %s, 1, %s, array_fill(0.1, ARRAY[1024])::vector, "
+                "''::tsvector) RETURNING id",
+                (document[0], version, content, name),
+            ).fetchone()
+            assert chunk
+            ids[name] = chunk[0]
+    yield ids
+    with psycopg.connect(corpus_database) as conn:
+        conn.execute("DELETE FROM chunks WHERE corpus_version = %s", (version,))
+        conn.execute("DELETE FROM documents WHERE corpus_version = %s", (version,))
+        conn.execute("DELETE FROM corpus_versions WHERE version = %s", (version,))
+
+
+def test_a_tool_excerpt_cut_by_the_read_keeps_its_mark(
+    pages: Any, corpus_database: str, cut_chunks: dict[str, int]
+) -> None:
+    contents = {name: content for name, (content, _) in CUT_CHUNKS.items()}
+    assert len(contents["short_then_spaces"]) > READ_CHARS  # the scenario's premises
+    assert len(" ".join(contents["read_flattens_to_the_limit"][:READ_CHARS].split())) == EXCERPT_CHARS
+    assert len(contents["read_flattens_to_the_limit"]) > READ_CHARS
+    assert len(contents["read_whole"]) < READ_CHARS
+    call = {"kind": "tool", "i": 0, "name": "get_document", "argument": "cut"}
+    payload = {
+        "question": "What does the cut passage say?",
+        "events": [
+            {"kind": "retrieval", "hits": [], "corpus_version": 1},
+            {**call, "status": "start", "ms": None, "cached": None, "chunks": []},
+            {**call, "status": "ok", "ms": 5, "cached": False, "chunks": list(cut_chunks.values())},
+        ],
+    }
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb(payload),),
+        ).fetchone()
+        assert row
+
+    found = sources_of(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    for name, (_, shown) in CUT_CHUNKS.items():
+        assert len(shown) <= EXCERPT_CHARS
+        assert f"{CUT_DOCUMENT} get_document · cut {shown} — —" in found, name
+
+
+SAME_INSTANT = datetime(2026, 12, 11, 10, tzinfo=UTC)  # a tool span's and its `tools` span's start
+
+
+def test_a_tool_span_that_starts_with_its_tools_span_sorts_after_it(pages: Any, corpus_database: str) -> None:
+    """F02-T34 AC4: the recorder writes a tool span when its call ends, before the `tools` span (the lower
+    id); at the same `started_at` the step's span still comes first."""
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb({"question": "What projects has he built?", "events": []}),),
+        ).fetchone()
+        assert row
+        conn.execute(
+            "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, tool, argument, status, "
+            "cache_hit) VALUES "
+            "(%(id)s, 'guard', %(at)s - interval '10 ms', 9, NULL, NULL, NULL, NULL), "
+            "(%(id)s, 'tool', %(at)s, 31, 'search_corpus', 'faq', 'ok', false), "
+            "(%(id)s, 'tools', %(at)s, 52, NULL, NULL, NULL, NULL), "
+            "(%(id)s, 'assess', %(at)s + interval '60 ms', 23, NULL, NULL, NULL, NULL)",
+            {"id": row[0], "at": SAME_INSTANT},
+        )
+
+    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    order = ["guard 9 ms", "tools 52 ms", "tool 31 ms search_corpus · faq · ok", "assess 23 ms"]
+    at = [steps.index(step) for step in order]
+    assert at == sorted(at), steps
+
+
 def test_a_trace_with_no_tool_span_renders_as_before(
     api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
 ) -> None:
@@ -1203,7 +1377,7 @@ def test_a_trace_with_no_tool_span_renders_as_before(
     shows_the_trace(text, trace)
     for lang, words in TOOL_TEXT.items():  # no legend, not even one of its clauses, in either language
         shown = visible_text(open_trace(pages, trace["id"], lang).content.decode())
-        for clause in words["legend"].split("; "):
+        for clause in re.split(r"\. |; ", words["legend"]):
             assert clause not in shown, (lang, clause)
 
 

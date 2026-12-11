@@ -126,14 +126,15 @@ def tokens(total: int) -> Measure:
     return Measure(_scaled(total, MILLION, TWO_DECIMALS, HUNDREDTHS), "M")
 
 
-def excerpt(text: str) -> str:
+def excerpt(text: str, cut: bool = False) -> str:
     """At most `EXCERPT_CHARS` of `text`, whitespace runs as one space; a longer text is cut at its last space
     that leaves room for `EXCERPT_MARK`, or inside its first word when that alone is too long, and ends with
-    the mark (the SSE contract's `Hit.excerpt` rule)."""
+    the mark (the SSE contract's `Hit.excerpt` rule). `cut` says `text` is the start of a longer text
+    (F02-T34): it ends with the mark too, after the whole of `text` when that leaves room for it."""
     flat = " ".join(text.split())
-    if len(flat) <= EXCERPT_CHARS:
-        return flat
     room = EXCERPT_CHARS - len(EXCERPT_MARK)
+    if len(flat) <= (room if cut else EXCERPT_CHARS):
+        return flat + EXCERPT_MARK if cut else flat
     space = flat.rfind(" ", 0, room + 1)
     return flat[: space if space > 0 else room] + EXCERPT_MARK
 
