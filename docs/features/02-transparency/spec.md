@@ -39,7 +39,7 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
 6. As a technical evaluator, I want each claim of the answer with its check result, so that I can see which
    sentences were verified against which source.
 7. As an evaluator, I want the trace to show the total time and the cost in US dollars, including zero for
-   free models and cached answers, so that I can see cost per answer with numbers.
+   free models and for a cached answer whose route was free, so that I can see cost per answer with numbers.
 8. As a technical evaluator, I want the trace to show what I watched live, step by step, so that the live
    steps and the trace never disagree.
 9. As a technical evaluator, I want a step that started and never ended (a deadline, a failure) to show as
@@ -147,7 +147,8 @@ action. Everything is in English and Portuguese, and readable on a phone, a tabl
   mode is the `mode` of `/api/healthz` as of the time it was taken, plus the reason (ModelGateway `mode`, LLD
   "Ports"), and the cooldowns are the gateway's active ones (LLD "6.6 Circuit breaker"), which healthz doesn't
   expose. Each is shown with the time it was taken; a state older than a limit, or missing, shows as unknown.
-  The dashboard never recomputes the rule. How the API makes that state readable to the dashboard is decided
+  The dashboard never recomputes the rule. It reads the database, not an API route (LLD "5. Interfaces",
+  ADR 0015). How the API makes that state readable to the dashboard is decided
   in the plan of the task that builds the status, which names the limit in LLD "9. Values and configuration"
   and updates LLD "6.6 Circuit breaker", "Dashboard pages" and, when it adds a table, "4. Data". Its plan must
   handle what the reviews of this spec found: cooldowns live in the API's memory and end on restart without a
@@ -287,7 +288,7 @@ width; its data is invented)
   aggregate pages, rows are seeded with SQL, since the schema is the contract between the apps (ADR 0015), as
   the retention tests already do. It covers: the trace of each outcome (answered, abstained, declined,
   blocked, degraded, cached, error); hidden question; removed (410); expired and unknown id (404); cut steps;
-  cost zero for free and cached; the activity figures, the recent questions filter, status and budget; the
+  cost zero for free models and for a cached answer whose route was free; the activity figures, the recent questions filter, status and budget; the
   sources page with its links, including the FAQ and narrative anchors; both languages and the fallback to
   English; the trace's cost equals what the request settled in `budget_daily` when each of its paid calls
   either returned a reply to the agent (a gateway success, used or not) or was refused by the provider, with
@@ -330,9 +331,13 @@ width; its data is invented)
 ## Notes
 
 - Before launch, the owner's own questions fill the pages (PRD "Product risks").
-- Known difference, accepted: a paid call that settles above 0 in `budget_daily` without returning a reply
-  to the agent (LLD "6.2 Daily budget") records no cost on the trace, so that trace shows less than the
-  budget spent. Closing it changes how the API accounts cost, which F02 doesn't do.
+- Known difference, accepted: a paid call that settles above 0 in `budget_daily` without a gateway success (no
+  completion returned to the agent, as when a paid stream fails after its first token; LLD "6.2 Daily
+  budget") records no cost on the trace, so that trace shows less than the budget spent. Closing it changes
+  how the API accounts cost, which F02 doesn't do.
+- Second known difference, accepted: a failed settle write is only logged (`budget_settle_failed`), so
+  `budget_daily` keeps the estimate while the trace has the settled cost; the comparison of seam 1 holds when
+  the settle is written.
 - Decisions a task may settle: how the API makes its status readable to the dashboard (see "Status"), the
   server-side chart library, how the dashboard serves its static assets
   and vendors three.js and the fonts,

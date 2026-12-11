@@ -5,7 +5,7 @@
 <section class="panel e-run" aria-labelledby="h-evals">
   <div class="panel-head"><h1 id="h-evals">{% translate "How the agent is tested before each release" %}</h1></div>
   {% if run %}
-  <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate %}models {{ models }}{% endblocktranslate %}</p>
+  <p class="e-id mono">{{ run.created_at|date:"Y-m-d H:i" }} UTC · {% blocktranslate with version=run.corpus_version %}corpus version {{ version }}{% endblocktranslate %} · {% blocktranslate with models=models %}models {{ models }}{% endblocktranslate %}</p>
   <p class="e-verdict"><span class="verdict {{ run_verdict }}">{% if run.passed %}{% translate "Run passed" %}{% else %}{% translate "Run failed" %}{% endif %}</span>{% if failed_to_measure is not None %} · {% blocktranslate count total=failed_to_measure %}{{ total }} case failed to measure{% plural %}{{ total }} cases failed to measure{% endblocktranslate %}{% endif %}</p>
   {% if not linked %}<p class="e-note">{% translate "This is not the activation's run: no run is linked to the active version, so its newest run is shown." %}</p>{% endif %}
   {% else %}
@@ -27,7 +27,7 @@
           <span class="e-value mono">{{ result.value }}</span>
           <span class="e-target">{% if result.target %}{% blocktranslate with bound=result.bound target=result.target %}target {{ bound }} {{ target }}{% endblocktranslate %}{% else %}{% translate "reported" %}{% endif %}</span>
           <span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>
-          {% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
+          {# "n =" is the sample-size symbol, the same in every language, so it stays out of the catalogs. #}{% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
         {% else %}—{% endif %}</td>{% endwith %}
         {% endfor %}
       </tr>

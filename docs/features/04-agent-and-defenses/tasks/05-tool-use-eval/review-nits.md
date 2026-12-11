@@ -11,6 +11,7 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
   today. Fix if one ever needs to: store `args` as a sorted tuple of pairs, exposing a mapping property.
 - **`tests/evals/test_datasets.py`, frozen-args test:** pins the JSON dump only; also assert
   `type(case.expect.model_dump()["args"]) is dict`.
+  **Status (F02-T22):** fixed.
 - **`packages/core/src/rag_core/evals/runner.py`, `_check_tools`:** a store error or timeout while reading a tool's
   values escapes as a bare `eval_failed error=<type>`, naming neither the tool nor the pre-run check. Fix: catch
   around `registry.argument_values` and raise `ToolExpectationError` naming the tool and case.
@@ -25,6 +26,10 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
 
 - `_tool_calls` repeats the start/end pairing `TraceRecorder` does; not reused because cut calls (a start with no
   end) are kept here and not in trace spans.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - `ToolCall.end: ToolEnd | None` in place of three nullable fields: moderate test churn.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - Per-group report lines in `report_lines`: the existing style is per-section.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - `asyncio.gather` for the cold value reads in `_check_tools`: a few milliseconds, once per run.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.

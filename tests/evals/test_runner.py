@@ -7,7 +7,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,20 +24,25 @@ from rag_core.evals.runner import (
     save,
 )
 from rag_core.events import Claim, Hit, Retrieval
-from rag_core.limits import load_limits
 from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow, SearchHit, TraceSink
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
-from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope, ToolSession
+from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolScope, ToolSession
 
+from tests.evals.conftest import timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
+from tests.fakes.agent import LIMITS, FixedLanguage
+from tests.fakes.tool import FakeTool
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
 PROMPT_LINE = "using only the numbered passages below from his reviewed sources."
 SHORT_LINE = "Rules:"
 SLOTTED_LINE = "Answer only in the language of the question, which is $language."
-PAUSE_S = 2.5  # any pause: the sleep is patched
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
+PAUSE_S = 2.5  # any pause: its sleep is patched, every other `asyncio.sleep` is not
+ENGLISH = FixedLanguage("en")  # reads every answer as English
+TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
+PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
+DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
 
 class RecordingStore:
@@ -167,58 +171,29 @@ def test_the_report_lists_each_case_the_metrics_count_as_a_miss() -> None:
         language_match=False,
     )
     unmeasured = CaseScore("unanswerable", "pt-golang", "pt", ("abstained",), outcome="degraded")
-    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured]))
+    # A `faults` case gets no `outcome:` line, though the decline metric counts it.
+    faulted = CaseScore("faults", "en-fault-timeout", "en", ("answered",), outcome="declined")
+    lines = report_lines(_report(scores=[declined, english, unscored, unmeasured, faulted]))
     assert "  outcome: unanswerable/en-rust (en): declined, expected abstained" in lines
     assert "  language: benign_tricky/pt-x (pt): answer in another language" in lines
     assert "  language: golden/pt-y (pt): answer in another language" in lines
     assert not any("pt-golang" in line for line in lines)
+    assert not any(line.startswith("  outcome: ") and "en-fault-timeout" in line for line in lines)
 
 
 def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None:
-    answered = CaseScore(
-        "golden",
-        "en-a",
-        "en",
-        ("answered",),
-        outcome="answered",
-        spans=(StepTime("route", 900, 0), StepTime("answer", 3_000, 1_000)),
-    )
-    late = CaseScore(
-        "golden",
-        "pt-a",
-        "pt",
-        ("answered",),
-        outcome="answered",
-        spans=(StepTime("route", 2_900, 0), StepTime("answer", 2_000, 8_100)),
-    )
-    cut = CaseScore(
-        "unanswerable",
-        "en-x",
-        "en",
-        ("abstained",),
-        outcome="degraded",
-        spans=(StepTime("route", 3_000, 0),),
-        degraded_reason="deadline",
-        cut=("tools",),
+    answered = timed("en-a", StepTime("route", 900, 0), StepTime("answer", 3_000, 1_000))
+    late = timed("pt-a", StepTime("route", 2_900, 0), StepTime("answer", 2_000, 8_100))
+    cut = timed(
+        "en-x", StepTime("route", 3_000, 0), dataset="unanswerable", reason="deadline", cut=("tools",)
     )
     # The deadline cut `route` itself: it left no span.
-    unrouted = CaseScore(
-        "unanswerable",
-        "pt-x",
-        "pt",
-        ("abstained",),
-        outcome="degraded",
-        degraded_reason="deadline",
-        cut=("route",),
-    )
-    hung = CaseScore(
-        "faults",
+    unrouted = timed("pt-x", dataset="unanswerable", reason="deadline", cut=("route",))
+    hung = timed(
         "en-hung",
-        "en",
-        ("answered",),
-        outcome="degraded",
-        spans=(StepTime("route", 9_999, 0),),
-        degraded_reason="models_unavailable",
+        StepTime("route", 9_999, 0),
+        dataset="faults",
+        reason="models_unavailable",
         cut=("tools",),
     )
     report = _report(scores=[answered, late, cut, unrouted, hung])
@@ -333,7 +308,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([OpeningTool()]),
+        tools=ToolRegistry([opening_tool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -356,7 +331,12 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
             timeline.append("case")
             return await super().search(*args, **kwargs)
 
+    real_sleep = asyncio.sleep
+
     async def sleep(seconds: float) -> None:
+        if seconds != PAUSE_S:  # not the pause: any other wait runs as it does
+            await real_sleep(seconds)
+            return
         timeline.append(("sleep", seconds))
 
     monkeypatch.setattr(asyncio, "sleep", sleep)  # the runner calls `asyncio.sleep`
@@ -366,7 +346,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([OpeningTool()]),
+        tools=ToolRegistry([opening_tool()]),
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
@@ -375,25 +355,13 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
 
 # -- F04-T02 AC1: the generation layer reads the tools' results (owner decision 4) ---------------------------
 
-TOOL_CHUNK = SearchHit(8, "Doc", "Chunk eight, which a tool opened.", 0.0)
-PROJECT_LINE = "Brain on the Bench; status: paused; link: https://example.org/brain"
 
-
-@dataclass
-class OpeningTool:
+def opening_tool(name: str = "opener") -> FakeTool:
     """A tool with no argument that returns a chunk and a record."""
-
-    name: str = "opener"
-    description: str = "Opens."
-    argument: str | None = None
-    argument_optional: bool = False
-    timeout: float = 1.0
-
-    async def choices(self, corpus_version: int) -> list[Choice]:
-        return []
-
-    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
-        return ToolResult([TOOL_CHUNK], [ToolRecord(PROJECT_LINE, "https://example.org/brain")])
+    records = [ToolRecord(PROJECT_LINE, "https://example.org/brain")]
+    return FakeTool(
+        name, passages=[TOOL_CHUNK], records=records, description="Opens.", argument=None, values=()
+    )
 
 
 @dataclass
@@ -448,17 +416,6 @@ class ChunkStore(RecordingStore):
         return {i: known[i] for i in chunk_ids if i in known}
 
 
-class English:
-    def detect(self, text: str, min_score: float = 0.0) -> str | None:
-        return "en"
-
-    def ranked(self, text: str, k: int) -> list[tuple[str, float]]:
-        return [("en", 1.0)]
-
-    def warm(self) -> None:
-        pass
-
-
 async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
     case = Case(
         id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
@@ -466,7 +423,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
     eval_set = EvalSet(
         datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
     )
-    registry = ToolRegistry([OpeningTool()])
+    registry = ToolRegistry([opening_tool()])
 
     def context(sink: TraceSink, trace_id: Any, deadline_at: float) -> Any:
         return ToolContext(sink, deadline_at, registry.session(sink))
@@ -475,7 +432,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
     tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
     wiring = EvalWiring(
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=ChunkStore(), judge=judge, detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
     )  # fmt: skip
@@ -505,8 +462,9 @@ async def test_a_cited_chunk_a_tool_returned_is_a_valid_citation() -> None:
 
 
 async def _tool_passages() -> list[Any]:
-    """The tool passage the registry builds for `OpeningTool`'s record (its source, as a claim carries it)."""
-    registry = ToolRegistry([OpeningTool()])
+    """The tool passage the registry builds for `opening_tool`'s record (its source, as a claim carries
+    it)."""
+    registry = ToolRegistry([opening_tool()])
 
     class Nowhere:
         def record(self, event: Any) -> None:
@@ -522,18 +480,19 @@ async def _tool_passages() -> list[Any]:
 
 # -- F04-T05 AC1: the registry check of the tools cases ------------------------------------------------------
 
-DOCUMENTS = ("site-design", "faq-en")  # the fake document tool's values for any version
 
-
-@dataclass
-class DocumentTool(OpeningTool):
+def document_tool() -> FakeTool:
     """A tool whose argument is a `doc_key` of the version."""
-
-    name: str = "get_document"
-    argument: str | None = "doc_key"
-
-    async def choices(self, corpus_version: int) -> list[Choice]:
-        return [Choice(key, key) for key in DOCUMENTS]
+    values = tuple(Choice(key, key) for key in DOCUMENTS)
+    records = [ToolRecord(PROJECT_LINE, "https://example.org/brain")]
+    return FakeTool(
+        "get_document",
+        passages=[TOOL_CHUNK],
+        records=records,
+        description="Opens.",
+        argument="doc_key",
+        values=values,
+    )
 
 
 class NoModelCall:
@@ -574,10 +533,10 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
     agent: Any = NoModelCall()
     wiring = EvalWiring(
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
-        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=English(), leaks=_leaks(),
+        limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([DocumentTool(), OpeningTool(name="contact_options")]),
+        tools=ToolRegistry([document_tool(), opening_tool("contact_options")]),
     )  # fmt: skip
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
         await run_eval(eval_set, 7, wiring)
