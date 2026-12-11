@@ -572,6 +572,22 @@ def test_the_admin_ignores_a_session_under_djangos_default_name(admin_urls: None
     assert response["Location"].startswith(f"{ADMIN}login/?next=")
 
 
+# -- F02-T36 AC5: the admin's messages live in the session -------------------------------------------------
+
+
+def test_the_removals_confirmation_travels_in_the_session_not_in_a_cookie(owner: Any, db: str) -> None:
+    trace_id = seed_trace(db, "Which AWS services has he used?")
+
+    assert "messages" not in owner.cookies
+
+    response = run_action(owner, trace_id, follow=True)
+
+    assert response.redirect_chain == [(TRACES, 302)]
+    # The client's jar takes every `Set-Cookie` of the chain, the action's redirect included, even a deletion.
+    assert "messages" not in owner.cookies
+    assert "Removed from public view: 1. Already removed: 0." in visible_text(response.content.decode())
+
+
 # -- F02-T36 AC2: the session middleware runs before CommonMiddleware ---------------------------------------
 
 

@@ -59,6 +59,9 @@ DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
 # admin process runs the middleware that reads and sets them.
 SESSION_COOKIE_NAME = "zorzo_admin_session"
 CSRF_COOKIE_NAME = "zorzo_admin_csrf"
+# The admin's messages (the removal's confirmation) live in its session, so it sets no generic `messages`
+# cookie either; read only where the message middleware runs, after the session's.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
     # No autodiscovery: the owner's admin site (`data.admin.owner_site`) is the only admin, so the user and
