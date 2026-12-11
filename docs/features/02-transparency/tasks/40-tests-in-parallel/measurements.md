@@ -2,7 +2,7 @@
 
 Commit `bea70bb` (the task's change), 2026-12-11, on the owner's machine: i5-12450H, 8 cores and 12 threads,
 22 GB, the local compose Postgres (`max_connections` 100). No other test run and no other heavy process during
-the runs. Environment: `APP_ENV=local`, `DATABASE_URL` set (for mypy; the tests use their own databases).
+the runs. Environment: `APP_ENV=local`, `DATABASE_URL` set.
 
 Each run went under `/usr/bin/time -v`, one after the other. A sampler read `pg_stat_activity` (client backends)
 and `free -m` once a second during each run. "Test-database connections" counts the backends on `zorzo_t%`

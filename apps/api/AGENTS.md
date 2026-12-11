@@ -31,4 +31,4 @@ Run from the repository root, with Postgres up (`docker compose -f infra/compose
 
 From the repository root: `uv run ruff check . && uv run ruff format --check . && uv run mypy . &&
 uv run pytest -n auto -q && uv run pytest -m network -q` (the `network` tests call Cloudflare's real `siteverify` with its test secrets; mypy needs `DATABASE_URL` set to any value and `APP_ENV=local`; the import contracts run inside pytest).
-`-n auto` spreads the tests over pytest-xdist workers (at most 8, `worksteal`, set in `addopts`); the other pytest commands of the `AGENTS.md` files run serially, `-n 0` turns a run serial, and `--pdb` with `-n auto` does it on its own.
+`-n auto` spreads the tests over pytest-xdist workers (scheduling options in `pyproject.toml` `addopts`); the other pytest commands of the `AGENTS.md` files run serially, `-n 0` turns a run serial, and `--pdb` with `-n auto` does it on its own.
