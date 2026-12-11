@@ -69,7 +69,7 @@ um deles. Os que a resposta cita levam o número entre colchetes. Cada um tem o 
 Depois deles, na sequência da numeração, vêm os trechos que só uma ferramenta devolveu, sem scores: um documento
 aberto inteiro ou uma busca por tipo, marcados pela ferramenta e pelo argumento da chamada. Os trechos deles são
 lidos do corpus, que é público. Um trecho que a busca também encontrou leva a mesma marca. Uma fonte de ferramenta citada que não é um chunk do corpus, como um
-projeto, é listada com o próprio link e sem trecho.
+projeto, é listada com o link quando tem um, senão com o id da passagem, e sem trecho.
 
 # A página de fontes
 
