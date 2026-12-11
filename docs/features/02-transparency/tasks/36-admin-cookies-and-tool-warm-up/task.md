@@ -1,6 +1,6 @@
 # 36: Admin cookies and middleware, tool warm-up bound
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The owner's admin keeps its own session through the SSH tunnel, and the API starts within its
 bound even when the database stalls. Each item comes from a review and is listed by its F02-T32 id and source
@@ -25,12 +25,12 @@ Added after the breakdown, by task 32's triage (owner's decision, 2026-12-11).
 
 **Blocked by:** none (task 32 decided these items).
 
-- [ ] **AC1** · The admin process sets its session and CSRF cookies under the owner's names, never `sessionid`
+- [x] **AC1** · The admin process sets its session and CSRF cookies under the owner's names, never `sessionid`
   or `csrftoken`, and the public process still sets no cookie (test).
-- [ ] **AC2** · In the admin process `SessionMiddleware` comes before `CommonMiddleware`, and an APPEND_SLASH
+- [x] **AC2** · In the admin process `SessionMiddleware` comes before `CommonMiddleware`, and an APPEND_SLASH
   redirect under `/dash/admin` that changes the session carries its `Set-Cookie` and `Vary: Cookie` (test).
-- [ ] **AC3** · With a store whose `active_corpus()` never returns, the tools' warm-up ends within
+- [x] **AC3** · With a store whose `active_corpus()` never returns, the tools' warm-up ends within
   `TOOLS_WARM_UP_S`, startup goes on with the tools cold, and `tools_warmup_failed` is logged (test).
-- [ ] **AC5** · After the removal action, the admin's answers set no `messages` cookie, and the confirmation
+- [x] **AC5** · After the removal action, the admin's answers set no `messages` cookie, and the confirmation
   still shows on the list (test).
-- [ ] **AC4** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC4** · Each item's `review-nits.md` row is marked fixed with this task's id.
