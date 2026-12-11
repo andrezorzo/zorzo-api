@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from data.models import Document, PublicTrace
+from data.models import ACTIVE_VERSION, Document, PublicTrace
 from django.db import connection
 from django.db.models import Count, Q
 from django.db.models.fields.json import KT
@@ -28,8 +28,8 @@ CITED_SOURCES_MAX = 7
 # The questions-per-day series, one per stored outcome, `cached` counted as answered.
 SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
 SERIES_OF = {"cached": "answered"}
-SUCCESS_OUTCOMES = ("answered", "cached", "abstained")  # the agent handled them from its sources
-RECENT_OUTCOMES = SUCCESS_OUTCOMES
+# The agent handled them from its sources: the success figure counts them, and only they are recent questions.
+SUCCESS_OUTCOMES = ("answered", "cached", "abstained")
 PUBLISHED_VERDICTS = ("supported", "partial")
 MEDIAN, P95 = 0.5, 0.95
 STEP_DAYS = 14  # STEP_DAYS (LLD "9. Values and configuration")
@@ -196,7 +196,7 @@ def activity(window: int, now: datetime | None = None) -> Activity:
         topics=_topics(traces),
         cited=_cited(start),
         recent=_recent(),
-        source_count=Document.objects.filter(corpus_version__status="active").count(),
+        source_count=Document.objects.filter(corpus_version__status=ACTIVE_VERSION).count(),
     )
 
 
@@ -253,7 +253,7 @@ def _cited(start: datetime) -> list[Cited]:
 
 
 def _recent() -> list[Recent]:
-    allowed = Q(outcome__in=RECENT_OUTCOMES, public_ok=True, removed_at__isnull=True, expires_at__gt=Now())
+    allowed = Q(outcome__in=SUCCESS_OUTCOMES, public_ok=True, removed_at__isnull=True, expires_at__gt=Now())
     rows = (
         PublicTrace.objects.filter(allowed)
         .annotate(question=KT("payload__question"))

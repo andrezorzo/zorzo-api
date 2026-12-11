@@ -14,7 +14,7 @@ file too (`AGENTS.md`, "Git conventions").
 | src/components/BlogIndex.astro | Each list repeats separate `length > 0` guards for `<h2>` and `<ol>`; `<time>` repeated in both item branches; `post: any` | One guarded fragment per list; render `<time>` once |
 | src/content.config.ts `twinNames` | Second pass and a Set only to compare twin series names | Compare `series` in the per-id twin loop (also catches a twin missing its series) |
 | src/lib/zorzo-api.mjs, astro.config.mjs, content.config.ts | `path.join(domainDir(), "corpus")` recomputed in several places | Export `corpusDir()` |
-| tests/build/content.test.mjs `syncPosts` | About 26 `astro sync` runs, each with a new fixture checkout, git commit and cache | Unit-test the one-file refusals through the check functions, or batch independent edits |
+| tests/build/content.test.mjs `syncPosts` | About 26 `astro sync` runs, each with a new fixture checkout, git commit and cache | Unit-test the one-file refusals through the check functions, or batch independent edits **Status (F02-T21):** kept: independent refusals can't share one `astro sync` (it throws on the first error) and the other option needs the check functions exported from `src/`; for F02-T32 if wanted. |
 | src/content.config.ts `checkCorpusPosts` | series/part pairing and `part >= 1` also enforced by the zorzo-api ingest gate, with no cross-reference | Comment pointing at the gate's rule |
 
 ### zorzo-api
@@ -51,8 +51,8 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| apps/ingest/AGENTS.md "Practices" | (pre-existing) The FAQ/narrative bullet still says to run `tools/build_sections.py` in zorzo-site and commit `index.html`; both are gone since F05-T01 | Say a merged FAQ or narrative change reaches the site at its next build (deploy hook) |
-| apps/ingest/AGENTS.md "Practices" | "the optional `series` and `part` of a post" reads as posts-only, but the ingest accepts them on any kind (LLD 6.1 "A document may declare") | "optional `series` and `part` (they place a post in a series on the blog)" |
+| apps/ingest/AGENTS.md "Practices" | (pre-existing) The FAQ/narrative bullet still says to run `tools/build_sections.py` in zorzo-site and commit `index.html`; both are gone since F05-T01 | Say a merged FAQ or narrative change reaches the site at its next build (deploy hook) **Status (F02-T19):** fixed: the bullet says a merged FAQ or narrative change reaches the site at its next build, through the deploy hook. |
+| apps/ingest/AGENTS.md "Practices" | "the optional `series` and `part` of a post" reads as posts-only, but the ingest accepts them on any kind (LLD 6.1 "A document may declare") | "optional `series` and `part` (they place a post in a series on the blog)" **Status (F02-T19):** fixed: the bullet reads "optional `series` and `part` (they place a post in a series on the blog)". |
 | domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md `tools/` row | Doesn't describe `fetch-zorzo-api.sh` or `convert_mock_corpus.py` | Describe the folder as scripts, including fetching zorzo-api for the build **Status (F02-T19):** obsolete: `site-code-map` no longer exists; F04-T10 replaced it with the "Understanding the code" series. |
 
 ### zorzo-site
@@ -60,7 +60,7 @@ file too (`AGENTS.md`, "Git conventions").
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | src/lib/zorzo-api.mjs `corpusPostFiles` | The catch reports I/O errors (EACCES, EISDIR) as "front matter is not readable YAML" | Wrap only the parse step |
-| tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter |
+| tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter **Status (F02-T21):** fixed: a `site_doc` case with unreadable front matter, in zorzo-site #<n>. |
 | src/scripts/i18n.js | The `search_corpus` step labels ("nos documentos do site" / "nos posts") no longer match the API's kind labels | Align them with `KIND_LABELS` |
 
 ## Code review, round 3: the owner's corpus edits (2026-12-09)
@@ -69,10 +69,10 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md | "four apps, built into three images" turns false when F05-T04 adds `apps/backup` and its image; LLD "7. Background processes" (Deploy) also names an `evals` image where compose runs evals on `target: api` | Update the count with F05-T04, or word it without numbers; settle the `evals` image in the LLD |
+| domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md | "four apps, built into three images" turns false when F05-T04 adds `apps/backup` and its image; LLD "7. Background processes" (Deploy) also names an `evals` image where compose runs evals on `target: api` | Update the count with F05-T04, or word it without numbers; settle the `evals` image in the LLD **Status (F02-T19):** fixed: `site-code-map` no longer exists (F04-T10 replaced it); LLD "1. Code structure" says four apps in three images, and the Deploy row of "7. Background processes" runs `evals` on the `api` image, as compose does. |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md "What is stored" | The nightly backup to R2 and the monthly restore test are stated in the present, but `apps/backup` and its timers come with F05-T04 | Activate this corpus in production only with F05-T04, or soften the sentence until then **Status (F02-T19):** obsolete: the corpus first goes live in production through F05-T05's pipeline, which F05-T04 (the backups and the R2 publishing) blocks. |
 | domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md opening | "The pages, such as the posts and the FAQ" calls the FAQ a page; it is a section of the home page (`#faq`) | "The pages and sections, such as the posts and the FAQ" **Status (F02-T19):** obsolete: `site-code-map` no longer exists; F04-T10 replaced it with the "Understanding the code" series. |
-| docs/lld.md "1. Code structure" | Says "three apps with their own images"; there are four apps in three images (evals runs on the API image), as the code map now says | Fix with the LLD skill, with the image count of F05-T04 |
+| docs/lld.md "1. Code structure" | Says "three apps with their own images"; there are four apps in three images (evals runs on the API image), as the code map now says | Fix with the LLD skill, with the image count of F05-T04 **Status (F02-T19):** fixed: LLD "1. Code structure" says four apps in three images, with `evals` on the `api` image; F05-T04 updates it when it adds `apps/backup`. |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md | Some edited lines are not re-wrapped to the corpus's ~114 columns | Re-wrap them **Status (F02-T19):** fixed: the lines are rewrapped to the corpus width in both languages. |
 
 ## Code review, round 4: the review fixes (2026-12-09)
@@ -81,7 +81,7 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| docs/hld.md "8. Cross-cutting concepts", "Observability" | Says LangSmith gets each trace "with personal data masked"; the redactor masks contact identifiers, document and card numbers and secrets, not names | Fix with the HLD skill: name what is masked |
+| docs/hld.md "8. Cross-cutting concepts", "Observability" | Says LangSmith gets each trace "with personal data masked"; the redactor masks contact identifiers, document and card numbers and secrets, not names | Fix with the HLD skill: name what is masked **Status (F02-T19):** fixed: HLD 8 "Observability" says the trace is masked of contact identifiers, document and card numbers and secrets, not names. |
 | domains/zorzo/src/domain_zorzo/corpus/site-evals-{en,pt}.md | Say the ingest publishes the brain data to R2, in the present; only `LocalDataPublisher` exists until F05-T04 | Accepted as the target design, like the other site documents; revisit if the corpus is activated in production before F05-T04 **Status (F02-T19):** obsolete: `site-evals` no longer exists (F04-T13 replaced it with the evals posts), and the corpus first goes live in production through F05-T05's pipeline, which F05-T04 blocks. |
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-{en,pt}.md admin sentence | "never through the public edge" dropped for room (owner's OK); the fact stays in HLD 8 and LLD "Admin" | Bring it back if the post gains room **Status (F02-T19):** kept: no room. `how-the-site-works-pt` is at the size test's cap (a draft with the clause made `get_document` keep 9 of its 10 chunks), and a trim is André's call at his text review. |
 

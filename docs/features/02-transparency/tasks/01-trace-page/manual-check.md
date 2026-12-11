@@ -40,7 +40,9 @@ whose `done` named the answered trace.
   `/dash/static/`.
 - Headers on the page: `Cache-Control: public, max-age=60`, the CSP with `'self'` only, `nosniff`,
   `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `Content-Language`. Static files:
-  `Cache-Control: max-age=315360000, public, immutable` and gzip.
+  `Cache-Control: max-age=315360000, public, immutable` and gzip. Check the headers on a non-DEBUG run: the
+  local `dashboard` service of `infra/compose.yaml` runs with `APP_ENV: local` (DEBUG on), where django-csp
+  leaves the policy off the 404 pages and a 500 shows the debug page.
 - 360 px, every outcome in both languages: `scrollWidth` equal to the viewport and no element past its right
   edge.
 - Compared with `prototype/screens/trace-*.jpg` at 1536, 820 and 390 px: the same panels and order (header,

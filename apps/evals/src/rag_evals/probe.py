@@ -83,8 +83,9 @@ ROUTER_REPEAT = 3
 # fail, whatever the kind, and how many times a call still not answered valid in a language is forced.
 PROBE_FAILURE_MAX = 0.20
 PROBE_FORCE_ATTEMPTS = 3
-# A forced call asked again waits out the entry's cooldown first (a 429's `Retry-After`, else
-# `BREAKER_COOLDOWN`), up to this long; a longer one (a day's quota) ends the attempts.
+# Every forced try waits out the entry's cooldown first (a 429's `Retry-After`, else `BREAKER_COOLDOWN`; a 401
+# or 404 cooldown too, on each try), up to this long; a longer one (a day's quota) ends the attempts. The cap
+# is checked before the gateway adds its 1 s margin, so a wait runs up to 121 s, on top of `--pause`.
 PROBE_COOLDOWN_WAIT_MAX_S = 120
 PROG = "rag-evals probe"  # how its refusals start
 ANSWERED = frozenset({OK, "schema_miss"})  # the model wrote text, valid or not

@@ -43,6 +43,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   after a version change pays it).
 - `tests/api/test_tools.py`: `PROJECT_EN` / `PROJECT_PT` are near-duplicates; `corpus_database_with` takes a
   `strip_status` flag only one test uses.
+  **Status (F02-T21):** fixed: one `project_document` builder for both languages; the `strip_status` flag is already the one test's own `change` callback of `fixture_corpus_database`, in zorzo-api #<n>.
 - `list_projects`'s description lists the four statuses by hand; it could be built from `ProjectStatus`.
 
 ## Code review, round 1
@@ -56,6 +57,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   reads"); latent while only `projects_live` (every kind) declares it. Filter by kinds or record the exemption.
 - Tests: `CountingSearches` reads `kinds` as `args[4]`; module constants sit mid-file in `test_tools.py`,
   `test_sse_schema.py`, `test_runner.py`, `test_trace_checks.py`.
+  **Status (F02-T21):** fixed: `CountingSearches` binds the call's signature to read `kinds`; the constants moved under the imports in all four files, in zorzo-api #<n>.
 - `ToolSession.tool_passages()` and the module function `tool_passages(...)` share a name and do different
   things; `prompts.fitting` returns a count.
 
@@ -67,3 +69,4 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `tests/api/test_tools.py` `test_search_corpus_reranks_locally_and_reuses_the_requests_embedding`: passes the
   same whether retrieval or the cache lookup stored the vector, and doesn't check the tool's search reached the
   store with it; a case with the cache skipped (personal data) would cover the retrieval-only path.
+  **Status (F02-T21):** fixed: a case with the cache skipped for personal data, and the store's searches get the same vector, in zorzo-api #<n>.

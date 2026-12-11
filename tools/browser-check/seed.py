@@ -11,13 +11,15 @@ dashboard should plot (check.mjs's `--expected`), computed here from the rows wr
 Usage: uv run python tools/browser-check/seed.py <database-url> [models-file] [--force-database-name]
                                                 [--expected-out <file>]
 (models-file defaults to config/models.local.yaml). It refuses a database that already holds traces, budget
-rows or a gateway state, and one whose name doesn't contain "check" unless --force-database-name is given.
+rows or a gateway state, and one whose name isn't lowercase letters, digits and underscores ending in
+"_check" (zorzo_check) unless --force-database-name is given.
 """
 
 import argparse
 import hashlib
 import json
 import random
+import re
 import sys
 import tempfile
 import uuid
@@ -31,7 +33,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-THROWAWAY_MARK = "check"  # a throwaway database's name contains it (zorzo_check)
+THROWAWAY_NAME = re.compile(r"[a-z0-9_]*_check")  # a throwaway database's whole name (zorzo_check)
 # The oracle (docs/lld.md "Dashboard pages"): the pipeline's order of the time per step's columns, the
 # questions-per-day series (each stored outcome, `cached` counted as answered) and the windows.
 PIPELINE = (
@@ -40,9 +42,11 @@ PIPELINE = (
 )  # fmt: skip
 SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
 SERIES_OF = {"cached": "answered"}
-# check.mjs fits no step whose largest mean is under this share of the largest (bars of a pixel or two); it
-# places such a step's floor between the two steps around it, so one can't be first or last (values.mjs).
-SMALL_STEP_SHARE = 0.05
+# values.mjs owns the share under which a step is small (`SMALL_STEP_SHARE`): it fits no such step (bars of a
+# pixel or two) and places its floor between the two steps around it, so one can't be first or last. The seed
+# reads the share from there.
+VALUES_FILE = Path(__file__).with_name("values.mjs")
+SMALL_STEP_SHARE_LINE = re.compile(r"^(?:export )?const SMALL_STEP_SHARE = ([0-9.]+);", re.MULTILINE)
 WHOLE = Decimal(1)
 COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
@@ -50,6 +54,7 @@ MUST_BE_EMPTY = ("public_traces", "budget_daily", "gateway_states")
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_MODELS = REPO / "config" / "models.local.yaml"
 SEED = 7  # the random generator's seed, so two runs write the same figures
+JSON_INDENT = 1  # the expected file's indentation
 DAYS_OF_TRACES = 30  # the 30-day charts, and the questions-per-day window (the default `window`)
 DAYS_OF_SPANS = 14  # the time per step chart (STEP_DAYS) and the daily spending (SPEND_DAYS)
 TRACES_PER_DAY = (2, 6)
@@ -161,10 +166,13 @@ FALLBACK_STEP = "answer"
 FALLBACK_REASON = "rate_limited"
 
 # Rows that test the oracle's rules: an expired trace (left out everywhere), a hidden one (counted, as
-# "Activity figures" counts hidden traces) and one span of a step the pipeline's order doesn't know (its
-# column last; a single one, so the order among unknown steps can't matter).
+# "Activity figures" counts hidden traces), a removed one (counted too) and one span of a step the pipeline's
+# order doesn't know (its column last; a single one, so the order among unknown steps can't matter).
 EXPIRED_DAYS_BACK = 2
+EXPIRED_AGE = timedelta(hours=1)  # how long before now the expired trace's `expires_at` is
 HIDDEN_DAYS_BACK = 1
+REMOVED_DAYS_BACK = 3
+REMOVED_AFTER = timedelta(hours=1)  # how long after its creation the removed trace was removed
 EDGE_HOUR = 1  # hours after midnight: always in the past for days back
 EXPIRED_MS = 9000  # far above any step's mean, so counting it would show
 UNKNOWN_STEP = "summarize"
@@ -211,10 +219,15 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
         return int((Decimal(sum(values)) / len(values)).quantize(WHOLE, ROUND_HALF_UP)) if values else None
 
     counts = {day: dict.fromkeys(SERIES, 0) for day in last_days(today, DAYS_OF_TRACES)}
+    totals = dict.fromkeys(counts, 0)  # every trace of the day: "questions are every such trace"
     for day, outcome, expires in ledger.traces:
+        if day not in counts or expires <= now:
+            continue
         series = SERIES_OF.get(outcome, outcome)
-        if day in counts and series in counts[day] and expires > now:
-            counts[day][series] += 1
+        if series not in SERIES:
+            raise ValueError(f"outcome {outcome!r} is in no series; add it to SERIES")
+        counts[day][series] += 1
+        totals[day] += 1
 
     def dated(day: date) -> dict[str, Any]:
         return {"offset": (day - today).days, "date": day.isoformat()}
@@ -228,8 +241,7 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
             for day in step_days
         ],
         "question_days": [
-            {**dated(day), "counts": {**by_series, "total": sum(by_series.values())}}
-            for day, by_series in counts.items()
+            {**dated(day), "counts": {**by_series, "total": totals[day]}} for day, by_series in counts.items()
         ],
         "spend_days": [
             {**dated(day), "cost": str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP))}
@@ -238,12 +250,21 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
     }
 
 
+def small_step_share() -> float:
+    """`SMALL_STEP_SHARE`, read from values.mjs, which owns it."""
+    found = SMALL_STEP_SHARE_LINE.search(VALUES_FILE.read_text(encoding="utf-8"))
+    if found is None:
+        raise RuntimeError(f"no SMALL_STEP_SHARE in {VALUES_FILE.name}")
+    return float(found[1])
+
+
 def small_step_at_an_end(values: dict[str, Any]) -> str | None:
-    """A small step (see SMALL_STEP_SHARE) first or last among the time per step's columns, if any."""
+    """A small step (values.mjs's `SMALL_STEP_SHARE`, over every day and step of the oracle, as values.mjs
+    classifies it) first or last among the time per step's columns, if any."""
     largest = {step: max((d["ms"][step] or 0) for d in values["step_days"]) for step in values["steps"]}
     top = max(largest.values())
     ends = {values["steps"][0], values["steps"][-1]}
-    small = [step for step in ends if largest[step] < SMALL_STEP_SHARE * top]
+    small = [step for step in ends if largest[step] < small_step_share() * top]
     return small[0] if small else None
 
 
@@ -312,35 +333,42 @@ def seed_budget_and_gateway(
 
 
 def seed_edge_cases(conn: psycopg.Connection, now: datetime, today: datetime, ledger: Ledger) -> None:
-    """The expired trace, the hidden one and the span of an unknown step."""
+    """The expired trace, the hidden one, the removed one and the span of an unknown step."""
     expired = (
         today - timedelta(days=EXPIRED_DAYS_BACK, hours=-EDGE_HOUR),
-        now - timedelta(hours=1),
+        now - EXPIRED_AGE,
         "declined",
         True,
+        None,
     )
     hidden = (
         today - timedelta(days=HIDDEN_DAYS_BACK, hours=-EDGE_HOUR),
         now + timedelta(days=TTL_DAYS),
         "abstained",
         False,
+        None,
     )
-    for created, expires, outcome, public_ok in (expired, hidden):
+    removed_day = today - timedelta(days=REMOVED_DAYS_BACK, hours=-EDGE_HOUR)
+    removed = (removed_day, now + timedelta(days=TTL_DAYS), "answered", True, removed_day + REMOVED_AFTER)
+    for created, expires, outcome, public_ok, removed_at in (expired, hidden, removed):
         trace_id = first(
             conn.execute(
                 "INSERT INTO public_traces (created_at, expires_at, outcome, latency_ms, public_ok, cost_usd,"
-                " payload) VALUES (%s, %s, %s, %s, %s, 0, %s) RETURNING id",
+                " removed_at, payload) VALUES (%s, %s, %s, %s, %s, 0, %s, %s) RETURNING id",
                 (
                     created,
                     expires,
                     outcome,
                     LATENCY_MS[0],
                     public_ok,
+                    removed_at,
                     Jsonb({"question": "Edge case", "events": [], "cut": []}),
                 ),
             )
         )
         ledger.traces.append((created.date(), outcome, expires))
+        if removed_at is not None:
+            continue  # no span: only the count of removed traces is tested
         spans = {step: EXPIRED_MS if expires < now else mean for step, mean in STEPS.items()}
         if not public_ok:
             spans[UNKNOWN_STEP] = UNKNOWN_MS
@@ -402,13 +430,15 @@ def seed_trace(conn: psycopg.Connection, now: datetime, ledger: Ledger) -> str:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Seed a throwaway database for tools/browser-check.")
+    parser = argparse.ArgumentParser(
+        description="Seed a throwaway database for tools/browser-check.", allow_abbrev=False
+    )
     parser.add_argument("database_url")
     parser.add_argument("models_file", nargs="?", type=Path, default=DEFAULT_MODELS)
     parser.add_argument(
         "--force-database-name",
         action="store_true",
-        help=f'seed a database whose name lacks "{THROWAWAY_MARK}"',
+        help=f"seed a database whose name doesn't match {THROWAWAY_NAME.pattern}",
     )
     parser.add_argument(
         "--expected-out",
@@ -424,10 +454,10 @@ def main(argv: list[str]) -> int:
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     with psycopg.connect(args.database_url) as conn:
         name = first(conn.execute("SELECT current_database()"))
-        if THROWAWAY_MARK not in name and not args.force_database_name:
+        if not THROWAWAY_NAME.fullmatch(name) and not args.force_database_name:
             print(
                 f'refusing: database "{name}" does not look like a throwaway one'
-                f' (no "{THROWAWAY_MARK}" in its name); pass --force-database-name if it is',
+                f" (its name doesn't match {THROWAWAY_NAME.pattern}); pass --force-database-name if it is",
                 file=sys.stderr,
             )
             return 1
@@ -445,12 +475,13 @@ def main(argv: list[str]) -> int:
         if edge:
             conn.rollback()
             print(
-                f"refusing: small step {edge} would be first or last, which check.mjs can't measure",
+                f"refusing: small step {edge} would be first or last, which values.mjs can't measure",
                 file=sys.stderr,
             )
             return 1
-    out = args.expected_out or Path(tempfile.gettempdir()) / f"browser-check-expected-{trace_id}.json"
-    out.write_text(json.dumps(values, indent=1), encoding="utf-8")
+        # Before the transaction ends: an unwritable path then leaves no seeded database without its oracle.
+        out = args.expected_out or Path(tempfile.gettempdir()) / f"browser-check-expected-{trace_id}.json"
+        out.write_text(json.dumps(values, indent=JSON_INDENT), encoding="utf-8")
     print(trace_id)
     print(f"expected values: {out}")
     return 0

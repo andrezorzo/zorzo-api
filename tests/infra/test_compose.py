@@ -6,6 +6,7 @@ to localhost. F03-T05 AC3: the one-shot `evals` service runs the eval command wi
 models file, and its keys only from the env file.
 """
 
+import functools
 import json
 import os
 import subprocess
@@ -36,6 +37,7 @@ PROFILES = ["--profile", "ingest", "--profile", "evals"]  # the one-shot service
 RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, *PROFILES, "config"]
 
 
+@functools.cache
 def _compose_available() -> bool:
     try:
         version = subprocess.run(
@@ -93,15 +95,35 @@ def test_api_dashboard_and_ingest_use_one_models_file_value() -> None:
     assert "# MODELS_FILE=" in lines  # named in the example, commented out like the other optional values
 
 
-@pytest.mark.skipif(not _compose_available(), reason="needs the docker compose CLI")
-def test_a_models_file_set_for_compose_reaches_all_three() -> None:
+@pytest.fixture
+def compose() -> None:
+    """Skips a test when the docker compose CLI isn't there (checked once, on first use)."""
+    if not _compose_available():
+        pytest.skip("needs the docker compose CLI")
+
+
+def rendered_models_files(models_file: str | None) -> set[str]:
+    """The `MODELS_FILE` each models service gets once compose renders the file, with `models_file` set in
+    its environment (unset when None; the caller's own value never leaks in)."""
+    env = {k: v for k, v in os.environ.items() if k != "MODELS_FILE"}
+    if models_file is not None:
+        env["MODELS_FILE"] = models_file
     rendered = subprocess.run(
         [*RENDER, "--format", "json"],
-        env={**os.environ, **REQUIRED_ENV, "MODELS_FILE": OTHER_MODELS},
+        env={**env, **REQUIRED_ENV},
         capture_output=True,
         text=True,
         timeout=COMPOSE_TIMEOUT_S,
-        check=True,
+        check=False,
     )
+    assert rendered.returncode == 0, rendered.stderr
     services = json.loads(rendered.stdout)["services"]
-    assert {services[name]["environment"]["MODELS_FILE"] for name in MODELS_SERVICES} == {OTHER_MODELS}
+    return {services[name]["environment"]["MODELS_FILE"] for name in MODELS_SERVICES}
+
+
+def test_a_models_file_set_for_compose_reaches_every_models_service(compose: None) -> None:
+    assert rendered_models_files(OTHER_MODELS) == {OTHER_MODELS}
+
+
+def test_with_no_models_file_set_every_models_service_gets_the_local_config(compose: None) -> None:
+    assert rendered_models_files(None) == {LOCAL_MODELS}

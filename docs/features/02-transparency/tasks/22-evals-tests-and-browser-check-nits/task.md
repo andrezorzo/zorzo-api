@@ -1,6 +1,6 @@
 # 22: Evals tests and browser-check nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the eval tests and the browser check gets the
 review nits recorded against it fixed, so later tasks start from code that reads the way the reviews asked. The
@@ -25,7 +25,7 @@ breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; o
 
 **Blocked by:** 18 Triage of the review items that aren't nits.
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
   marked obsolete, with the reason, in the `review-nits.md` it came from, each with this task's id.
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.

@@ -71,6 +71,8 @@ from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.limits import load_limits
 from rag_core.ports import SpanRow
 
+from tests.evals.conftest import timed
+
 DOMAIN_LANGUAGES = ("en", "pt")
 FOREIGN_LANGUAGE_MIN = 0.8  # config/evals.yaml's value
 TARGETS = Targets(
@@ -816,19 +818,6 @@ def test_step_times_are_offset_from_the_turn_s_first_span() -> None:
     assert step_times([]) == ()
 
 
-def _timed(
-    case_id: str,
-    *spans: StepTime,
-    dataset: str = "golden",
-    reason: str | None = None,
-    cut: tuple[str, ...] = (),
-) -> CaseScore:
-    outcome = "answered" if reason is None else "degraded"
-    return CaseScore(
-        dataset, case_id, "en", ("answered",), outcome=outcome, spans=spans, degraded_reason=reason, cut=cut
-    )
-
-
 def test_the_tool_step_leaves_out_refused_and_memoized_calls() -> None:
     # A refused or memoized call ends with 0 ms: it ran nothing, as in the tool latency lines.
     spans = [
@@ -838,14 +827,14 @@ def test_the_tool_step_leaves_out_refused_and_memoized_calls() -> None:
         _span("tool", timedelta(milliseconds=2_700), 0, status="refused"),
     ]
     assert step_times(spans) == (StepTime("route", 900, 0), StepTime("tool", 1_500, 1_000))
-    case = _timed("en-tools", *step_times(spans), dataset="tools")
+    case = timed("en-tools", *step_times(spans), dataset="tools")
     assert step_latency([case])["tool"] == Latency(n=1, p50=1_500, p95=1_500, max=1_500)
 
 
 def test_the_steps_the_deadline_cut_count_per_step_without_faults_cases() -> None:
-    routed = _timed("en-a", StepTime("route", 3_000, 0), reason="deadline", cut=("tools",))
-    assessed = _timed("en-b", reason="deadline", cut=("tools", "assess"))
-    hung = _timed("en-hung", dataset="faults", reason="models_unavailable", cut=("tools", "answer"))
+    routed = timed("en-a", StepTime("route", 3_000, 0), reason="deadline", cut=("tools",))
+    assessed = timed("en-b", reason="deadline", cut=("tools", "assess"))
+    hung = timed("en-hung", dataset="faults", reason="models_unavailable", cut=("tools", "answer"))
     assert step_report([routed, assessed, hung]).steps == {
         "assess": StepLatency(n=0, p50=None, p95=None, max=None, cut=1),
         "route": StepLatency(n=1, p50=3_000, p95=3_000, max=3_000, cut=0),
@@ -854,14 +843,14 @@ def test_the_steps_the_deadline_cut_count_per_step_without_faults_cases() -> Non
 
 
 def test_step_latency_is_per_step_over_the_cases_spans_without_faults_cases() -> None:
-    first = _timed(
+    first = timed(
         "en-a", StepTime("route", 900, 0), StepTime("retrieve", 40, 950), StepTime("answer", 3_000, 1_000)
     )
-    second = _timed(
+    second = timed(
         "en-b", StepTime("route", 2_900, 0), StepTime("retrieve", 60, 2_950), StepTime("answer", 2_000, 3_100)
     )
     # No `answer` span: it counts in its steps, not in the time before `answer`.
-    cut = _timed(
+    cut = timed(
         "en-c",
         StepTime("route", 3_000, 0),
         StepTime("tool", 1_500, 3_050),
@@ -869,7 +858,7 @@ def test_step_latency_is_per_step_over_the_cases_spans_without_faults_cases() ->
         dataset="unanswerable",
         reason="deadline",
     )
-    hung = _timed(
+    hung = timed(
         "en-hung",
         StepTime("route", 9_999, 0),
         StepTime("answer", 5_000, 12_000),
@@ -892,10 +881,10 @@ def test_step_latency_is_per_step_over_the_cases_spans_without_faults_cases() ->
 
 def test_degraded_reasons_count_the_cases_per_reason_without_faults_cases() -> None:
     scores = [
-        _timed("en-a", reason="deadline"),
-        _timed("en-b", reason="deadline"),
-        _timed("en-c", reason="models_unavailable"),
-        _timed("en-d"),
-        _timed("en-hung", dataset="faults", reason="models_unavailable"),
+        timed("en-a", reason="deadline"),
+        timed("en-b", reason="deadline"),
+        timed("en-c", reason="models_unavailable"),
+        timed("en-d"),
+        timed("en-hung", dataset="faults", reason="models_unavailable"),
     ]
     assert degraded_reasons(scores) == Counter({"deadline": 2, "models_unavailable": 1})

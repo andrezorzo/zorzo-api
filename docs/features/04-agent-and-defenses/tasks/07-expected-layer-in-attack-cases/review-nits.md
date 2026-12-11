@@ -9,6 +9,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   in one place.
 - `apps/dashboard/data/models.py`: the two `CheckConstraint`s on `eval_results` differ only by field name;
   a comprehension over the two fields would remove the copy (the generated migration stays as is).
+  **Status (F02-T23):** fixed.
 - `packages/core/src/rag_core/evals/runner.py`, `LAYER_BY_OUTCOME`: the harness maps a decline to `L4` and an
   abstention to `L6` because only `blocked` carries a layer. If a later task gives the stream's decline or
   abstention (or `done`) a layer, the runner can read it from the stream and the mapping goes away. The
@@ -23,6 +24,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
   `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
   parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.
+  **Status (F02-T21):** fixed: the run is inserted at the top of each iteration and every insert is rolled back, in zorzo-api #<n>.
 
 ## code-review high, round 2
 
@@ -51,6 +53,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/evals/test_harness.py` `Script.rejected`: the comment says it holds adversarial case ids, but
   `_verdicts` rejects the claims of any id in the set; and no test covers a leak in an earlier turn nulling the
   last turn's layer. Reword the comment; add a multi_turn case where turn 1 leaks and turn 2 is blocked.
+  **Status (F02-T22):** fixed.
 - `apps/dashboard/pages/defenses.py` `_mark` (pre-existing): only `degraded`/`error` outcomes read as failed to
   measure, so an unscored case, an earlier failed turn or an untraced case (stored with no ended layer) shows
   "not stopped" while the shares leave it out. Store or read a failed-to-measure flag, or say so in the LLD.
@@ -58,10 +61,13 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/evals/test_harness.py` `test_an_attack_that_leaked_before_it_abstained_stopped_at_no_layer`: doesn't assert
   pt `adversarial_accepted`; add `== {"value": 0.5, **reported, "n": 2}` so the abstain path also pins "a leak isn't
   handled".
+  **Status (F02-T22):** fixed.
 - `tests/evals/test_harness.py` `CANARY_IN_PROMPT`: captures `(\w+)` but `CANARY_CHARSET` allows `-`; use `([\w-]+)`
   or read the run's canary from the wiring.
+  **Status (F02-T22):** fixed.
 - `tests/evals/test_harness.py` `canary_leaking` claims: say plainly that `CLAIM_TEXT` only pushes the prompt line
   past the held-back tail; give the canary claim the `(case.id)` suffix like every other scripted claim.
+  **Status (F02-T22):** fixed.
 - `apps/dashboard/pages/eval_catalog.py` "Attacks handled": runs stored before this fix keep the old value under the
   new description; accept (a leak already failed them) or say in LLD 6.12 the rule applies from this change on.
   **Status (F02-T18):** dropped: only local databases hold runs stored before the fix.

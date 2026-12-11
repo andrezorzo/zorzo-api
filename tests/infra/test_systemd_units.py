@@ -46,7 +46,7 @@ def test_the_retention_service_fails_without_a_compose_file() -> None:
     assert "COMPOSE_FILE" not in service.get("Environment", "")
     check = shlex.split(service["ExecStartPre"])
     assert check[:2] == ["/bin/sh", "-c"]
-    assert check[2] == 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+    assert check[2] == COMPOSE_FILE_CHECK
 
 
 def test_the_snapshot_timer_runs_the_pull_every_snapshot_interval() -> None:

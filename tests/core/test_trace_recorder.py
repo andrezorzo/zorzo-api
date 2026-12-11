@@ -36,3 +36,27 @@ def test_a_tool_calls_end_becomes_its_span_and_a_cut_call_none() -> None:
         SpanRow("tool", started, 12, None, None, None, None, None, 0.0, "t", "a", "ok", True, None)
     ]
     assert [e["status"] for e in trace.payload["events"]] == ["start", "ok", "start"]
+
+
+def test_an_unended_tool_call_is_listed_in_cut_as_tool() -> None:
+    """F02-T24 AC4: a call the deadline cut (a `start` with no end) puts `tool` in `cut`, once however many
+    calls were cut; a call that ended adds nothing."""
+    recorder = TraceRecorder(datetime.now(UTC))
+    recorder.record(Stage(name="tools", status="start", ms=None))
+    for i, status in ((0, "start"), (0, "ok"), (1, "start"), (2, "start")):  # calls 1 and 2 never end
+        ms = None if status == "start" else 5
+        recorder.record(Tool(i=i, name="t", argument="a", status=status, ms=ms, cached=False, chunks=[]))  # type: ignore[arg-type]
+    recorder.record(Done(trace_id=uuid4(), outcome="abstained", cached=False, suggestion=None))
+    trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
+    assert trace is not None
+    assert trace.payload["cut"] == ["tools", "tool"]
+
+
+def test_ended_tool_calls_leave_cut_empty() -> None:
+    recorder = TraceRecorder(datetime.now(UTC))
+    for status in ("start", "ok"):
+        recorder.record(Tool(i=0, name="t", argument="a", status=status, ms=5, cached=False, chunks=[]))
+    recorder.record(Done(trace_id=uuid4(), outcome="abstained", cached=False, suggestion=None))
+    trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
+    assert trace is not None
+    assert trace.payload["cut"] == []

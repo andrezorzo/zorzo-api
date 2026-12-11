@@ -23,6 +23,14 @@ F01_EVENTS = {
     "done",
 }
 F04_EVENTS = {"tool"}  # F04-T01: the tool step's calls
+OLD_CLAIM = {
+    "i": 0,
+    "text": "He built it.",
+    "sources": [3],
+    "verdict": "supported",
+}  # recorded before F04-T02
+TOOL_SOURCE = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": None}
+OLD_HIT = {"id": 3, "title": "FAQ", "score": 0.5}  # a hit recorded before F02-T12
 
 
 def test_committed_schema_matches_the_event_models() -> None:
@@ -41,14 +49,6 @@ def test_schema_covers_every_event() -> None:
 
 # -- F04-T02: a claim's tool sources ----------------------------------------------------------------------
 
-OLD_CLAIM = {
-    "i": 0,
-    "text": "He built it.",
-    "sources": [3],
-    "verdict": "supported",
-}  # recorded before F04-T02
-TOOL_SOURCE = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": None}
-
 
 def test_a_claims_tool_sources_are_optional_and_closed() -> None:
     defs = json.loads(SCHEMA_PATH.read_text())["$defs"]
@@ -64,8 +64,6 @@ def test_a_claims_tool_sources_are_optional_and_closed() -> None:
 
 
 # -- F02-T12 AC1: the hit's similarity and excerpt ----------------------------------------------------------
-
-OLD_HIT = {"id": 3, "title": "FAQ", "score": 0.5}  # a hit recorded before F02-T12
 
 
 def _retrieval(hit: dict[str, object]) -> dict[str, object]:

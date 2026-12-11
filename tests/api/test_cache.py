@@ -39,6 +39,7 @@ from tests.conftest import (
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
+from tests.fakes.agent import FixedLanguage
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROUTE_MODEL = "test/route:free"
@@ -535,11 +536,6 @@ def test_a_failing_detector_ends_a_degraded_question_search_only(
     assert [w["error"] for w in failed] == ["RuntimeError"] and "question" not in str(failed)
 
 
-class SpanishDetector:
-    def detect(self, text: str, min_score: float = 0.0) -> str | None:
-        return "es"
-
-
 def test_a_degraded_question_in_an_undeclared_language_keeps_the_default_languages_twin(
     mirrored_database: str,
 ) -> None:
@@ -547,7 +543,7 @@ def test_a_degraded_question_in_an_undeclared_language_keeps_the_default_languag
     # same question keeps the same twin whichever path made the reply search-only.
     with TestClient(build_app(api_settings(mirrored_database), openrouter=FakeOpenRouter())) as client:
         assert "faq-pt" in found_keys(client, mirrored_database, CLOUD_PT)  # the premise: pt is the best hit
-        client.app.state.language_detector = SpanishDetector()  # type: ignore[attr-defined]
+        client.app.state.language_detector = FixedLanguage("es")  # type: ignore[attr-defined]
         stream = degraded_ask(client, mirrored_database, CLOUD_PT)
     keys = doc_keys_by_chunk(mirrored_database)
     [passages] = stream.only("retrieval")
