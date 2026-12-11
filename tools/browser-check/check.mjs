@@ -273,30 +273,35 @@ async function beamMove(page) {
   return { a, b: await sampleLight(page), moved };
 }
 
-/* A point of `locator`'s box where elementFromPoint finds the target itself or a child of it, tried down its middle
-   column; throws, naming what covers it, when none does (F02-T42: a covered target is the page's fault, and a
-   forced hover would hide it). */
-async function pointOn(page, locator) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("tip target not rendered");
-  const x = box.x + box.width / 2;
-  const ys = [0.5, 0.25, 0.75, 0.1, 0.9].map((f) => box.y + box.height * f);
-  const found = await locator.evaluate((target, [x, ys]) => {
-    const name = (el) => (el ? `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` : "nothing");
-    const y = ys.find((y) => target.contains(document.elementFromPoint(x, y)));
-    return y === undefined ? { covered: name(document.elementFromPoint(x, ys[0])) } : { y };
-  }, [x, ys]);
-  if (found.covered) throw new Error(`tip target covered: ${found.covered} at its centre (${Math.round(x)},${Math.round(ys[0])})`);
-  return { x, y: found.y };
+const PROBE_ROWS = [0.5, 0.25, 0.75, 0.1, 0.9]; // where pointOn tries a target, as fractions of its height
+
+/* Scrolls `locator` into view and, when the page moved, waits for the scroll's event: tips.js closes every tip on
+   scroll, and the event lands a frame later, after a hover or tap that follows at once would have opened one. */
+async function intoView(page, locator) {
+  const before = await scrollY(page);
+  await locator.scrollIntoViewIfNeeded();
+  if ((await scrollY(page)) !== before) await frames(page);
+}
+
+/* A point on the target's middle column where elementFromPoint hits it or a child; throws naming the cover
+   otherwise (a forced hover would hide a covered target). */
+async function pointOn(locator) {
+  const found = await locator.evaluate((target, rows) => {
+    const r = target.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = rows.map((f) => r.top + r.height * f).find((y) => target.contains(document.elementFromPoint(x, y)));
+    if (y !== undefined) return { x, y };
+    const el = document.elementFromPoint(x, r.top + r.height / 2);
+    return { covered: el ? `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` : "nothing" };
+  }, PROBE_ROWS);
+  if (found.covered) throw new Error(`tip target covered by ${found.covered} at its centre`);
+  return found;
 }
 
 /* Hovers a tip target, then leaves to a point outside every target: the tip shown, and hidden after. */
 async function hoverTip(page, locator) {
-  await locator.scrollIntoViewIfNeeded();
-  // tips.js closes every tip on scroll; the scroll's event lands a frame later, so it must pass before the hover
-  // opens one (F02-T42).
-  await frames(page);
-  const { x, y } = await pointOn(page, locator);
+  await intoView(page, locator);
+  const { x, y } = await pointOn(locator);
   await page.mouse.move(x, y);
   const shownOk = await until(page, () => document.querySelectorAll(".tip:not([hidden])").length > 0);
   const tips = await visibleTips(page);
@@ -595,10 +600,8 @@ try {
       });
 
       await attempt("AC4 light SVG: aria-hidden, no text, pointer-events none, links reachable", async () => {
-        // elementFromPoint finds nothing outside the viewport, and the items before may have scrolled the tabs out
-        // of it (F02-T42).
+        // The items before may have scrolled the tabs out of the viewport, where elementFromPoint finds nothing.
         await page.locator("a.tab").first().scrollIntoViewIfNeeded();
-        await frames(page);
         const s = await page.evaluate(() => {
           const svg = document.querySelector("svg.light");
           const tab = document.querySelector("a.tab");
@@ -848,7 +851,7 @@ try {
         if (!id) throw new Error(`no ${kind} day without segments`);
         const hit = page.locator(`[data-tip="${id}"] > rect.hit`);
         if (!(await hit.count())) throw new Error(`${id} has no rect.hit`);
-        await hit.scrollIntoViewIfNeeded();
+        await intoView(page, hit);
         const b = await hit.boundingBox();
         const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
         const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("[data-tip]")?.dataset.tip ?? null, [x, y]);
@@ -948,7 +951,7 @@ try {
 
     await attempt("T6 trace timeline tooltip (touch)", async () => {
       const row = page.locator(".wf-row[data-tip]").first();
-      await row.scrollIntoViewIfNeeded();
+      await intoView(page, row);
       const b = await row.boundingBox();
       await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
       const shown = await until(page, (want) => [...document.querySelectorAll(".tip:not([hidden])")].some((t) => t.textContent.includes(want)), COPY.pt.started);
@@ -962,8 +965,7 @@ try {
     // T35 AC5: synthetic touch pointers, each finger with its own pointerId.
     const claim3 = "ref3 row3"; // what a tap on claim[3] highlights (AC3 mouse: its mark and its source row)
     const middleLeft = async (locator) => {
-      await locator.scrollIntoViewIfNeeded();
-      await frames(page, 2);
+      await intoView(page, locator);
       const b = await locator.boundingBox();
       return { x: Math.round(b.x + 20), y: Math.round(b.y + b.height / 2) };
     };
