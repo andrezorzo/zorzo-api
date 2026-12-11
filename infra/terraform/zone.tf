@@ -1,3 +1,9 @@
+locals {
+  # 1 is Cloudflare's automatic TTL, which every record here uses (a proxied record takes no other).
+  dns_ttl     = 1
+  dns_proxied = true
+}
+
 # A full zone; a new zone starts on the Free plan, which the provider exposes only as a read-only attribute.
 resource "cloudflare_zone" "site" {
   account = {
@@ -30,8 +36,8 @@ resource "cloudflare_dns_record" "apex" {
   name    = var.zone_name
   type    = "CNAME"
   content = cloudflare_pages_project.site.subdomain
-  proxied = true
-  ttl     = 1
+  proxied = local.dns_proxied
+  ttl     = local.dns_ttl
 }
 
 # www exists only to be redirected to the apex by the rule below.
@@ -40,8 +46,8 @@ resource "cloudflare_dns_record" "www" {
   name    = "www.${var.zone_name}"
   type    = "CNAME"
   content = var.zone_name
-  proxied = true
-  ttl     = 1
+  proxied = local.dns_proxied
+  ttl     = local.dns_ttl
 }
 
 resource "cloudflare_ruleset" "www_redirect" {
@@ -77,7 +83,7 @@ resource "cloudflare_dns_record" "null_mx" {
   type     = "MX"
   content  = "."
   priority = 0
-  ttl      = 1
+  ttl      = local.dns_ttl
 }
 
 resource "cloudflare_dns_record" "spf" {
@@ -85,7 +91,7 @@ resource "cloudflare_dns_record" "spf" {
   name    = var.zone_name
   type    = "TXT"
   content = "\"v=spf1 -all\""
-  ttl     = 1
+  ttl     = local.dns_ttl
 }
 
 resource "cloudflare_dns_record" "dmarc" {
@@ -93,5 +99,5 @@ resource "cloudflare_dns_record" "dmarc" {
   name    = "_dmarc.${var.zone_name}"
   type    = "TXT"
   content = "\"v=DMARC1; p=reject\""
-  ttl     = 1
+  ttl     = local.dns_ttl
 }

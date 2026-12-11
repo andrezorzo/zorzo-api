@@ -1,10 +1,3 @@
-locals {
-  # The Cloudflare Free Managed Ruleset, available on every plan. Id from the WAF docs ("Managed rulesets",
-  # developers.cloudflare.com/waf/managed-rules/); the check below confirms it against the zone's own ruleset
-  # list on every plan once the zone exists. The owner confirms it at the first plan after the zone exists.
-  free_managed_ruleset_id = "77454fe2d30c4220b5701f6fdfb893ba"
-}
-
 # A new zone may already have this phase's entrypoint. If the first apply fails because the entrypoint
 # exists, it is imported (an import block with its id) instead of created.
 resource "cloudflare_ruleset" "managed_waf" {
@@ -20,24 +13,13 @@ resource "cloudflare_ruleset" "managed_waf" {
       expression  = "true"
       action      = "execute"
       action_parameters = {
-        id = local.free_managed_ruleset_id
+        # The Cloudflare Free Managed Ruleset, available on every plan. Id from the WAF docs ("Managed
+        # rulesets", developers.cloudflare.com/waf/managed-rules/), confirmed against the zone's own ruleset
+        # list by the first apply (F05-T02's terraform-plans.md, 2026-12-10).
+        id = "77454fe2d30c4220b5701f6fdfb893ba"
       }
     },
   ]
-}
-
-check "free_managed_ruleset_id" {
-  data "cloudflare_rulesets" "zone" {
-    zone_id = cloudflare_zone.site.id
-  }
-
-  assert {
-    condition = contains(
-      [for r in data.cloudflare_rulesets.zone.rulesets : r.id if r.kind == "managed" && r.phase == "http_request_firewall_managed"],
-      local.free_managed_ruleset_id,
-    )
-    error_message = "The zone lists no managed ruleset with free_managed_ruleset_id in http_request_firewall_managed; read the right id from the zone's ruleset list."
-  }
 }
 
 # The Free plan's one rate limiting rule: it matches only on the path, counts by IP (cf.colo.id is required

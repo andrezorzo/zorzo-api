@@ -13,7 +13,8 @@ Type=oneshot
 WorkingDirectory=/opt/zorzo-api
 # COMPOSE_FILE has no default: a drop-in (systemctl edit zorzo-snapshots.service) sets it to the production
 # compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here instead of pulling into
-# the local compose file's database. `$$` is a literal `$` for sh.
+# the local compose file's database. It names one file: the check tests it as a single path, so a
+# colon-separated list (a base plus an override) fails here. `$$` is a literal `$` for sh.
 ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
 # `--no-deps`: a pull never starts the services the dashboard depends on (Postgres is always up on the VPS).
 ExecStart=/usr/bin/docker compose run --rm --no-deps -T dashboard python apps/dashboard/manage.py pull_snapshots

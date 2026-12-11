@@ -22,7 +22,7 @@ Run from the repository root, with Postgres up.
 | Page tests (Django's test client, in-process, against the database the real API or ingest writes) | `uv run pytest tests/dashboard/test_*_page.py -q` |
 | Evals page tests (F03-T01: `corpus_versions`, `eval_runs` and `eval_results` rows seeded by SQL; F03-T05: `pre_release` and `nightly` runs, the live block's freshness against the database's clock) | `uv run pytest tests/dashboard/test_evals_page.py -q` |
 | Defenses page tests (F04-T08: `defense_events`, `corpus_versions`, `eval_runs` and `eval_results` rows seeded by SQL) | `uv run pytest tests/dashboard/test_defenses_page.py -q` |
-| Pull the external snapshots (LLD "7. Background processes"; every `SNAPSHOT_INTERVAL` on the VPS through `infra/systemd/`; each source, UptimeRobot and LangSmith, is skipped without its own key (`UPTIMEROBOT_API_KEY`, `LANGSMITH_API_KEY`), and a LangSmith key without `LANGSMITH_PROJECT` fails that source) | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py pull_snapshots` |
+| Pull the external snapshots (every `SNAPSHOT_INTERVAL` on the VPS through `infra/systemd/`; which key each source needs: LLD "7. Background processes" and "9. Values and configuration", "Environment variables") | `APP_ENV=local DATABASE_URL=… uv run python apps/dashboard/manage.py pull_snapshots` |
 | Admin tests (the login, the removal action, the read-only tables and the public 404) | `uv run pytest tests/dashboard/test_admin.py -q` |
 | Retention, snapshot pull and unit tests | `uv run pytest tests/dashboard tests/infra -q` |
 | Schema tests | `uv run pytest tests/schema -q` |
