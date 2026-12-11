@@ -498,38 +498,27 @@ try {
         await page.mouse.move(away.x, away.y);
         const canvas = page.locator(".steps3d canvas");
         await canvas.scrollIntoViewIfNeeded();
-        // Everything else in the area held still: no sway, no beam, no lit rim (rules added through the CSSOM,
-        // which the page's CSP allows, unlike a <style> tag). Undone in `finally`, whatever happens in between.
+        // Everything else in the area held still (heldStill): no sway, no beam, no lit rim.
         const blank = (on) => page.evaluate((on) => (document.querySelector(".steps3d canvas").style.visibility = on ? "hidden" : ""), on);
         const box = await canvas.boundingBox();
-        let added = 0;
         let shown, shownAgain, hidden, hiddenAgain;
-        try {
-          await page.emulateMedia({ reducedMotion: "reduce" });
-          added = await page.evaluate((rules) => {
-            const sheet = [...document.styleSheets].find((s) => s.href);
-            rules.forEach((rule) => sheet.insertRule(rule, sheet.cssRules.length));
-            return rules.length;
-          }, STILL_RULES);
-          await settled(page);
-          shown = await page.screenshot({ clip: box });
-          await frames(page, 3);
-          await sleep(STILL_GAP_MS);
-          shownAgain = await page.screenshot({ clip: box });
-          await blank(true);
-          await frames(page, 2);
-          hidden = await page.screenshot({ clip: box });
-          await frames(page, 3);
-          await sleep(STILL_GAP_MS);
-          hiddenAgain = await page.screenshot({ clip: box });
-        } finally {
-          await blank(false);
-          await page.evaluate((n) => {
-            const sheet = [...document.styleSheets].find((s) => s.href);
-            for (let i = 0; i < n; i++) sheet.deleteRule(sheet.cssRules.length - 1);
-          }, added);
-          await page.emulateMedia({ reducedMotion: "no-preference" });
-        }
+        await heldStill(page, [], async () => {
+          try {
+            await settled(page);
+            shown = await page.screenshot({ clip: box });
+            await frames(page, 3);
+            await sleep(STILL_GAP_MS);
+            shownAgain = await page.screenshot({ clip: box });
+            await blank(true);
+            await frames(page, 2);
+            hidden = await page.screenshot({ clip: box });
+            await frames(page, 3);
+            await sleep(STILL_GAP_MS);
+            hiddenAgain = await page.screenshot({ clip: box });
+          } finally {
+            await blank(false);
+          }
+        });
         const colors = await page.evaluate(() =>
           [...document.querySelectorAll(".steps-legend .swatch")].map((w) => getComputedStyle(w).getPropertyValue("--step-color").trim()));
         const chartMoved = await pixelDiff(ctx, shown, shownAgain);

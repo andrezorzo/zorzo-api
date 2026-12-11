@@ -177,8 +177,9 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
     const shouldDraw = kind === "daily" ? figuresWanted.total > 0 : figuresWanted.spent > 0;
     if (drawn !== shouldDraw) problems.push(`column ${i + 1} (${label(date, lang)}): drawn=${drawn}, the oracle has ${kind === "daily" ? figuresWanted.total : want.cost(date)}`);
     if (!drawn) empty++;
+    const wantedKeys = kind === "daily" ? expected.series.filter((k) => figuresWanted[k] > 0) : figuresWanted.spent > 0 ? ["spent"] : [];
     segmentsDrawn += segments.length;
-    segmentsWanted += kind === "daily" ? expected.series.filter((k) => figuresWanted[k] > 0).length : Number(figuresWanted.spent > 0);
+    segmentsWanted += wantedKeys.length;
     for (const { series: key, height } of segments) {
       const unit = kind === "daily" ? figuresWanted[key] : figuresWanted.spent / 1e6;
       if (!(unit > 0)) problems.push(`column ${i + 1}: a ${key} segment for a figure of ${unit ?? "none"}`);
@@ -194,11 +195,9 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       if (lastX !== null && !(segments[0].x > lastX)) problems.push(`column ${i + 1}: x ${segments[0].x} isn't after the day before's ${lastX}`);
       lastX = segments[0].x;
     }
-    if (kind === "daily") {
-      const keys = segments.map((g) => g.series).sort().join(",");
-      const wantedKeys = expected.series.filter((k) => figuresWanted[k] > 0).sort().join(",");
-      if (keys !== wantedKeys) problems.push(`column ${i + 1}: segments ${keys || "none"}, the oracle's series ${wantedKeys || "none"}`);
-    }
+    const keys = segments.map((g) => g.series).sort().join(",");
+    const wanted = [...wantedKeys].sort().join(",");
+    if (keys !== wanted) problems.push(`column ${i + 1}: segments ${keys || "none"}, the oracle's series ${wanted || "none"}`);
     // Every day is hovered, an empty one too: its hit area is the target.
     const { shownOk } = await helpers.hoverTip(page, targets.nth(i));
     const lines = await page.evaluate(() => {

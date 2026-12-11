@@ -189,9 +189,10 @@ async function draw(canvas, context) {
       if (swaying || Math.abs(targetYaw + sway - yaw) > STILL) render();
     }
 
+    /* With reduced motion there is no sway to restart: the handlers render what changes. */
     function wake() {
       woke = performance.now();
-      render();
+      if (!motion.matches) render();
     }
 
     /* Renders while it moves and is on screen; a hidden tab pauses it (requestAnimationFrame). */
