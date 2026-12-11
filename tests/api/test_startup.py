@@ -36,6 +36,7 @@ SHORT_SETUP_S = 0.1  # the checkpoint setup's timeout in the test, against the m
 STUCK_WRITE_S = 60  # far past any test: only the stop's cancel ends it
 WRITE_STARTED_WAIT_S = 10
 STOP_SLACK_S = 0.5  # scheduling on a loaded machine, on top of the stop's bound and its cancel wait
+SHORT_WARM_UP_S = 0.2  # the tools' warm-up bound in the test, against 5 s in production
 
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -351,6 +352,40 @@ def test_a_hung_checkpoint_setup_stops_the_api_after_its_timeout(
     with capture_logs() as logs, pytest.raises(TimeoutError), TestClient(app):
         pass
     assert {"event": "checkpoint_setup_timed_out", "log_level": "error", "timeout_s": SHORT_SETUP_S} in logs
+
+
+def test_a_stalled_database_ends_the_tools_warm_up_at_its_bound_and_startup_goes_on(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F02-T36 AC3: a corpus read that never returns (a lock held on `corpus_versions`) is inside the warm-up's
+    bound, so the tools start cold and the API serves."""
+    warmed: list[object] = []
+    took: list[float] = []
+
+    async def stalled_active_corpus() -> None:
+        await asyncio.sleep(SLOW_WARM_UP_S)
+
+    async def recording_warm(*args: object) -> None:
+        warmed.append(args)
+
+    warm_tools = main._warm_tools
+
+    async def timed_warm_tools(app: Any) -> None:
+        started = time.monotonic()
+        await warm_tools(app)
+        took.append(time.monotonic() - started)
+
+    monkeypatch.setattr(main, "TOOLS_WARM_UP_S", SHORT_WARM_UP_S)
+    monkeypatch.setattr(main, "_warm_tools", timed_warm_tools)
+    app = create_app(api_settings(database_url))
+    app.state.vector_store.active_corpus = stalled_active_corpus
+    app.state.tools.warm = recording_warm
+    with capture_logs() as logs, TestClient(app) as client:
+        assert client.get("/api/healthz").status_code == 200
+    [elapsed] = took
+    assert elapsed <= SHORT_WARM_UP_S + STOP_SLACK_S
+    assert warmed == []
+    assert {"event": "tools_warmup_failed", "log_level": "warning", "error": "TimeoutError"} in logs
 
 
 def test_the_status_reporters_stop_waits_at_most_its_bound_for_a_stuck_write(
