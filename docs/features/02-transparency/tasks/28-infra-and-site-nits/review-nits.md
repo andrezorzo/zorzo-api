@@ -1,4 +1,4 @@
-# Review nits (F02-T28)
+# Review nits: F02-T28 infra and site nits
 
 | Where | What | Suggestion | Status |
 | --- | --- | --- | --- |
