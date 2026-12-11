@@ -305,7 +305,9 @@ async function draw(canvas, context) {
     watch(
       new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
-        if (visible) wake();
+        if (!visible) return;
+        woke = performance.now();
+        render(); // also with reduced motion: a resize or an ease while off screen drew nothing
       }),
       host,
     );
