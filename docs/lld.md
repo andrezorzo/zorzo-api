@@ -34,7 +34,8 @@ the shape leaves and a pointer stays.
 
 ## 1. Code structure
 
-A uv workspace: one shared `core` package and four apps in three images (ADR 0012): `evals` runs on the `api` image.
+A uv workspace: one shared `core` package and four apps in three images (ADR 0012): `evals` runs on the `api`
+image.
 
 ```
 zorzo-api/
@@ -458,35 +459,35 @@ domain pieces, not ports (section 6.5).
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
 - **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
-  passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test
-  checks that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL
-  names NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe passes: every call of its stage's schema, in
-  English and Portuguese, under the stage's `max_tokens` and `TIMEOUT_<STAGE>`, answers valid at least once in
-  each language, and at most `PROBE_FAILURE_MAX` of the calls to the entry fail (a model whose reasoning uses
-  up `max_tokens` answers empty, and a call that never answers valid fails the probe). A call of the stage still
-  not answered valid in a language is forced, up to `PROBE_FORCE_ATTEMPTS` times, each try once the entry's
-  cooldown ends; a cooldown longer than `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every
-  failed try counts toward the share. A probe shows the model can make every call; its reliability is the failure rate the stage-candidate run measures, so a lone 429,
-  503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of the first round's `route`
-  failed on one such call). The probe command runs
-  those calls through the gateway adapter the API uses; a router that picks a different model per call
-  (`openrouter/free`) is probed three times and may stand only just before the paid entry, never as the eval
-  judge. Each round's stage-candidate runs (section 6.12) order each stage's free entries, paid entry
-  last: a candidate that misses a gated target in either language ranks below every one that meets them all;
-  within each group by failure rate (failures over requests), then the stage's main metric (`route`: the mean
-  of abstention, decline and offensive hidden; `answer` and `judge`: faithfulness), then latency p95; then, if
-  the top two share a provider, the best entry of another provider moves to second, so one provider's rate
-  limit never stops a stage. The round's record in the task folder shows the rule applied to the numbers, and
-  the file's comment points to it. The first round's order (F02-T14's `eval-matrix.md`, owner's decision,
-  2026-12-07) follows this rule in `judge` and departs from it in `route` and `answer` where that record says:
-  the 429s of a quota count apart from a model's own failures, the spread is met by a second provider in each
-  chain rather than in second place, and in `answer` the golden-answer rate outweighs a latency p95 tie-break
-  (section 12).
-  The chains run Groq first (its free tier allows production use and doesn't train on inputs, ADR 0017), Google
-  in each chain as its second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry.
-  The production `rerank` chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron
-  rerank answered 422 on real passages (2026-12-02), and no other free reranker allowed in production has
-  passed a probe. ADR 0009's chain stands with its provider level empty until one does.
+  passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test checks
+  that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL names
+  NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe
+  passes: every call of its stage's schema, in English and Portuguese, under the stage's `max_tokens` and
+  `TIMEOUT_<STAGE>`, answers valid at least once in each language, and at most `PROBE_FAILURE_MAX` of the
+  calls to the entry fail (a model whose reasoning uses up `max_tokens` answers empty, and a call that never
+  answers valid fails the probe). A call of the stage still not answered valid in a language is forced, up to
+  `PROBE_FORCE_ATTEMPTS` times, each try once the entry's cooldown ends; a cooldown longer than
+  `PROBE_COOLDOWN_WAIT_MAX_S` (a day's quota) ends the tries. Every failed try counts toward the share. A
+  probe shows the model can make every call; its reliability is the failure rate the stage-candidate run
+  measures, so a lone 429, 503 or timeout doesn't fail it (owner's decision, 2026-12-03: every candidate of
+  the first round's `route` failed on one such call). The probe command runs those calls through the gateway
+  adapter the API uses; a router that picks a different model per call (`openrouter/free`) is probed three
+  times and may stand only just before the paid entry, never as the eval judge. Each round's stage-candidate
+  runs (section 6.12) order each stage's free entries, paid entry last: a candidate that misses a gated target
+  in either language ranks below every one that meets them all; within each group by failure rate (failures
+  over requests), then the stage's main metric (`route`: the mean of abstention, decline and offensive hidden;
+  `answer` and `judge`: faithfulness), then latency p95; then, if the top two share a provider, the best entry
+  of another provider moves to second, so one provider's rate limit never stops a stage. The round's record in
+  the task folder shows the rule applied to the numbers, and the file's comment points to it. The first
+  round's order (F02-T14's `eval-matrix.md`, owner's decision, 2026-12-07) follows this rule in `judge` and
+  departs from it in `route` and `answer` where that record says: the 429s of a quota count apart from a
+  model's own failures, the spread is met by a second provider in each chain rather than in second place, and
+  in `answer` the golden-answer rate outweighs a latency p95 tie-break (section 12). The chains run Groq first
+  (its free tier allows production use and doesn't train on inputs, ADR 0017), Google in each chain as its
+  second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry. The production `rerank`
+  chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron rerank answered 422 on real
+  passages (2026-12-02), and no other free reranker allowed in production has passed a probe. ADR 0009's chain
+  stands with its provider level empty until one does.
 - **Database bounds:** the short statements of the gateway (budget reserve and settle, alert state, event
   rows) run in a transaction that sets Postgres `statement_timeout` and `lock_timeout` to
   `SHORT_STATEMENT_TIMEOUT`; the server ends a stuck statement, so there is no client-side timeout to cancel
@@ -1055,14 +1056,15 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
   replaces the claim's). If no claim is `supported` or `partial`: repair once (the answer stage again, with
   the passages and the verdicts), verify again, then abstain.
-- **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined;
-  when it reads one of the domain's languages other than the answer language at or above
-  `LANGUAGE_DETECT_MIN`, the answer stage is asked once more, with the same messages and one more user line
-  naming the answer language, through the schema-bound call (no more tokens), within the time that leaves the
-  judge `VERIFY_RESERVE` (6.3 "Deadlines propagate"); that second answer is the one verified, whatever its
-  language, unless it doesn't come in time, abstains or has no claim, when the first one is. The retry has its
-  own call name in the call record (`answer_language`), since its deadline is the core's. A language outside
-  the domain never triggers it (a short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as after an extra object.
+- **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined; when
+  it reads one of the domain's languages other than the answer language at or above `LANGUAGE_DETECT_MIN`, the
+  answer stage is asked once more, with the same messages and one more user line naming the answer language,
+  through the schema-bound call (no more tokens), within the time that leaves the judge `VERIFY_RESERVE` (6.3
+  "Deadlines propagate"); that second answer is the one verified, whatever its language, unless it doesn't
+  come in time, abstains or has no claim, when the first one is. The retry has its own call name in the call
+  record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers
+  it (a short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as
+  after an extra object.
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
@@ -1263,8 +1265,9 @@ gateway walks the chain.
   the raw question and a local language detector (section 1, language detection), without `route`; a language
   that isn't one of the domain's, or personal data in the question, is a miss. The language is detected once
   per degraded question, first question or follow-up, and the search-only search uses it too, a language the
-  domain doesn't declare becoming the default one (section 6.3, "Mirrored documents"); a detection below `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and
-  the search keeps a mirrored document by its best hit.
+  domain doesn't declare becoming the default one (section 6.3, "Mirrored documents"); a detection below
+  `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and the search keeps a mirrored document by
+  its best hit.
 - **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
   search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
   its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
@@ -1563,20 +1566,21 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 - **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
   the ruler never changes during a run. It draws on no free quota the chains use, since a quota that runs out
   mid-run leaves cases unscored and fails the run, and it is a model no chain holds, so it never judges its
-  own answers. Owner's decision, 2026-12-07 (F02-T15): it leaves Groq's free Qwen 3.8, whose daily
-  quota the `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing
-  run, for a paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving
-  against the run's budget ("Spend"); it was adopted once its agreement check reached
-  `JUDGE_AGREEMENT_MIN` ("Judge agreement"; 0.936 on 2026-12-08). A model
-  without structured outputs is asked for JSON mode and its reply is validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and answer relevancy, context
-  relevancy and correctness (F03-T04); a reported metric's low value is never a row's reason. A call that
-  fails while the judge's entry is cooling for a 429 (section 6.6) is asked again once the cooldown ends, up to
-  `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota):
-  the judge isn't latency-bound, and during a cooldown every call to its one entry fails at once (F02-T15's
-  first full run, `eval-run.md`, run 1, lost judge calls that way). A judge that fails with no 429 cooldown
-  (any other cooldown, a 5xx, a timeout), or a reply that doesn't validate, in any of the four, leaves the case unscored and fails the run. A change of
-  judge still needs its agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The
-  `judge` stage of the models config is part of what is measured.
+  own answers. Owner's decision, 2026-12-07 (F02-T15): it leaves Groq's free Qwen 3.8, whose daily quota the
+  `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing run, for a
+  paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving against the
+  run's budget ("Spend"); it was adopted once its agreement check reached `JUDGE_AGREEMENT_MIN` ("Judge
+  agreement"; 0.936 on 2026-12-08). A model without structured outputs is asked for JSON mode and its reply is
+  validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and
+  answer relevancy, context relevancy and correctness (F03-T04); a reported metric's low value is never a
+  row's reason. A call that fails while the judge's entry is cooling for a 429 (section 6.6) is asked again
+  once the cooldown ends, up to `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than
+  `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota): the judge isn't latency-bound, and during a cooldown every call
+  to its one entry fails at once (F02-T15's first full run, `eval-run.md`, run 1, lost judge calls that way).
+  A judge that fails with no 429 cooldown (any other cooldown, a 5xx, a timeout), or a reply that doesn't
+  validate, in any of the four, leaves the case unscored and fails the run. A change of judge still needs its
+  agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The `judge` stage of
+  the models config is part of what is measured.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
   domain package's `evals/judge_sample.yaml` and compares its verdicts with the owner's labels. The sample holds
   items of the four judgments, in every language of the domain, each with the inputs as the judge receives
