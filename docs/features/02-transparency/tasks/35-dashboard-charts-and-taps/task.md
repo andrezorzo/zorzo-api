@@ -1,6 +1,6 @@
 # 35: Dashboard charts: 3D steps, taps and activity hit areas
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor using the dashboard's charts, with a mouse or a finger, gets tips that stay in view,
 taps that do what they touched, and every day of a chart within reach. Each item comes from a review and is
@@ -30,16 +30,16 @@ task 32's triage (owner's decision, 2026-12-11).
 
 **Blocked by:** none (task 32 decided these items). Task 38 recaptures the activity figure after this task.
 
-- [ ] **AC1** · When the 3D chart's scene setup throws, the table stays shown, the renderer is disposed, the
+- [x] **AC1** · When the 3D chart's scene setup throws, the table stays shown, the renderer is disposed, the
   WebGL context is lost, and no unhandled rejection is reported (browser check with a forced throw).
-- [ ] **AC2** · Starting a mouse drag on the 3D chart hides the tip and the bar's glow (browser check).
-- [ ] **AC3** · At 360 px a tip wider than 140 px stays inside the chart (browser check).
-- [ ] **AC4** · On screen and idle, the 3D chart renders at no more than the owner's frame rate, or stops after
+- [x] **AC2** · Starting a mouse drag on the 3D chart hides the tip and the bar's glow (browser check).
+- [x] **AC3** · At 360 px a tip wider than 140 px stays inside the chart (browser check).
+- [x] **AC4** · On screen and idle, the 3D chart renders at no more than the owner's frame rate, or stops after
   the owner's idle time (browser check counting frames).
-- [ ] **AC5** · On the trace page a second finger doesn't cancel the first finger's tap, and a move past the
+- [x] **AC5** · On the trace page a second finger doesn't cancel the first finger's tap, and a move past the
   slop distance before the finger lifts is not a tap (browser check with synthetic touch pointers).
-- [ ] **AC6** · The activity page's topic bars start and end at the same x in every row, whatever the counts'
+- [x] **AC6** · The activity page's topic bars start and end at the same x in every row, whatever the counts'
   widths (browser check on the bars' boxes; screenshot).
-- [ ] **AC7** · Hovering or tapping a day with zero questions, and one with zero spending, shows that day's
+- [x] **AC7** · Hovering or tapping a day with zero questions, and one with zero spending, shows that day's
   tooltip, and the browser check's segment count is unchanged (browser check).
-- [ ] **AC8** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC8** · Each item's `review-nits.md` row is marked fixed with this task's id.
