@@ -1,6 +1,6 @@
 # 35: Dashboard charts: 3D steps, taps and activity hit areas
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor using the dashboard's charts, with a mouse or a finger, gets tips that stay in view,
 taps that do what they touched, and every day of a chart within reach. Each item comes from a review and is

@@ -1971,25 +1971,31 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   - **What scripts add:** the 3D chart of the time per step, the tooltips of the columns charts and of the
     trace's timeline (each step's start, in ms after the first span, is a server figure there, also written
     as screen-reader text in its row), the highlight between a claim and its sources on the trace, and the
-    light. A script shows only text and figures the page already holds (a table cell, a header, a `<template>` the server
-    wrote): it carries no interface text and formats no number, so both languages come from the
-    translation catalogs.
+    light. Each day of a columns chart is a hover and tap target over its whole slot and the plot's height, a
+    day with nothing to draw included; its tooltip sits above the day's column, or above the baseline when the
+    day drew none (F02-T35). A script shows only text and figures the page already holds (a table cell, a
+    header, a `<template>` the server wrote): it carries no interface text and formats no number, so both
+    languages come from the translation catalogs.
   - **Under the Content Security Policy:** scripts are separate files under `/dash/static/`, loaded as
     `<script type="module" src>`, never inline; they import nothing from each other, so every URL a page
     loads is a hashed name from `{% static %}`, and Django's JavaScript import rewriting stays off. They
     never use `eval`, `new Function`, `innerHTML` or a `style` attribute: positions and the light's values are
     set through `element.style` properties (the CSSOM, which `style-src 'self'` allows).
   - **3D chart:** three.js (section 1, "Dashboard 3D chart") is fetched only when the chart's own canvas gets a WebGL 2
-    context (the same context three.js then draws with, released when the import or the renderer fails), by
-    a dynamic `import()` of the hashed URL the page writes in the chart's `data-three` attribute, so the
-    other pages and browsers without WebGL never download it. The chart replaces the table only after it
-    draws; without JavaScript, without WebGL 2, when the import or the renderer fails, or when the WebGL
-    context is lost, the table stays or comes back. The table then stays for screen readers (visually
-    hidden), and the canvas is `aria-hidden`. A mouse drag turns the chart; on touch a tap shows the value
-    of the bar under it and the page keeps scrolling; a tap outside or a scroll closes it. On touch one tooltip
-    is open at a time, across charts. On the trace a tap is a touch that ends without the browser taking it
-    as a scroll (no `pointercancel`): it sets or moves the claim–source highlight, a tap elsewhere clears it,
-    and a swipe leaves it.
+    context (the same context three.js then draws with, released when the import, the renderer or the scene's
+    setup fails, the renderer then disposed), by a dynamic `import()` of the hashed URL the page writes in the
+    chart's `data-three` attribute, so the other pages and browsers without WebGL never download it. The chart
+    replaces the table only after it draws; without JavaScript, without WebGL 2, when the import, the renderer
+    or the scene's setup up to the first frame fails, or when the WebGL context is lost, the table stays or
+    comes back. The table then stays for screen readers (visually hidden), and the canvas is `aria-hidden`.
+    A mouse drag turns the chart, and its start hides the hovered bar's value and glow. Idle (no drag, the ease
+    at its target), the chart sways for `SWAY_IDLE` after it last woke (its first frame, coming into view, a
+    pointer event on it) and then stops rendering; the sway resumes from where it stopped, and with reduced
+    motion it doesn't sway. On touch a tap shows the value of the bar under it and the page keeps scrolling; a tap outside or a scroll closes it. On touch one tooltip
+    is open at a time, across charts. On the trace a tap is a touch, tracked per finger, that ends without the
+    browser taking it as a scroll (no `pointercancel`) and never moved farther than `TAP_SLOP` from where it went
+    down: it sets or moves the claim–source highlight, a tap elsewhere clears it, and a swipe leaves it. A
+    second finger neither cancels the first one's tap nor is cancelled by it.
   - **Light:** a soft ribbon behind the panels and a beam that travels along it and lights the rim of the
     panel it passes: an `aria-hidden` SVG with no text, ignoring the pointer. With `prefers-reduced-motion`
     the beam doesn't run and no rim is lit, and the still ribbon stays. Every public page carries it (the
@@ -2085,6 +2091,8 @@ endpoints and per-environment switches.
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
 | `SPEND_DAYS` | 14 days (the prototype's) | UTC days of the daily spending chart on `/dash/`, today included (section 8, "Dashboard pages", budget figures) | Code (`pages/budget.py`) |
 | `STEP_DAYS` | 14 days (the spec's) | UTC days of the time per step on `/dash/`, today included (section 8, "Dashboard pages", time per step) | Code (`pages/activity.py`) |
+| `SWAY_IDLE` | 10 s (owner's value, F02-T35) | How long the idle 3D chart sways after it last woke before it stops rendering (section 8, "Dashboard pages", 3D chart) | Code (`pages/static/pages/js/steps3d.js`, `SWAY_IDLE_MS`) |
+| `TAP_SLOP` | 10 CSS px (owner's value, F02-T35) | The farthest a finger may move from where it went down and still tap on the trace (section 8, "Dashboard pages", 3D chart) | Code (`pages/static/pages/js/trace.js`, `TAP_SLOP_PX`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` (section 8, "Live results"). Code, not `limits.yaml`, whose every change empties the answer cache and changes `model_config_version` (owner's decision, F03-T05) | Code (`pages/evals.py`) |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement") | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
