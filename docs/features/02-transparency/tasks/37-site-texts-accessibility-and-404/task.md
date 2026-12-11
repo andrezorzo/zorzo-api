@@ -1,6 +1,6 @@
 # 37: Site texts, accessibility and 404 markup
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** On zorzo-site, a visitor with a screen reader hears no stray marks or empty focus stops, the
 results tables say which commit and config each row ran on and in which time zone, small links are larger on a
@@ -25,11 +25,12 @@ triage (owner's decision, 2026-12-11).
 - The provenance layout: commit and config per row or per stage (owner's value).
 - The `.src-link` size at 390 px (owner's value).
 
-**Blocked by:** none (task 32 decided these items). T32-72 waits for F05-T02 Edge on Cloudflare to merge, since
-that task owns the 404 pages, unless the owner says otherwise.
+**Blocked by:** none (task 32 decided these items). T32-72 waited for F05-T02 Edge on Cloudflare, which owns
+the 404 pages; its site code is merged, so the owner ruled the gate met (2026-12-11).
 
-- [ ] **AC1** · The FAQ questions' accessible names, in English and Portuguese, don't start with "> ", and the
-  mark still shows (e2e test).
+- [ ] **AC1** · The FAQ questions' accessible names, in English and Portuguese, don't start with the ">" mark, and the
+  mark still shows; the answer panel's marks (its question, its example and suggestion buttons, the steps list's
+  "› ") are not read either (e2e test).
 - [ ] **AC2** · Each results table shows each commit and config hash beside its row or stage, as the owner chose,
   and no flat list of all of them remains (build test on the fixture rounds).
 - [ ] **AC3** · The run column's header names UTC in English and Portuguese (build test).
