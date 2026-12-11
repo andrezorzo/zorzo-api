@@ -40,7 +40,10 @@ Serial, the Tests step on the last two main runs before this task:
 - [48718560882](https://github.com/andrezorzo/zorzo-api/actions/runs/48718560882): 20 min 05 s.
 - [48763903407](https://github.com/andrezorzo/zorzo-api/actions/runs/48763903407): 21 min 57 s.
 
-Parallel (`uv run pytest -n auto -q`): to be filled in from the PR's run and the merge's run.
+Parallel (`uv run pytest -n auto -q`, 4 workers on `ubuntu-latest`), the PR's run:
+
+- [48795619330](https://github.com/andrezorzo/zorzo-api/actions/runs/48795619330): 6 min 28 s (the whole `check`
+  job: 7 min 18 s), about a third of the serial runs.
 
 ## AC4: test databases left behind
 

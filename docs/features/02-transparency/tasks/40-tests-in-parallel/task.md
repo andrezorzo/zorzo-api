@@ -1,6 +1,6 @@
 # 40: Tests in parallel
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The full verification that closes a task runs in a few minutes instead of about 17, so a
 task doesn't wait idle on its own checks. Today `uv run pytest -q` runs about 1900 tests on one core
@@ -26,6 +26,6 @@ session builds once) and use no fixed port, so they can be spread across workers
   time on the owner's machine, measured both ways and recorded in the task folder (measurement).
 - [x] **AC2** · Three parallel runs of the whole suite in a row pass with no test failing in one and passing in
   another (record of the runs).
-- [ ] **AC3** · CI's pytest step runs in parallel, and its time before and after is recorded (CI run links).
+- [x] **AC3** · CI's pytest step runs in parallel, and its time before and after is recorded (CI run links).
 - [x] **AC4** · `apps/api/AGENTS.md` "Full verification" gives the parallel command, and the test databases a
   run leaves behind are none, as before (document; check after a run).
