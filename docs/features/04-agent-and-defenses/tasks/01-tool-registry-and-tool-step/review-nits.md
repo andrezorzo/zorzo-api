@@ -49,6 +49,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   so a stalled database holds startup past the bound. Wrap the whole body in `asyncio.timeout`.
   **Status (F02-T28):** sent to F02-T32: a stalled database would stop holding API startup past `TOOLS_WARM_UP_S`, and the tools would start cold
   **Status (F02-T32):** fix in F02-T36
+  **Status (F02-T36):** fixed: `_warm_tools` runs the corpus read and the tools' warm-up under one `asyncio.timeout_at`, so a stalled database ends at `TOOLS_WARM_UP_S` and the tools start cold
 - `services/tool_loop.py`: document titles enter the system message's `$tools` slot unescaped, outside any
   `<passage>` tag, while `passages_text` escapes them. Titles are the owner's corpus (the system message
   already holds corpus passages, LLD "6.4"), so low risk; quote them as JSON values or say in `tools.md` that

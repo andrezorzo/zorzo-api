@@ -73,8 +73,9 @@ CHECKPOINT_SETUP_S = 60.0
 # The gateway state's in-flight write at shutdown (F02-T07): it is one short statement, so it gets that long,
 # then is cancelled, before the closes after it start their own `SHUTDOWN_DRAIN_S`, within Docker's 10 s.
 STATUS_STOP_S = SHORT_STATEMENT_S
-# Reading the tools' argument values of the active version at startup, best effort: the first request reads
-# them again when this fails.
+# Reading the active corpus version and its tools' argument values at startup, best effort: the first
+# request reads them again when this fails. The bound covers the corpus read too, so a stalled database (a
+# lock held on `corpus_versions`) doesn't hold startup.
 TOOLS_WARM_UP_S = 5.0
 
 log = structlog.get_logger()
@@ -149,12 +150,15 @@ async def _warm_suggestions(app: FastAPI) -> None:
 
 
 async def _warm_tools(app: FastAPI) -> None:
-    """Read the tools' argument values of the active corpus version; not fatal, a request reads them."""
+    """Read the active corpus version and its tools' argument values, all within `TOOLS_WARM_UP_S`; not fatal,
+    a request reads them. The bound's `TimeoutError` is logged like any failure; a cancel from outside (the
+    classifier failing) propagates."""
+    deadline_at = asyncio.get_running_loop().time() + TOOLS_WARM_UP_S
     try:
-        corpus = await app.state.vector_store.active_corpus()
-        if corpus is not None:
-            deadline_at = asyncio.get_running_loop().time() + TOOLS_WARM_UP_S
-            await app.state.tools.warm(corpus.version, deadline_at)
+        async with asyncio.timeout_at(deadline_at):
+            corpus = await app.state.vector_store.active_corpus()
+            if corpus is not None:
+                await app.state.tools.warm(corpus.version, deadline_at)
     except Exception as exc:
         log.warning("tools_warmup_failed", error=type(exc).__name__)
 

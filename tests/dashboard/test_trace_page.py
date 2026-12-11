@@ -56,13 +56,16 @@ CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 MS = Decimal(1)  # the timeline's starts, in whole ms
 US_PER_MS = 1000
-# What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
-# `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
-# `Vary: Cookie`.
+# What a browser that used the admin sends, well-formed or not, under its names (F02-T36) and Django's
+# defaults: where those middleware run, Django deletes a session cookie under 8 characters and replaces a
+# malformed CSRF cookie, each with `Set-Cookie` and `Vary: Cookie`.
 ADMIN_COOKIES = (
     "sessionid=not-a-session; csrftoken=not-a-token",
     "sessionid=x",
     "sessionid=",
+    "zorzo_admin_session=not-a-session; zorzo_admin_csrf=not-a-token",
+    "zorzo_admin_session=x",
+    "zorzo_admin_session=",
 )
 # F02-T08 AC3: the paid entry's settle paths.
 REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth

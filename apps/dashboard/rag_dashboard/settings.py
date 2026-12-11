@@ -3,7 +3,8 @@
 One module for both processes of the dashboard image: the public pages and, with `DASH_ADMIN=on`, the owner's
 admin (LLD "3. Security", admin). The admin's apps and context processors are installed in both, since
 `migrate` runs Django's admin checks; its session, CSRF, auth and message middleware run only in the admin
-process (see MIDDLEWARE), so no public response sets a cookie or varies on `Cookie`.
+process, the session's before `CommonMiddleware` (see MIDDLEWARE), so no public response sets a cookie or
+varies on `Cookie`.
 """
 
 import os
@@ -53,6 +54,14 @@ LANGSMITH_ENDPOINT = os.environ.get("LANGSMITH_ENDPOINT", "").strip() or "https:
 # `on` makes this the admin process, serving only `/dash/admin/`; unset or anything else serves only the
 # public pages, which have no admin route (LLD "9. Values and configuration").
 DASH_ADMIN = os.environ.get("DASH_ADMIN") == "on"
+# The admin's own cookie names, not Django's `sessionid` and `csrftoken`: cookies don't keep ports apart, so
+# any other Django app on 127.0.0.1 would read and overwrite the admin's (LLD "3. Security", admin). Only the
+# admin process runs the middleware that reads and sets them.
+SESSION_COOKIE_NAME = "zorzo_admin_session"
+CSRF_COOKIE_NAME = "zorzo_admin_csrf"
+# The admin's messages (the removal's confirmation) live in its session, so it sets no generic `messages`
+# cookie either; read only where the message middleware runs, after the session's.
+MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
     # No autodiscovery: the owner's admin site (`data.admin.owner_site`) is the only admin, so the user and
@@ -68,17 +77,20 @@ INSTALLED_APPS = [
     "data",
     "pages",
 ]
+# The admin's session, CSRF, auth and message middleware run only in the admin process: on an empty or
+# short session cookie Django deletes it, and on a malformed CSRF cookie it sets a new one, each with
+# `Vary: Cookie`, which on a public page would reach the edge cache. In Django's documented order: Session
+# before Common, so Common's APPEND_SLASH redirect (`/dash/admin`) keeps the session's `Set-Cookie` and
+# `Vary: Cookie`; the others after it. WhiteNoise stays right after Security, so a static file never gets a
+# cookie. Every admin view, its login and logout are also `csrf_protect`ed by Django
+# (`AdminSite.admin_view`, `LoginView`, `LogoutView`).
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    *(["django.contrib.sessions.middleware.SessionMiddleware"] if DASH_ADMIN else []),
     "django.middleware.common.CommonMiddleware",
-    # The admin's middleware, only in the admin process: on an empty or short `sessionid` cookie Django
-    # deletes it, and on a malformed `csrftoken` it sets a new one, each with `Vary: Cookie`, which on a
-    # public page would reach the edge cache. Every admin view, its login and logout are also
-    # `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`, `LogoutView`).
     *(
         [
-            "django.contrib.sessions.middleware.SessionMiddleware",
             "django.middleware.csrf.CsrfViewMiddleware",
             "django.contrib.auth.middleware.AuthenticationMiddleware",
             "django.contrib.messages.middleware.MessageMiddleware",

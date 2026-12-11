@@ -51,6 +51,32 @@ ADMIN_MIDDLEWARE = (
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 )
+# F02-T36: the admin's own cookie names (LLD "3. Security", admin), written out so a settings change that
+# drops them fails; Django's defaults, which any other Django app on 127.0.0.1 shares, are never read or set.
+ADMIN_SESSION_COOKIE = "zorzo_admin_session"
+ADMIN_CSRF_COOKIE = "zorzo_admin_csrf"
+DEFAULT_COOKIES = ("sessionid", "csrftoken")
+# F02-T36 AC2: each process's middleware, in order; in the admin's, Session runs before Common, as Django
+# documents, so CommonMiddleware's APPEND_SLASH redirect keeps the session's `Set-Cookie` and `Vary: Cookie`.
+ADMIN_PROCESS_MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "csp.middleware.CSPMiddleware",
+]
+PUBLIC_PROCESS_MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "csp.middleware.CSPMiddleware",
+]
+SHORT_SESSION_KEY = "x"  # under Django's 8 characters: the session middleware deletes the cookie
 # Django's `never_cache` on every admin view (contract, response headers).
 NEVER_CACHE = {"max-age=0", "no-cache", "no-store", "must-revalidate", "private"}
 # One row in each `data` table the fixture corpus leaves empty; the corpus fills `corpus_versions`,
@@ -180,7 +206,7 @@ def admin_urls() -> Iterator[None]:
 
 
 def csrf_token(client: Any) -> str:
-    return str(client.cookies["csrftoken"].value)
+    return str(client.cookies[ADMIN_CSRF_COOKIE].value)
 
 
 def log_in(account: Account) -> Any:
@@ -500,6 +526,76 @@ def test_the_traces_list_shows_the_question_without_loading_the_payload(owner: A
     assert f'<th class="field-question">{link}</th>' in html
     [listing] = [q["sql"] for q in queries.captured_queries if "->> 'question'" in q["sql"]]
     assert '"payload"' not in listing.replace('"public_traces"."payload" ->> \'question\'', "")
+
+
+# -- F02-T36 AC1: the admin's cookies have their own names --------------------------------------------------
+
+
+def test_the_admins_session_and_csrf_cookies_have_their_own_names(admin_urls: None, account: Account) -> None:
+    client = log_in(account)  # the login form and its post
+    assert client.get(ADMIN).status_code == 200
+
+    # The client's jar takes every `Set-Cookie` of the form, the login and the index.
+    assert set(client.cookies) == {ADMIN_SESSION_COOKIE, ADMIN_CSRF_COOKIE}  # neither of DEFAULT_COOKIES
+
+
+def test_the_admin_ignores_a_session_under_djangos_default_name(admin_urls: None, account: Account) -> None:
+    from django.test import Client
+
+    session_key = logged_in(account).cookies[ADMIN_SESSION_COOKIE].value
+    under_its_name = Client()
+    under_its_name.cookies[ADMIN_SESSION_COOKIE] = session_key
+    assert under_its_name.get(ADMIN).status_code == 200  # the session is live
+
+    default_named = Client()
+    default_session_cookie, _ = DEFAULT_COOKIES
+    default_named.cookies[default_session_cookie] = session_key
+    response = default_named.get(ADMIN)
+
+    assert response.status_code == 302
+    assert response["Location"].startswith(f"{ADMIN}login/?next=")
+
+
+# -- F02-T36 AC5: the admin's messages live in the session -------------------------------------------------
+
+
+def test_the_removals_confirmation_travels_in_the_session_not_in_a_cookie(owner: Any, db: str) -> None:
+    trace_id = seed_trace(db, "Which AWS services has he used?")
+
+    assert "messages" not in owner.cookies
+
+    response = run_action(owner, trace_id, follow=True)
+
+    assert response.redirect_chain == [(TRACES, 302)]
+    # The client's jar takes every `Set-Cookie` of the chain, the action's redirect included, even a deletion.
+    assert "messages" not in owner.cookies
+    assert "Removed from public view: 1. Already removed: 0." in visible_text(response.content.decode())
+
+
+# -- F02-T36 AC2: the session middleware runs before CommonMiddleware ---------------------------------------
+
+
+def test_the_session_middleware_runs_before_common_middleware() -> None:
+    assert process_settings("on")["MIDDLEWARE"] == ADMIN_PROCESS_MIDDLEWARE
+    assert process_settings(None)["MIDDLEWARE"] == PUBLIC_PROCESS_MIDDLEWARE
+
+
+def test_the_append_slash_redirect_of_dash_admin_keeps_the_sessions_cookie(
+    pages: Any, admin_urls: None
+) -> None:
+    from django.test import Client
+
+    client = Client()
+    client.cookies[ADMIN_SESSION_COOKIE] = SHORT_SESSION_KEY
+
+    response = client.get(ADMIN.rstrip("/"))
+
+    assert response.status_code == 301
+    assert response["Location"] == ADMIN
+    deleted = response.cookies[ADMIN_SESSION_COOKIE]
+    assert deleted.value == ""
+    assert deleted["max-age"] == 0
+    assert "Cookie" in {v.strip() for v in response.get("Vary", "").split(",")}
 
 
 # -- AC5: the public dashboard has no admin -----------------------------------------------------------------
