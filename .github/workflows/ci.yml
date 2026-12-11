@@ -74,7 +74,7 @@ jobs:
       - name: Types
         run: uv run mypy .
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -n auto -q
 
   # The edge's Terraform, checked without credentials or a backend; plan and apply run only on the owner's
   # machine (infra/AGENTS.md).

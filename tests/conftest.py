@@ -1,7 +1,8 @@
 """Shared fixtures: test databases migrated by Django.
 
-The migrations run once per test session into a template database; each test database is a copy of it
-(`CREATE DATABASE … TEMPLATE`), which takes milliseconds instead of a Django run.
+The migrations run once per test process (one per pytest-xdist worker, or the single process of a serial
+run) into a template database; each test database is a copy of it (`CREATE DATABASE … TEMPLATE`), which
+takes milliseconds instead of a Django run.
 """
 
 import json

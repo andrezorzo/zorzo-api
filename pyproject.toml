@@ -33,6 +33,8 @@ domain-zorzo = { workspace = true }
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    # Exact pin: 3.9.0 (2026-12-08) was too new on 2026-12-11; 3.8.0 is the last release two weeks old.
+    "pytest-xdist==3.8.0",
     "httpx>=0.27",
     "ruff>=0.6",
     "mypy>=1.11",
@@ -77,7 +79,10 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 # `network` tests call real third-party endpoints: excluded by default, run in the full verification.
 markers = ["network: calls a real third-party endpoint"]
-addopts = "-m 'not network'"
+# The scheduling options do nothing without `-n` (the full verification and CI pass `-n auto`). At most 8
+# workers: each holds about 5 connections at peak, so 8 stay well inside Postgres's default 100.
+# `worksteal` moves queued tests off a busy worker, so the long evals tests don't leave the others idle.
+addopts = "-m 'not network' --dist worksteal --maxprocesses 8"
 # LiteLLM's own code makes pydantic warn (ReadOnly TypedDict items, a deprecated attribute): the library's.
 filterwarnings = [
     "ignore:.*using the `ReadOnly` qualifier:UserWarning",
