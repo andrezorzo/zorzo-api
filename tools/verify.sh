@@ -7,9 +7,9 @@
 # share the local Postgres and their pytest-xdist workers together can run the machine out of memory.
 set -euo pipefail
 
-# In the user's own cache folder, not $TMPDIR: TMPDIR differs between sessions and sandboxes, and a lock at two
-# paths doesn't serialize anything.
-LOCK_FILE="${VERIFY_LOCK_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/zorzo-api-verify.lock}"
+# A fixed path, not $TMPDIR or $HOME: those differ between sessions and sandboxes, and a lock at two paths doesn't
+# serialize anything.
+LOCK_FILE="${VERIFY_LOCK_FILE:-/tmp/zorzo-api-verify-$(id -u).lock}"
 
 : "${APP_ENV:=local}"
 : "${DATABASE_URL:=postgresql://zorzo:zorzo@localhost:5432/zorzo}"
@@ -17,21 +17,21 @@ LOCK_FILE="${VERIFY_LOCK_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/zorzo-api-verify.
 : "${ORT_DISABLE_TELEMETRY:=1}"
 export APP_ENV DATABASE_URL TEST_DATABASE_ADMIN_URL ORT_DISABLE_TELEMETRY
 
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-cd "$(dirname "$SCRIPT")/.."
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
-# Re-run this script under flock: `-o` keeps the lock's descriptor out of the commands, so a test's leftover
-# subprocess can't hold the lock after the run ends; flock itself holds it until the script exits.
-if [ -z "${VERIFY_LOCKED:-}" ]; then
-    mkdir -p "$(dirname "$LOCK_FILE")"
-    if ! flock -n "$LOCK_FILE" true; then
-        echo "verify: another full verification is running; waiting for it to finish" >&2
-    fi
-    exec env VERIFY_LOCKED=1 flock -o "$LOCK_FILE" "$SCRIPT" "$@"
+# The script holds the lock on fd 9 and runs each check with fd 9 closed, so a check's leftover subprocess can't keep
+# the lock after the run; a stopped run stops its checks too, so the lock never frees while they still run.
+exec 9>>"$LOCK_FILE"
+if ! flock -n 9; then
+    echo "verify: another full verification is running; waiting for it to finish" >&2
+    flock 9
 fi
+trap 'trap - INT TERM; kill -- $(jobs -p) 2>/dev/null; pkill -TERM -P $$ 2>/dev/null; exit 143' INT TERM
 
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy .
-uv run pytest -n auto -q
-uv run pytest -m network -q
+check() { "$@" 9>&- & wait $!; }
+
+check uv run ruff check .
+check uv run ruff format --check .
+check uv run mypy .
+check uv run pytest -n auto -q
+check uv run pytest -m network -q
