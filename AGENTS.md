@@ -83,7 +83,8 @@ the other records are written during implementation and go in the task's PR.
 
 The command sequence that closes a task, run once before opening the PR. The commands of each app are in
 the "Full verification" section of its `AGENTS.md`. A task that creates a command the verification must run
-adds it there.
+adds it there. Run one full verification, browser check or other heavy run at a time on a machine: parallel
+sessions share the local Postgres and its memory, and an overloaded machine fails tests on timeouts.
 
 ## Git conventions
 
@@ -146,4 +147,5 @@ When you need a library's documentation, use context7 for current and accurate i
 ## Agent skill usage
 
 Always load the skills the task needs. When a skill disagrees with `AGENTS.md` or the rules, `AGENTS.md`
-and the rules win.
+and the rules win. A delegated agent's final report names each skill it invoked, so a step done by hand in place of
+its skill shows.
