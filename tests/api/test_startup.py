@@ -357,8 +357,8 @@ def test_a_hung_checkpoint_setup_stops_the_api_after_its_timeout(
 def test_a_stalled_database_ends_the_tools_warm_up_at_its_bound_and_startup_goes_on(
     database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """F02-T36 AC3: a corpus read that never returns (a lock held on `corpus_versions`) is inside the warm-up's
-    bound, so the tools start cold and the API serves."""
+    """F02-T36 AC3: a corpus read that never returns (a lock held on `corpus_versions`) is inside the
+    warm-up's bound, so the tools start cold and the API serves."""
     warmed: list[object] = []
     took: list[float] = []
 

@@ -77,13 +77,13 @@ INSTALLED_APPS = [
     "data",
     "pages",
 ]
-# The admin's session, CSRF, auth and message middleware run only in the admin process: on an empty or short
-# session cookie Django deletes it, and on a malformed CSRF cookie it sets a new one, each with `Vary: Cookie`,
-# which on a public page would reach the edge cache. In Django's documented order: Session before Common, so
-# Common's APPEND_SLASH redirect (`/dash/admin`) keeps the session's `Set-Cookie` and `Vary: Cookie`; the
-# others after it. WhiteNoise stays right after Security, so a static file never gets a cookie. Every admin
-# view, its login and logout are also `csrf_protect`ed by Django (`AdminSite.admin_view`, `LoginView`,
-# `LogoutView`).
+# The admin's session, CSRF, auth and message middleware run only in the admin process: on an empty or
+# short session cookie Django deletes it, and on a malformed CSRF cookie it sets a new one, each with
+# `Vary: Cookie`, which on a public page would reach the edge cache. In Django's documented order: Session
+# before Common, so Common's APPEND_SLASH redirect (`/dash/admin`) keeps the session's `Set-Cookie` and
+# `Vary: Cookie`; the others after it. WhiteNoise stays right after Security, so a static file never gets a
+# cookie. Every admin view, its login and logout are also `csrf_protect`ed by Django
+# (`AdminSite.admin_view`, `LoginView`, `LogoutView`).
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",  # nosniff, Referrer-Policy: same-origin
     "whitenoise.middleware.WhiteNoiseMiddleware",

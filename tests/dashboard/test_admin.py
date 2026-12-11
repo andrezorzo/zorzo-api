@@ -51,8 +51,8 @@ ADMIN_MIDDLEWARE = (
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
 )
-# F02-T36: the admin's own cookie names (LLD "3. Security", admin), written out so a settings change that drops
-# them fails; Django's defaults, which any other Django app on 127.0.0.1 shares, are never read or set.
+# F02-T36: the admin's own cookie names (LLD "3. Security", admin), written out so a settings change that
+# drops them fails; Django's defaults, which any other Django app on 127.0.0.1 shares, are never read or set.
 ADMIN_SESSION_COOKIE = "zorzo_admin_session"
 ADMIN_CSRF_COOKIE = "zorzo_admin_csrf"
 DEFAULT_COOKIES = ("sessionid", "csrftoken")
@@ -596,7 +596,9 @@ def test_the_session_middleware_runs_before_common_middleware() -> None:
     assert process_settings(None)["MIDDLEWARE"] == PUBLIC_PROCESS_MIDDLEWARE
 
 
-def test_the_append_slash_redirect_of_dash_admin_keeps_the_sessions_cookie(pages: Any, admin_urls: None) -> None:
+def test_the_append_slash_redirect_of_dash_admin_keeps_the_sessions_cookie(
+    pages: Any, admin_urls: None
+) -> None:
     from django.test import Client
 
     client = Client()
