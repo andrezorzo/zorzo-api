@@ -1,8 +1,9 @@
-/* The tooltips of `[data-tip]` targets (F02-T11): the columns charts' days, whose tip reads that day's row
-   of the chart's screen-reader table, and the trace's timeline rows, whose tip is the `<template>` the server
-   wrote. Text is copied (`textContent`, `cloneNode`), never parsed as HTML. Mouse: the tip follows the
-   pointer. Touch: a tap shows it, and it stays until a tap outside or a scroll, which close every `.tip` on
-   the page, the 3D chart's included (the touch rules live here only). */
+/* The tooltips of `[data-tip]` targets (F02-T11): the columns charts' days (each a hit area over its slot, an
+   empty day's included, F02-T35), whose tip reads that day's row of the chart's screen-reader table, and the
+   trace's timeline rows, whose tip is the `<template>` the server wrote. Text is copied (`textContent`,
+   `cloneNode`), never parsed as HTML. Mouse: the tip follows the pointer. Touch: a tap shows it, and it stays
+   until a tap outside or a scroll, which close every `.tip` on the page, the 3D chart's included (the touch
+   rules live here only). */
 
 const CONTAINERS = ".columns, .wf"; // where a target's tip is placed, relative to the container
 const KEEPERS = "[data-tip], .steps3d"; // a touch here keeps the tip of its own container
@@ -30,9 +31,26 @@ function content(target) {
   return [line(day.textContent), ...cells.map((cell, i) => line(headers[i + 1]?.textContent ?? "", cell.textContent))];
 }
 
+/* Where a target's tip is placed from: a columns chart's day by its drawn column, or by its baseline when it drew
+   none, since its target (`rect.hit`) spans the plot's height; any other target by its own box. */
+function anchor(target) {
+  const hit = target.querySelector(":scope > rect.hit");
+  if (!hit) return target.getBoundingClientRect();
+  const segments = [...target.querySelectorAll(":scope > rect.seg")].map((segment) => segment.getBoundingClientRect());
+  if (!segments.length) {
+    const { left, bottom } = hit.getBoundingClientRect();
+    return { left, top: bottom, bottom };
+  }
+  return {
+    left: Math.min(...segments.map((s) => s.left)),
+    top: Math.min(...segments.map((s) => s.top)),
+    bottom: Math.max(...segments.map((s) => s.bottom)),
+  };
+}
+
 function place(tip, target, container) {
   const box = container.getBoundingClientRect();
-  const at = target.getBoundingClientRect();
+  const at = anchor(target);
   const left = Math.max(0, Math.min(at.left - box.left, box.width - tip.offsetWidth));
   const above = at.top - box.top - tip.offsetHeight - GAP;
   tip.style.left = `${left}px`;

@@ -48,9 +48,13 @@ class Segment:
 
 @dataclass(frozen=True)
 class Column:
+    """A day's column, and its slot: the column and the gaps on both sides, the day's hover and tap target."""
+
     x: float
     width: float
     segments: list[Segment]
+    slot_x: float
+    slot_width: float
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,7 @@ class ActivityFrame:
 
     columns_box: str = f"0 0 {COLUMNS_WIDTH} {COLUMNS_HEIGHT}"
     columns_width: str = f"{COLUMNS_WIDTH}"
+    columns_height: str = f"{COLUMNS_HEIGHT}"
     bar_width: str = f"{BAR_WIDTH}"
     topic_box: str = f"0 0 {BAR_WIDTH} {TOPIC_BAR_HEIGHT}"
     topic_height: str = f"{TOPIC_BAR_HEIGHT}"
@@ -140,7 +145,7 @@ def column_top(
 
 def stacked_columns(rows: Sequence[Mapping[str, float]], series: Sequence[str], top: float) -> list[Column]:
     """One column per row, its series stacked from the bottom in the given order, on a 0 to `top` scale
-    (`column_top`)."""
+    (`column_top`), with its slot (a row with nothing to draw has one too)."""
     if not rows:
         return []
     slot = COLUMNS_WIDTH / len(rows)
@@ -157,7 +162,15 @@ def stacked_columns(rows: Sequence[Mapping[str, float]], series: Sequence[str], 
             base += height
             segments.append(Segment(name, round(COLUMNS_HEIGHT - base, DECIMALS), round(height, DECIMALS)))
         x = index * slot + (slot - width) / 2
-        columns.append(Column(round(x, DECIMALS), round(width, DECIMALS), segments))
+        columns.append(
+            Column(
+                round(x, DECIMALS),
+                round(width, DECIMALS),
+                segments,
+                round(index * slot, DECIMALS),
+                round(slot, DECIMALS),
+            )
+        )
     return columns
 
 
