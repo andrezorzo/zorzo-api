@@ -56,7 +56,7 @@ explicam o eval set, as métricas e as execuções.
 
 O dashboard público é um app Django em `zorzo-api/apps/dashboard/`. Ele nunca importa o núcleo: lê o que a API
 escreve, no Postgres (ADR 0015). O app data é dono do schema do banco, com os modelos começando em
-`CorpusVersion` em `zorzo-api/apps/dashboard/data/models.py:32`, e as migrations dele são o único schema que os
+`CorpusVersion` em `zorzo-api/apps/dashboard/data/models.py:44`, e as migrations dele são o único schema que os
 outros apps refletem. O app pages guarda as views sob /dash/: atividade, traces, evals, defesas e fontes. Os
 gráficos são SVG escrito pelos templates, com a geometria calculada em Python, então não precisam de JavaScript e
 passam numa Content Security Policy estrita. Os comandos do app data rodam a retenção e puxam os snapshots

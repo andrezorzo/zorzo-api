@@ -64,6 +64,14 @@ ADMIN_COOKIES = (
     "sessionid=x",
     "sessionid=",
 )
+# F02-T08 AC3: the paid entry's settle paths.
+REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
+FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
+NOT_THE_CONTRACT_COST = 0.000123
+NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
+# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
+USAGE_X_PRICE = Decimal("0.000180")
+COST_STEP = Decimal("0.000001")  # `cost_usd` keeps six decimals
 
 
 @pytest.fixture
@@ -809,14 +817,6 @@ def test_an_older_trace_shows_its_single_score(
 
 
 # -- F02-T08 AC3: the trace's cost equals what its request settled in budget_daily --------------------------
-
-REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
-FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
-NOT_THE_CONTRACT_COST = 0.000123
-NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
-# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
-USAGE_X_PRICE = Decimal("0.000180")
-COST_STEP = Decimal("0.000001")  # `cost_usd` keeps six decimals
 
 
 def paid_reply(cost: float | None) -> Reply:

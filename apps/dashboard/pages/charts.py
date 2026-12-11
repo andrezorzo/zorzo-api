@@ -3,7 +3,8 @@ structure", libraries, "Dashboard charts": no chart library).
 
 The shapes carry only their place and size: colors come from the stylesheet, one class per series, so the
 SVG passes the `'self'`-only Content Security Policy. Text (axes, labels) is HTML outside the SVG, so it
-never stretches with the panel.
+never stretches with the panel; the exceptions are the gauge's cutoff label and the line chart's axis labels
+and run numbers, SVG text in viewBoxes that keep their aspect ratio.
 """
 
 import math
@@ -15,6 +16,8 @@ COLUMNS_HEIGHT = 200
 COLUMN_FILL = 0.62  # a column's share of its slot, the rest is the gap between columns
 MIN_COLUMN_WIDTH = 3
 BAR_WIDTH = 100  # a horizontal bar's viewBox width: its length is a percentage of the largest value
+TOPIC_BAR_HEIGHT = 8  # a topic's bar, on its track
+CITED_BAR_HEIGHT = 4  # a cited source's bar
 NICE_STEPS = (1, 2, 5, 10)  # the axis tops out at 1, 2 or 5 x 10^n (10 is the next power's 1)
 TICK_PARTS = 4  # ticks at each quarter of the axis
 DECIMALS = 2  # places kept in viewBox numbers
@@ -30,7 +33,8 @@ LINE_WIDTH, LINE_HEIGHT = 320, 180
 LINE_LEFT, LINE_RIGHT, LINE_TOP, LINE_BOTTOM = 40, 10, 10, 24
 LINE_LABEL_GAP = 6  # between the plot and an axis label
 LINE_MAX_NUMBERS = 10  # run numbers written below the plot; past it, every few
-LINE_NUMBER_Y = LINE_HEIGHT - 8  # the run numbers' baseline, inside the bottom margin
+LINE_NUMBER_GAP = 8  # from the run numbers' baseline to the viewBox's bottom edge
+LINE_NUMBER_Y = LINE_HEIGHT - LINE_NUMBER_GAP  # the run numbers' baseline, inside the bottom margin
 LINE_MARK_R = 3.5  # a run's point
 LINE_CROSS = 2.5  # half the size of the cross over a blocked run's point
 
@@ -51,7 +55,6 @@ class Column:
 
 @dataclass(frozen=True)
 class Bar:
-    value: float
     width: float
 
 
@@ -90,6 +93,19 @@ class LineFrame:
 
 
 @dataclass(frozen=True)
+class ActivityFrame:
+    """The sizes the activity page's columns and bars are drawn at, ready for the SVG attributes."""
+
+    columns_box: str = f"0 0 {COLUMNS_WIDTH} {COLUMNS_HEIGHT}"
+    columns_width: str = f"{COLUMNS_WIDTH}"
+    bar_width: str = f"{BAR_WIDTH}"
+    topic_box: str = f"0 0 {BAR_WIDTH} {TOPIC_BAR_HEIGHT}"
+    topic_height: str = f"{TOPIC_BAR_HEIGHT}"
+    cited_box: str = f"0 0 {BAR_WIDTH} {CITED_BAR_HEIGHT}"
+    cited_height: str = f"{CITED_BAR_HEIGHT}"
+
+
+@dataclass(frozen=True)
 class Gauge:
     """The gauge's paths and the cutoff mark's points; `fill` is None when nothing was spent."""
 
@@ -122,14 +138,11 @@ def column_top(
     return nice_max(max(busiest, ceiling or 0))
 
 
-def stacked_columns(
-    rows: Sequence[Mapping[str, float]], series: Sequence[str], ceiling: float | None = None
-) -> list[Column]:
-    """One column per row, its series stacked from the bottom in the given order, on the scale of
-    `column_top` (a ceiling, such as a daily cap, stays inside the chart)."""
+def stacked_columns(rows: Sequence[Mapping[str, float]], series: Sequence[str], top: float) -> list[Column]:
+    """One column per row, its series stacked from the bottom in the given order, on a 0 to `top` scale
+    (`column_top`)."""
     if not rows:
         return []
-    top = column_top(rows, series, ceiling)
     slot = COLUMNS_WIDTH / len(rows)
     width = max(slot * COLUMN_FILL, MIN_COLUMN_WIDTH)
     columns = []
@@ -156,7 +169,7 @@ def tick_y(value: float, top: float) -> float:
 def bars(values: Sequence[float]) -> list[Bar]:
     """One horizontal bar per value, scaled to the largest."""
     largest = max(values, default=0)
-    return [Bar(value, round(value / largest * BAR_WIDTH, DECIMALS) if largest else 0) for value in values]
+    return [Bar(round(value / largest * BAR_WIDTH, DECIMALS) if largest else 0) for value in values]
 
 
 def gauge(fraction: float, cutoff: float) -> Gauge:
