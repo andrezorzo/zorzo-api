@@ -25,6 +25,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/eval_catalog.py`, `at_most`: the target's direction is declared again in the dashboard,
   while the core decides it (`rag_core/evals/metrics.py`). Suggested fix: the harness stores the bound next to
   the target and the page reads it as stored (a harness change, outside this task).
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/dashboard/pages/templates/pages/evals.html`: `n = {{ n }}` isn't in the catalogs (a statistics symbol,
   same in both languages); the run line's `blocktranslate` passes one value with `with` and the other bare.
   **Status (F02-T24):** fixed.
@@ -40,6 +41,7 @@ Recorded for a later cleanup task; none blocks this task.
   values use `format.count` (grouping, the language's separator). Suggested fix: format both with
   `format.count`.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/dashboard/pages/evals.py`: the language columns follow jsonb key order (Postgres sorts keys by length,
   then bytes); `en`, `pt` come out right by chance. Suggested fix: an explicit order (the domain's, or `en`,
   `pt` first).
@@ -48,16 +50,19 @@ Recorded for a later cleanup task; none blocks this task.
   link list has a dozen identical entries (WCAG 2.4.4). Suggested fix: visually hidden metric label in the
   link.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** fix in F02-T33
 - `apps/dashboard/pages/static/pages/styles.css` and `evals.html`: a reported metric renders an empty verdict
   span with margins (uneven gap); on mobile the datasets cards show the case count with no label. Suggested
   fix: render the span only with a verdict; a `data-label` on the count cell.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** fix in F02-T33
 
 ## manual check
 
 - `apps/dashboard/pages/static/pages/styles.css`: at 390 and 360 px a cell with a target and a verdict wraps
   "n = 28" across two lines. Suggested fix: `white-space: nowrap` on the `n` span.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** fix in F02-T33
 
 ## code-review high, round 2
 
@@ -67,8 +72,11 @@ Recorded for a later cleanup task; none blocks this task.
   **Status (F02-T18):** dropped: fixed in F03-T02 (an equal `created_at` with a lower id counts as earlier).
 - `apps/dashboard/pages/evals.py`, `_is_metric`: a group whose member is named `value`, `target`, `passed` or
   `n` reads as one metric. Suggested fix: require those fields to hold scalars.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/dashboard/pages/evals.py`, `_flatten`: a top-level `group.name` key and a `group` member of the same
   name overwrite each other. Suggested fix: keep both on a collision.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/dashboard/pages/evals.py`: a catalog metric with a target stored as a bare value (e.g. `null`) reads
   "reported", as if it had no target. Suggested fix: show it under "other" by its raw name, or mark it
   malformed.
+  **Status (F02-T32):** accepted risk (residual-risk.md)

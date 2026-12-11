@@ -15,6 +15,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status (F02-T23):** fixed.
 - `eval_langsmith.html` formats `taken_at` with `|date:"Y-m-d H:i"`, while the uptime's time goes through `views._clock`. Suggested fix: one formatter, if the difference isn't wanted.
   **Status (F02-T24):** sent to F02-T32.
+  **Status (F02-T32):** dropped: both read as UTC times; taste
 - `tests/dashboard/test_evals_page.py` `seed_stats` mirrors `test_status_panel.py` `seed_uptime`. Suggested fix: one conftest helper `(source, kind, payload, taken_at)`.
   **Status (F02-T20):** fixed in F02-T20 (`seed_snapshot` in `tests/dashboard/conftest.py`)
 - `tests/dashboard/test_snapshots.py` `LANGSMITH_FAILURES`: 19 rows of 6-tuples, mostly the same defaults. Suggested fix: split transport/lookup cases from a stats-only `id -> overrides` table.
@@ -27,6 +28,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 ## Code review high (2026-12-05)
 
 - `apps/dashboard/pages/evals.py` `_langsmith`: an unreadable newest row (bad window or count, only possible by hand) shows "No LangSmith figures were pulled yet." even when older valid rows exist. Suggested fix: fall back to the newest readable row, or another sentence.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/dashboard/pages/evals.py`: `RUNS_MIN` repeats `data/snapshots.py`'s (see the constants nit above). Suggested fix: import it, or one shared count check.
   **Status (F02-T23):** fixed.
 - `apps/dashboard/AGENTS.md`, `pull_snapshots` row: still says the pull is skipped without `UPTIMEROBOT_API_KEY`; each source is skipped without its own key, and a LangSmith key without `LANGSMITH_PROJECT` fails. High tier (AGENTS.md): for the owner.
