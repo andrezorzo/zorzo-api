@@ -88,9 +88,10 @@ const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before,
 const SWAY_IDLE_MS = 10_000; // `SWAY_IDLE`: the idle chart stops rendering this long after it last woke
 // Past SWAY_IDLE the chart still eases to the held sway's yaw: a number of frames, not of seconds (EASE is a share
 // per frame). Measured: 64 frames on SwiftShader's 3 to 4 frames a second, where the sway's lag is widest; an estimated
-// 45 at 60 fps by steps3d.js's EASE and STILL. It must stop within this many renders, and this long at most.
+// 45 at 60 fps by steps3d.js's EASE and STILL. It must stop within this many renders. The wait is capped too, for a
+// browser too slow to draw them (about one frame a second): the check then says the cap ended it.
 const EASE_TAIL_FRAMES = 120;
-const EASE_WAIT_MS = 60_000;
+const EASE_WAIT_MS = 150_000;
 const COUNT_MS = 2000; // how long the chart's renders are counted, and how long it must render none to have stopped
 const POLL_MS = 250; // between two reads of the render count
 const TAP_SLOP_PX = 10; // `TAP_SLOP`: the farthest a finger may move and still tap on the trace
@@ -1112,11 +1113,12 @@ try {
         if (now !== count) [count, changed] = [now, Date.now()];
       }
       const stopped = Date.now() - changed >= COUNT_MS && count - atIdle <= EASE_TAIL_FRAMES;
+      const capped = !stopped && count - atIdle <= EASE_TAIL_FRAMES; // still easing when the wait ran out
       await page.mouse.move(...centre);
       const again = await rendersOver(page, COUNT_MS);
       await leave(page);
       return [early > 0 && stopped && again > 0,
-        `renders in the ${COUNT_MS} ms after the pointer left: ${early}; after ${SWAY_IDLE_MS} ms (SWAY_IDLE) ${count - atIdle} more (the ease to the held sway, at most ${EASE_TAIL_FRAMES}), the last ${((changed - woke) / 1000).toFixed(1)} s after the last wake, then none for ${COUNT_MS} ms=${stopped}; in the ${COUNT_MS} ms after a move over the chart: ${again}`];
+        `renders in the ${COUNT_MS} ms after the pointer left: ${early}; after ${SWAY_IDLE_MS} ms (SWAY_IDLE) ${count - atIdle} more (the ease to the held sway, at most ${EASE_TAIL_FRAMES}), the last ${((changed - woke) / 1000).toFixed(1)} s after the last wake, then none for ${COUNT_MS} ms=${stopped}${capped ? ` (the ${EASE_WAIT_MS} ms wait ran out first: too few frames a second to tell)` : ""}; in the ${COUNT_MS} ms after a move over the chart: ${again}`];
     });
   });
 
