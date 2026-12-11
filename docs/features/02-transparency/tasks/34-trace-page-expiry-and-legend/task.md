@@ -1,6 +1,6 @@
 # 34: Trace page expiry, excerpt mark, order and legend
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading a trace sees its expiry, excerpts, timeline and legend say what is true, and
 a trace past its expiry stops being served. Each item comes from a review and is listed by its F02-T32 id and

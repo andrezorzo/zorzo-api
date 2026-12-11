@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-10 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-11 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1767,7 +1767,9 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a removal shows within that time;
 no cache invalidation from the VPS for `/dash/*`. Every page response, the pages' own 404 and 410 (an unknown or
-expired trace) included, sends `Cache-Control: public, max-age=<DASH_CACHE_TTL>`; a route no page matches gets
+expired trace) included, sends `Cache-Control: public, max-age=<DASH_CACHE_TTL>`, except a trace page, whose
+`max-age` is the smaller of `DASH_CACHE_TTL` and the whole seconds left to its `expires_at`, so the edge cache
+doesn't keep a trace past its expiry (F02-T34); a route no page matches gets
 the public process's plain-text 404 (section 3 "Security", admin), with no cache header; the static files under `/dash/static/` have hashed names and
 are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
@@ -1918,7 +1920,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     rate come with the first run.
 - **Tool calls on the trace** (F04-T04): what `/dash/t/<id>` shows of the tool step, from the tool
   spans (section 4, `trace_spans`) and the stored `tool` and `claim` events:
-  - *Timeline:* each tool span is a row in start order, so right under its `tools` row, shown apart from the
+  - *Timeline:* each tool span is a row in start order, so right under its `tools` row (a tool span that starts
+    at the same instant as another step's span sorts after it; F02-T34), shown apart from the
     steps: the tool's name, or "refused call" when it is null; its argument as stored, "—" when null; its
     status in the interface language (`ok`, `empty` "nothing found", `unavailable`, `refused`; a status the
     page doesn't know, as stored); "cache hit" when `cache_hit` is true; its time and bar like any span, with
@@ -1930,7 +1933,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     a claim's `[n]` reaches them too.
     First the chunks the `tool` ends returned (`chunks`) that aren't among the retrieval hits, in call order,
     each once, with the document's title and an excerpt read from `chunks` and `documents` by id (the excerpt
-    rule of the SSE contract's `Hit.excerpt`, at `EXCERPT_CHARS`), and "—" for both scores; a chunk no longer
+    rule of the SSE contract's `Hit.excerpt`, at `EXCERPT_CHARS`; only the chunk's start is read, so a chunk
+    longer than that read ends with the mark even when the read's whitespace flattens it to `EXCERPT_CHARS` or
+    less, F02-T34), and "—" for both scores; a chunk no longer
     in the database shows its id. These excerpts are corpus text, which passed the ingest's secret and PII
     gate and is public in `corpus.json`, so they don't pass the trace's redactor, which is for what the visitor
     and the run produce (owner's decision, 2026-12-06). Then each tool source the published claims cite (`tool_sources`), each
@@ -2074,7 +2079,7 @@ endpoints and per-environment switches.
 | `LANGSMITH_STATS_WINDOW` | 14 days | The window of the LangSmith project stats the pull asks for: LangSmith keeps traces 14 days on its free plan (HLD "7. Data"), so a longer one would count deleted runs (F03-T06) | Code (`data/snapshots.py`) |
 | `UPTIME_WINDOW` | 30 days | The window of the uptime figure the pull asks UptimeRobot for (the status shows "uptime 30 d") | Code (`data/snapshots.py`) |
 | `HEALTH_POLL_INTERVAL` | 30 s | Front, while offline | Front config |
-| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends, which the edge function's cache honors | dashboard settings (env, default 60) |
+| `DASH_CACHE_TTL` | 60 s | Edge cache of `/dash/*`: the `max-age` the dashboard sends (a trace page's, at most its time left), which the edge function's cache honors | dashboard settings (env, default 60) |
 | `DASH_WINDOWS` | 7 / 30 days, 30 by default | The `window` of `/dash/` (section 8, "Dashboard pages"); the 30-day window needs `RETENTION_PUBLIC_TRACES` of at least 30 days; `/dash/defenses` counts its blocks over both, side by side (section 8, "Defenses figures"), within `RETENTION_DEFENSE_EVENTS` | Code (`pages/activity.py`) |
 | `RECENT_QUESTIONS_MAX` | 6 | Rows of the recent questions on `/dash/` | Code (`pages/activity.py`) |
 | `CITED_SOURCES_MAX` | 7 | Rows of the most cited sources on `/dash/` | Code (`pages/activity.py`) |
