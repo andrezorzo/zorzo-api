@@ -1,6 +1,6 @@
 # 38: Recapture the dashboard posts' figures
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading the "Reading the dashboard" posts sees figures that are legible on a phone
 and show what the post says: real intents, consistent shares, the chain the status panel describes. Each item
