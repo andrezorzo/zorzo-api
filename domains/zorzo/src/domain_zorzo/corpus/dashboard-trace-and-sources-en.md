@@ -69,8 +69,8 @@ scores:
 
 After them, numbered on, come the passages that only a tool returned, with no scores: a document opened whole or
 a search by kind, marked by the tool and argument of the call. Their excerpts are read from the corpus, which is
-public. A passage the search also found carries the same mark. A tool source that isn't a corpus chunk, such as a project's
-link, is cited with the tool's link and no excerpt.
+public. A passage the search also found carries the same mark. A cited tool source that isn't a corpus chunk, such as a
+project, is listed with its own link and no excerpt.
 
 # The sources page
 
