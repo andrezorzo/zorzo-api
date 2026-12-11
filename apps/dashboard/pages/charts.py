@@ -9,7 +9,7 @@ and run numbers, SVG text in viewBoxes that keep their aspect ratio.
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 COLUMNS_WIDTH = 1000  # the columns chart's viewBox, drawn with preserveAspectRatio="none"
 COLUMNS_HEIGHT = 200
@@ -37,6 +37,7 @@ LINE_NUMBER_GAP = 8  # from the run numbers' baseline to the viewBox's bottom ed
 LINE_NUMBER_Y = LINE_HEIGHT - LINE_NUMBER_GAP  # the run numbers' baseline, inside the bottom margin
 LINE_MARK_R = 3.5  # a run's point
 LINE_CROSS = 2.5  # half the size of the cross over a blocked run's point
+KEY_HALF = LINE_MARK_R + 1  # half the side of the legend's mark: its point and the ring's stroke
 
 
 @dataclass(frozen=True)
@@ -84,12 +85,16 @@ class LineLabel:
 @dataclass(frozen=True)
 class LineFrame:
     """What every line chart shares, ready for the SVG attributes: the viewBox, the plot's left and right
-    edges and a point's radius."""
+    edges, a point's radius and the legend's mark."""
 
     box: str = f"0 0 {LINE_WIDTH} {LINE_HEIGHT}"
     left: str = f"{LINE_LEFT:g}"
     right: str = f"{LINE_WIDTH - LINE_RIGHT:g}"
     mark_r: str = f"{LINE_MARK_R:g}"
+    # The legend's mark: a viewBox just big enough for a point and its ring, the cross over its centre.
+    key_box: str = f"0 0 {2 * KEY_HALF:g} {2 * KEY_HALF:g}"
+    key_centre: str = f"{KEY_HALF:g}"
+    key_cross: str = field(default_factory=lambda: cross_path(LinePoint(KEY_HALF, KEY_HALF)))
 
 
 @dataclass(frozen=True)

@@ -398,6 +398,11 @@ def _case_order(result: EvalResult) -> tuple[int, str, str, int]:
     return dataset, result.dataset, result.question_id, LAYER_RANK.get(result.layer, len(LAYER_RANK))
 
 
+def _text(stored: str | None) -> str | None:
+    """A stored text, or None when it is missing or blank."""
+    return stored if stored is not None and stored.strip() else None
+
+
 def _shown(
     results: list[EvalResult],
     hidden: frozenset[tuple[str, str]],
@@ -405,17 +410,19 @@ def _shown(
     expected: bool = True,
     answer: bool = True,
     dash: bool = True,
+    note: bool = True,
 ) -> _Shown:
     """What the page may show of one case's rows (the first one's texts): no question text, nor case id, when
     the case is in `hidden` (`hidden_cases`), and no expected or answer for a career fact (F03-T02,
     "Decisions"). `expected` and `answer` say which texts the place shows; `dash` whether a dash
-    stands in for none."""
+    stands in for none; `note` whether a career fact's note stands in this place. A blank text (empty or only
+    spaces, as a retrieval row with no hits stores) reads as not stored."""
     first = results[0]
     is_hidden = (first.dataset, first.question_id) in hidden
     question = next((result.question for result in results if result.question is not None), None)
     career_fact = any(result.career_fact for result in results)
-    shown_expected = first.expected if expected and not career_fact else None
-    shown_answer = first.answer if answer and not career_fact else None
+    shown_expected = _text(first.expected) if expected and not career_fact else None
+    shown_answer = _text(first.answer) if answer and not career_fact else None
     if shown_expected is not None and shown_answer is not None:
         summary = _("expected and answer")
     elif shown_expected is not None:
@@ -428,7 +435,7 @@ def _shown(
         question=None if is_hidden else question,
         hidden=is_hidden,
         case_id="" if is_hidden else first.question_id,
-        career_note=career_fact,
+        career_note=career_fact and note,
         expected=shown_expected,
         answer=shown_answer,
         summary=summary,
@@ -487,8 +494,8 @@ def _flipped(current: EvalRun, previous: EvalRun | None, hidden: frozenset[tuple
                 dataset=now.dataset,
                 layer=_layer_title(now.layer),
                 shown=_shown([now, then], hidden, answer=False, dash=False),
-                previous=_case_row(then, _shown([then, now], hidden, expected=False, dash=False)),
-                current=_case_row(now, _shown([now, then], hidden, expected=False, dash=False)),
+                previous=_case_row(then, _shown([then, now], hidden, expected=False, dash=False, note=False)),
+                current=_case_row(now, _shown([now, then], hidden, expected=False, dash=False, note=False)),
             )
         )
     return flips

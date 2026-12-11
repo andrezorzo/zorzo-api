@@ -341,8 +341,8 @@ def test_metrics_are_grouped_by_layer_with_both_languages(client: Any, db: str) 
     ]
     faithfulness = rows(page, "Generation")["Faithfulness"]
     assert faithfulness[0] == (
-        "Of the claims in an answer, the share the passages they cite really back. definition"
-    )
+        "Of the claims in an answer, the share the passages they cite really back. definition : Faithfulness"
+    )  # the parser puts a space between the link's word and its hidden `<span>`
     assert faithfulness[1].startswith("95% ") and faithfulness[2].startswith("92.5% ")  # en, then pt
     links = page.links
     assert links.count(LLD_LINK) == sum(len(table) - 1 for table in tables.values())  # one per metric
@@ -769,6 +769,41 @@ def section_text(html: str, heading: str) -> str:
     return visible_text(section_html(html, heading))
 
 
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_each_definition_link_names_its_metric(client: Any, db: str, lang: str) -> None:
+    seed_current(db)
+
+    html = open_evals(client, db, lang).content.decode()
+
+    word = "definition" if lang == "en" else "definição"
+    rows_html = re.findall(r"<tr>\s*<th scope=\"row\" class=\"e-name\">(.*?)</th>(.*?)</tr>", html, re.S)
+    found = 0
+    for label, rest in rows_html:
+        for text in re.findall(rf'<a href="{re.escape(LLD_LINK)}">(.*?)</a>', rest, re.S):
+            found += 1
+            assert re.sub(r"<[^>]+>", "", text) == f"{word}: {label}", label
+            assert text.startswith(word)  # the visible word comes first and stays as it was
+    assert found == html.count(f'<a href="{LLD_LINK}">') > 0
+
+
+@pytest.mark.parametrize(("lang", "cases"), [("en", "cases"), ("pt", "casos")])
+def test_a_reported_metric_has_no_verdict_mark_and_the_case_counts_carry_their_label(
+    client: Any, db: str, lang: str, cases: str
+) -> None:
+    seed_current(db)
+
+    html = open_evals(client, db, lang).content.decode()
+
+    cells = re.findall(r'<td class="e-result"[^>]*>(.*?)</td>', html, re.S)
+    reported = [cell for cell in cells if "reported" in cell or "sem meta" in cell]
+    gated = [cell for cell in cells if 'class="verdict' in cell]
+    assert reported and gated
+    assert all('class="verdict' not in cell for cell in reported)
+    assert not any("reported" in cell or "sem meta" in cell for cell in gated)
+    counts = re.findall(r'<td class="e-cases[^"]*"([^>]*)>', html)
+    assert counts and all(f'data-label="{cases}"' in attrs for attrs in counts)
+
+
 def test_the_failures_list_each_failed_row_of_the_current_run(client: Any, db: str) -> None:
     _, run = seed_linked(db)
     # Seeded out of order: the page orders by the catalog's datasets, then case id, then layer.
@@ -1035,6 +1070,13 @@ def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
         assert question in failures and reason in failures, question
     assert employer in flipped and "contradicts the fact" in flipped
     assert CAREER_NOTE in failures and CAREER_NOTE in flipped
+    assert flipped.count(CAREER_NOTE) == 1  # once, not once per cell
+    cells = re.findall(r'<td class="(e-q|e-side [a-z-]+)"[^>]*>(.*?)</td>', section_html(html, FLIPPED), re.S)
+    assert [(name, CAREER_NOTE in cell) for name, cell in cells] == [
+        ("e-q", True),
+        ("e-side e-before", False),
+        ("e-side e-after", False),
+    ]
     for answer in ("Twelve years", "Three years", "Globex", "Initech"):
         assert answer not in html, answer
     with psycopg.connect(db) as conn:
@@ -1043,6 +1085,66 @@ def test_a_career_fact_never_shows_its_answers(client: Any, db: str) -> None:
             (runs.current,),
         ).fetchall()
     assert stored == [("f-01", "Three years, at Acme."), ("f-02", "At Initech, on payments.")]
+
+
+def test_an_empty_stored_answer_reads_as_no_answer(client: Any, db: str) -> None:
+    runs = seed_two_versions(db)
+    # A retrieval row with no hits stores "" (spaces read the same): the fold names only what is there.
+    seed_result(
+        db,
+        runs.current,
+        "golden",
+        "g-01",
+        "retrieval",
+        passed=False,
+        question="Q one?",
+        expected="cv-skills",
+        answer="",
+    )
+    seed_result(
+        db,
+        runs.current,
+        "golden",
+        "g-02",
+        "retrieval",
+        passed=False,
+        question="Q two?",
+        expected=None,
+        answer="  ",
+    )
+    seed_result(
+        db,
+        runs.current,
+        "golden",
+        "g-03",
+        "retrieval",
+        passed=False,
+        question="Q three?",
+        expected="",
+        answer="x",
+    )
+    seed_flip(
+        db,
+        runs,
+        "golden",
+        "g-04",
+        "retrieval",
+        question="Q four?",
+        before={"answer": "cv-skills"},
+        now={"passed": False, "reason": "not in the top 5", "answer": ""},
+    )
+
+    html = open_evals(client, db).content.decode()
+    page = parse_tables(html)
+
+    assert page.tables[f"{FAILURES} / golden"][1:] == [
+        ["Q one?", "Retrieval", "—", "expected cv-skills"],
+        ["Q two?", "Retrieval", "—", "—"],
+        ["Q three?", "Retrieval", "—", "answer x"],
+        ["Q four?", "Retrieval", "not in the top 5", "—"],
+    ]
+    flipped = page.tables[FLIPPED][1]
+    assert flipped[3:] == ["pass answer cv-skills", "fail not in the top 5"]  # no fold over the empty answer
 
 
 def test_a_question_meant_to_be_hidden_is_hidden_in_both_lists(client: Any, db: str) -> None:
@@ -1425,8 +1527,14 @@ def test_the_legend_names_the_three_marks(client: Any, db: str, lang: str, marks
     assert legend is not None
     # The last is an activated version's failed run: filled, ringed in the fail colour, crossed.
     assert [visible_text(item) for item in RUNS_ITEM.findall(legend.group(1))] == ["en", "pt", *marks]
-    with_both = legend.group(1).split("</li>")[-2]
-    assert "is-live" in with_both and "is-blocked" in with_both
+    by_text = {visible_text(item): item for item in RUNS_ITEM.findall(legend.group(1))}
+    live, blocked, both = (by_text[mark] for mark in marks[1:])
+    for entry in (live, blocked, both):
+        assert '<svg class="e-key-mark"' in entry and 'aria-hidden="true"' in entry
+    assert 'class="e-mark is-live"' in live and "e-cross" not in live
+    assert 'class="e-mark is-blocked"' in blocked and blocked.count('class="e-cross"') == 1
+    assert 'class="e-mark is-live is-blocked"' in both and both.count('class="e-cross"') == 1
+    assert "e-dot" not in legend.group(1)
 
 
 # -- F03-T06 AC2: the LangSmith figures ----------------------------------------------------------------------
