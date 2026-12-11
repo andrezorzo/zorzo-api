@@ -287,13 +287,19 @@ domain pieces, not ports (section 6.5).
   "delete selected" action is off, so the only write the admin makes is the "remove from public view" action
   on traces (section 3 "Transactions", trace removal); the login itself writes its session row and the user's
   `last_login`, and the admin writes no `django_admin_log` row. Admin responses are never cached (Django's
-  `never_cache` on every admin view). The session and CSRF cookies are not `Secure`, since the tunnel ends in
-  plain HTTP on localhost. The session, CSRF, auth and message middleware run only in the admin process
-  (owner, 2026-12-02): in the public one, an empty or short `sessionid` or a malformed `csrftoken` would make
+  `never_cache` on every admin view). The session and CSRF cookies are named `zorzo_admin_session` and
+  `zorzo_admin_csrf`, not Django's `sessionid` and `csrftoken`: cookies don't keep ports apart, so with the
+  default names another Django app on the owner's `127.0.0.1` would overwrite them, and they it (owner,
+  2026-12-11). The admin's messages (the removal action's confirmation) live in the session, so it sets no
+  `messages` cookie either. The session and CSRF cookies are not `Secure`, since the tunnel ends in plain
+  HTTP on localhost. The session, CSRF, auth and message middleware run only in the admin process (owner,
+  2026-12-02): in the public one, an empty or short session cookie or a malformed CSRF cookie would make
   Django answer with a cookie and `Vary: Cookie`, which the edge would cache; the admin's checks for that
-  middleware (`admin.E408`–`E410`) are silenced there, since it serves no admin route. For the same reason the
-  public process's own 400, 403, 404 and 500 handlers are plain text with no CSRF handling (Django's default
-  error views carry `requires_csrf_token`) and read nothing from the request.
+  middleware (`admin.E408`–`E410`) are silenced there, since it serves no admin route. In the admin process
+  the session middleware runs before `CommonMiddleware`, in Django's documented order, so the APPEND_SLASH
+  redirect of `/dash/admin` to `/dash/admin/` keeps the session's `Set-Cookie` and `Vary: Cookie`. For the
+  edge cache's sake too, the public process's own 400, 403, 404 and 500 handlers are plain text with no CSRF
+  handling (Django's default error views carry `requires_csrf_token`) and read nothing from the request.
 - **Deploy access** (planned, F05-T05): GitHub Actions reaches the VPS as `zorzo` with its own `ed25519` key,
   whose public half is `infra/ci-deploy.pub` and which the provisioning script installs in `zorzo`'s
   `authorized_keys` with `restrict` and `command="/opt/zorzo-api/infra/ci-ssh.sh"`: the key gets no shell,
