@@ -52,6 +52,10 @@ msgstr "Faça uma pergunta em zorzo.dev.br"
 msgid "the link expires in %(expires_in)s"
 msgstr "o link expira em %(expires_in)s"
 
+msgctxt "time left to a trace's expiry"
+msgid "less than a minute"
+msgstr "menos de um minuto"
+
 msgid "Trace of one answer"
 msgstr "Trace de uma resposta"
 
@@ -174,12 +178,12 @@ msgstr "recusada"
 
 msgid ""
 "A mark names the tool call (the tool and its argument) that returned the "
-"passage; a passage with no scores came only from a tool, and its excerpt is "
-"read from the corpus, which is public."
+"passage. A passage with no scores came only from a tool; a document's "
+"excerpt is read from the corpus, which is public."
 msgstr ""
 "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que "
-"retornou o trecho; um trecho sem scores veio só de uma ferramenta, e o texto "
-"dele é lido do corpus, que é público."
+"retornou o trecho. Um trecho sem scores veio só de uma ferramenta; o texto de "
+"um documento é lido do corpus, que é público."
 
 msgid "no model call"
 msgstr "sem chamada de modelo"

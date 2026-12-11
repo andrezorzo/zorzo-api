@@ -2,7 +2,8 @@
 read from the database only.
 
 Every response, the expired and removed pages included, carries the language it was rendered in and the
-edge cache's `max-age` (`DASH_CACHE_TTL`).
+edge cache's `max-age` (`DASH_CACHE_TTL`); a trace page's is capped at the whole seconds left to its
+`expires_at`, so the edge never serves it past its expiry (F02-T34).
 """
 
 import uuid
@@ -38,6 +39,7 @@ MIN_BAR_WIDTH = 3  # a step too short to see still gets a sliver
 US_PER_MS = 1000
 ONE_US = timedelta(microseconds=1)
 EXPIRY_DEPTH = 1  # "expires in 29 days", not "29 days, 23 hours"
+SECONDS_PER_MINUTE = 60  # under it, `timeuntil` reads "0 minutes"
 SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
@@ -50,6 +52,7 @@ VERDICTS = {
     "unsupported": pgettext_lazy("verdict", "removed: not supported by the sources"),
     "gap": pgettext_lazy("verdict", "not covered by the sources"),
 }
+UNDER_A_MINUTE = pgettext_lazy("time left to a trace's expiry", "less than a minute")
 SERIES_LABELS = {series: OUTCOMES[series] for series in figures.SERIES}
 # Date formats (Django's `date` filter) in the page language: a chart's day, a recent question's moment.
 DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
@@ -164,13 +167,15 @@ def activity_page(request: HttpRequest) -> HttpResponse:
 
 
 def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
+    now = datetime.now(UTC)  # one clock for the header's time left and the page's `max-age`
     trace = _find(trace_id)
     if trace is None or trace.removed_at is not None:
         status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
         title, heading, body = NOTICES[status]
         notice = {"title": title, "heading": heading, "body": body}
         return render_public(request, "pages/notice.html", lambda: notice, status=status)
-    return render_public(request, "pages/trace.html", lambda: _trace_context(trace))
+    max_age = min(settings.DASH_CACHE_TTL, _seconds_left(trace, now))
+    return render_public(request, "pages/trace.html", lambda: _trace_context(trace, now), max_age=max_age)
 
 
 @dataclass
@@ -475,13 +480,31 @@ def _find(trace_id: str) -> PublicTrace | None:
     return PublicTrace.objects.filter(id=key, expires_at__gt=Now()).first()
 
 
-def _trace_context(trace: PublicTrace) -> dict[str, Any]:
+def _seconds_left(trace: PublicTrace, now: datetime) -> int:
+    """The whole seconds left to the trace's `expires_at`, rounded down and at least 0."""
+    return max(0, int((trace.expires_at - now).total_seconds()))
+
+
+def _expires_in(expires_at: datetime, now: datetime) -> str:
+    """The time left, as the header reads it: "less than a minute" where `timeuntil` would say "0 minutes"."""
+    if expires_at - now < timedelta(seconds=SECONDS_PER_MINUTE):
+        return str(UNDER_A_MINUTE)
+    return timeuntil(expires_at, now, depth=EXPIRY_DEPTH)
+
+
+def _timeline_order(span: TraceSpan) -> tuple[datetime, bool, int]:
+    """By start; at the same instant a step's span before a tool span, which the recorder writes first (the
+    lower id) though it runs inside its `tools` step (LLD "Tool calls on the trace", *Timeline*)."""
+    return span.started_at, span.step == TOOL_STEP, span.id
+
+
+def _trace_context(trace: PublicTrace, now: datetime) -> dict[str, Any]:
     payload: dict[str, Any] = trace.payload
     events: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     for event in payload.get("events", []):
         events[event["kind"]].append(event)
     hits = events["retrieval"][-1]["hits"] if events["retrieval"] else []  # the passages the claims cite
-    rows = _timeline(list(trace.tracespan_set.order_by("started_at", "id")), trace.latency_ms)
+    rows = _timeline(sorted(trace.tracespan_set.all(), key=_timeline_order), trace.latency_ms)
     # A cut call gets its own row, drawn from the `tool` events below: the `tool` entry of `cut` adds none.
     rows += [_Row(step=step, cut=True) for step in payload.get("cut", []) if step != TOOL_STEP]
     rows += [
@@ -506,7 +529,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "question": payload.get("question", "") if trace.public_ok else None,
         "total_time": total_time,
         "total_cost": fmt.cost(Decimal(trace.cost_usd)),
-        "expires_in": timeuntil(trace.expires_at, depth=EXPIRY_DEPTH),
+        "expires_in": _expires_in(trace.expires_at, now),
         "rows": rows,
         "step_count": len(rows) - tool_count,
         "tool_count": tool_count,

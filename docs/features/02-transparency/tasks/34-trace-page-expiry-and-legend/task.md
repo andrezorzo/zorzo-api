@@ -1,6 +1,6 @@
 # 34: Trace page expiry, excerpt mark, order and legend
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading a trace sees its expiry, excerpts, timeline and legend say what is true, and
 a trace past its expiry stops being served. Each item comes from a review and is listed by its F02-T32 id and
@@ -29,16 +29,16 @@ by task 32's triage (owner's decision, 2026-12-11).
 
 **Blocked by:** none (task 32 decided these items). Task 38 recaptures the trace figure after this task.
 
-- [ ] **AC1** · With under a minute left, the trace header reads "the link expires in less than a minute" in
+- [x] **AC1** · With under a minute left, the trace header reads "the link expires in less than a minute" in
   English and its Portuguese translation (page test).
-- [ ] **AC2** · A trace page's `Cache-Control: max-age` is never longer than the seconds left to its
+- [x] **AC2** · A trace page's `Cache-Control: max-age` is never longer than the seconds left to its
   `expires_at` (page test near expiry).
-- [ ] **AC3** · A tool excerpt read from a chunk longer than the read window ends with "...", including when its
+- [x] **AC3** · A tool excerpt read from a chunk longer than the read window ends with "...", including when its
   whitespace collapses to the excerpt length or less (test).
-- [ ] **AC4** · A tool span that starts at the same instant as its `tools` span sorts after it in the timeline
+- [x] **AC4** · A tool span that starts at the same instant as its `tools` span sorts after it in the timeline
   (test).
-- [ ] **AC5** · At 1536 px the cited number badge stays on one line (screenshot).
-- [ ] **AC6** · The mark legend says that a document's excerpt is read from the corpus, without claiming it for
+- [x] **AC5** · At 1536 px the cited number badge stays on one line (screenshot).
+- [x] **AC6** · The mark legend says that a document's excerpt is read from the corpus, without claiming it for
   every passage with no scores: the English msgid and the Portuguese msgstr change, the `.mo` is rebuilt (page
   test in both languages).
-- [ ] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
