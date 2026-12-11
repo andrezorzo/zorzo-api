@@ -14,6 +14,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `tests/evals/test_harness.py`, `_assert_questions_stored`, and `tests/schema/test_migrations.py`, the new
   migration test: a few asserts are implied by others (the non-`public_view` null set; the `information_schema`
   default check next to the null insert). Kept as explicit AC1 evidence; drop them in a cleanup if wanted.
+  **Status (F02-T22):** fixed.
 
 ## code-review high, round 1
 
