@@ -1775,7 +1775,9 @@ Pages are server-rendered and cached at the edge for `DASH_CACHE_TTL`, so a remo
 no cache invalidation from the VPS for `/dash/*`. Every page response, the pages' own 404 and 410 (an unknown or
 expired trace) included, sends `Cache-Control: public, max-age=<DASH_CACHE_TTL>`, except a trace page, whose
 `max-age` is the smaller of `DASH_CACHE_TTL` and the whole seconds left to its `expires_at`, so the edge cache
-doesn't keep a trace past its expiry (F02-T34); a route no page matches gets
+doesn't keep a trace past its expiry (F02-T34). The time left is counted on the app's clock and the expiry
+filter runs on the database's; both run on the VPS host, so they agree. An app clock behind the database's
+would let `max-age` run past `expires_at` by that gap, an accepted risk (F02-T34); a route no page matches gets
 the public process's plain-text 404 (section 3 "Security", admin), with no cache header; the static files under `/dash/static/` have hashed names and
 are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 
