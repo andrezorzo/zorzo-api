@@ -16,8 +16,6 @@ from data.models import PublicTrace, TraceSpan
 from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
-from django.utils import translation
 from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
@@ -31,7 +29,8 @@ from pages import charts, trace_tools
 from pages import format as fmt
 from pages import status as gateway_status
 from pages.defense_catalog import category_label
-from pages.http import public_page
+from pages.http import render_public
+from pages.labels import NO_VALUE, OUTCOMES, label
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -43,18 +42,8 @@ SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
-NO_VALUE = "—"
 TOOL_STEP = "tool"  # a tool call's span (F04-T04)
 
-OUTCOMES = {
-    "answered": pgettext_lazy("outcome", "answered"),
-    "abstained": pgettext_lazy("outcome", "not in my sources"),
-    "declined": pgettext_lazy("outcome", "declined"),
-    "blocked": pgettext_lazy("outcome", "blocked"),
-    "degraded": pgettext_lazy("outcome", "search only"),
-    "cached": pgettext_lazy("outcome", "reused answer"),
-    "error": pgettext_lazy("outcome", "error"),
-}
 VERDICTS = {
     "supported": pgettext_lazy("verdict", "supported"),
     "partial": pgettext_lazy("verdict", "partly supported"),
@@ -65,8 +54,9 @@ SERIES_LABELS = {series: OUTCOMES[series] for series in figures.SERIES}
 # Date formats (Django's `date` filter) in the page language: a chart's day, a recent question's moment.
 DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
 WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
-# The window's day labels: every day of a week, every fifth (counted back from today) of a month.
-DAY_LABEL_EVERY = {7: 1, 30: 5}
+# The window's day labels: every day of a week, every fifth (counted back from today) of a month; one step per
+# window of `WINDOWS`, in its order.
+DAY_LABEL_EVERY = dict(zip(figures.WINDOWS, (1, 5), strict=True))
 SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
 SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
@@ -102,11 +92,6 @@ NOTICES = {
         _("The owner took this trace off the public pages on purpose."),
     ),
 }
-
-
-def label(labels: dict[str, Any], key: str | None) -> str:
-    """The translated label of a stored value; a value the page doesn't know shows as stored."""
-    return str(labels.get(key, key)) if key is not None else ""
 
 
 @dataclass
@@ -161,26 +146,26 @@ class _Claim:
 def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
-    with translation.override(lang):
-        context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
-        context.update(_steps_context(figures.step_times()))
-        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
-        response = render(request, "pages/activity.html", context)
-    return public_page(response, lang)
+    now = datetime.now(UTC)  # one clock for the window, the step days, the budget and the "updated" time
+
+    def context() -> dict[str, Any]:
+        built = _activity_context(figures.activity(window, now), lang, now)
+        built |= _status_context(gateway_status.status())
+        built.update(_steps_context(figures.step_times(now)))
+        built.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
+        return built
+
+    return render_public(request, "pages/activity.html", context)
 
 
 def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
-    lang = page_language(request)
-    with translation.override(lang):
-        trace = _find(trace_id)
-        if trace is None or trace.removed_at is not None:
-            status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
-            title, heading, body = NOTICES[status]
-            context = {"title": title, "heading": heading, "body": body}
-            response = render(request, "pages/notice.html", context, status=status)
-        else:
-            response = render(request, "pages/trace.html", _trace_context(trace))
-    return public_page(response, lang)
+    trace = _find(trace_id)
+    if trace is None or trace.removed_at is not None:
+        status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
+        title, heading, body = NOTICES[status]
+        notice = {"title": title, "heading": heading, "body": body}
+        return render_public(request, "pages/notice.html", lambda: notice, status=status)
+    return render_public(request, "pages/trace.html", lambda: _trace_context(trace))
 
 
 @dataclass
@@ -192,19 +177,38 @@ class _Figure:
 
 @dataclass
 class _ChartDay:
-    """One day's column of a chart: its outcome counts (questions per day) or its cost (daily spending)."""
+    """One day's column of the questions per day: its outcome counts."""
 
     day: date
     labeled: bool  # its date shows under the chart; the days between labels show none
     column: charts.Column
-    counts: list[int] = field(default_factory=list)
-    total: int = 0
-    cost: str = ""
+    counts: list[int]
+    total: int
 
     @property
     def by_series(self) -> list[tuple[str, int]]:
         """Each series' label and count, as the column's hover title shows them."""
         return [(str(SERIES_LABELS[s]), n) for s, n in zip(figures.SERIES, self.counts, strict=True)]
+
+
+@dataclass
+class _SpendDay:
+    """One day's column of the daily spending: its cost."""
+
+    day: date
+    labeled: bool  # as `_ChartDay.labeled`
+    column: charts.Column
+    cost: str
+
+
+@dataclass
+class _RecentRow:
+    id: uuid.UUID
+    created_at: datetime
+    question: str
+    outcome: str
+    outcome_label: str
+    time: fmt.Measure | str  # "—" with no latency
 
 
 @dataclass
@@ -216,12 +220,12 @@ class _BarRow:
     kind: str = ""
 
 
-def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
+def _activity_context(activity: figures.Activity, lang: str, rendered_at: datetime) -> dict[str, Any]:
     days = activity.days
     rows = [day.counts for day in days]
     top = charts.column_top(rows, figures.SERIES)
-    columns = charts.stacked_columns(rows, figures.SERIES)
-    labels = _labeled(len(days), DAY_LABEL_EVERY.get(activity.window, 1))
+    columns = charts.stacked_columns(rows, figures.SERIES, top)
+    labels = _labeled(len(days), DAY_LABEL_EVERY[activity.window])
     chart_days = [
         _ChartDay(
             day=day.day,
@@ -242,7 +246,8 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         "page_query": urlencode({"window": activity.window}),
         "window": activity.window,
         "windows": figures.WINDOWS,
-        "rendered_at": datetime.now(UTC),
+        "chart_frame": charts.ActivityFrame(),
+        "rendered_at": rendered_at,
         "cache_ttl": settings.DASH_CACHE_TTL,
         "headline": _headline(activity.headline),
         "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
@@ -260,14 +265,14 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         ],
         "source_count": activity.source_count,
         "recent": [
-            {
-                "id": row.id,
-                "created_at": row.created_at,
-                "question": row.question,
-                "outcome": row.outcome,
-                "outcome_label": label(OUTCOMES, row.outcome),
-                "time": fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
-            }
+            _RecentRow(
+                id=row.id,
+                created_at=row.created_at,
+                question=row.question,
+                outcome=row.outcome,
+                outcome_label=label(OUTCOMES, row.outcome),
+                time=fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
+            )
             for row in activity.recent
         ],
         "lang": lang,
@@ -405,10 +410,10 @@ def _budget_context(budget: spending.Budget) -> dict[str, Any]:
     limits = budget.limits
     cap = float(limits.cap)
     top = charts.column_top(rows, (SPEND_SERIES,), cap)
-    columns = charts.stacked_columns(rows, (SPEND_SERIES,), cap)
+    columns = charts.stacked_columns(rows, (SPEND_SERIES,), top)
     labels = _labeled(len(budget.days), SPEND_LABEL_EVERY)
     days = [
-        _ChartDay(day.day, labeled, column, cost=fmt.cost(day.cost_usd))
+        _SpendDay(day.day, labeled, column, fmt.cost(day.cost_usd))
         for day, column, labeled in zip(budget.days, columns, labels, strict=True)
     ]
     ticks = charts.ticks(top)

@@ -7,11 +7,13 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`, `previous_run`: the "version went live" condition (`active` or `retired`
   with a linked run) is an `Exists` in the page layer. Suggested fix: a `CorpusVersion` queryset method, so
   task 05 reads it instead of rebuilding it.
+  **Status (F02-T23):** fixed.
 - `apps/dashboard/pages/templates/pages/eval_question.html`: the hidden-question markup repeats
   `trace.html`'s (same class and msgid). Suggested fix: one shared include for the placeholder.
 - `tests/evals/test_harness.py`, `_assert_questions_stored`, and `tests/schema/test_migrations.py`, the new
   migration test: a few asserts are implied by others (the non-`public_view` null set; the `information_schema`
   default check next to the null insert). Kept as explicit AC1 evidence; drop them in a cleanup if wanted.
+  **Status (F02-T22):** fixed.
 
 ## code-review high, round 1
 
@@ -35,6 +37,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/evals.py`, `_Shown.hidden`: the field's comment says the flag comes from
   `_hides_question`; it now comes from the per-case set `_hidden_cases` builds. Suggested fix: point the comment
   there.
+  **Status (F02-T23):** fixed.
 - `packages/core/src/rag_core/evals/runner.py`, `_case_fields`: built with `dict(...)` keywords so
   `test_the_core_names_no_domain_intent` (which matches only quoted names) passes; `career_fact` is really the
   core's `eval_results` column, whose name matches the zorzo intent, and the docstring says otherwise. The

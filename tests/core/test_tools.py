@@ -4,7 +4,6 @@ result, the core naming no tool, records turned into tool passages, the optional
 handed to `run`."""
 
 import asyncio
-from dataclasses import dataclass, field
 
 from rag_core.domain import load_domain, load_intents
 from rag_core.events import Tool as ToolEvent
@@ -16,44 +15,17 @@ from rag_core.tools import (
     MenuItem,
     ToolRecord,
     ToolRegistry,
-    ToolResult,
     ToolScope,
     argument_model,
 )
 
 from tests.conftest import named_in_core
 from tests.fakes.agent import Recorder
+from tests.fakes.tool import FakeTool
 
-TIMEOUT_S = 1.0
 DEADLINE_S = 5.0
 VERSION = 1
 SCOPE = ToolScope(corpus_version=VERSION, question="What has he built?", language="en", kinds=("faq",))
-
-
-@dataclass
-class FakeTool:
-    """A tool returning the given passages and records, counting its runs and recording its scopes. Its
-    `values` are one by default (`doc`); an empty tuple makes a tool with an argument and no value to call it
-    with."""
-
-    name: str
-    passages: list[SearchHit] = field(default_factory=list)
-    records: list[ToolRecord] = field(default_factory=list)
-    description: str = "A fake tool."
-    argument: str | None = "key"
-    argument_optional: bool = False
-    timeout: float = TIMEOUT_S
-    runs: int = 0
-    values: tuple[Choice, ...] = (Choice("doc", "A document"),)
-    scopes: list[ToolScope] = field(default_factory=list)
-
-    async def choices(self, corpus_version: int) -> list[Choice]:
-        return list(self.values)
-
-    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
-        self.runs += 1
-        self.scopes.append(scope)
-        return ToolResult(self.passages, self.records)
 
 
 def tool_events(sink: Recorder) -> list[dict[str, object]]:

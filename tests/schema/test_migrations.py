@@ -365,14 +365,8 @@ def test_an_eval_result_written_without_the_question_still_inserts(database_url:
             " true, NULL, NULL, NULL, '{}') RETURNING question, public_ok_expected",
             (run,),
         ).fetchone()
-        defaults = conn.execute(
-            "SELECT column_name, column_default, is_nullable FROM information_schema.columns "
-            "WHERE table_name = 'eval_results' AND column_name IN ('question', 'public_ok_expected') "
-            "ORDER BY column_name"
-        ).fetchall()
         conn.rollback()
     assert stored == (None, None)
-    assert defaults == [("public_ok_expected", None, "YES"), ("question", None, "YES")]
 
 
 def _eval_run(conn: psycopg.Connection[tuple[object, ...]]) -> object:
