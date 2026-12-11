@@ -51,8 +51,8 @@ file too (`AGENTS.md`, "Git conventions").
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| apps/ingest/AGENTS.md "Practices" | (pre-existing) The FAQ/narrative bullet still says to run `tools/build_sections.py` in zorzo-site and commit `index.html`; both are gone since F05-T01 | Say a merged FAQ or narrative change reaches the site at its next build (deploy hook) |
-| apps/ingest/AGENTS.md "Practices" | "the optional `series` and `part` of a post" reads as posts-only, but the ingest accepts them on any kind (LLD 6.1 "A document may declare") | "optional `series` and `part` (they place a post in a series on the blog)" |
+| apps/ingest/AGENTS.md "Practices" | (pre-existing) The FAQ/narrative bullet still says to run `tools/build_sections.py` in zorzo-site and commit `index.html`; both are gone since F05-T01 | Say a merged FAQ or narrative change reaches the site at its next build (deploy hook) **Status (F02-T19):** fixed: the bullet says a merged FAQ or narrative change reaches the site at its next build, through the deploy hook. |
+| apps/ingest/AGENTS.md "Practices" | "the optional `series` and `part` of a post" reads as posts-only, but the ingest accepts them on any kind (LLD 6.1 "A document may declare") | "optional `series` and `part` (they place a post in a series on the blog)" **Status (F02-T19):** fixed: the bullet reads "optional `series` and `part` (they place a post in a series on the blog)". |
 | domains/zorzo/src/domain_zorzo/corpus/site-code-map-{en,pt}.md `tools/` row | Doesn't describe `fetch-zorzo-api.sh` or `convert_mock_corpus.py` | Describe the folder as scripts, including fetching zorzo-api for the build |
 
 ### zorzo-site
