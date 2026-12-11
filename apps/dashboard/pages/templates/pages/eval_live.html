@@ -16,7 +16,7 @@
         <td class="e-result" data-label="{{ cell.lang }}">{% if result %}
           <span class="e-value mono">{{ result.value }}</span>
           <span class="e-target">{% blocktranslate with bound=result.bound target=result.target %}target {{ bound }} {{ target }}{% endblocktranslate %}</span>
-          <span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>
+          {% if result.verdict %}<span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>{% endif %}
           {% if result.verdict == live.fail_class %}<span class="e-detected mono">{% blocktranslate with date=run.created_at|date:"Y-m-d" %}detected {{ date }}{% endblocktranslate %}</span>{% endif %}
           {% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
         {% else %}—{% endif %}</td>{% endwith %}

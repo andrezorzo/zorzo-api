@@ -283,6 +283,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-result { line-height: 1.6; }
 .e-value { color: var(--text); font-size: calc(14 * var(--px)); margin-right: .4em; }
 .e-target, .e-n { color: var(--text-faint); font-size: calc(11.5 * var(--px)); }
+.e-n { white-space: nowrap; }
 .e-result .verdict { font-size: calc(12 * var(--px)); margin: 0 .4em; }
 /* Live results (F03-T05): a missed target's detection date, and the stale notice */
 .e-detected { color: var(--rose); font-size: calc(11.5 * var(--px)); margin-right: .4em; }
@@ -383,9 +384,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .e-cross { stroke: var(--rose); stroke-width: 1.3; stroke-linecap: round; }
 .e-key { display: inline-block; width: calc(14 * var(--px)); border-top: 2px solid var(--line, var(--amber)); }
 .e-key--target { border-top-style: dashed; }
-.e-dot { display: inline-block; width: calc(8 * var(--px)); height: calc(8 * var(--px)); border-radius: 50%; border: 1.5px solid var(--text-dim); }
-.e-dot.is-live { background: var(--text-dim); }
-.e-dot.is-blocked { border-color: var(--rose); }
+.e-key-mark { width: calc(10 * var(--px)); height: calc(10 * var(--px)); flex: none; --line: var(--text-dim); }
 .e-runs { list-style: none; margin: calc(14 * var(--px)) 0 0; padding: 0; display: grid; gap: calc(4 * var(--px)); font-size: calc(12 * var(--px)); color: var(--text-dim); }
 .e-runs li { overflow-wrap: anywhere; }
 .e-run-n { display: inline-block; min-width: calc(22 * var(--px)); color: var(--text-faint); }
@@ -664,7 +663,7 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .e-table--flipped tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "set layer" "q q" "before after"; }
   .e-table--flipped .e-q { grid-area: q; } .e-table--flipped .e-layer-name { grid-area: layer; }
   .e-table--flipped .e-before { grid-area: before; } .e-table--flipped .e-after { grid-area: after; }
-  .e-layer-name::before, .e-reason[data-label]::before, .e-side::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
+  .e-layer-name::before, .e-reason[data-label]::before, .e-side::before, .e-cases::before { content: attr(data-label); display: block; color: var(--text-faint); font-family: var(--mono); font-size: 11px; }
   /* Defenses: one card per layer with both windows labelled, its categories under it; one per example */
   .d-table thead { display: none; }
   .d-table, .d-table tbody, .d-table tfoot { display: block; }

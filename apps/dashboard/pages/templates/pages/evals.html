@@ -21,12 +21,12 @@
       {% for row in layer.rows %}
       <tr>
         <th scope="row" class="e-name">{{ row.label }}</th>
-        <td class="e-sentence">{% if row.sentence %}{{ row.sentence }} <a href="{{ definition }}">{% translate "definition" %}</a>{% endif %}</td>
+        <td class="e-sentence">{% if row.sentence %}{{ row.sentence }} <a href="{{ definition }}">{% translate "definition" %}<span class="sr">: {{ row.label }}</span></a>{% endif %}</td>
         {% for cell in row.cells %}{% with result=cell.result %}
         <td class="e-result" data-label="{{ cell.lang }}">{% if result %}
           <span class="e-value mono">{{ result.value }}</span>
           <span class="e-target">{% if result.target %}{% blocktranslate with bound=result.bound target=result.target %}target {{ bound }} {{ target }}{% endblocktranslate %}{% else %}{% translate "reported" %}{% endif %}</span>
-          <span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>
+          {% if result.verdict %}<span class="verdict {{ result.verdict }}">{{ result.verdict_text }}</span>{% endif %}
           {# "n =" is the sample-size symbol, the same in every language, so it stays out of the catalogs. #}{% if result.n is not None %}<span class="e-n mono">n = {{ result.n }}</span>{% endif %}
         {% else %}—{% endif %}</td>{% endwith %}
         {% endfor %}
@@ -95,7 +95,7 @@
       <tr>
         <th scope="row" class="e-set mono"><a href="{{ dataset.url }}">{{ dataset.name }}</a></th>
         <td class="e-covers">{{ dataset.description }}</td>
-        <td class="e-cases mono r">{% if dataset.cases is not None %}{{ dataset.cases }}{% else %}—{% endif %}</td>
+        <td class="e-cases mono r" data-label="{% translate "cases" %}">{% if dataset.cases is not None %}{{ dataset.cases }}{% else %}—{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

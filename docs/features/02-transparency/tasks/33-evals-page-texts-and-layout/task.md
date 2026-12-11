@@ -1,6 +1,6 @@
 # 33: Evals page texts and layout
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading `/dash/evals` gets texts that say what is stored, and a layout that holds on
 a phone and for a screen reader. Each item comes from a review and is listed by its F02-T32 id and source
@@ -26,14 +26,14 @@ Each fix changes what the page shows, so none was a cleanup. Added after the bre
 
 **Blocked by:** none (task 32 decided these items).
 
-- [ ] **AC1** · A failure or flipped row whose stored answer is `""` reads as having no answer: its fold says
+- [x] **AC1** · A failure or flipped row whose stored answer is `""` reads as having no answer: its fold says
   "expected" when the expected text is stored, and shows no fold otherwise (page test).
-- [ ] **AC2** · Each "definition" link's accessible name includes its metric's label, in English and Portuguese
+- [x] **AC2** · Each "definition" link's accessible name includes its metric's label, in English and Portuguese
   (page test).
-- [ ] **AC3** · A reported metric's cell has no verdict span, and the datasets table's case count cell carries a
+- [x] **AC3** · A reported metric's cell has no verdict span, and the datasets table's case count cell carries a
   `data-label` that the phone layout shows (page test; screenshot at 390 px).
-- [ ] **AC4** · At 390 and 360 px "n = <n>" doesn't wrap (screenshots at both widths).
-- [ ] **AC5** · A flipped career-fact row shows the "not shown" note once, in its question cell (page test).
-- [ ] **AC6** · The trend legend's "blocked" and "live, blocked" entries draw the chart's cross mark (page test
+- [x] **AC4** · At 390 and 360 px "n = <n>" doesn't wrap (screenshots at both widths).
+- [x] **AC5** · A flipped career-fact row shows the "not shown" note once, in its question cell (page test).
+- [x] **AC6** · The trend legend's "blocked" and "live, blocked" entries draw the chart's cross mark (page test
   on the legend's markup; screenshot).
-- [ ] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
