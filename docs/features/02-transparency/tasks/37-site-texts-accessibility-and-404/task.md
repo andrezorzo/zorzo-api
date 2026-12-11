@@ -1,6 +1,6 @@
 # 37: Site texts, accessibility and 404 markup
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** On zorzo-site, a visitor with a screen reader hears no stray marks or empty focus stops, the
 results tables say which commit and config each row ran on and in which time zone, small links are larger on a
@@ -39,4 +39,4 @@ the 404 pages; its site code is merged, so the owner ruled the gate met (2026-12
 - [x] **AC5** · At 390 px `.src-link` renders at the owner's size (e2e test of the computed style).
 - [x] **AC6** · The English and Portuguese 404 pages carry `<meta name="robots" content="noindex">` and no
   `og:url` or hreflang alternates, and every other page keeps them (build test).
-- [ ] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
+- [x] **AC7** · Each item's `review-nits.md` row is marked fixed with this task's id.
