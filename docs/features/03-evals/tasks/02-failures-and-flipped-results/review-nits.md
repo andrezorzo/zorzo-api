@@ -24,6 +24,7 @@ Recorded for a later cleanup task; none blocks this task.
   cell.
 - `tests/dashboard/test_evals_page.py`: `FAILURES`, `FLIPPED`, `HIDDEN` and `CAREER_NOTE` sit mid-module, not in
   the constants block after the imports (PEP 8 project rule). Suggested fix: move them up.
+  **Status (F02-T20):** fixed in F02-T20
 
 ## code-review high, later rounds
 

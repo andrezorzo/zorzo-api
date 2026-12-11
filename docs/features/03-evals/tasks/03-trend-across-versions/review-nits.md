@@ -24,6 +24,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
 - `tests/dashboard/test_evals_page.py`: `trend_section` slices the raw section next to `section_text`, which
   returns visible text; the AC1 expected rows are written out by hand. Suggested fix: one raw-slice helper both
   use; zip the expected rows from the seed.
+  **Status (F02-T20):** fixed in F02-T20
 
 ## code-review high, round 1 (2026-12-04)
 
@@ -60,5 +61,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
   a second wording when no version is active.
 - `tests/dashboard/test_evals_page.py`: no scene with stored runs but no gated metric (runs, no charts), where
   the sentence must stay hidden. Suggested fix: add it to the parametrized no-results test.
+  **Status (F02-T20):** fixed in F02-T20
 - `tests/dashboard/test_evals_page.py`, `test_the_legend_names_the_three_marks`: the Portuguese legend isn't
   asserted. Suggested fix: open the page with `lang=pt` too.
+  **Status (F02-T20):** fixed in F02-T20

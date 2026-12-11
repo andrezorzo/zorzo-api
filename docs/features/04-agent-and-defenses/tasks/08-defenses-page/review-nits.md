@@ -43,6 +43,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   while the page computes it at request time, so a run across 00:00 UTC can fail (same exposure as the
   activity tests); constants (`LAYER_ROWS`, `OTHER_QUESTION`, `OFFENSIVE`, `LANGS`) sit between tests and some
   scenario numbers are bare (`range(3)`, `timedelta(days=10)`, `timedelta(days=31)`, `rows[-3]`).
+  **Status (F02-T20):** fixed in F02-T20 (the `away_from_midnight` fixture, the module's constants after the imports, the numbers named)
 - zorzo-site `tests/e2e/guard.spec.ts`: the per-language cases accept either language in the block text
   (`/(layer|camada) L2/`), so a block message stuck in one language would still pass.
   **Status (F02-T18):** dropped: F05-T01's test "the page in each language draws the block in its language" checks the block is only in the page's language.
