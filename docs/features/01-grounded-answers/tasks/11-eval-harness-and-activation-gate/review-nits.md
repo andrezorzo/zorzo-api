@@ -88,7 +88,7 @@ These were found while reviewing the cleanup itself; they are open.
   skipped by the slot filter (`safe_substitute` leaves it literal); none today.
 - `packages/core/src/rag_core/agent/memory.py` `in_memory()`: the docstring still says "for an eval run"; tests
   use it too.
-  **Status (F02-T28):** fixed in zorzo-api #TBD-code.
+  **Status (F02-T28):** fixed in zorzo-api #208.
 - Activation (`rag_core.ingest.pipeline`) doesn't compare the linked run's eval set version with the current
   one, so a changed judge prompt (now part of that version) is recorded but doesn't by itself force a new
   run before activation. Making it do so is a change to the activation rule (LLD 6.1): an owner call.

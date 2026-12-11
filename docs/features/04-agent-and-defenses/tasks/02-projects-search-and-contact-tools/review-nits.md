@@ -47,7 +47,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T28):** kept: an observation; it asks for no change.
 - `ToolRegistry.menu` reads cold `choices` one tool after another (warm at startup; only the first request
   after a version change pays it).
-  **Status (F02-T28):** fixed in zorzo-api #TBD-code (read together, with F04-T01's `menu()` / `warm()` item).
+  **Status (F02-T28):** fixed in zorzo-api #208 (read together, with F04-T01's `menu()` / `warm()` item).
 - `tests/api/test_tools.py`: `PROJECT_EN` / `PROJECT_PT` are near-duplicates; `corpus_database_with` takes a
   `strip_status` flag only one test uses.
   **Status (F02-T21):** fixed: one `project_document` builder for both languages; the `strip_status` flag is already the one test's own `change` callback of `fixture_corpus_database`, in zorzo-api #<n>.
@@ -62,7 +62,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   no `ok` call; say "a cited chunk or tool source was not returned".
 - `tools/list_projects.py`: ignores `scope.kinds`, unlike `search_corpus` ("a tool never widens what an intent
   reads"); latent while only `projects_live` (every kind) declares it. Filter by kinds or record the exemption.
-  **Status (F02-T28):** fixed in zorzo-api #TBD-code (the exemption is recorded in `ListProjects`'s docstring; the filter would change behavior).
+  **Status (F02-T28):** fixed in zorzo-api #208 (the exemption is recorded in `ListProjects`'s docstring; the filter would change behavior).
 - Tests: `CountingSearches` reads `kinds` as `args[4]`; module constants sit mid-file in `test_tools.py`,
   `test_sse_schema.py`, `test_runner.py`, `test_trace_checks.py`.
   **Status (F02-T21):** fixed: `CountingSearches` binds the call's signature to read `kinds`; the constants moved under the imports in all four files, in zorzo-api #<n>.
