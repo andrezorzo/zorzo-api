@@ -86,9 +86,11 @@ const NOT_A_COLOR = "#010203"; // a canvas's fillStyle before a step colour is s
 const STILL_RULES = ["svg.light { display: none !important; }", ".panel::before, .panel::after { display: none !important; }"];
 // F02-T35. The owner's values come from docs/lld.md section 9, kept here as an oracle independent of the scripts.
 const SWAY_IDLE_MS = 10_000; // `SWAY_IDLE`: the idle chart stops rendering this long after it last woke
-// Past SWAY_IDLE the chart still eases to the held sway's yaw: a few dozen frames, under a second at 60 fps but
-// seconds on SwiftShader's few frames a second; it must have stopped within this margin.
-const EASE_MARGIN_MS = 20_000;
+// Past SWAY_IDLE the chart still eases to the held sway's yaw: a number of frames, not of seconds (EASE is a share
+// per frame). Measured: 64 frames on SwiftShader's 3 to 4 frames a second, where the sway's lag is widest; an estimated
+// 45 at 60 fps by steps3d.js's EASE and STILL. It must stop within this many renders, and this long at most.
+const EASE_TAIL_FRAMES = 120;
+const EASE_WAIT_MS = 60_000;
 const COUNT_MS = 2000; // how long the chart's renders are counted, and how long it must render none to have stopped
 const POLL_MS = 250; // between two reads of the render count
 const TAP_SLOP_PX = 10; // `TAP_SLOP`: the farthest a finger may move and still tap on the trace
@@ -1100,21 +1102,21 @@ try {
       const woke = Date.now();
       const early = await rendersOver(page, COUNT_MS);
       await sleep(Math.max(0, woke + SWAY_IDLE_MS - Date.now()));
-      // From SWAY_IDLE on: when the count last changed, until it holds for COUNT_MS or the margin runs out.
+      // From SWAY_IDLE on: when the count last changed, until it holds for COUNT_MS or the ease's tail runs out.
       const counted = () => page.evaluate(() => window.__renders);
       const atIdle = await counted();
       let [count, changed] = [atIdle, Date.now()];
-      while (Date.now() - changed < COUNT_MS && Date.now() < woke + SWAY_IDLE_MS + EASE_MARGIN_MS) {
+      while (Date.now() - changed < COUNT_MS && count - atIdle <= EASE_TAIL_FRAMES && Date.now() < woke + SWAY_IDLE_MS + EASE_WAIT_MS) {
         await sleep(POLL_MS);
         const now = await counted();
         if (now !== count) [count, changed] = [now, Date.now()];
       }
-      const stopped = Date.now() - changed >= COUNT_MS;
+      const stopped = Date.now() - changed >= COUNT_MS && count - atIdle <= EASE_TAIL_FRAMES;
       await page.mouse.move(...centre);
       const again = await rendersOver(page, COUNT_MS);
       await leave(page);
       return [early > 0 && stopped && again > 0,
-        `renders in the ${COUNT_MS} ms after the pointer left: ${early}; after ${SWAY_IDLE_MS} ms (SWAY_IDLE) ${count - atIdle} more (the ease to the held sway), the last ${((changed - woke) / 1000).toFixed(1)} s after the last wake, then none for ${COUNT_MS} ms=${stopped}; in the ${COUNT_MS} ms after a move over the chart: ${again}`];
+        `renders in the ${COUNT_MS} ms after the pointer left: ${early}; after ${SWAY_IDLE_MS} ms (SWAY_IDLE) ${count - atIdle} more (the ease to the held sway, at most ${EASE_TAIL_FRAMES}), the last ${((changed - woke) / 1000).toFixed(1)} s after the last wake, then none for ${COUNT_MS} ms=${stopped}; in the ${COUNT_MS} ms after a move over the chart: ${again}`];
     });
   });
 
