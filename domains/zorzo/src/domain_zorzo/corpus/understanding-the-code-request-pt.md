@@ -26,7 +26,7 @@ pacote de domínio, carregado na inicialização por `load_domain` em
 
 # O app da API
 
-A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:194`
+A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:198`
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração
 errada para tudo antes de servir. `POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:127`. Ele
 roda o gate primeiro, então uma recusa é um erro HTTP simples, e só depois abre o stream: Server-Sent Events pelo
