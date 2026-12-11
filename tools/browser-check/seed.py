@@ -95,7 +95,9 @@ RARE_INTENT_DAY_BACK = 5  # the day of that question (its first), inside the sho
 # The model steps (F02-T38): each step's models file stage, as the recorder names them. A span takes its stage
 # chain's first entry, or its second when it falls back; a step whose chain is empty keeps no model.
 STAGE_OF = {"route": "route", "assess": "route", "answer": "answer", "verify": "judge"}
-FALLBACK_EVERY = 8  # every 8th day trace with spans, in insert order, falls back on its answer step
+# Every 8th day trace with spans, in insert order, falls back on its answer step: no random draw, so the
+# generator's sequence and every measured figure stay.
+FALLBACK_EVERY = 8
 TOKENS_IN = 1800  # a model span's tokens
 TOKENS_OUT = 60
 # The UptimeRobot snapshot of the status panel.
@@ -295,6 +297,11 @@ def span_entry(chains: Chains, step: str, fell_back: bool) -> Entry | None:
     return chain[min(1, len(chain) - 1)] if fell_back else chain[0]
 
 
+def span_cost(entry: Entry | None) -> float:
+    """A span's cost: TRACE_COST when its entry is paid, else 0."""
+    return TRACE_COST if entry is not None and entry.paid else 0
+
+
 def insert_span(
     conn: psycopg.Connection,
     chains: Chains,
@@ -303,28 +310,18 @@ def insert_span(
     started: datetime,
     latency: int,
     fell_back: bool,
-) -> float:
-    """One span; a model step carries its entry's model and provider (span_entry), tokens, and a cost when the
-    entry is paid. Returns that cost."""
+) -> None:
+    """One span; a model step carries its entry's model and provider (span_entry), tokens and cost."""
     entry = span_entry(chains, step, fell_back)
-    cost = TRACE_COST if entry is not None and entry.paid else 0
+    model_columns: tuple[Any, ...] = (None,) * 5
+    if entry is not None:
+        reason = FALLBACK_REASON if fell_back else None
+        model_columns = (entry.model, entry.provider, reason, TOKENS_IN, TOKENS_OUT)
     conn.execute(
         "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, fallback_reason,"
         " tokens_in, tokens_out, cost_usd) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-        (
-            trace_id,
-            step,
-            started,
-            latency,
-            entry and entry.model,
-            entry and entry.provider,
-            FALLBACK_REASON if entry is not None and fell_back else None,
-            TOKENS_IN if entry is not None else None,
-            TOKENS_OUT if entry is not None else None,
-            cost,
-        ),
+        (trace_id, step, started, latency, *model_columns, span_cost(entry)),
     )
-    return cost
 
 
 def seed_days(
@@ -335,8 +332,8 @@ def seed_days(
     chains: Chains,
     ledger: Ledger,
 ) -> None:
-    """Traces on each of the last 30 days, with spans of every step on those of the last 14; every
-    FALLBACK_EVERY-th trace with spans falls back on its answer step (no random draw, so the figures stay)."""
+    """Traces on each of the last 30 days, with spans of every step on those of the last 14 (fallbacks:
+    FALLBACK_EVERY)."""
     with_spans = 0
     for back in range(DAYS_OF_TRACES):
         day = today - timedelta(days=back)
@@ -376,12 +373,11 @@ def seed_days(
             if back >= DAYS_OF_SPANS:
                 continue
             with_spans += 1
-            falls_back = with_spans % FALLBACK_EVERY == 0
             started = created
             for step, mean in STEPS.items():
                 factor = JITTER[0] + rng.random() * JITTER[1] + (SLOW_EXTRA if back == SLOW_DAY else 0)
                 latency = round(mean * factor)
-                fell_back = falls_back and step == FALLBACK_STEP
+                fell_back = step == FALLBACK_STEP and with_spans % FALLBACK_EVERY == 0
                 insert_span(conn, chains, trace_id, step, started, latency, fell_back)
                 ledger.spans.append((created.date(), step, latency, expires))
                 started += timedelta(milliseconds=latency)
@@ -474,11 +470,12 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
     models config version the models file's SHA-256, standing in for the API's."""
     created = now - TRACE_AGE
     expires = now + timedelta(days=TRACE_TTL_DAYS)
+    cost = sum(span_cost(span_entry(chains, step, step == FALLBACK_STEP)) for step, _, _ in SPANS)
     trace_id = first(
         conn.execute(
             "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, corpus_version,"
             " model_config_version, latency_ms, public_ok, cost_usd, payload)"
-            " VALUES (%s, %s, 'answered', %s, 'en', %s, %s, %s, true, 0, %s)"
+            " VALUES (%s, %s, 'answered', %s, 'en', %s, %s, %s, true, %s, %s)"
             " RETURNING id",
             (
                 created,
@@ -487,6 +484,7 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
                 TRACE_CORPUS,
                 chains.sha256,
                 TRACE_LATENCY_MS,
+                cost,
                 Jsonb(
                     {
                         "question": "What kind of distributed systems has he built on AWS?",
@@ -498,12 +496,10 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
         )
     )
     ledger.traces.append((created.date(), "answered", expires))
-    cost = 0.0
     for step, start, latency in SPANS:
         ledger.spans.append((created.date(), step, latency, expires))
         started = created + timedelta(milliseconds=start)
-        cost += insert_span(conn, chains, trace_id, step, started, latency, step == FALLBACK_STEP)
-    conn.execute("UPDATE public_traces SET cost_usd = %s WHERE id = %s", (cost, trace_id))
+        insert_span(conn, chains, trace_id, step, started, latency, step == FALLBACK_STEP)
     return str(trace_id)
 
 

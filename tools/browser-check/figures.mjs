@@ -27,22 +27,13 @@ const USAGE = "usage: node figures.mjs <base-url> <trace-id> [--out <dir>]";
 const HEIGHT = 900; // the viewport's height: the crops are taken from the full page
 const MARGIN = 6; // CSS px of the page around the panels, as F04-T12's figures
 const TRACE_MAX_CSS = 360; // the trace crops' widest
-const DESKTOP = { width: 1536, scale: 2 };
-const ACTIVITY = { width: 600, scale: 2 };
-const PHONE = { width: 390, scale: 3 };
+const TRACE = { page: "trace", width: 390, scale: 3, maxWidth: TRACE_MAX_CSS }; // the phone layout
 
 const FIGURES = [
-  { file: "overview-activity.png", page: "dash", ...ACTIVITY, panels: [".p-kpis", ".p-daily"], hide: ".p-status" },
-  { file: "overview-status.png", page: "dash", ...DESKTOP, panels: [".p-status", ".p-chain", ".p-budget"] },
-  {
-    file: "trace-header-claims.png",
-    page: "trace",
-    ...PHONE,
-    panels: [".t-head", ".t-claims"],
-    hide: ".t-steps",
-    maxWidth: TRACE_MAX_CSS,
-  },
-  { file: "trace-timeline.png", page: "trace", ...PHONE, panels: [".t-steps"], maxWidth: TRACE_MAX_CSS },
+  { file: "overview-activity.png", page: "dash", width: 600, scale: 2, panels: [".p-kpis", ".p-daily"], hide: ".p-status" },
+  { file: "overview-status.png", page: "dash", width: 1536, scale: 2, panels: [".p-status", ".p-chain", ".p-budget"] },
+  { file: "trace-header-claims.png", ...TRACE, panels: [".t-head", ".t-claims"], hide: ".t-steps" },
+  { file: "trace-timeline.png", ...TRACE, panels: [".t-steps"] },
 ];
 
 const { values: opts, positionals } = parseArgs({
@@ -76,19 +67,11 @@ async function crop(page, panels, maxWidth) {
   const top = Math.min(...boxes.map((b) => b.y));
   const width = Math.max(...boxes.map((b) => b.x + b.width)) - left;
   const height = Math.max(...boxes.map((b) => b.y + b.height)) - top;
-  const margin = Math.max(0, Math.min(MARGIN, ((maxWidth ?? Infinity) - width) / 2));
-  if (maxWidth && width + 2 * margin > maxWidth) throw new Error(`${panels} are ${width} px wide, over ${maxWidth}`);
+  if (width > maxWidth) throw new Error(`${panels} are ${width} px wide, over ${maxWidth}`);
+  const margin = Math.min(MARGIN, ((maxWidth ?? Infinity) - width) / 2);
   // boundingBox is relative to the viewport; the clip of a full-page shot is relative to the page.
   const scrollY = await page.evaluate(() => window.scrollY);
   return { x: left - margin, y: top + scrollY - margin, width: width + 2 * margin, height: height + 2 * margin };
-}
-
-/* Hides `selector` by a rule added through the CSSOM, which the page's CSP allows, unlike a <style> tag. */
-async function hide(page, selector) {
-  await page.evaluate((rule) => {
-    const sheet = [...document.styleSheets].find((s) => s.href);
-    sheet.insertRule(rule, sheet.cssRules.length);
-  }, `${selector} { display: none !important; }`);
 }
 
 const browser = await chromium.launch();
@@ -98,11 +81,12 @@ try {
     const context = await browser.newContext({
       viewport: { width: figure.width, height: HEIGHT },
       deviceScaleFactor: figure.scale,
+      bypassCSP: true, // the page's CSP allows no <style> tag, and the staging hides a panel with one
     });
     try {
       const page = await context.newPage();
       await page.goto(URLS[figure.page], { waitUntil: "networkidle" });
-      if (figure.hide) await hide(page, figure.hide);
+      if (figure.hide) await page.addStyleTag({ content: `${figure.hide} { display: none !important; }` });
       await page.evaluate(() => document.fonts.ready);
       const clip = await crop(page, figure.panels, figure.maxWidth);
       const path = join(out, figure.file);
