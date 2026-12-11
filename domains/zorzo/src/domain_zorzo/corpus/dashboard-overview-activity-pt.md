@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/dashboard-overview-activity/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Lendo o painel
 part: 2
@@ -34,7 +34,7 @@ de cada pergunta.
   agente dizendo que a resposta não está nas fontes dele. São os resultados em que o agente fez seu trabalho a
   partir das fontes. Um bloqueio, uma recusa, uma resposta só busca ou um erro não são sucesso.
 - **Fallback:** entre as perguntas que chamaram um modelo, a parte em que pelo menos um passo precisou cair para o
-  modelo seguinte da sua cadeia, porque o primeiro bateu no limite de requisições, estourou o tempo ou falhou, ou
+  modelo seguinte da sua cadeia, porque uma entrada anterior bateu no limite de requisições, estourou o tempo ou falhou, ou
   foi pulado enquanto esfriava.
 - **Tokens de entrada e de saída:** as somas dos tokens que todos os passos mandaram aos modelos e receberam de
   volta.

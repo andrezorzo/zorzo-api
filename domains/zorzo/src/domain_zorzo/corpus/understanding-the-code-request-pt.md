@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/understanding-the-code-request/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Entendendo o código
 part: 1
@@ -18,7 +18,7 @@ pergunta pelo zorzo-api; a parte 2 cobre as ferramentas, o ingest, as evals, o d
 cobre o zorzo-site. O zorzo-api é um workspace uv, com os membros listados em `zorzo-api/pyproject.toml:22`: o
 núcleo genérico (o pacote `rag_core`), quatro apps construídos em três imagens e o pacote de domínio (ADR 0012).
 No núcleo, os serviços guardam as regras e só falam com o mundo por portas, e só os adapters abrem conexões. O
-núcleo nunca importa um app ou um domínio, o domínio nunca importa um adapter, e o dashboard nunca importa o
+núcleo nunca importa o app da API, do ingest ou das evals, nem um domínio, o domínio nunca importa um adapter, e o dashboard nunca importa o
 núcleo: contratos de import em `zorzo-api/pyproject.toml` garantem isso na CI. A configuração `DOMAIN` escolhe o
 pacote de domínio, carregado na inicialização por `load_domain` em
 `zorzo-api/packages/core/src/rag_core/domain.py:65`, então outro domínio é outra pasta, não uma mudança no núcleo

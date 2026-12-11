@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-this-was-built-tasks-and-plans/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How this was built
 part: 2
@@ -47,13 +47,14 @@ documents it updates.
 
 # The plan commit
 
-The skill stops without committing. It sets the task to "in progress", shows in the chat only the plan's path and its open
-decisions, and waits. André reviews in the chat, citing a criterion or a section, and each change he asks for is
-made in the plan before the open decisions are shown again. Only when he approves, with no decision left open,
-does the skill make the plan commit: the plan, the task and the documents it updates, alone in one commit. When the task
-changes what the HLD or the LLD records, that text enters here, so the documents describe the rule before the
-code exists. From then on the plan is frozen as the record of what was approved. Only André unfreezes it, and a
-decision that proves wrong during the work is fixed in the spec, the LLD or a new task, never in the plan.
+The skill stops without committing. It sets the task to "in progress", shows in the chat only the plan's path and
+its open decisions, and waits. André reviews in the chat, citing a criterion or a section, and each change he
+asks for is made in the plan before the open decisions are shown again. Only when he approves, with no decision
+left open, does the skill make the plan commit: the plan, the task and the documents it updates, alone in one
+commit. When the task changes what the HLD or the LLD records, that text enters here, so the documents describe
+the rule before the code exists. From then on the plan is frozen as the record of what was approved. Only André
+unfreezes it, and a decision that proves wrong during the work is fixed in the spec, the LLD or a new task, never
+in the plan.
 
 # The task folder
 

@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-the-eval-set/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 1
@@ -24,7 +24,7 @@ a página de evals, e a parte 7 das rodadas de modelos.
 
 O eval set é o conjunto de perguntas que as evals fazem. Cada pergunta é um caso: um id, a língua, a pergunta (ou
 as falas de uma conversa) e o que o caso espera: os desfechos que aceita (uma resposta, uma abstenção, uma recusa
-ou um bloqueio), os documentos de onde a resposta deve vir e, para um fato da carreira, a resposta esperada. Todo
+ou um bloqueio, ou, em `faults`, uma resposta degradada), os documentos de onde a resposta deve vir e, para um fato da carreira, a resposta esperada. Todo
 dataset tem casos em inglês e em português, e cada língua é medida à parte. Os casos são escritos e revisados por
 André e são públicos, um arquivo YAML por dataset, em `zorzo-api/domains/zorzo/src/domain_zorzo/evals/`. Uma
 pergunta real de visitante só entra num dataset anonimizada e depois da revisão dele.

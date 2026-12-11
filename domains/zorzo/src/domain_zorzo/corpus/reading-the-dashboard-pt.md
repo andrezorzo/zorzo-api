@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/reading-the-dashboard/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Lendo o painel
 part: 1
@@ -40,7 +40,7 @@ cópia é mantida.
 
 Todo número e todo texto estão no HTML. Os scripts só acrescentam: o gráfico 3D do tempo por passo, as dicas dos
 gráficos e da linha do tempo do trace e, no trace, o destaque entre uma claim e suas fontes. Sem JavaScript, ou
-sem WebGL, cada número continua lá, numa tabela.
+sem WebGL, cada número continua lá, no HTML, e cada gráfico também tem uma tabela.
 
 Algumas coisas nunca aparecem numa página pública. Uma pergunta que André não liberou para exibição pública
 aparece como "[oculta: não exibida em público]". Um ataque real aparece só como contagem, nunca o texto dele. Uma
@@ -54,7 +54,7 @@ calcula por conta própria.
 
 | Página | O que ela lê |
 | --- | --- |
-| Visão geral | os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway que a API grava e o arquivo de modelos |
+| Visão geral | os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas |
 | Trace | um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu |
 | Avaliações | as rodadas de evals, os resultados por caso e os snapshots do LangSmith |
 | Defesas | os eventos de defesa e a rodada de evals atual |

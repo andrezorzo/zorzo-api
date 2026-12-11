@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-this-was-built-idea-to-spec/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How this was built
 part: 1
@@ -74,8 +74,8 @@ rounds: each round holds every question whose prerequisites are settled, numbere
 answer, worded so that "yes" accepts it. Looking up facts is the agent's job; the decisions are André's. It ends
 when no branch is left silently assumed. `domain-modeling` works alongside it: it challenges a term that
 conflicts with the glossary, proposes a precise word for a fuzzy one, tests relations with edge-case scenarios,
-checks claims against the code, and writes glossary terms and ADRs the moment they settle, not in a batch at the
-end.
+checks claims against the code, and writes glossary terms the moment they settle, not in a batch at the end, and
+offers an ADR only when a decision passes the three tests.
 
 # The spec: to-spec
 
