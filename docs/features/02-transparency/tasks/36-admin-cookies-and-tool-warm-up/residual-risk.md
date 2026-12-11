@@ -1,0 +1,5 @@
+# Residual risk (F02-T36)
+
+| Risk | Why it is accepted | What would show it |
+| --- | --- | --- |
+| The tunnel is browsed at `http://127.0.0.1:8002/dash/admin/`, with no dedicated loopback host, so every other local service on `127.0.0.1` (any port) still receives the admin's `zorzo_admin_session` and `zorzo_admin_csrf` cookies in its requests' `Cookie` header (cookies are scoped by host, not by port). | Decision 2 (owner, 2026-12-11). The renamed cookies stop the overwrites that hit the owner. The session cookie is `HttpOnly`, so a script on another port's page can't read it; a page there that reads the CSRF cookie still can't post to the admin, because Django's `Origin` check compares scheme, host and port (no `CSRF_TRUSTED_ORIGINS` is set). What remains is a local server itself reading the session cookie from the requests the browser sends it, which needs a service the owner runs. | The owner running a third-party or untrusted service on `127.0.0.1` while logged in to the admin: then reopen the dedicated host (`admin.localhost` or `127.0.0.2`, plan alternative (c)). |
