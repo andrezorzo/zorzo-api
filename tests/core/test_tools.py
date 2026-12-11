@@ -8,9 +8,8 @@ import asyncio
 from rag_core.domain import load_domain, load_intents
 from rag_core.events import Tool as ToolEvent
 from rag_core.events import ToolSource
-from rag_core.ports import SearchHit, ToolPassage
+from rag_core.ports import ToolPassage
 from rag_core.tools import (
-    Choice,
     Menu,
     MenuItem,
     ToolRecord,
