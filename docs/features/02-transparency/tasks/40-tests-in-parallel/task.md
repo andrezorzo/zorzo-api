@@ -1,6 +1,6 @@
 # 40: Tests in parallel
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The full verification that closes a task runs in a few minutes instead of about 17, so a
 task doesn't wait idle on its own checks. Today `uv run pytest -q` runs about 1900 tests on one core
