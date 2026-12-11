@@ -12,8 +12,9 @@ SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
 COST_DECIMALS = 6  # the cost columns' scale
 COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
 WHOLE_MS = Decimal(1)
-ONE_DECIMAL = Decimal("0.1")
-TWO_DECIMALS = Decimal("0.01")
+TENTHS, HUNDREDTHS = 1, 2  # decimal places
+ONE_DECIMAL = Decimal(1).scaleb(-TENTHS)
+TWO_DECIMALS = Decimal(1).scaleb(-HUNDREDTHS)
 MS_PER_S = 1000
 PERCENT = 100
 THOUSAND = 1_000
@@ -42,6 +43,11 @@ class Measure:
 
 def _number(value: int | float | Decimal, decimals: int | None = None) -> str:
     return number_format(value, decimals, use_l10n=True, force_grouping=True)
+
+
+def _scaled(value: int, divisor: int, step: Decimal, decimals: int) -> str:
+    """`value / divisor` rounded half up to `step`, with `decimals` places."""
+    return _number(half_up(Decimal(value) / divisor, step), decimals)
 
 
 def count(value: float) -> str:
@@ -93,20 +99,21 @@ def whole_ms(ms: Decimal) -> int:
 
 def seconds(ms: int) -> Measure:
     """A time in seconds with one decimal, half up (`2.1 s`)."""
-    return Measure(_number(half_up(Decimal(ms) / MS_PER_S, ONE_DECIMAL), 1), "s")
+    return Measure(_scaled(ms, MS_PER_S, ONE_DECIMAL, TENTHS), "s")
 
 
 def percent(ratio: float) -> Measure:
     """A ratio in percent with one decimal, half up, a trailing `.0` dropped (`94%`, `6.2%`)."""
     value = half_up(Decimal(repr(ratio)) * PERCENT, ONE_DECIMAL)
-    decimals = 0 if value == value.to_integral_value() else 1
+    decimals = 0 if value == value.to_integral_value() else TENTHS
     return Measure(_number(value, decimals), "%", spaced=False)
 
 
 def uptime(percent: float) -> Measure:
     """An uptime with one decimal, rounded down and a trailing `.0` kept (`99.9%`, `100.0%`): the page never
     shows more uptime than was measured (F02-T07)."""
-    return Measure(_number(Decimal(repr(percent)).quantize(ONE_DECIMAL, ROUND_DOWN), 1), "%", spaced=False)
+    shown = Decimal(repr(percent)).quantize(ONE_DECIMAL, ROUND_DOWN)
+    return Measure(_number(shown, TENTHS), "%", spaced=False)
 
 
 def tokens(total: int) -> Measure:
@@ -114,10 +121,9 @@ def tokens(total: int) -> Measure:
     two (`4.10 M`)."""
     if total < GROUPED_TOKENS_BELOW:
         return Measure(_number(total))
-    thousands = half_up(Decimal(total) / THOUSAND, ONE_DECIMAL)
-    if thousands < THOUSAND:
-        return Measure(_number(thousands, 1), "k")
-    return Measure(_number(half_up(Decimal(total) / MILLION, TWO_DECIMALS), 2), "M")
+    if half_up(Decimal(total) / THOUSAND, ONE_DECIMAL) < THOUSAND:
+        return Measure(_scaled(total, THOUSAND, ONE_DECIMAL, TENTHS), "k")
+    return Measure(_scaled(total, MILLION, TWO_DECIMALS, HUNDREDTHS), "M")
 
 
 def excerpt(text: str) -> str:

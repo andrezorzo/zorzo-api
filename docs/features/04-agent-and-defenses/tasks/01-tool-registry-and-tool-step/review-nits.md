@@ -30,6 +30,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/fakes/openrouter.py`: the default reply hardcodes the `ToolCalls` schema title; `tests/conftest.py`,
   `build_app` repeats `create_app`'s `build_registry` wiring. A shared wiring helper taking the limits, and a
   per-title default registered by the fixture, would keep the tool step out of shared test infrastructure.
+  **Status (F02-T21):** fixed: `wire_tools` (`rag_api/wiring.py`) builds the registry for `create_app` and `build_app`; the `ToolCalls` default moved to the fixture, in zorzo-api #<n>.
 - `evals/trace_checks.py` and `tests/contract/sse.py`: each adds a `tool` branch next to `retrieval`; one
   accessor for "events that carry chunk ids" would serve the next evidence-bearing event.
 - `domain.py`, `load_tools` / `build_registry` / `check_tools`: two layers of try/except re-wrap errors into
@@ -37,6 +38,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   **Status (F02-T28):** fixed in zorzo-api #TBD-code (`build_registry` raises `DomainError` itself and holds `check_tools`).
 - `tests/api/test_tools.py`, `chunks_of`: hand-written SQL near `tests/conftest.py`'s `doc_keys_by_chunk`
   (which doesn't filter by the active version).
+  **Status (F02-T21):** fixed: one `document_chunk_ids` helper in `tests/conftest.py`, filtered by the active version, in zorzo-api #<n>.
 - `tools.py`, `ToolSession.call`: the elapsed-ms idiom repeats `services/stream.py` and `rag_api/errors.py`;
   an `elapsed_ms(started)` helper would share it.
   **Status (F02-T28):** fixed in zorzo-api #TBD-code (`rag_core.units.elapsed_ms`).
@@ -56,6 +58,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `services/trace.py`: a tool call cut by the step's deadline (a `start` with no end) leaves no span and isn't
   listed in `cut`; emit leftover calls as cut entries in `build`.
   **Status (F02-T18):** fix in F02-T24: list the unended calls in `cut` as `tool`.
+  **Status (F02-T24):** fixed.
 - `services/tool_loop.py`, `tool_calls_schema`: a new Pydantic class per tool-step request; cache it per menu
   (corpus version and tool names) in the registry.
 
@@ -67,6 +70,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `tests/core/test_tools.py`: the module and `FakeTool` docstrings don't mention the null-argument refusal or
   the configurable `values`; the null-argument test checks the status but not the `tool` events, as its
   sibling refusal test does.
+  **Status (F02-T21):** fixed: both docstrings widened; the null-argument test asserts the `tool` events, in zorzo-api #<n>.
 
 ## code-review high, round 3
 
@@ -74,8 +78,10 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   the no-values tool leaves the menu, the call is refused as "not in the menu" before `_valid` runs, so the
   null check in `_valid` is unreachable through `menu()`. Build the `MenuItem` by hand to reach it, or drop the
   branch with the dead `Literal[None]` one and rename the test.
+  **Status (F02-T21):** fixed: a test builds the `MenuItem` by hand to reach `_valid`'s null check, in zorzo-api #<n>.
 - `tools.py`, `menu`: a tool left out for having no values leaves no log line (a values failure logs at
   `warning`); log it at `info` so a `no_tools` ending can be explained.
   **Status (F02-T28):** fixed in zorzo-api #TBD-code (`tool_without_values`).
 - `tests/core/test_tools.py`, the left-out-of-the-menu test keeps a second tool; also assert a menu whose only
   tool has no values is empty (no model call).
+  **Status (F02-T21):** fixed: a menu whose only tool has no values is asserted empty, in zorzo-api #<n>.

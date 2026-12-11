@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, JUDGE, answer, routed, verdicts
 from tests.api.test_ask import ask
 from tests.conftest import ROOT, api_settings, build_app, reset_tables, seed_budget
-from tests.dashboard.conftest import visible_text
+from tests.dashboard.conftest import seed_snapshot, visible_text
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 STATE_TABLES = ("gateway_states", "external_snapshots", "budget_daily", "alert_states", "log_events")
@@ -112,12 +112,7 @@ def seed_uptime(url: str, taken_at: datetime, percent: float, days: int) -> None
         "from": (taken_at - timedelta(days=days)).isoformat(),
         "to": taken_at.isoformat(),
     }
-    with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO external_snapshots (taken_at, source, kind, payload) "
-            "VALUES (%s, 'uptimerobot', 'uptime', %s)",
-            (taken_at, Jsonb(payload)),
-        )
+    seed_snapshot(url, "uptimerobot", "uptime", payload, taken_at)
 
 
 def panel(html: str, name: str) -> str:

@@ -1,6 +1,7 @@
-"""F04-T01 and F04-T02 (unit): the tool registry's refusal of a registered tool the intent doesn't declare,
-the `empty` result, the core naming no tool, records turned into tool passages, the optional argument and the
-scope handed to `run`."""
+"""F04-T01 and F04-T02 (unit): the tool registry's refusal of a registered tool the intent doesn't declare
+and of a null argument to a tool that has no values, the menu leaving out a tool with no values, the `empty`
+result, the core naming no tool, records turned into tool passages, the optional argument and the scope
+handed to `run`."""
 
 import asyncio
 from dataclasses import dataclass, field
@@ -9,41 +10,24 @@ import pytest
 from rag_core.domain import load_domain, load_intents
 from rag_core.events import Tool as ToolEvent
 from rag_core.events import ToolSource
-from rag_core.ports import SearchHit, ToolPassage
-from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolResult, ToolScope
+from rag_core.ports import ToolPassage
+from rag_core.tools import (
+    Choice,
+    Menu,
+    MenuItem,
+    ToolRecord,
+    ToolRegistry,
+    ToolScope,
+)
 from structlog.testing import capture_logs
 
 from tests.conftest import named_in_core
-from tests.core.test_graph import Recorder
+from tests.fakes.agent import Recorder
+from tests.fakes.tool import TIMEOUT_S, FakeTool
 
-TIMEOUT_S = 1.0
 DEADLINE_S = 5.0
 VERSION = 1
 SCOPE = ToolScope(corpus_version=VERSION, question="What has he built?", language="en", kinds=("faq",))
-
-
-@dataclass
-class FakeTool:
-    """A tool with one value, `doc`, returning the given passages and counting its runs."""
-
-    name: str
-    passages: list[SearchHit] = field(default_factory=list)
-    records: list[ToolRecord] = field(default_factory=list)
-    description: str = "A fake tool."
-    argument: str | None = "key"
-    argument_optional: bool = False
-    timeout: float = TIMEOUT_S
-    runs: int = 0
-    values: tuple[Choice, ...] = (Choice("doc", "A document"),)
-    scopes: list[ToolScope] = field(default_factory=list)
-
-    async def choices(self, corpus_version: int) -> list[Choice]:
-        return list(self.values)
-
-    async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
-        self.runs += 1
-        self.scopes.append(scope)
-        return ToolResult(self.passages, self.records)
 
 
 def tool_events(sink: Recorder) -> list[dict[str, object]]:
@@ -88,18 +72,42 @@ async def test_a_registered_tool_the_intent_doesnt_declare_is_refused_without_ru
 
 
 async def test_a_null_argument_to_a_tool_with_no_values_is_refused_without_running() -> None:
+    """The menu leaves such a tool out, so the call is refused as "not in the menu"; `_valid`'s own null check
+    is reached by the next test, which builds the menu by hand."""
     tool = FakeTool("declared", values=())
     registry, sink = ToolRegistry([tool]), Recorder()
     deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
     menu = await registry.menu(["declared"], SCOPE, deadline_at)
     outcome = await registry.session(sink).call(menu, "declared", None, deadline_at)
     assert outcome.status == "refused" and tool.runs == 0
+    assert [(e["name"], e["argument"], e["status"]) for e in tool_events(sink)] == [
+        ("declared", None, "start"),
+        ("declared", None, "refused"),
+    ]
+
+
+async def test_a_null_argument_to_a_menu_item_with_no_values_is_refused_by_the_validation() -> None:
+    tool = FakeTool("declared", values=())
+    item = MenuItem(tool, (), None)  # no values: no argument model (F02-T28)
+    registry, sink = ToolRegistry([tool]), Recorder()
+    deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
+    outcome = await registry.session(sink).call(
+        Menu({"declared": item}, SCOPE), "declared", None, deadline_at
+    )
+    assert outcome.status == "refused" and tool.runs == 0
+    assert [e["status"] for e in tool_events(sink)] == ["start", "refused"]
 
 
 async def test_a_tool_with_no_values_this_version_is_left_out_of_the_menu() -> None:
     registry = ToolRegistry([FakeTool("declared", values=()), FakeTool("other")])
     menu = await registry.menu(["declared", "other"], SCOPE, asyncio.get_running_loop().time() + DEADLINE_S)
     assert set(menu.items) == {"other"}
+
+
+async def test_a_menu_whose_only_tool_has_no_values_is_empty() -> None:
+    registry = ToolRegistry([FakeTool("declared", values=())])
+    menu = await registry.menu(["declared"], SCOPE, asyncio.get_running_loop().time() + DEADLINE_S)
+    assert not menu and dict(menu.items) == {}
 
 
 async def test_a_call_that_returns_no_passage_ends_empty() -> None:

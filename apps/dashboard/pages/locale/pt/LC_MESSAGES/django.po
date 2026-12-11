@@ -184,6 +184,10 @@ msgstr ""
 msgid "no model call"
 msgstr "sem chamada de modelo"
 
+msgctxt "the badge of a step that fell back"
+msgid "fallback"
+msgstr "fallback"
+
 msgid "fallback:"
 msgstr "fallback:"
 

@@ -30,6 +30,7 @@ from tests.conftest import (
     DomainFactory,
     create_migrated_database,
     drop_database,
+    json_line,
     run_ingest,
 )
 
@@ -62,9 +63,7 @@ def source(tmp_path: Path) -> Path:
 
 def ingest(db: str, data_dir: Path, *args: str, app_env: str = "local", embedder: str = "fake") -> Run:
     result = run_ingest(db, data_dir, *args, app_env=app_env, embedder=embedder)
-    lines = [line for line in result.stdout.splitlines() if line.startswith('{"summary"')]
-    summary = json.loads(lines[-1])["summary"] if lines else {}
-    return Run(result.returncode, result.stdout + result.stderr, summary)
+    return Run(result.returncode, result.stdout + result.stderr, json_line(result.stdout, "summary"))
 
 
 def rows(db: str, sql: str, *params: object) -> list[tuple[Any, ...]]:

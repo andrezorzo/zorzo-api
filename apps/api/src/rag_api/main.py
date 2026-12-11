@@ -1,4 +1,6 @@
-"""FastAPI app factory: validates settings, loads the domain and reflects the schema at startup."""
+"""FastAPI app factory: validates settings, loads the domain and reflects the schema at startup.
+
+The tool registry is built in one place, `rag_api.wiring.wire_tools`, from the app's own parts."""
 
 import asyncio
 import time
@@ -40,13 +42,11 @@ from rag_core.background import BackgroundTasks
 from rag_core.domain import (
     Intent,
     Prompts,
-    build_registry,
     check_domain,
     load_domain,
     load_examples,
     load_intents,
     load_prompts,
-    tool_ports,
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import config_version, load_models_file
@@ -59,7 +59,7 @@ from rag_core.services.status import StatusReporter
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
 
-from rag_api import ask, errors, health
+from rag_api import ask, errors, health, wiring
 from rag_api.body_limit import BodyLimit
 from rag_api.settings import ApiSettings
 
@@ -251,10 +251,14 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
     # stops the API.
-    app.state.tools = build_registry(
+    app.state.tools = wiring.wire_tools(
         settings.domain,
+        domain,
         app.state.intents,
-        tool_ports(domain, app.state.vector_store, app.state.embedder, app.state.local_rerankers, limits),
+        app.state.vector_store,
+        app.state.embedder,
+        app.state.local_rerankers,
+        limits,
     )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.
     app.state.session_key = settings.salt_seed.get_secret_value().encode()

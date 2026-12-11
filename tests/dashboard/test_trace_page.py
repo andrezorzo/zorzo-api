@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
+from rag_core.services.gateway import MAX_COST_OVER_ESTIMATE
 from rag_core.services.stream import excerpt
 
 from tests.api.test_answer import ANSWER_A, ANSWER_B, CLAIMS, JUDGE, answer, routed, script, verdicts
@@ -31,11 +32,11 @@ from tests.api.test_ask import QUESTION, ask
 from tests.api.test_tools import DOCUMENT, PROJECTS_QUESTION, SITE_URL, tool_calls
 from tests.api.test_trace import PAID, ROUTE_B, ask_vector_question, with_two_route_entries
 from tests.conftest import (
-    answer_reserve,
     api_settings,
     build_app,
     reset_tables,
     seed_budget,
+    short_reserve_limits,
     wait_for_cache_writes,
 )
 from tests.contract.sse import Stream
@@ -54,7 +55,7 @@ FALLBACK_ROUTE_TIMEOUT_S = 0.3  # a hanging first route entry times out quickly
 CUT_MARK = "\N{BOX DRAWINGS LIGHT DIAGONAL CROSS}"  # before a cut step's label
 MANIFEST_STATIC_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 MS = Decimal(1)  # the timeline's starts, in whole ms
-TOO_MANY_FIELDS = 1001  # one past Django's DATA_UPLOAD_MAX_NUMBER_FIELDS (1000)
+US_PER_MS = 1000
 # What a browser that used the admin sends, well-formed or not: where those middleware run, Django deletes a
 # `sessionid` under 8 characters and replaces a malformed `csrftoken`, each with `Set-Cookie` and
 # `Vary: Cookie`.
@@ -63,6 +64,14 @@ ADMIN_COOKIES = (
     "sessionid=x",
     "sessionid=",
 )
+# F02-T08 AC3: the paid entry's settle paths.
+REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
+FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
+NOT_THE_CONTRACT_COST = 0.000123
+NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
+# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
+USAGE_X_PRICE = Decimal("0.000180")
+COST_STEP = Decimal("0.000001")  # `cost_usd` keeps six decimals
 
 
 @pytest.fixture
@@ -140,7 +149,7 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     for span in trace["spans"]:
         assert f"{span['step']} " in text
         assert f"{en_number(span['latency_ms'])} ms" in text
-        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / 1000
+        start = Decimal((span["started_at"] - origin) / timedelta(microseconds=1)) / US_PER_MS
         assert f"started at {en_number(int(start.quantize(MS, ROUND_HALF_UP)))} ms" in text  # F02-T11
         if span["model"] is not None:
             assert f"{span['model']} · {span['provider']}" in text
@@ -151,17 +160,33 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     hits = retrievals[-1]["hits"] if retrievals else []
     claims = [e for e in events if e["kind"] == "claim"]
     cited = {source for claim in claims for source in claim["sources"]}
-    for number, hit in enumerate(hits, start=1):
+    ids = [h["id"] for h in hits]
+    numbers = site_numbers(claims, ids)
+    for hit in hits:
+        number = numbers[hit["id"]]
         mark = f"[{number}]" if hit["id"] in cited else str(number)
         assert f"{mark} {hit['title']} " in text
-    ids = [h["id"] for h in hits]
     for claim in claims:
-        refs = " ".join(f"[{ids.index(s) + 1}]" if s in ids else f"#{s}" for s in claim["sources"])
+        refs = " ".join(f"[{numbers[s]}]" if s in ids else f"#{s}" for s in claim["sources"])
         assert f"{claim['text']} {VERDICTS[claim['verdict']]} {refs}".strip() in text
     if stream is not None:  # what the page shows is what the stream sent
         assert [e.data for e in stream.only("claim")] == [
             {k: v for k, v in c.items() if k != "kind"} for c in claims
         ]
+
+
+def site_numbers(claims: list[dict[str, Any]], listed: list[Any]) -> dict[Any, int]:
+    """The numbers the page gives the sources (LLD "Dashboard pages", "Citation numbers on the trace"): the
+    site's, by first use among the claims not `unsupported`, then among the `unsupported` ones, then the
+    `listed` sources no claim cites, in their order."""
+    published = [c for c in claims if c["verdict"] != "unsupported"]
+    removed = [c for c in claims if c["verdict"] == "unsupported"]
+    cites = [
+        key
+        for c in published + removed
+        for key in [*c["sources"], *(s["id"] for s in c.get("tool_sources", []))]
+    ]
+    return {key: n for n, key in enumerate(dict.fromkeys([*cites, *listed]), start=1)}
 
 
 VERDICTS = {
@@ -221,7 +246,8 @@ MIGRATION = (
     "Liderou a migração de um monólito para serviços orientados a eventos, com filas e processamento "
     "assíncrono, reduzindo o tempo de resposta das integrações."
 )
-# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1; none passes the vector floor ("—").
+# The fake reranker scores the four hits of QUESTION 4, 3, 2 and 1; none passes the vector floor ("—"). The
+# trace with a similarity is `ask_vector_question`'s (F02-T12).
 RERANKED = (
     f"[1] FAQ {EXPERIENCE} — 4.000 [2] FAQ {CLOUD} — 3.000 3 Narrativa de carreira {START} — 2.000 "
     f"4 Narrativa de carreira {MIGRATION} — 1.000"
@@ -252,6 +278,7 @@ def test_the_trace_of_each_outcome_renders(
     outcome: str,
     label: str,
     note: str | None,
+    away_from_midnight: None,
 ) -> None:
     stream = ask(api, ask_for(fake=fake, url=corpus_database, api=api))
     trace = stored(corpus_database, stream)
@@ -345,7 +372,7 @@ def timeline(text: str) -> str:
 def test_a_cut_step_shows_as_cut(
     make_api: ApiFactory, corpus_database: str, fake: FakeOpenRouter, pages: Any
 ) -> None:
-    client = make_api({"request_deadline": CUT_DEADLINE_S, **answer_reserve(CUT_RESERVE_S)})
+    client = make_api({"request_deadline": CUT_DEADLINE_S, **short_reserve_limits(CUT_RESERVE_S)})
     script(fake, draft="hang")  # the answer never comes back before the request's deadline
     trace = stored(corpus_database, ask(client))
     assert trace["payload"]["cut"] == ["answer"]
@@ -367,6 +394,17 @@ def an_answered_trace(
 ) -> dict[str, Any]:
     script(fake, route=route)
     return stored(url, ask(api))
+
+
+def rewrite_retrieval(conn: psycopg.Connection, trace_id: object, expression: str) -> None:
+    """Replaces each retrieval event `e` of a stored trace by the SQL `expression` (the other events stay)."""
+    conn.execute(
+        "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
+        f"  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN {expression} ELSE e END ORDER BY n)"
+        "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
+        ")) WHERE id = %s",
+        (trace_id,),
+    )
 
 
 def set_column(url: str, trace_id: object, assignment: str) -> None:
@@ -416,6 +454,18 @@ def test_a_hidden_question_keeps_the_rest_of_the_trace(
     assert "Trace of one answer answered [hidden: not shown in public]" in text
     assert trace["payload"]["question"] not in text
     shows_the_trace(text, trace)
+
+
+def test_another_spelling_of_an_existing_uuid_opens_the_trace(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str
+) -> None:
+    trace = an_answered_trace(api, fake, corpus_database)
+    canonical = str(trace["id"])
+
+    for spelling in (canonical.upper(), canonical.replace("-", "")):
+        response = open_trace(pages, spelling)
+        assert response.status_code == 200, spelling
+        assert trace["payload"]["question"] in visible_text(response.content.decode()), spelling
 
 
 # -- AC4: the interface follows `lang` ----------------------------------------------------------------------
@@ -578,6 +628,12 @@ def raise_error(request: Any) -> Any:
     raise RuntimeError("a bug")
 
 
+def raise_permission_denied(request: Any) -> Any:
+    from django.core.exceptions import PermissionDenied
+
+    raise PermissionDenied
+
+
 def assert_no_cookie(response: Any) -> None:
     assert not response.cookies, response.status_code
     assert "Set-Cookie" not in response
@@ -600,19 +656,32 @@ def test_error_pages_set_no_cookie(pages: Any) -> None:
             assert_no_cookie(response)
     assert pages.get("/dash/nope").content == b"Not found"
     # A flood of query parameters (past DATA_UPLOAD_MAX_NUMBER_FIELDS) stays a 404: it reads no query.
-    flood = "&".join(f"p{n}=1" for n in range(TOO_MANY_FIELDS))
-    assert pages.get(f"/dash/nope?{flood}").status_code == 404
+    from django.conf import settings
+
+    flood = "&".join(f"p{n}=1" for n in range(settings.DATA_UPLOAD_MAX_NUMBER_FIELDS + 1))
+    response = pages.get(f"/dash/nope?{flood}")
+    assert response.status_code == 404 and response.content == b"Not found"
 
     # A bug in a view: the public URLconf's handlers, with one route that raises.
     failing = ModuleType("failing_urls")
-    failing.urlpatterns = [path("dash/fail", raise_error), *public_urls.urlpatterns]  # type: ignore[attr-defined]
-    failing.handler500 = public_urls.handler500  # type: ignore[attr-defined]
-    with override_settings(ROOT_URLCONF=failing):
+    failing.urlpatterns = [  # type: ignore[attr-defined]
+        path("dash/fail", raise_error),
+        path("dash/denied", raise_permission_denied),
+        *public_urls.urlpatterns,
+    ]
+    for handler in ("handler400", "handler403", "handler500"):
+        setattr(failing, handler, getattr(public_urls, handler))
+    with override_settings(ROOT_URLCONF=failing, ALLOWED_HOSTS=["testserver"]):
         client = Client(raise_request_exception=False)
         for cookies in ADMIN_COOKIES:
-            response = client.get("/dash/fail", HTTP_COOKIE=cookies)
-            assert response.status_code == 500
-            assert_no_cookie(response)
+            for route, status, host in (
+                ("/dash/fail", 500, "testserver"),
+                ("/dash/denied", 403, "testserver"),
+                ("/dash/", 400, "not-allowed.invalid"),  # a bad Host header
+            ):
+                response = client.get(route, HTTP_COOKIE=cookies, HTTP_HOST=host)
+                assert response.status_code == status, route
+                assert_no_cookie(response)
 
 
 def test_stored_text_is_escaped(
@@ -634,13 +703,8 @@ def test_a_stored_excerpt_is_escaped(
 ) -> None:
     trace = an_answered_trace(api, fake, corpus_database)
     with psycopg.connect(corpus_database) as conn:  # an excerpt holding HTML, as a passage could
-        conn.execute(
-            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
-            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits,0,excerpt}', "
-            "    to_jsonb('<b>y</b> & more'::text)) ELSE e END ORDER BY n)"
-            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
-            ")) WHERE id = %s",
-            (trace["id"],),
+        rewrite_retrieval(
+            conn, trace["id"], "jsonb_set(e, '{hits,0,excerpt}', to_jsonb('<b>y</b> & more'::text))"
         )
 
     html = open_trace(pages, trace["id"]).content.decode()
@@ -648,6 +712,9 @@ def test_a_stored_excerpt_is_escaped(
     assert "&lt;b&gt;y&lt;/b&gt; &amp; more" in html
     assert "<b>y</b>" not in html
 
+
+# The two stylesheets every page links, by their hashed names (`fonts.css` first).
+STYLESHEETS = (re.compile(r"pages/fonts/fonts\.[0-9a-f]+\.css"), re.compile(r"pages/styles\.[0-9a-f]+\.css"))
 
 # -- The static files the templates name exist (the image's collectstatic doesn't check them) ---------------
 
@@ -670,6 +737,13 @@ def test_every_static_file_the_pages_name_exists(
             assert linked, trace_id
             for path in linked:
                 assert (tmp_path / path).is_file(), path  # the hashed name the page links to was collected
+            for sheet in STYLESHEETS:  # losing either stylesheet must fail, not just all of them
+                assert any(sheet.fullmatch(path) for path in linked), (trace_id, sheet.pattern)
+        fonts = next(path for path in linked if STYLESHEETS[0].fullmatch(path))
+        references = re.findall(r"url\(([^)]+)\)", (tmp_path / fonts).read_text())
+        assert references  # the collected sheet names its font files by their hashed names
+        for reference in references:
+            assert (tmp_path / fonts).with_name(reference.strip("\"'")).is_file(), reference
 
 
 # -- F02-T12 AC2: the excerpt and both scores ---------------------------------------------------------------
@@ -720,8 +794,11 @@ def test_a_trace_with_similarity_and_excerpt_shows_both_scores_and_the_excerpt(
     text = sources_of(visible_text(open_trace(pages, trace["id"], lang).content.decode()))
 
     assert DETAILED_HEAD[lang] in text
-    cited = {s for e in trace["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
-    for number, hit in enumerate(hits, start=1):
+    claims = [e for e in trace["payload"]["events"] if e["kind"] == "claim"]
+    cited = {s for claim in claims for s in claim["sources"]}
+    numbers = site_numbers(claims, [h["id"] for h in hits])
+    for hit in hits:
+        number = numbers[hit["id"]]
         mark = f"[{number}]" if hit["id"] in cited else str(number)
         similarity, rerank = shown_score(hit["similarity"], lang), shown_score(hit["score"], lang)
         assert f"{mark} {hit['title']} {hit['excerpt']} {similarity} {rerank}" in text
@@ -733,15 +810,13 @@ def test_an_older_trace_shows_its_single_score(
 ) -> None:
     trace = stored(corpus_database, ask_vector_question(api, fake))
     with psycopg.connect(corpus_database) as conn:  # the hits as a trace stored before F02-T12 holds them
-        conn.execute(
-            "UPDATE public_traces SET payload = jsonb_set(payload, '{events}', ("
-            "  SELECT jsonb_agg(CASE WHEN e->>'kind' = 'retrieval' THEN jsonb_set(e, '{hits}', ("
-            "    SELECT coalesce(jsonb_agg(h - 'similarity' - 'excerpt'), '[]')"
-            "    FROM jsonb_array_elements(e->'hits') h"
-            "  )) ELSE e END ORDER BY n)"
-            "  FROM jsonb_array_elements(payload->'events') WITH ORDINALITY AS t(e, n)"
-            ")) WHERE id = %s",
-            (trace["id"],),
+        rewrite_retrieval(
+            conn,
+            trace["id"],
+            "jsonb_set(e, '{hits}', ("
+            "  SELECT coalesce(jsonb_agg(h - 'similarity' - 'excerpt'), '[]')"
+            "  FROM jsonb_array_elements(e->'hits') h"
+            "))",
         )
     older = stored_by_id(corpus_database, trace["id"])
     hits = last_hits(older)
@@ -750,10 +825,13 @@ def test_an_older_trace_shows_its_single_score(
     text = sources_of(visible_text(open_trace(pages, trace["id"]).content.decode()))
 
     assert "# document score" in text and "excerpt" not in text and "similarity" not in text
-    cited = {s for e in older["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
+    claims = [e for e in older["payload"]["events"] if e["kind"] == "claim"]
+    cited = {s for claim in claims for s in claim["sources"]}
+    numbers = site_numbers(claims, [h["id"] for h in hits])
     rows = " ".join(
-        f"{f'[{n}]' if h['id'] in cited else n} {h['title']} {shown_score(h['score'], 'en')}"
-        for n, h in enumerate(hits, start=1)
+        f"{f'[{numbers[h["id"]]}]' if h['id'] in cited else numbers[h['id']]} {h['title']} "
+        f"{shown_score(h['score'], 'en')}"
+        for h in sorted(hits, key=lambda h: numbers[h["id"]])
     )
     assert rows in text
     for hit in last_hits(trace):
@@ -761,13 +839,6 @@ def test_an_older_trace_shows_its_single_score(
 
 
 # -- F02-T08 AC3: the trace's cost equals what its request settled in budget_daily --------------------------
-
-REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
-FAR_ABOVE_ESTIMATE = 1.0  # US$ 1 for one answer: far past MAX_COST_OVER_ESTIMATE times any estimate here
-NOT_THE_CONTRACT_COST = 0.000123
-NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_THE_CONTRACT_COST)
-# The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
-USAGE_X_PRICE = Decimal("0.000180")
 
 
 def paid_reply(cost: float | None) -> Reply:
@@ -789,7 +860,7 @@ SETTLE_PATHS = {
     ),
     "estimate": SettlePath([paid_reply(None)], None, 1),  # a stream's counts are never billed from
     "capped": SettlePath([paid_reply(FAR_ABOVE_ESTIMATE)], None, 1),
-    "refused": SettlePath(["bad_request", "bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
+    "refused": SettlePath(["bad_request"], Decimal(0), 1),  # a 400: refused, settled at 0
 }
 
 
@@ -802,18 +873,31 @@ def today_spent(url: str) -> tuple[Decimal, int]:
     return row[0], row[1]
 
 
-@pytest.mark.parametrize("path", list(SETTLE_PATHS))
-def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
-    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, path: str
-) -> None:
+def settle_path(
+    api: TestClient, fake: FakeOpenRouter, url: str, path: str
+) -> tuple[dict[str, Any], Decimal, int]:
+    """Asks with the paid entry scripted as `SETTLE_PATHS[path]`; returns the stored trace, today's spend and
+    today's paid requests."""
     script(fake, draft="error")  # the answer step's free entries fail, so its paid entry is called
     fake.script(ANSWER_A, "error")
     fake.script(ANSWER_B, "error", "error")
-    settle = SETTLE_PATHS[path]
-    fake.script(PAID, *settle.replies)
+    fake.script(PAID, *SETTLE_PATHS[path].replies)
+    trace = stored(url, ask(api))
+    return (trace, *today_spent(url))
 
-    trace = stored(corpus_database, ask(api))
-    spent, requests = today_spent(corpus_database)
+
+@pytest.mark.parametrize("path", list(SETTLE_PATHS))
+def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
+    api: TestClient,
+    fake: FakeOpenRouter,
+    pages: Any,
+    corpus_database: str,
+    path: str,
+    away_from_midnight: None,
+) -> None:
+    settle = SETTLE_PATHS[path]
+
+    trace, spent, requests = settle_path(api, fake, corpus_database, path)
 
     assert trace["cost_usd"] == spent
     assert requests == settle.paid_calls == fake.models_called().count(PAID)  # one reservation per paid call
@@ -825,6 +909,17 @@ def test_the_traces_cost_equals_what_its_request_settled_in_budget_daily(
     assert f"Total cost {en_cost(spent)} " in page
     dash = visible_text(pages.get("/dash/").content.decode())
     assert f"today {en_cost(spent)} of " in dash
+
+
+def test_a_settle_far_above_the_estimate_is_capped_at_the_ceiling_multiple_of_it(
+    api: TestClient, fake: FakeOpenRouter, corpus_database: str, away_from_midnight: None
+) -> None:
+    _, estimate, _ = settle_path(api, fake, corpus_database, "estimate")  # an unbilled stream settles at it
+    reset_tables(corpus_database, *TRACE_TABLES, "answer_cache")  # the same question must not be a cache hit
+
+    _, capped, _ = settle_path(api, fake, corpus_database, "capped")
+
+    assert capped == pytest.approx(MAX_COST_OVER_ESTIMATE * estimate, abs=COST_STEP)
 
 
 # -- F04-T04 AC3: the tool calls in the timeline and the tool passages next to the retrieved chunks ----------
@@ -839,15 +934,20 @@ TOOL_TEXT = {
         "cache_hit": "cache hit",
         "calls": "3 tool calls",
         "fallbacks": "0 fallbacks",
-        "legend": "A mark names the tool call (the tool and its argument) that returned the passage;",
+        "legend": (
+            "A mark names the tool call (the tool and its argument) that returned the passage; a passage "
+            "with no scores came only from a tool, and its excerpt is read from the corpus, which is public."
+        ),
     },
     "pt": {
         "steps": "passos",
         "cache_hit": "do cache",
         "calls": "3 chamadas de ferramenta",
         "fallbacks": "0 fallback",
-        "legend": "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o "
-        "trecho;",
+        "legend": (
+            "Uma marca indica a chamada de ferramenta (a ferramenta e seu argumento) que retornou o trecho; "
+            "um trecho sem scores veio só de uma ferramenta, e o texto dele é lido do corpus, que é público."
+        ),
     },
 }
 
@@ -925,14 +1025,17 @@ def test_each_tool_call_shows_in_the_timeline_and_its_passages_next_to_the_retri
     assert f"{others} {words['steps']} · {words['calls']} · {words['fallbacks']} " in steps
 
     found = sources_of(text)
-    numbers = {hit: n for n, hit in enumerate(hits, 1)}
+    # By first use (F02-T24): the cited chunk, the tool source, then the hits and the other tool chunks.
+    tool_number = 2
+    numbers = {cited_chunk: 1} | {hit: n for n, hit in enumerate(hits, tool_number + 1)}
+    uncited = [chunk for chunk in site_chunks if chunk != cited_chunk]
+    numbers |= {chunk: n for n, chunk in enumerate(uncited, len(hits) + tool_number + 1)}
     contents = chunk_rows(corpus_database, site_chunks)
-    for n, chunk in enumerate(site_chunks, len(hits) + 1):
-        numbers[chunk] = n
+    for chunk in site_chunks:
+        n = numbers[chunk]
         title, content = contents[chunk]
         mark = f"[{n}]" if chunk == cited_chunk else str(n)
         assert f"{mark} {title} get_document · site-design {excerpt(content)} — —" in found
-    tool_number = len(hits) + len(site_chunks) + 1
     assert f"[{tool_number}] {SITE_URL} list_projects —" in found
     assert words["legend"] in found
     assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
@@ -1096,6 +1199,99 @@ def test_a_trace_with_no_tool_span_renders_as_before(
     text = visible_text(html)
 
     assert "tool call" not in text
-    assert "wf-row--tool" not in html and 'class="via"' not in html
-    assert TOOL_TEXT["en"]["legend"] not in text
+    assert "wf-row--tool" not in html and 'class="via' not in html
     shows_the_trace(text, trace)
+    for lang, words in TOOL_TEXT.items():  # no legend, not even one of its clauses, in either language
+        shown = visible_text(open_trace(pages, trace["id"], lang).content.decode())
+        for clause in words["legend"].split("; "):
+            assert clause not in shown, (lang, clause)
+
+
+def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> None:
+    """F02-T24 AC4: the stored `cut` names `tool` when a call never ended; the page draws that call from its
+    `tool` events, so the entry adds no row of its own."""
+    payload = {**TOOL_STATUS_PAYLOAD, "cut": ["tools", "tool"]}
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb(payload),),
+        ).fetchone()
+        assert row
+
+    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    assert steps.count(CUT_MARK) == 2  # the cut `tools` step and the cut call, nothing more
+    assert f"tools {CUT_MARK} cut: started and never ended cut — — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut get_document · site-design — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut — — —" not in steps
+    assert "1 step · 1 tool call · 0 fallbacks" in steps
+
+
+# -- F02-T24 AC3: citations are numbered by first use, as on the site ---------------------------------------
+
+FIRST_USE_HITS = [  # retrieval order; chunk ids no corpus holds, so the page shows them from the trace alone
+    {"id": 1_000_021, "title": "Alpha", "score": 0.9, "similarity": 0.8, "excerpt": "alpha text"},
+    {"id": 1_000_022, "title": "Bravo", "score": 0.7, "similarity": 0.6, "excerpt": "bravo text"},
+    {"id": 1_000_023, "title": "Charlie", "score": 0.5, "similarity": 0.4, "excerpt": "charlie text"},
+    {"id": 1_000_024, "title": "Delta", "score": 0.3, "similarity": None, "excerpt": "delta text"},
+]
+LIST_PROJECTS = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": SITE_URL}
+FIRST_USE_PAYLOAD = {
+    "question": "What has he built?",
+    "events": [
+        {"kind": "retrieval", "corpus_version": 1, "hits": FIRST_USE_HITS},
+        *[
+            {
+                "kind": "tool",
+                "i": 0,
+                "name": "list_projects",
+                "argument": None,
+                "status": status,
+                "ms": ms,
+                "cached": cached,
+                "chunks": [],
+            }
+            for status, ms, cached in [("start", None, None), ("ok", 4, False)]
+        ],
+        {"kind": "claim", "i": 0, "text": "First claim.", "sources": [1_000_023], "verdict": "supported"},
+        {
+            "kind": "claim",
+            "i": 1,
+            "text": "Second claim.",
+            "sources": [1_000_021, 1_000_023],
+            "verdict": "partial",
+            "tool_sources": [LIST_PROJECTS],
+        },
+        {"kind": "claim", "i": 2, "text": "Third claim.", "sources": [1_000_024], "verdict": "unsupported"},
+    ],
+    "cut": [],
+    "done": {"cached": False, "contact": []},
+}
+
+
+def test_citations_are_numbered_by_first_use_as_on_the_site(pages: Any, corpus_database: str) -> None:
+    """Charlie is cited first, then Alpha and the tool source; Delta only by the removed claim, so it follows;
+    Bravo, cited by none, comes last. The table lists them in that order."""
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'answered', 900, 0, %s) RETURNING id",
+            (Jsonb(FIRST_USE_PAYLOAD),),
+        ).fetchone()
+        assert row
+
+    html = open_trace(pages, row[0], "en").content.decode()
+    text = visible_text(html)
+
+    assert "First claim. supported [1]" in text
+    assert "Second claim. partly supported [2] [1] [3]" in text
+    assert "Third claim. removed: not supported by the sources [4]" in text
+    assert (
+        "[1] Charlie charlie text 0.400 0.500 "
+        "[2] Alpha alpha text 0.800 0.900 "
+        f"[3] {SITE_URL} list_projects — — — "
+        "[4] Delta delta text — 0.300 "
+        "5 Bravo bravo text 0.600 0.700"
+    ) in sources_of(text)
+    assert 'data-cites="2 1 3"' in html  # the highlight reads the claim's numbers

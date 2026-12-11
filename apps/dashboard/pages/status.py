@@ -12,16 +12,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from data.models import GATEWAY_MODES, GATEWAY_REASONS, ExternalSnapshot, GatewayState
+from data.models import GATEWAY_MODES, GATEWAY_REASONS, GatewayState
+from data.snapshots import UPTIME_KIND, UPTIMEROBOT
 from django.conf import settings
 from django.db.models import BooleanField, ExpressionWrapper, Q
 from django.db.models.functions import Now
 from rag_dashboard.models_file import ModelsFileError, StageChain, read_chains
 
+from pages.snapshot_reads import latest_snapshot, window_days
+
 log = logging.getLogger(__name__)
 
-UPTIMEROBOT, UPTIME_KIND = "uptimerobot", "uptime"
-DAY_S = 86400
 COOLDOWN_FIELDS = ("stage", "provider", "model", "status", "started_at", "until")
 
 # shown: the dashboard's models file is the one the API wrote it ran
@@ -105,22 +106,16 @@ def _cooling(item: Any) -> Cooling | None:
 
 def _uptime() -> Uptime | None:
     """The latest UptimeRobot uptime, with its window in whole days; None without one (or one unreadable)."""
-    snapshot = (
-        ExternalSnapshot.objects.filter(source=UPTIMEROBOT, kind=UPTIME_KIND)
-        .order_by("-taken_at", "-id")
-        .first()
-    )
+    snapshot = latest_snapshot(UPTIMEROBOT, UPTIME_KIND)
     if snapshot is None or not isinstance(snapshot.payload, dict):
         return None
-    payload = snapshot.payload
-    percent, start, end = payload.get("uptime_percent"), payload.get("from"), payload.get("to")
+    percent = snapshot.payload.get("uptime_percent")
     if isinstance(percent, bool) or not isinstance(percent, int | float) or not math.isfinite(percent):
         return None
-    try:
-        window = datetime.fromisoformat(str(end)) - datetime.fromisoformat(str(start))
-    except (TypeError, ValueError):
+    days = window_days(snapshot.payload)
+    if days is None:
         return None
-    return Uptime(float(percent), round(window.total_seconds() / DAY_S), snapshot.taken_at)
+    return Uptime(float(percent), days, snapshot.taken_at)
 
 
 def _chain(row: GatewayState | None) -> tuple[list[StageChain], ChainState]:
