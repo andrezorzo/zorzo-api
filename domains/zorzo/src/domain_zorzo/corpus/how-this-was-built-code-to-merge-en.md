@@ -5,22 +5,23 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-this-was-built-code-to-merge/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: How this was built
 part: 3
 ---
-# Building: implement
+# Building: the implement skill
 
-This part follows a task from its plan commit to merged code, with the rules as `zorzo-api/AGENTS.md` stated
-them on the date above. `implement`, which starts when André types it, builds the task and never edits the
-plan. It calls `tdd` with the plan's criteria, the mark, the scenario and the planned test of each, and runs only
-the tests tied to the files it changed. It escalates instead of deciding: it stops and asks when the work needs
-a decision the task and the plan don't make and another task in progress would also take, or when a criterion,
-a contract item or a plan decision has to change. The approved fix goes to the spec, the LLD or a new task. Then
-the steps run in order: the commit, the review loop, the task check, the records (the HLD or the LLD through
-their update mode, the task's criteria and status), and the full verification, once. The pull request opens only
-when André asks, and the merge is never the skill's.
+This part follows a task from its plan commit to merged code, with the rules as `zorzo-api/AGENTS.md` stated them
+on the date above. `implement`, which starts when André types it, builds the task and never edits the plan. When
+the plan has test-marked criteria, it calls `tdd` with them, the mark, the scenario and the planned test of each,
+and runs only the tests tied to the files it changed. It escalates instead of deciding: it stops and asks when
+the work needs a decision the task and the plan don't make and another task in progress would also take or that
+needs to change something another task in progress uses, or when a criterion, a contract item or a plan decision
+has to change. The approved fix goes to the spec, the LLD or a new task. Then the steps run in order: the commit,
+the review loop, the task check, the records (the HLD or the LLD through their update mode, the task's criteria
+and status, and the roadmap's flip on a feature's last task), and the full verification, once. The pull request
+opens only when André asks, and the merge is never the skill's.
 
 # Test first: tdd
 
@@ -59,8 +60,7 @@ Work happens on a branch created from `main`, never on `main` itself. Commits ar
 (`docs:`, `feat:`, `fix:`), short and focused on why. The description follows the repository's template: a
 task's pull request has the task title, a summary, the plan's path and a "Criteria" section with one item per
 `AC<n>`, giving the test that proves it or what a human reviewer checks and where. Any other pull request says
-what changes, why, and what to review. Neither commits nor pull requests carry AI attribution lines, and CI must
-pass before a merge.
+what changes, why, and what to review. Neither commits nor pull requests carry AI attribution lines.
 
 # Merge by risk tier
 
@@ -77,8 +77,8 @@ around.
 # Secrets, costs and dependencies
 
 API keys live only in environment files, never in the code, and an agent checks only that a key is set, never
-printing or logging it. No billable call to a paid model or service is made unless André asks for it, so tests and local
-runs use fakes. Before writing infrastructure, such as a client, a retry, a breaker, a queue or a cache, the
-agent looks for a maintained library and records the verdict in the plan. A new dependency is pinned to a
-release at least two weeks old. With the merge tiers, these rules let agents write most of the code while André
-keeps the decisions: what to build, what each plan promises, and what reaches `main`.
+printing or logging it. No billable call to a paid model or service is made unless André asks for it, so tests
+and local runs use fakes. Before writing infrastructure, such as a client, a retry, a breaker, a queue or a
+cache, the agent looks for a maintained library and records the verdict in the plan. A new dependency is pinned
+to a release at least two weeks old. With the merge tiers, these rules let agents write most of the code while
+André keeps the decisions: what to build, what each plan promises, and what reaches `main`.

@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-model-rounds/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 7
@@ -31,9 +31,9 @@ agente, não um modelo.
 
 # O que uma rodada não faz
 
-A etapa de rerank não tem rodada: nenhum reranker remoto gratuito liberado para produção passou num teste até agora, então ela fica no
-modelo local. A execução de um candidato é parcial: não guarda nada, não dá veredicto e não pode pôr uma versão do
-corpus no ar.
+A etapa de rerank não tem rodada: nenhum reranker remoto gratuito liberado para produção passou numa sonda até
+agora, então ela fica no modelo local. A execução de um candidato é parcial: não guarda nada, não dá veredicto e
+não pode pôr uma versão do corpus no ar.
 
 # Os resultados
 

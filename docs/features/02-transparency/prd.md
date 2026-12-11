@@ -121,7 +121,7 @@ that I can read them in my language.
   measured).
 - **Consistency check:** for every eval answer, the sources cited in the answer appear among the sources
   retrieved in its trace. An eval run never records its spending in `budget_daily`, so the trace's cost
-  against the recorded spending is proved by the page tests, on each paid path.
+  against the recorded spending is proved by the page tests (spec "Testing decisions").
 
 ## 4. Product risks
 

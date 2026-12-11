@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/understanding-the-code-request/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Understanding the code
 part: 1
@@ -18,7 +18,7 @@ question through zorzo-api; part 2 covers its tools, ingest, evals, dashboard an
 zorzo-site. zorzo-api is one uv workspace, its members listed at `zorzo-api/pyproject.toml:22`: the generic core
 (the `rag_core` package), four apps built into three images, and the domain package (ADR 0012). Inside the core,
 the services hold the rules and reach the outside only through ports, and only the adapters open connections.
-The core never imports an app or a domain, the domain never imports an adapter, and the dashboard never imports
+The core never imports the API, ingest or evals app, or a domain, the domain never imports an adapter, and the dashboard never imports
 the core: import contracts in `zorzo-api/pyproject.toml` hold this in CI. The `DOMAIN` setting picks the domain
 package, loaded at startup by `load_domain` at `zorzo-api/packages/core/src/rag_core/domain.py:65`, so another
 domain is another folder, not a change to the core (ADR 0011).

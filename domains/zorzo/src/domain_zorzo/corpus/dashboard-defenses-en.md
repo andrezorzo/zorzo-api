@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/dashboard-defenses/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 5
@@ -16,10 +16,10 @@ part: 5
 layers blocked on the live site, and how it did on the attacks of its tests. The site's link after a blocked
 question opens this page.
 
-The first table counts the blocks. The API writes a row to the `defense_events` table for each block, when the
+The first table counts the blocks. The API writes a row to the `defense_events` table for a block, when the
 classifier flags an injection or an answer reveals the secret marker, and for two refusals at the gate: a failed
-bot check, written as L0, and too many questions, written as L1. Other refusals write no row: the CDN's firewall,
-the size cap, a question over the length cap and a declined request aren't counted here. The page counts the rows
+bot check, written as L0, and too many questions, written as L1. Other refusals write no row, such as the CDN's firewall,
+the size cap, a question over the length cap or a declined request, so they aren't counted here. The page counts the rows
 whose action is a block, per layer and per category. It
 shows two counts side by side, over the last 7 and 30 days, each counted in whole UTC days, today included. There
 is no window to pick, so both counts are always in the page. The rows are kept for 90 days, more than the longer

@@ -22,6 +22,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `ProjectNotFound(InvalidResponse)` inherits the message "invalid answer (HTTP 200)" for a valid but empty lookup (the message is never logged). Suggested fix: a base error with its own reason if more such cases come.
   **Status (F02-T23):** kept: no other such case has come.
 - Skipped, plan-fixed: the project id is looked up on every pull (two calls, LLD "Snapshot pull").
+  **Status (F02-T19):** obsolete: a finding its review skipped as plan-fixed; it asks for no fix.
 
 ## Code review high (2026-12-05)
 
@@ -34,6 +35,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** fixed in bugfix/langsmith-review-calls (owner, 2026-12-05): a null latency or error rate is valid with any run count; a missing key stays invalid; LLD `external_snapshots` and "7. Background processes" updated.
   **Status (F02-T18):** dropped: already fixed (see the status above).
 - Reverted in review: an `end_time` bound on the stats request, which the real API wasn't checked against and the plan's request body doesn't hold; `to` is taken just before the call.
+  **Status (F02-T19):** obsolete: it records a change reverted in review, and the owner closed the same question in the next item.
 - Plan-fixed, for the owner: the stored `to` is the pull's clock, while the stats query has no end bound (the plan's body), so runs arriving within the call's milliseconds may count. Suggested fix: an `end_time` bound once a real call confirms LangSmith's meaning for it, in the LLD and a new plan.
   **Status:** closed, no change (owner, 2026-12-05): no `end_time` bound; the LLD "7. Background processes" snapshot pull row now says the stored `to` is the pull's time and the stats query has only a start bound (bugfix/langsmith-review-calls).
   **Status (F02-T18):** dropped: already decided (see the status above).
@@ -43,6 +45,7 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
   **Status:** fixed in bugfix/langsmith-review-calls (owner, 2026-12-05): the API refuses to start with a key and no project, in any environment; LLD "Environment variables" updated.
   **Status (F02-T18):** dropped: already fixed (see the status above).
 - `docs/lld.md`, `LANGSMITH_PROJECT` row: `zorzo-dev-br-production` is set by the VPS's env file, outside the repo; nothing in the repo carries it but the LLD and the example's comment. Suggested fix: point to the deploy step that writes the VPS env file, once it exists.
+  **Status (F02-T19):** fixed: the row points to the Deploy row of "7. Background processes", where the VPS env file is planned.
 - `infra/.env.example`, `LANGSMITH_PROJECT` line: the VPS note is a trailing comment on the value line; loaders that don't strip inline comments (`docker run --env-file`, systemd `EnvironmentFile=`) would read it into the value. Compose v2 and `set -a; . infra/.env` strip it. Suggested fix: move the note to the comment lines above.
   **Status:** fixed in bugfix/langsmith-review-calls: the VPS note is in the comment lines above.
 - Pre-existing: the example leaves `LANGSMITH_PROJECT` commented with the key, so uncommenting only the key still traces to `default` (see the API enforcement nit above). Suggested fix: leave the project line uncommented, harmless without a key.
@@ -55,7 +58,9 @@ Findings recorded for a later cleanup task, not fixed here (AGENTS.md, "Review f
 - `tests/dashboard/test_snapshots.py`, `test_pending_runs_store_their_figures_as_null`: no case nulls all three figures with runs above 0 (the simplify dropped it as overlapping the zero-run test). Suggested fix: add the all-null case back.
   **Status (F02-T20):** fixed in F02-T20
 - `docs/lld.md` and the docstrings state that LangSmith answers null figures with runs when they are pending; `langsmith-reply.md` never saw a reply with runs. Suggested fix: word it as expected, to confirm at the first production traces.
+  **Status (F02-T19):** fixed: the LLD `external_snapshots` row and the `_project_stats` docstring say it is expected, to confirm at the first production traces.
 - `apps/dashboard/AGENTS.md`, `pull_snapshots` row, and `infra/.env.example`: restate the LLD's per-source key rule and the project names. Suggested fix: point to LLD "7. Background processes" and "Environment variables".
 - Pre-existing: `tests/conftest.py` `api_settings` reads LangSmith settings from the ambient environment; with `infra/.env` sourced, API tests trace to the real project, or fail on a key without a project. Suggested fix: default `langsmith_api_key` and `langsmith_project` to None in `api_settings`.
   **Status (F02-T18):** fix in F02-T21: pin the `langsmith_*` settings in `api_settings`. Fixed in zorzo-api #<n>. (F02-T21)
 - `docs/lld.md`, "LangSmith figures": one rewritten line runs to 129 characters in a paragraph wrapped near 110. Suggested fix: rewrap.
+  **Status (F02-T19):** fixed: the line is rewrapped.

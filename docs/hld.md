@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-08 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-10 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -425,8 +425,8 @@ the corpus and the brain data can be rebuilt from git.
 ### Observability
 
 - **Traces:** every request runs under one trace id. LangSmith gets the full trace (each step, model,
-  tokens, cost, latency), with pipeline events as tags and personal data masked. Postgres keeps the public
-  redacted copy.
+  tokens, cost, latency), with pipeline events as tags and its contact identifiers, document and card numbers
+  and secrets masked (not names). Postgres keeps the public redacted copy.
 - **Logs:** edge and infrastructure events (fallbacks, breaker trips, rate limits, deploys, ingest runs) go
   to Postgres as structured events from a closed catalog, each carrying the trace id. A metric leads to a
   trace, and the trace leads to its logs.

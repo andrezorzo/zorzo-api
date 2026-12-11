@@ -92,3 +92,4 @@ These were found while reviewing the cleanup itself; they are open.
 - Activation (`rag_core.ingest.pipeline`) doesn't compare the linked run's eval set version with the current
   one, so a changed judge prompt (now part of that version) is recorded but doesn't by itself force a new
   run before activation. Making it do so is a change to the activation rule (LLD 6.1): an owner call.
+  **Status (F02-T19):** obsolete: F01-T17 made activation compare the eval set version (LLD 6.1).

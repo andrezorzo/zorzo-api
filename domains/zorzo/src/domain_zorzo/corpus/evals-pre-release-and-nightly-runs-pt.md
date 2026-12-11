@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-pre-release-and-nightly-runs/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 5
@@ -50,6 +50,6 @@ pré-lançamento mede uma candidata. Uma diferença entre as duas não é um err
 # Gasto
 
 Cada rodada tem seu próprio orçamento, separado do orçamento diário que as respostas aos visitantes usam, então uma
-rodada de evals nunca tira uma resposta de um visitante. As rodadas de evals chamam primeiro o modelo pago de cada
-etapa, depois os gratuitos, para que as cotas gratuitas fiquem com os visitantes; as cadeias de produção mantêm a
-própria ordem.
+rodada de evals nunca tira uma resposta de um visitante. As rodadas pré-lançamento e noturnas chamam primeiro o modelo pago de cada
+etapa, depois os gratuitos, para que as cotas gratuitas fiquem com os visitantes; as rodadas de candidato, o probe e as
+cadeias de produção mantêm a própria ordem.
