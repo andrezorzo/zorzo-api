@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/how-this-was-built-tasks-and-plans/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 series: Como este site foi feito
 part: 2
@@ -48,23 +48,23 @@ recomendação, e o plano lista os documentos que atualiza.
 
 # O plan commit
 
-A skill para sem fazer o commit. Ela passa a tarefa para "em andamento", mostra no chat só o caminho do plano e as
-decisões em aberto, e espera. O André revisa no chat, citando um critério ou uma seção, e cada mudança que ele
-pede é feita no plano antes de as decisões em aberto aparecerem de novo. Só quando ele aprova, sem nenhuma decisão
-em aberto, a skill faz o plan commit: o plano, a tarefa e os documentos que ele atualiza, sozinhos num commit.
-Quando a tarefa muda o que o HLD ou o LLD registram, esse texto entra aqui, para os documentos descreverem a
-regra antes de o código existir. A partir daí o plano fica congelado como o registro do que foi aprovado. Só o
-André o descongela, e uma decisão que se mostra errada durante o trabalho é corrigida na spec, no LLD ou numa
-tarefa nova, nunca no plano.
+A skill para sem fazer o commit. Ela passa a tarefa para "em andamento", mostra no chat só o caminho do plano e
+as decisões em aberto, e espera. O André revisa no chat, citando um critério ou uma seção, e cada mudança que ele
+pede é feita no plano antes de as decisões em aberto aparecerem de novo. Só quando ele aprova, sem nenhuma
+decisão em aberto, a skill faz o plan commit: o plano, a tarefa e os documentos que ele atualiza, sozinhos num
+commit. Quando a tarefa muda o que o HLD ou o LLD registram, esse texto entra aqui, para os documentos
+descreverem a regra antes de o código existir. A partir daí o plano fica congelado como o registro do que foi
+aprovado. Só o André o descongela, e uma decisão que se mostra errada durante o trabalho é corrigida na spec, no
+LLD ou numa tarefa nova, nunca no plano.
 
 # A pasta da tarefa
 
-Cada tarefa tem uma pasta dentro da pasta da sua funcionalidade: a tarefa, o plano e só registros daquela
-tarefa. Um registro é um roteiro de teste manual, o resultado de uma medição, as capturas de uma conferência
-visual, os detalhes de revisão adiados ou os riscos residuais aceitos, em Markdown ou imagens. Código, fixtures de
-teste e configuração nunca entram lá. Só o plano congela no plan commit; os registros são escritos durante o
-trabalho e entram com o pull request da tarefa. O número de uma tarefa nunca muda, porque comentários no código
-e planos congelados o citam, e uma tarefa acrescentada depois pega o próximo número livre.
+Cada tarefa tem uma pasta dentro da pasta da sua funcionalidade: a tarefa, o plano e só registros daquela tarefa.
+Um registro é um roteiro de teste manual, o resultado de uma medição, as capturas de uma conferência visual, os
+detalhes de revisão adiados ou os riscos residuais aceitos, em Markdown ou imagens. Código, fixtures de teste e
+configuração nunca entram lá. Só o plano congela no plan commit; os registros são escritos durante o trabalho e
+entram com o pull request da tarefa. O número de uma tarefa nunca muda, porque comentários no código e planos
+congelados o citam, e uma tarefa acrescentada depois pega o próximo número livre.
 
 # Situação
 

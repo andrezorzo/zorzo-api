@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/how-the-site-works/
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed_by_owner: true
 ---
 # What the site is
@@ -29,11 +29,11 @@ decides each merge, and he studies each change so he can explain every part of t
 
 # Stack and hosting
 
-The backend is Python 3.13: FastAPI for the streaming API, LangGraph and LangChain for the agent, Django for
-the dashboards, LiteLLM for the model calls and LangSmith for tracing. One Postgres 17 with pgvector holds the
+The backend is Python 3.13: FastAPI for the streaming API, LangGraph and LangChain for the agent, Django for the
+dashboards, LiteLLM for the model calls and LangSmith for tracing. One Postgres 17 with pgvector holds the
 corpus, vectors, limits, budget, conversations and traces. Ollama computes the embeddings (bge-m3), a local
-cross-encoder reranks passages, and Llama Prompt Guard 2 screens questions (Built with Llama). The front is
-built by Astro, with Three.js for the brain.
+cross-encoder reranks passages, and Llama Prompt Guard 2 screens questions (Built with Llama). The front is built
+by Astro, with Three.js for the brain.
 
 The front is served by Cloudflare Pages. The backend runs with docker compose on one VPS at Contabo, in US
 East, reached only through a Cloudflare Tunnel, so it opens no web port. Recurring cost stays under US$10 a
@@ -82,12 +82,12 @@ model version starts with an empty cache. Abstentions, blocks and degraded answe
 # Defenses and cost
 
 The defenses are layered, and none depends on the code being secret: the edge (WAF, Tunnel, Turnstile), input
-checks and rate limits, the injection classifier, passages marked as data, read-only tools, the output checks
-and grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
+checks and rate limits, the injection classifier, passages marked as data, read-only tools, the output checks and
+grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
 session. Paid calls are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is
-counted before the next. A block is counted before any model call, so an attack costs nothing.
-The Django admin is reached only through an SSH tunnel, and secrets live only in
-the environment, never in the repository, the traces or the logs.
+counted before the next. A block is counted before any model call, so an attack costs nothing. The Django admin
+is reached only through an SSH tunnel, and secrets live only in the environment, never in the repository, the
+traces or the logs.
 
 # When things fail
 
@@ -104,10 +104,10 @@ receives to improve its products, so don't write personal data in a question. Th
 
 # What is stored and for how long
 
-Visitors are anonymous, with no accounts and no logins, and LGPD and GDPR apply. The IP address becomes a salted hash as it enters the app, for
-rate limiting only, with a salt that changes daily; it is never stored or logged. Questions are scrubbed of
-emails, phone numbers, document numbers and secrets before they are kept; a name can't be detected, so such a
-question stays off public pages.
+Visitors are anonymous, with no accounts and no logins, and LGPD and GDPR apply. The IP address becomes a salted
+hash as it enters the app, for rate limiting only, with a salt that changes daily; it is never stored or logged.
+Questions are scrubbed of emails, phone numbers, document numbers and secrets before they are kept; a name can't
+be detected, so such a question stays off public pages.
 
 | Data | Kept for |
 | --- | --- |
@@ -120,5 +120,5 @@ question stays off public pages.
 
 A nightly job deletes what has expired, and the database is backed up nightly to a separate R2 bucket, with a
 monthly restore test; the corpus and the brain data need no backup, since they are rebuilt from the repository.
-LangSmith keeps each answer's full trace, scrubbed the same way, for 14 days, and Postgres keeps a redacted public
-copy that André can take off public view.
+LangSmith keeps each answer's full trace, redacted like the questions, for 14 days, and Postgres keeps a redacted
+public copy that André can take off public view.

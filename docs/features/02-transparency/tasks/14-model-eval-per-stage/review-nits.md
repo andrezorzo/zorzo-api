@@ -60,6 +60,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #<n>.
 - `docs/lld.md` 6.3: the rule "an answer only in the run's language, whatever the passages' or question's" lives
   only in the prompt and its test. Suggested fix: one line in 6.3 through the lld skill.
+  **Status (F02-T19):** fixed: LLD 6.3 has an "Answer language" line.
 - `domains/zorzo/src/domain_zorzo/prompts/answer.md`: "whatever language the passages use" and the superlatives
   rule ("quoted word for word") pull apart in a cross-lingual answer. Suggested fix: allow a translated
   superlative, or drop it when it can't be quoted in `$language`.
@@ -89,6 +90,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   waits; every forced try does. Also the cap is checked before `COOLDOWN_MARGIN_S` (up to 121 s), the wait and
   `pause_s` add up, and a 401/404 cooldown is waited out three times per language. `docs/lld.md` line 404 needs
   a rewrap.
+  **Status (F02-T19):** fixed: the `probe.py` comment and the LLD `PROBE_COOLDOWN_WAIT_MAX_S` row say every forced try waits, the cap is checked before the 1 s margin, the wait adds to `--pause`, and a 401 or 404 cooldown is waited out on each try; the LLD paragraph is rewrapped.
 
 ## Simplify pass (2026-12-07)
 

@@ -11,8 +11,10 @@ Findings the reviews raised that were not applied. None changes behavior.
   four classes. Left as is so the approved screenshots still match.
   **Status (F02-T24):** sent to F02-T32: with `.e-table` as a second class the defenses tables take its cell padding (9 px against 8 px) and its row borders, which the blocks table doesn't draw.
 - The page has no server-side cache, only the edge `Cache-Control`, like the other dashboard pages.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - The tests write the seven layer names and sentences as literals, a second copy of `defense_catalog.py`;
   kept on purpose: they are the owner-approved public text, and the test is their contract.
+  **Status (F02-T19):** obsolete: a simplify note the task kept on purpose; it asks for no fix.
 - The example marks repeat the harness's rule for which outcomes count as not measured (`degraded`, `error`);
   a per-case verdict stored by the run, or one shared classifier, would keep `/dash/defenses` and the layer
   shares on `/dash/evals` from drifting.
