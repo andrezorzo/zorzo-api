@@ -69,4 +69,4 @@ tempo"; the page doesn't scroll sideways (`scrollWidth` 360).
 
 ## Verdict
 
-**André's verdict:** pending.
+**André's verdict:** ok (2026-12-11), the faint banding of the MAXCOVERAGE palette included.
