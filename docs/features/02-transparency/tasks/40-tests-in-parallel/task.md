@@ -22,10 +22,10 @@ session builds once) and use no fixed port, so they can be spread across workers
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The full verification's pytest step runs in parallel and takes at most a third of its serial
+- [x] **AC1** · The full verification's pytest step runs in parallel and takes at most a third of its serial
   time on the owner's machine, measured both ways and recorded in the task folder (measurement).
-- [ ] **AC2** · Three parallel runs of the whole suite in a row pass with no test failing in one and passing in
+- [x] **AC2** · Three parallel runs of the whole suite in a row pass with no test failing in one and passing in
   another (record of the runs).
 - [ ] **AC3** · CI's pytest step runs in parallel, and its time before and after is recorded (CI run links).
-- [ ] **AC4** · `apps/api/AGENTS.md` "Full verification" gives the parallel command, and the test databases a
+- [x] **AC4** · `apps/api/AGENTS.md` "Full verification" gives the parallel command, and the test databases a
   run leaves behind are none, as before (document; check after a run).
