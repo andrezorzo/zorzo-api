@@ -27,10 +27,10 @@
   <header class="topbar">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
     <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
-      <a class="tab{% if active_tab == "overview" %} is-active{% endif %}"{% if active_tab == "overview" %} aria-current="page"{% endif %} href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
-      <a class="tab{% if active_tab == "evals" %} is-active{% endif %}"{% if active_tab == "evals" %} aria-current="page"{% endif %} href="/dash/evals?lang={{ lang }}">{% translate "Evals" %}</a>
-      <a class="tab{% if active_tab == "defenses" %} is-active{% endif %}"{% if active_tab == "defenses" %} aria-current="page"{% endif %} href="/dash/defenses?lang={{ lang }}">{% translate "Defenses" %}</a>
-      <a class="tab{% if active_tab == "sources" %} is-active{% endif %}"{% if active_tab == "sources" %} aria-current="page"{% endif %} href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
+      <a {% if active_tab == "overview" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
+      <a {% if active_tab == "evals" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/evals?lang={{ lang }}">{% translate "Evals" %}</a>
+      <a {% if active_tab == "defenses" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/defenses?lang={{ lang }}">{% translate "Defenses" %}</a>
+      <a {% if active_tab == "sources" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/sources?lang={{ lang }}">{% translate "Sources" %}</a>
       {% block crumb %}{% endblock %}
     </nav>
     <div class="meta">

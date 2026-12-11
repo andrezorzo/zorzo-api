@@ -31,7 +31,7 @@ from tests.api.test_answer import (
     verdicts,
 )
 from tests.api.test_ask import QUESTION, ask
-from tests.conftest import ROOT, TEST_CANARY, answer_reserve, api_settings, build_app
+from tests.conftest import ROOT, TEST_CANARY, api_settings, build_app, short_reserve_limits
 from tests.contract.sse import Stream
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 from tests.fakes.turnstile import DUMMY_TOKEN, FAIL_SECRET, FakeSiteverify
@@ -215,7 +215,10 @@ def test_a_classifier_that_never_answers_sends_the_run_search_only(
             await asyncio.sleep(60)
             return 0.0
 
-    limits: dict[str, object] = {"request_deadline": 3, **answer_reserve(2.5)}  # the guard may take 0.5 s
+    limits: dict[str, object] = {
+        "request_deadline": 3,
+        **short_reserve_limits(2.5),
+    }  # the guard may take 0.5 s
     with TestClient(build_app(api_settings(corpus_database), limits=limits, openrouter=fake)) as client:
         app: Any = client.app
         app.state.classifier = Stuck()

@@ -14,7 +14,7 @@ file too (`AGENTS.md`, "Git conventions").
 | src/components/BlogIndex.astro | Each list repeats separate `length > 0` guards for `<h2>` and `<ol>`; `<time>` repeated in both item branches; `post: any` | One guarded fragment per list; render `<time>` once |
 | src/content.config.ts `twinNames` | Second pass and a Set only to compare twin series names | Compare `series` in the per-id twin loop (also catches a twin missing its series) |
 | src/lib/zorzo-api.mjs, astro.config.mjs, content.config.ts | `path.join(domainDir(), "corpus")` recomputed in several places | Export `corpusDir()` |
-| tests/build/content.test.mjs `syncPosts` | About 26 `astro sync` runs, each with a new fixture checkout, git commit and cache | Unit-test the one-file refusals through the check functions, or batch independent edits |
+| tests/build/content.test.mjs `syncPosts` | About 26 `astro sync` runs, each with a new fixture checkout, git commit and cache | Unit-test the one-file refusals through the check functions, or batch independent edits **Status (F02-T21):** kept: independent refusals can't share one `astro sync` (it throws on the first error) and the other option needs the check functions exported from `src/`; for F02-T32 if wanted. |
 | src/content.config.ts `checkCorpusPosts` | series/part pairing and `part >= 1` also enforced by the zorzo-api ingest gate, with no cross-reference | Comment pointing at the gate's rule |
 
 ### zorzo-api
@@ -60,7 +60,7 @@ file too (`AGENTS.md`, "Git conventions").
 | File | Problem | Suggested fix |
 | --- | --- | --- |
 | src/lib/zorzo-api.mjs `corpusPostFiles` | The catch reports I/O errors (EACCES, EISDIR) as "front matter is not readable YAML" | Wrap only the parse step |
-| tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter |
+| tests/build/content.test.mjs | The unreadable front matter refusal is tested only on a post; a non-post file (faq, site_doc) now also stops the build, untested | Add a case breaking the fixture site_doc's front matter **Status (F02-T21):** fixed: a `site_doc` case with unreadable front matter, in zorzo-site #<n>. |
 | src/scripts/i18n.js | The `search_corpus` step labels ("nos documentos do site" / "nos posts") no longer match the API's kind labels | Align them with `KIND_LABELS` |
 
 ## Code review, round 3: the owner's corpus edits (2026-12-09)

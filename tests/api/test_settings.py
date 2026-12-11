@@ -37,6 +37,15 @@ def test_both_forms_are_secret_values_when_the_url_has_both() -> None:
     assert {"user-info-pass", "query-pass"} <= set(settings.secret_values())
 
 
+def test_test_settings_ignore_the_langsmith_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANGSMITH_API_KEY", "ls-key-from-the-environment")
+    monkeypatch.setenv("LANGSMITH_PROJECT", "project-from-the-environment")
+    settings = api_settings("postgresql://localhost:5432/zorzo")
+    assert settings.langsmith_api_key is None
+    assert settings.langsmith_project is None
+    assert settings.langsmith_endpoint is None
+
+
 def test_the_published_local_password_is_not_a_secret_value() -> None:
     settings = api_settings(f"postgresql://zorzo:{PUBLISHED_LOCAL_DB_PASSWORD}@localhost:5432/zorzo")
     assert (

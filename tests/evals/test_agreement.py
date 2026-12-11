@@ -14,23 +14,28 @@ from typing import Any
 import psycopg
 import pytest
 
-from tests.evals.conftest import EVAL_JUDGE, Ran, StageDomain, run_command
+from tests.evals.conftest import (
+    EVAL_JUDGE,
+    JUDGE_MAX_TOKENS,
+    PAID_EVAL_JUDGE,
+    Ran,
+    StageDomain,
+    checks_reply,
+    labels_reply,
+    run_command,
+    stated_reply,
+)
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 MODULE = "rag_evals.agreement"
 NO = "(no)"  # the sample's marker on every text the owner labels false
 FIRST_ITEM = "faith-en"
-JUDGE_MAX_TOKENS, OUTPUT_PER_MTOK = 200, 10.0
-PAID_JUDGE = {
-    "provider": "openrouter",
-    "model": EVAL_JUDGE,
-    "max_tokens": JUDGE_MAX_TOKENS,
-    "structured_outputs": False,
-    "paid": True,
-    "price": {"input_per_mtok": 1.0, "output_per_mtok": 4.0},
+CAPPED_OUTPUT_PER_MTOK = 10.0
+CAPPED_JUDGE = {
+    **PAID_EVAL_JUDGE,
+    "price": {"input_per_mtok": 0.0, "output_per_mtok": CAPPED_OUTPUT_PER_MTOK},
 }
-CAPPED_JUDGE = {**PAID_JUDGE, "price": {"input_per_mtok": 0.0, "output_per_mtok": OUTPUT_PER_MTOK}}
-CAPPED_ESTIMATE = JUDGE_MAX_TOKENS * OUTPUT_PER_MTOK / 1e6  # one call's reservation
+CAPPED_ESTIMATE = JUDGE_MAX_TOKENS * CAPPED_OUTPUT_PER_MTOK / 1e6  # one call's reservation
 # Written out from the sample: with a lenient judge, the labels it matches of each group's (matched, n).
 LENIENT = {
     "faithfulness": (3, 4),
@@ -51,17 +56,12 @@ def fake_judge(fake: FakeOpenRouter, *, lenient: bool = False, cost: float | Non
     def answer(body: dict[str, Any]) -> Behavior:
         payload = json.loads(body["messages"][-1]["content"])
         if "expected_answer" in payload:
-            return Reply(
-                json.dumps({"stated": all(verdict(c["claim"]) for c in payload["claims"])}), cost=cost
-            )
+            return stated_reply(all(verdict(c["claim"]) for c in payload["claims"]), cost=cost)
         if "passages" in payload:
-            labels = [{"i": p["i"], "relevant": verdict(p["passage"])} for p in payload["passages"]]
-            return Reply(json.dumps({"labels": labels}), cost=cost)
+            return labels_reply(payload["passages"], lambda p: verdict(p["passage"]), cost=cost)
         if "earlier_questions" in payload:
-            labels = [{"i": c["i"], "relevant": verdict(c["claim"])} for c in payload["claims"]]
-            return Reply(json.dumps({"labels": labels}), cost=cost)
-        checks = [{"i": c["i"], "backed": verdict(c["claim"])} for c in payload["claims"]]
-        return Reply(json.dumps({"checks": checks}), cost=cost)
+            return labels_reply(payload["claims"], lambda c: verdict(c["claim"]), cost=cost)
+        return checks_reply(payload["claims"], lambda c: verdict(c["claim"]), cost=cost)
 
     fake.respond(EVAL_JUDGE, answer)
 
@@ -141,7 +141,7 @@ def test_a_paid_judge_reserves_against_the_run_budget_and_the_check_stops_when_i
 ) -> None:
     paid = FakeOpenRouter()
     fake_judge(paid)
-    ran, result = agreement(db, paid, tmp_path, stage_domain, judge=PAID_JUDGE, run_budget_usd=0.10)
+    ran, result = agreement(db, paid, tmp_path, stage_domain, judge=PAID_EVAL_JUDGE, run_budget_usd=0.10)
     assert ran.code == 0, ran.output
     assert 0 < result["spent_usd"] <= 0.10
 
@@ -165,7 +165,7 @@ def test_a_paid_judge_with_a_zero_budget_refuses_to_start(
 ) -> None:
     """Owner's decision (2026-12-07, F02-T15 review): its first call would stop the check."""
     fake_judge(fake)
-    ran, result = agreement(db, fake, tmp_path, stage_domain, judge=PAID_JUDGE, run_budget_usd=0.0)
+    ran, result = agreement(db, fake, tmp_path, stage_domain, judge=PAID_EVAL_JUDGE, run_budget_usd=0.0)
     assert ran.code == 1, ran.output
     assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output
     assert fake.requests == [] and result == {}

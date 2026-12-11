@@ -3,7 +3,7 @@ session's thread is written once at the run's end, even when the deadline cuts i
 `error` unless an ending was already sent."""
 
 import asyncio
-from typing import Any, cast
+from typing import Any
 from uuid import UUID, uuid4
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -14,23 +14,10 @@ from rag_core.agent import memory
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent
 from rag_core.agent.state import AgentState
-from rag_core.domain import Intent, load_prompts
-from rag_core.events import Claim, StreamEvent
-from rag_core.services.gateway import RequestSpend
-from rag_core.services.guard import CanaryWatch
-from rag_core.services.redact import Redactor
-from rag_core.tools import ToolRegistry
+from rag_core.events import Claim
 from structlog.testing import capture_logs
 
-from tests.core.test_gateway import LIMITS
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.events: list[StreamEvent] = []
-
-    def record(self, event: StreamEvent) -> None:
-        self.events.append(event)
+from tests.fakes.agent import FixedLanguage, Recorder, agent_context
 
 
 def looping() -> Agent:
@@ -57,29 +44,12 @@ class FailingSaver(InMemorySaver):
         raise OSError("checkpoint write failed")
 
 
-def agent_context(sink: Recorder, deadline_s: float = STALL_S) -> AgentContext:
-    return AgentContext(
-        gateway=cast(Any, None),
-        embedder=cast(Any, None),
-        store=cast(Any, None),
-        rerankers=[],
-        limits=LIMITS,
-        prompts=load_prompts("zorzo", {"any": Intent(description="Any question.")}),
-        intents={"any": Intent(description="Any question.")},
-        languages=["en"],
+def run_context(sink: Recorder, deadline_s: float = STALL_S) -> AgentContext:
+    return agent_context(
         sink=sink,
-        corpus_version=1,
+        languages=["en"],
         deadline_at=asyncio.get_running_loop().time() + deadline_s,
-        spend=RequestSpend(LIMITS.request_cost_cap_usd),
-        classifier=cast(Any, None),
-        defenses=cast(Any, None),
-        suggestions=cast(Any, None),
-        cache=cast(Any, None),
-        canary=CanaryWatch("canary"),
-        trace_id=uuid4(),
-        redactor=Redactor(),
-        detector=cast(Any, None),
-        tools=ToolRegistry([]),
+        detector=FixedLanguage(None),
     )
 
 
@@ -106,7 +76,7 @@ async def stored_conversation(agent: Agent, session: UUID) -> Any:
 async def test_the_recursion_backstop_abstains_and_logs() -> None:
     sink = Recorder()
     with capture_logs() as logs:
-        result = await run_agent("q", uuid4(), uuid4(), agent=looping(), context=agent_context(sink))
+        result = await run_agent("q", uuid4(), uuid4(), agent=looping(), context=run_context(sink))
     assert result.outcome == "abstained"
     assert [e.kind for e in sink.events] == ["usage", "done"]
     assert sink.events[-1].model_dump()["outcome"] == "abstained"
@@ -123,7 +93,7 @@ async def test_a_run_cut_by_the_deadline_keeps_its_turn() -> None:
 
     sink, session = Recorder(), uuid4()
     agent = one_step(begin, InMemorySaver(), then=stall)
-    result = await run_agent("q", session, uuid4(), agent=agent, context=agent_context(sink, DEADLINE_S))
+    result = await run_agent("q", session, uuid4(), agent=agent, context=run_context(sink, DEADLINE_S))
     assert result.outcome == "error"  # nothing found in time
     assert await stored_conversation(agent, session) == TURN
 
@@ -135,7 +105,7 @@ async def test_a_failed_checkpoint_write_with_no_ending_sent_is_an_error() -> No
     sink = Recorder()
     agent = one_step(abstain, FailingSaver())
     with capture_logs() as logs:
-        result = await run_agent("q", uuid4(), uuid4(), agent=agent, context=agent_context(sink))
+        result = await run_agent("q", uuid4(), uuid4(), agent=agent, context=run_context(sink))
     assert any(log["event"] == "agent_failed" for log in logs)
     assert result.outcome == "error"
     assert [e.kind for e in sink.events] == ["error", "done"]
@@ -152,7 +122,7 @@ async def test_a_failed_checkpoint_write_after_the_claims_keeps_their_ending() -
     sink = Recorder()
     agent = one_step(publish, FailingSaver())
     with capture_logs() as logs:
-        result = await run_agent("q", uuid4(), uuid4(), agent=agent, context=agent_context(sink))
+        result = await run_agent("q", uuid4(), uuid4(), agent=agent, context=run_context(sink))
     assert any(log["event"] == "agent_failed" for log in logs)
     assert result.outcome == "answered"
     assert [e.kind for e in sink.events] == ["claim", "usage", "done"]

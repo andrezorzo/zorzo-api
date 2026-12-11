@@ -7,7 +7,7 @@ edge cache's `max-age` (`DASH_CACHE_TTL`).
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -16,8 +16,6 @@ from data.models import PublicTrace, TraceSpan
 from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
-from django.utils import translation
 from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
@@ -31,7 +29,8 @@ from pages import charts, trace_tools
 from pages import format as fmt
 from pages import status as gateway_status
 from pages.defense_catalog import category_label
-from pages.http import public_page
+from pages.http import render_public
+from pages.labels import NO_VALUE, OUTCOMES, label
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -43,18 +42,8 @@ SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
-NO_VALUE = "—"
 TOOL_STEP = "tool"  # a tool call's span (F04-T04)
 
-OUTCOMES = {
-    "answered": pgettext_lazy("outcome", "answered"),
-    "abstained": pgettext_lazy("outcome", "not in my sources"),
-    "declined": pgettext_lazy("outcome", "declined"),
-    "blocked": pgettext_lazy("outcome", "blocked"),
-    "degraded": pgettext_lazy("outcome", "search only"),
-    "cached": pgettext_lazy("outcome", "reused answer"),
-    "error": pgettext_lazy("outcome", "error"),
-}
 VERDICTS = {
     "supported": pgettext_lazy("verdict", "supported"),
     "partial": pgettext_lazy("verdict", "partly supported"),
@@ -65,8 +54,9 @@ SERIES_LABELS = {series: OUTCOMES[series] for series in figures.SERIES}
 # Date formats (Django's `date` filter) in the page language: a chart's day, a recent question's moment.
 DAY_FORMAT = pgettext_lazy("date format of a chart's day", "m/d")
 WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
-# The window's day labels: every day of a week, every fifth (counted back from today) of a month.
-DAY_LABEL_EVERY = {7: 1, 30: 5}
+# The window's day labels: every day of a week, every fifth (counted back from today) of a month; one step per
+# window of `WINDOWS`, in its order.
+DAY_LABEL_EVERY = dict(zip(figures.WINDOWS, (1, 5), strict=True))
 SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
 SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
@@ -104,11 +94,6 @@ NOTICES = {
 }
 
 
-def label(labels: dict[str, Any], key: str | None) -> str:
-    """The translated label of a stored value; a value the page doesn't know shows as stored."""
-    return str(labels.get(key, key)) if key is not None else ""
-
-
 @dataclass
 class _Row:
     step: str
@@ -134,18 +119,23 @@ class _Row:
     def is_tool(self) -> bool:
         return self.step == TOOL_STEP
 
+    @property
+    def detail(self) -> str:
+        """A tool row's call, "<tool> · <argument>"; its status follows it in the row."""
+        return f"{self.tool_label}{SEPARATOR}{self.argument_label}"
 
-@dataclass
-class _Source:
-    number: int
-    title: str
-    score: str
-    cited: bool
-    excerpt: str | None = None  # None in a trace stored before F02-T12
-    similarity: str = NO_VALUE  # "—" when only the full-text search found the passage
-    marks: list[str] = field(default_factory=list)  # a tool passage's calls (F04-T04)
-    link: str | None = None  # a tool source's web link
-    key: int | str = 0  # what a claim cites: the chunk id, or a tool source's passage id
+    @property
+    def started(self) -> str:
+        return str(_("started at %(time)s") % {"time": self.start})
+
+    @property
+    def tip_lines(self) -> list[str]:
+        """The tooltip's lines above the duration: the step or tool with the start, and a tool call's
+        argument, status and cache hit."""
+        if not self.is_tool:
+            return [f"{self.step}{SEPARATOR}{self.started}"]
+        outcome = [self.argument_label, self.status_label, *([str(_("cache hit"))] if self.cache_hit else [])]
+        return [f"{self.tool_label}{SEPARATOR}{self.started}", SEPARATOR.join(outcome)]
 
 
 @dataclass
@@ -161,26 +151,26 @@ class _Claim:
 def activity_page(request: HttpRequest) -> HttpResponse:
     lang = page_language(request)
     window = figures.page_window(request)
-    with translation.override(lang):
-        context = _activity_context(figures.activity(window), lang) | _status_context(gateway_status.status())
-        context.update(_steps_context(figures.step_times()))
-        context.update(_budget_context(spending.budget(window, spending.budget_limits())))
-        response = render(request, "pages/activity.html", context)
-    return public_page(response, lang)
+    now = datetime.now(UTC)  # one clock for the window, the step days, the budget and the "updated" time
+
+    def context() -> dict[str, Any]:
+        built = _activity_context(figures.activity(window, now), lang, now)
+        built |= _status_context(gateway_status.status())
+        built.update(_steps_context(figures.step_times(now)))
+        built.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
+        return built
+
+    return render_public(request, "pages/activity.html", context)
 
 
 def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
-    lang = page_language(request)
-    with translation.override(lang):
-        trace = _find(trace_id)
-        if trace is None or trace.removed_at is not None:
-            status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
-            title, heading, body = NOTICES[status]
-            context = {"title": title, "heading": heading, "body": body}
-            response = render(request, "pages/notice.html", context, status=status)
-        else:
-            response = render(request, "pages/trace.html", _trace_context(trace))
-    return public_page(response, lang)
+    trace = _find(trace_id)
+    if trace is None or trace.removed_at is not None:
+        status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
+        title, heading, body = NOTICES[status]
+        notice = {"title": title, "heading": heading, "body": body}
+        return render_public(request, "pages/notice.html", lambda: notice, status=status)
+    return render_public(request, "pages/trace.html", lambda: _trace_context(trace))
 
 
 @dataclass
@@ -192,19 +182,38 @@ class _Figure:
 
 @dataclass
 class _ChartDay:
-    """One day's column of a chart: its outcome counts (questions per day) or its cost (daily spending)."""
+    """One day's column of the questions per day: its outcome counts."""
 
     day: date
     labeled: bool  # its date shows under the chart; the days between labels show none
     column: charts.Column
-    counts: list[int] = field(default_factory=list)
-    total: int = 0
-    cost: str = ""
+    counts: list[int]
+    total: int
 
     @property
     def by_series(self) -> list[tuple[str, int]]:
         """Each series' label and count, as the column's hover title shows them."""
         return [(str(SERIES_LABELS[s]), n) for s, n in zip(figures.SERIES, self.counts, strict=True)]
+
+
+@dataclass
+class _SpendDay:
+    """One day's column of the daily spending: its cost."""
+
+    day: date
+    labeled: bool  # as `_ChartDay.labeled`
+    column: charts.Column
+    cost: str
+
+
+@dataclass
+class _RecentRow:
+    id: uuid.UUID
+    created_at: datetime
+    question: str
+    outcome: str
+    outcome_label: str
+    time: fmt.Measure | str  # "—" with no latency
 
 
 @dataclass
@@ -216,12 +225,12 @@ class _BarRow:
     kind: str = ""
 
 
-def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
+def _activity_context(activity: figures.Activity, lang: str, rendered_at: datetime) -> dict[str, Any]:
     days = activity.days
     rows = [day.counts for day in days]
     top = charts.column_top(rows, figures.SERIES)
-    columns = charts.stacked_columns(rows, figures.SERIES)
-    labels = _labeled(len(days), DAY_LABEL_EVERY.get(activity.window, 1))
+    columns = charts.stacked_columns(rows, figures.SERIES, top)
+    labels = _labeled(len(days), DAY_LABEL_EVERY[activity.window])
     chart_days = [
         _ChartDay(
             day=day.day,
@@ -242,7 +251,8 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         "page_query": urlencode({"window": activity.window}),
         "window": activity.window,
         "windows": figures.WINDOWS,
-        "rendered_at": datetime.now(UTC),
+        "chart_frame": charts.ActivityFrame(),
+        "rendered_at": rendered_at,
         "cache_ttl": settings.DASH_CACHE_TTL,
         "headline": _headline(activity.headline),
         "series": [(series, SERIES_LABELS[series]) for series in figures.SERIES],
@@ -260,14 +270,14 @@ def _activity_context(activity: figures.Activity, lang: str) -> dict[str, Any]:
         ],
         "source_count": activity.source_count,
         "recent": [
-            {
-                "id": row.id,
-                "created_at": row.created_at,
-                "question": row.question,
-                "outcome": row.outcome,
-                "outcome_label": label(OUTCOMES, row.outcome),
-                "time": fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
-            }
+            _RecentRow(
+                id=row.id,
+                created_at=row.created_at,
+                question=row.question,
+                outcome=row.outcome,
+                outcome_label=label(OUTCOMES, row.outcome),
+                time=fmt.seconds(row.latency_ms) if row.latency_ms is not None else NO_VALUE,
+            )
             for row in activity.recent
         ],
         "lang": lang,
@@ -405,10 +415,10 @@ def _budget_context(budget: spending.Budget) -> dict[str, Any]:
     limits = budget.limits
     cap = float(limits.cap)
     top = charts.column_top(rows, (SPEND_SERIES,), cap)
-    columns = charts.stacked_columns(rows, (SPEND_SERIES,), cap)
+    columns = charts.stacked_columns(rows, (SPEND_SERIES,), top)
     labels = _labeled(len(budget.days), SPEND_LABEL_EVERY)
     days = [
-        _ChartDay(day.day, labeled, column, cost=fmt.cost(day.cost_usd))
+        _SpendDay(day.day, labeled, column, fmt.cost(day.cost_usd))
         for day, column, labeled in zip(budget.days, columns, labels, strict=True)
     ]
     ticks = charts.ticks(top)
@@ -472,15 +482,17 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         events[event["kind"]].append(event)
     hits = events["retrieval"][-1]["hits"] if events["retrieval"] else []  # the passages the claims cite
     rows = _timeline(list(trace.tracespan_set.order_by("started_at", "id")), trace.latency_ms)
-    rows += [_Row(step=step, cut=True) for step in payload.get("cut", [])]
+    # A cut call gets its own row, drawn from the `tool` events below: the `tool` entry of `cut` adds none.
+    rows += [_Row(step=step, cut=True) for step in payload.get("cut", []) if step != TOOL_STEP]
     rows += [
         _Row(step=TOOL_STEP, cut=True, tool_label=tool, argument_label=argument)
         for tool, argument in (
             _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
         )
     ]
-    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"])
-    sources = _sources(hits, events["claim"], passages, trace_tools.chunk_marks(events["tool"]))
+    marks = trace_tools.chunk_marks(events["tool"])
+    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"], marks)
+    sources = _sources(hits, events["claim"], passages, marks)
     claims = _claims(events["claim"], sources)
     tool_count = sum(1 for row in rows if row.is_tool)
     blocked = events["blocked"][0] if events["blocked"] else None
@@ -500,7 +512,7 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
         "tool_count": tool_count,
         "fallback_count": sum(1 for row in rows if row.fallback),
         "sources": sources,
-        "has_tool_passages": any(source.marks for source in sources),
+        "has_marks": any(source.marks for source in sources),
         # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
         "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
         "claims": claims,
@@ -516,44 +528,47 @@ def _trace_context(trace: PublicTrace) -> dict[str, Any]:
 def _sources(
     hits: list[dict[str, Any]],
     claims: list[dict[str, Any]],
-    tool_passages: list[trace_tools.ToolPassage],
+    tool_passages: list[trace_tools.Source],
     marks: dict[int, list[str]],
-) -> list[_Source]:
-    """The hits numbered in their order, so "[2]" in a claim is the second, each marked by the tool calls
-    that also returned it, then the tool passages numbered after them (F04-T04); a cited source carries its
-    number. `_Source.key` is what a claim cites."""
-    cited = {source for claim in claims for source in claim["sources"]}
-    cited |= {source["id"] for claim in claims for source in claim.get("tool_sources", [])}
+) -> list[trace_tools.Source]:
+    """The hits, each marked by the tool calls that also returned it, and the tool passages (F04-T04),
+    numbered as the site numbers them and listed in number order (LLD "Dashboard pages", "Citation numbers on
+    the trace"). `Source.key` is what a claim cites."""
     found = [
-        _Source(
-            n,
+        trace_tools.Source(
+            hit["id"],
             hit["title"],
-            fmt.score(hit["score"]),
-            hit["id"] in cited,
-            excerpt=hit.get("excerpt"),
-            similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else NO_VALUE,
-            marks=marks.get(hit["id"], []),
-            key=hit["id"],
+            hit.get("excerpt"),
+            marks.get(hit["id"], []),
+            score=fmt.score(hit["score"]),
+            similarity=fmt.score(hit["similarity"]) if hit.get("similarity") is not None else None,
         )
-        for n, hit in enumerate(hits, 1)
+        for hit in hits
     ]
-    found += [
-        _Source(
-            n,
-            passage.title,
-            NO_VALUE,
-            passage.key in cited,
-            excerpt=passage.excerpt,
-            marks=passage.marks,
-            link=passage.link,
-            key=passage.key,
-        )
-        for n, passage in enumerate(tool_passages, len(hits) + 1)
-    ]
-    return found
+    cited = {key for claim in claims for key in _cited(claim)}
+    numbers = _citation_numbers(claims)
+    listed = [*found, *tool_passages]
+    for source in listed:
+        source.cited = source.key in cited
+        source.number = numbers.setdefault(source.key, len(numbers) + 1)
+    return sorted(listed, key=lambda source: source.number)
 
 
-def _claims(claims: list[dict[str, Any]], sources: list[_Source]) -> list[_Claim]:
+def _cited(claim: dict[str, Any]) -> list[int | str]:
+    """What a claim cites: its chunks, then its tool sources (none before F04-T02)."""
+    return [*claim["sources"], *(source["id"] for source in claim.get("tool_sources", []))]
+
+
+def _citation_numbers(claims: list[dict[str, Any]]) -> dict[int | str, int]:
+    """The site's number of each cited source: by first use among the published claims, then among the
+    `unsupported` ones, which the site shows with no number."""
+    published = [claim for claim in claims if claim["verdict"] != "unsupported"]
+    removed = [claim for claim in claims if claim["verdict"] == "unsupported"]
+    order = dict.fromkeys(key for claim in [*published, *removed] for key in _cited(claim))
+    return {key: n for n, key in enumerate(order, 1)}
+
+
+def _claims(claims: list[dict[str, Any]], sources: list[trace_tools.Source]) -> list[_Claim]:
     """Each claim with its verdict and the numbers of its sources, its chunks first, then its tool sources; a
     source not listed (a cached answer has no hits, a tool source whose call isn't in the trace) shows as its
     chunk id ("#<id>") or its passage id."""

@@ -16,12 +16,13 @@ from typing import Any
 
 import psycopg
 import pytest
-from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables
 from tests.dashboard.conftest import (
+    TRACE_LIFETIME,
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    insert_public_trace,
     page_scripts,
     visible_text,
 )
@@ -81,35 +82,27 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
     now = datetime.now(UTC)
     with psycopg.connect(url) as conn:
         for row in rows:
-            payload = {
-                "question": row.question,
-                "events": [{"kind": "claim", **claim} for claim in row.claims],
-                "cut": [],
-                "done": {"cached": row.outcome == "cached", "contact": []},
-            }
-            inserted = conn.execute(
-                "INSERT INTO public_traces (created_at, expires_at, outcome, intent, latency_ms, public_ok, "
-                "removed_at, session_hash, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                (
-                    row.created_at,
-                    now - EDGE if row.expired else now + timedelta(days=31),
-                    row.outcome,
-                    row.intent,
-                    row.latency_ms,
-                    row.public_ok,
-                    now if row.removed else None,
-                    session_hash(row.session) if row.session else None,
-                    Jsonb(payload),
-                ),
-            ).fetchone()
-            assert inserted is not None
+            trace_id = insert_public_trace(
+                conn,
+                created_at=row.created_at,
+                expires_at=now - EDGE if row.expired else now + TRACE_LIFETIME,
+                outcome=row.outcome,
+                intent=row.intent,
+                lang=None,
+                latency_ms=row.latency_ms,
+                public_ok=row.public_ok,
+                removed_at=now if row.removed else None,
+                session_hash=session_hash(row.session) if row.session else None,
+                question=row.question,
+                claims=row.claims,
+            )
             for span in row.spans:
                 conn.execute(
                     "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
                     "fallback_reason, tokens_in, tokens_out, status)"
                     " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
-                        inserted[0],
+                        trace_id,
                         span.step,
                         row.created_at,
                         span.latency_ms,
@@ -121,13 +114,14 @@ def seed(url: str, rows: Sequence[Row]) -> list[uuid.UUID]:
                         span.status,
                     ),
                 )
-            ids.append(inserted[0])
+            ids.append(trace_id)
     return ids
 
 
 @pytest.fixture
-def db(corpus_database: str) -> Iterator[str]:
-    """The fixture corpus database with no traces, gateway state or snapshot before and after the test."""
+def db(corpus_database: str, away_from_midnight: None) -> Iterator[str]:
+    """The fixture corpus database with no traces, gateway state or snapshot before and after the test, and a
+    clock away from 00:00 UTC (the rows are seeded by day)."""
     reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
     yield corpus_database
     reset_tables(corpus_database, "public_traces", "gateway_states", "external_snapshots")
@@ -203,10 +197,10 @@ HEADLINES = {
 def test_the_headline_figures_follow_the_window(pages: Any, db: str) -> None:
     seed(db, headline_rows())
 
-    for window, figures in HEADLINES.items():
+    for window, headline in HEADLINES.items():
         response = open_activity(pages, window=window)
         text = text_of(response)
-        for figure in figures:
+        for figure in headline:
             assert figure in text, (window, figure)
         assert current_window(response.content.decode()) == [window]
 
@@ -277,6 +271,12 @@ def chart_rows(url: str) -> list[Row]:
     ]
 
 
+def daily_panel(html: str) -> str:
+    """The questions-per-day panel's markup, up to the next panel."""
+    start = html.index('class="panel p-daily"')
+    return html[start : html.index('class="panel ', start + 1)]
+
+
 def day_label(moment: datetime) -> str:
     return moment.strftime("%m/%d")
 
@@ -292,22 +292,23 @@ def test_the_charts_figures_are_in_the_html(pages: Any, db: str) -> None:
     # Questions per day: one row per UTC day of the window, a count per outcome series, then the total.
     assert f"day {' '.join(SERIES)} total" in text
     today, two_days_ago = today_start(), today_start() - timedelta(days=2)
-    eight_days_ago = today - timedelta(days=7)
-    for figures in (text, month_text):
-        assert f"{day_label(today)} 2 1 0 0 0 0 3" in figures  # cached counts as answered
-        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in figures
+    day_before_window = today - timedelta(days=7)  # the 8th day counting today
+    for texts in (text, month_text):
+        assert f"{day_label(today)} 2 1 0 0 0 0 3" in texts  # cached counts as answered
+        assert f"{day_label(two_days_ago)} 1 0 1 1 1 1 5" in texts
     for empty in (1, 3, 4, 5, 6):
         assert f"{day_label(today - timedelta(days=empty))} 0 0 0 0 0 0 0" in text
-    assert f"{day_label(eight_days_ago)} 1 0" not in text  # no row for a day before the window
-    assert f"{day_label(eight_days_ago)} 1 0 0 0 0 0 1" in month_text
-    assert html.count('class="col-day"') == 7  # one column per day, each with its figures on hover
-    assert month.content.decode().count('class="col-day"') == 30
+    assert f"{day_label(day_before_window)} 1 0" not in text  # no row for a day before the window
+    assert f"{day_label(day_before_window)} 1 0 0 0 0 0 1" in month_text
+    # one column per day, each with its figures on hover; the daily spending's columns share the class
+    assert daily_panel(html).count('class="col-day"') == 7
+    assert daily_panel(month.content.decode()).count('class="col-day"') == 30
     assert f"<title>{day_label(today)} · answered 2 · not in my sources 1" in html
     # Topics: each intent's share of the window's questions with one and its count, highest first.
     assert "about_andre 60% 3 off_topic 40% 2" in text
     assert "about_andre 50% 3 off_topic 33.3% 2 project 16.7% 1" in month_text
-    for figures in (text, month_text):
-        assert "expired_topic" not in figures
+    for texts in (text, month_text):
+        assert "expired_topic" not in texts
     # Most cited sources: answers citing each document, with its title and kind.
     assert "01 FAQ faq 2 02 Narrativa de carreira narrative 1" in text
     assert "How this site works" not in text

@@ -7,34 +7,15 @@ takes only the names it is given and checks each one.
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
+from rag_dashboard.bounds import Bounds
+
 RETENTION_FLOOR_S = 86400  # one day
 SESSION_TTL_FLOOR_S = 60
 BUDGET_NAMES = ("daily_budget_usd", "budget_paid_cutoff")  # what the served pages read (F02-T08)
-
-
-@dataclass(frozen=True)
-class Bounds:
-    """Where a value may lie: above `low` (or at it, when `low_included`) and at most `high`."""
-
-    low: float = 0
-    low_included: bool = False
-    high: float = math.inf
-    unit: str = ""
-
-    def admits(self, value: float) -> bool:
-        above = value >= self.low if self.low_included else value > self.low
-        return above and value <= self.high
-
-    def __str__(self) -> str:
-        unit = f" {self.unit}" if self.unit else ""
-        text = f"{'at least' if self.low_included else 'above'} {self.low:g}{unit}"
-        return text if self.high == math.inf else f"{text} and at most {self.high:g}{unit}"
-
 
 # Each name's bounds, as the core's `Limits` checks them; a name not listed needs only to be above zero. The
 # retention floors catch a units slip (90 meant as days) before the run deletes nearly every row (LLD "6.11

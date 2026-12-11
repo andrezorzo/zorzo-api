@@ -3,8 +3,9 @@
 appended to that file, one JSON string per line. Unset, it does nothing.
 
 As `sitecustomize`, it shadows any other `sitecustomize` on the path for the processes it reaches (none exists
-in this environment). If it can't load or record, the file is missing or short, and the test that reads it
-says so."""
+in this environment). If it can't load, or records fewer traces than the run built, the file is missing or
+short, and the test that reads it says so. A write failure inside the hook is not that: it propagates into
+`redacted_trace`, and the eval run fails (`run.code != 0`)."""
 
 import json
 import os

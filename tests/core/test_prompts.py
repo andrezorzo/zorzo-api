@@ -1,5 +1,6 @@
 """F01-T07 AC4: answers aim at `ANSWER_WORDS_DEFAULT` words and reach `ANSWER_WORDS_MAX` on a request for more
-detail; the answer prompt carries both, and a prompt without their slots stops the app."""
+detail; the answer prompt carries both, and a prompt without their slots stops the app. F02-T13: the answer
+prompt names each of the domain's languages and rules out any other."""
 
 from pathlib import Path
 
@@ -55,4 +56,5 @@ def test_zorzos_answer_prompt_names_its_languages_and_allows_no_other() -> None:
         system = answer_messages(prompts.answer, "Quem é ele?", language=code, passages="", limits=LIMITS)[0]
         content = system["content"]
         assert f"Answer only in the language `{code}`" in content
+        assert code in names, f"{code} missing from the `names` of this test: add its English name"
         assert f"`{code}` is {names[code]}" in content

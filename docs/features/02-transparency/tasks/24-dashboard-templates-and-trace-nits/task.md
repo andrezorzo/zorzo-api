@@ -1,6 +1,6 @@
 # 24: Dashboard templates and trace nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the dashboard's templates and trace rendering gets
 the review nits recorded against it fixed, so later tasks start from code that reads the way the reviews asked.
@@ -29,13 +29,13 @@ breakdown, from the count of 2026-12-08 (about 520 live items across 38 files; o
 
 **Blocked by:** 18 Triage of the review items that aren't nits.
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met); or
   marked obsolete, with the reason, in the `review-nits.md` it came from, each with this task's id (owner's
   decision, 2026-12-10).
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen or one a named item's approved behavior change needs (owner's
   decision, 2026-12-10).
-- [ ] **AC3** · The trace page numbers a published claim's citations by first use, as the site does, and lists
+- [x] **AC3** · The trace page numbers a published claim's citations by first use, as the site does, and lists
   the sources in number order (LLD "Dashboard pages", "Citation numbers on the trace").
-- [ ] **AC4** · A tool call the deadline cut is listed in the stored trace's `cut` as `tool`, and the trace page
+- [x] **AC4** · A tool call the deadline cut is listed in the stored trace's `cut` as `tool`, and the trace page
   still shows one cut row per cut call.
