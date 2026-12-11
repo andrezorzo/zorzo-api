@@ -7,6 +7,7 @@ from typing import Any, cast
 
 import pytest
 from domain_zorzo.tools import build_tools
+from domain_zorzo.tools.documents import VersionDocuments
 from domain_zorzo.tools.search_corpus import SearchCorpus
 from rag_core.domain import load_domain
 from rag_core.limits import load_limits
@@ -52,7 +53,7 @@ def search_corpus(search: RecordingSearch, kinds: Sequence[str] = ()) -> SearchC
     ports = ToolPorts(
         store=store, limits=limits, search=search, document_kinds=ZORZO.document_kinds, contact=()
     )
-    return SearchCorpus(ports)
+    return SearchCorpus(ports, VersionDocuments(store))
 
 
 async def test_search_corpus_offers_every_kind_when_the_version_holds_them_all() -> None:

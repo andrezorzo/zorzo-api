@@ -191,19 +191,19 @@ def build_registry(
     each tool before the registry and its checks (the faults the eval injects, F04-T06)."""
     loaded = load_tools(name, ports)
     tools = loaded if wrap_tool is None else [wrap_tool(tool) for tool in loaded]
-    names = [tool.name for tool in tools]
-    shared = sorted({n for n in names if names.count(n) > 1})
-    if shared:
-        raise DomainError(f"{_package(name)}.tools: two tools share a name: {shared}")
+    try:
+        registry = ToolRegistry(tools)
+    except ValueError as exc:
+        raise DomainError(f"{_package(name)}.tools: {exc}") from exc
     # Every tool an intent declares is one the registry holds.
-    unknown = sorted({tool for intent in intents.values() for tool in intent.tools} - set(names))
+    unknown = sorted({tool for intent in intents.values() for tool in intent.tools} - set(registry.names))
     if unknown:
         raise DomainError(
             f"invalid intents in {_package(name)}/intents.yaml: unknown tools {unknown}; the registry's: "
-            f"{sorted(names)}"
+            f"{sorted(registry.names)}"
         )
     check_contact(name, intents, tools)
-    return ToolRegistry(tools)
+    return registry
 
 
 class Prompts(BaseModel):

@@ -174,7 +174,8 @@ class ToolRegistry:
     def __init__(self, tools: Sequence[Tool]) -> None:
         self._tools = {tool.name: tool for tool in tools}
         if len(self._tools) != len(tools):
-            raise ValueError("two tools share a name")
+            names = [tool.name for tool in tools]
+            raise ValueError(f"two tools share a name: {sorted({n for n in names if names.count(n) > 1})}")
         self._values: dict[str, tuple[int, MenuItem]] = {}  # each tool's latest version read, with its item
         # One read of a tool's values at a time: a caller that waited finds the item the read before cached.
         self._reading = {name: asyncio.Lock() for name in self._tools}

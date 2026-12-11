@@ -5,6 +5,7 @@ scope handed to `run`."""
 import asyncio
 from dataclasses import dataclass, field
 
+import pytest
 from rag_core.domain import load_domain, load_intents
 from rag_core.events import Tool as ToolEvent
 from rag_core.events import ToolSource
@@ -191,16 +192,18 @@ async def test_two_cold_menus_read_a_tools_values_once() -> None:
     assert tool.reads == 1
 
 
-async def test_a_menu_and_the_warm_up_read_the_tools_values_together() -> None:
+@pytest.mark.parametrize("read", ["menu", "warm"])
+async def test_a_menu_and_the_warm_up_read_the_tools_values_together(read: str) -> None:
     """`first` waits for `second`'s read to start: read one after the other, it would time out first."""
     second = ReadingTool("second")
     first = ReadingTool("first", wait_for=second.started)
+    registry = ToolRegistry([first, second])
     deadline_at = asyncio.get_running_loop().time() + DEADLINE_S
-    menu = await ToolRegistry([first, second]).menu(["first", "second"], SCOPE, deadline_at)
-    assert list(menu.items) == ["first", "second"]
-    second = ReadingTool("second")
-    first = ReadingTool("first", wait_for=second.started)
-    await ToolRegistry([first, second]).warm(VERSION, deadline_at)
+    if read == "menu":
+        menu = await registry.menu(["first", "second"], SCOPE, deadline_at)
+        assert list(menu.items) == ["first", "second"]
+    else:
+        await registry.warm(VERSION, deadline_at)
     assert (first.reads, second.reads) == (1, 1)
 
 

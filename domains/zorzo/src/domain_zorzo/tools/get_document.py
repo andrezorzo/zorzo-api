@@ -19,9 +19,9 @@ class GetDocument:
     argument = "doc_key"
     argument_optional = False
 
-    def __init__(self, ports: ToolPorts, documents: VersionDocuments | None = None) -> None:
+    def __init__(self, ports: ToolPorts, documents: VersionDocuments) -> None:
         self._ports = ports
-        self._documents = documents or VersionDocuments(ports.store)
+        self._documents = documents
 
     @property
     def timeout(self) -> float:
