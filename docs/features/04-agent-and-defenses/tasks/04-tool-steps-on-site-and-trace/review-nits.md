@@ -50,13 +50,13 @@
 
 - zorzo-site `assets/js/ui/ask.js`, `showClaims`: build `{key, render}` items instead of branching on the
   key's type when drawing the sources.
-  **Status (F02-T28):** fixed in zorzo-site #TBD-site
+  **Status (F02-T28):** fixed in zorzo-site #32
 - `apps/dashboard/pages/views.py`, `_Row`: precomputed `detail` and `tip_lines` for the template.
   **Status (F02-T24):** fixed.
 - `apps/dashboard/pages/views.py` and `trace_tools.py`: merge `_Source` and `ToolPassage`.
   **Status (F02-T24):** fixed.
 - zorzo-site `assets/js/ui/ask.js`: build the `docTitles` map lazily.
-  **Status (F02-T28):** fixed in zorzo-site #TBD-site
+  **Status (F02-T28):** fixed in zorzo-site #32
 
 ## code-review high, round 3
 

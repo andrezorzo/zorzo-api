@@ -53,7 +53,7 @@ of secrets, configuration, error handling, user input or model output rendering)
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `src/content/figures/*/figures.yaml:1` | The header comment repeats in all three files and restates the schema comment. | Trim or keep, as the fixture does. **Status (F02-T28):** fixed in zorzo-site #TBD-site (one line each, as the fixture, without restating the schema comment) |
+| `src/content/figures/*/figures.yaml:1` | The header comment repeats in all three files and restates the schema comment. | Trim or keep, as the fixture does. **Status (F02-T28):** fixed in zorzo-site #32 (one line each, as the fixture, without restating the schema comment) |
 | `dashboard-trace-and-sources/trace.png` | 1568 px wide, 2.56× the 612 px column; at 360 px its text renders about 6 px tall. | Recapture narrower (1224 px) or in two crops. **Status (F02-T28):** sent to F02-T32: the trace figure would be recaptured narrower |
 | `src/components/CorpusPost.astro:46` (out of diff) | `<Image>` without `widths`/`sizes`: phones load the full-size file. | `widths={[612, 1224]}` and a `sizes`, once figures are common. **Status (F02-T28):** kept: figures are not common yet (three posts with one figure each) |
 | `dashboard-overview-activity/overview-activity.png` | Fallback shows 100 % beside Success 84.3 %: the browser-check seed gives model spans to one trace only. | Seed several traces with model calls before a recapture. **Status (F02-T28):** sent to F02-T32: the activity figure would be recaptured with more seeded traces |

@@ -133,9 +133,9 @@ These were found while reviewing the cleanup itself; they are open.
 
 - `docs/lld.md` (around line 124): "no separate #contact note", but `contactLinks` falls back to one `#contact`
   link when `done` sends no options; say so.
-  **Status (F02-T28):** fixed in zorzo-site #TBD-site
+  **Status (F02-T28):** fixed in zorzo-site #32
 - `docs/lld.md` (around line 129): the synthesized-failure rule omits the `notice !== "no_context"` exception.
-  **Status (F02-T28):** fixed in zorzo-site #TBD-site
+  **Status (F02-T28):** fixed in zorzo-site #32
 - `tests/e2e/guard.spec.ts` offline-suggestion test: the comment "stub answers on the next task" is inaccurate
   (the token is already in hand); a residual CDP ordering race on `page.on("request")`: count through
   `page.route` or an `addInitScript` fetch counter if it ever flakes.

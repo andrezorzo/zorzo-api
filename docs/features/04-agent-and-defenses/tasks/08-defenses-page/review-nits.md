@@ -31,7 +31,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - zorzo-site: the defenses link builds `/dash/...?lang=` by hand next to the trace link's own; a `dashUrl(path)`
   helper would make the next dashboard link carry the language too. The e2e test repeats the whole block test
   per language instead of parametrizing only the link assertion.
-  **Status (F02-T28):** fixed in zorzo-site #TBD-site
+  **Status (F02-T28):** fixed in zorzo-site #32
 
 ## Code review, round 1
 
