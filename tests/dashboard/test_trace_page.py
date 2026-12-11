@@ -160,17 +160,33 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     hits = retrievals[-1]["hits"] if retrievals else []
     claims = [e for e in events if e["kind"] == "claim"]
     cited = {source for claim in claims for source in claim["sources"]}
-    for number, hit in enumerate(hits, start=1):
+    ids = [h["id"] for h in hits]
+    numbers = site_numbers(claims, ids)
+    for hit in hits:
+        number = numbers[hit["id"]]
         mark = f"[{number}]" if hit["id"] in cited else str(number)
         assert f"{mark} {hit['title']} " in text
-    ids = [h["id"] for h in hits]
     for claim in claims:
-        refs = " ".join(f"[{ids.index(s) + 1}]" if s in ids else f"#{s}" for s in claim["sources"])
+        refs = " ".join(f"[{numbers[s]}]" if s in ids else f"#{s}" for s in claim["sources"])
         assert f"{claim['text']} {VERDICTS[claim['verdict']]} {refs}".strip() in text
     if stream is not None:  # what the page shows is what the stream sent
         assert [e.data for e in stream.only("claim")] == [
             {k: v for k, v in c.items() if k != "kind"} for c in claims
         ]
+
+
+def site_numbers(claims: list[dict[str, Any]], listed: list[Any]) -> dict[Any, int]:
+    """The numbers the page gives the sources (LLD "Dashboard pages", "Citation numbers on the trace"): the
+    site's, by first use among the claims not `unsupported`, then among the `unsupported` ones, then the
+    `listed` sources no claim cites, in their order."""
+    published = [c for c in claims if c["verdict"] != "unsupported"]
+    removed = [c for c in claims if c["verdict"] == "unsupported"]
+    cites = [
+        key
+        for c in published + removed
+        for key in [*c["sources"], *(s["id"] for s in c.get("tool_sources", []))]
+    ]
+    return {key: n for n, key in enumerate(dict.fromkeys([*cites, *listed]), start=1)}
 
 
 VERDICTS = {
@@ -778,8 +794,11 @@ def test_a_trace_with_similarity_and_excerpt_shows_both_scores_and_the_excerpt(
     text = sources_of(visible_text(open_trace(pages, trace["id"], lang).content.decode()))
 
     assert DETAILED_HEAD[lang] in text
-    cited = {s for e in trace["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
-    for number, hit in enumerate(hits, start=1):
+    claims = [e for e in trace["payload"]["events"] if e["kind"] == "claim"]
+    cited = {s for claim in claims for s in claim["sources"]}
+    numbers = site_numbers(claims, [h["id"] for h in hits])
+    for hit in hits:
+        number = numbers[hit["id"]]
         mark = f"[{number}]" if hit["id"] in cited else str(number)
         similarity, rerank = shown_score(hit["similarity"], lang), shown_score(hit["score"], lang)
         assert f"{mark} {hit['title']} {hit['excerpt']} {similarity} {rerank}" in text
@@ -806,10 +825,13 @@ def test_an_older_trace_shows_its_single_score(
     text = sources_of(visible_text(open_trace(pages, trace["id"]).content.decode()))
 
     assert "# document score" in text and "excerpt" not in text and "similarity" not in text
-    cited = {s for e in older["payload"]["events"] if e["kind"] == "claim" for s in e["sources"]}
+    claims = [e for e in older["payload"]["events"] if e["kind"] == "claim"]
+    cited = {s for claim in claims for s in claim["sources"]}
+    numbers = site_numbers(claims, [h["id"] for h in hits])
     rows = " ".join(
-        f"{f'[{n}]' if h['id'] in cited else n} {h['title']} {shown_score(h['score'], 'en')}"
-        for n, h in enumerate(hits, start=1)
+        f"{f'[{numbers[h["id"]]}]' if h['id'] in cited else numbers[h['id']]} {h['title']} "
+        f"{shown_score(h['score'], 'en')}"
+        for h in sorted(hits, key=lambda h: numbers[h["id"]])
     )
     assert rows in text
     for hit in last_hits(trace):
@@ -1003,14 +1025,17 @@ def test_each_tool_call_shows_in_the_timeline_and_its_passages_next_to_the_retri
     assert f"{others} {words['steps']} · {words['calls']} · {words['fallbacks']} " in steps
 
     found = sources_of(text)
-    numbers = {hit: n for n, hit in enumerate(hits, 1)}
+    # By first use (F02-T24): the cited chunk, the tool source, then the hits and the other tool chunks.
+    tool_number = 2
+    numbers = {cited_chunk: 1} | {hit: n for n, hit in enumerate(hits, tool_number + 1)}
+    uncited = [chunk for chunk in site_chunks if chunk != cited_chunk]
+    numbers |= {chunk: n for n, chunk in enumerate(uncited, len(hits) + tool_number + 1)}
     contents = chunk_rows(corpus_database, site_chunks)
-    for n, chunk in enumerate(site_chunks, len(hits) + 1):
-        numbers[chunk] = n
+    for chunk in site_chunks:
+        n = numbers[chunk]
         title, content = contents[chunk]
         mark = f"[{n}]" if chunk == cited_chunk else str(n)
         assert f"{mark} {title} get_document · site-design {excerpt(content)} — —" in found
-    tool_number = len(hits) + len(site_chunks) + 1
     assert f"[{tool_number}] {SITE_URL} list_projects —" in found
     assert words["legend"] in found
     assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
@@ -1180,3 +1205,93 @@ def test_a_trace_with_no_tool_span_renders_as_before(
         shown = visible_text(open_trace(pages, trace["id"], lang).content.decode())
         for clause in words["legend"].split("; "):
             assert clause not in shown, (lang, clause)
+
+
+def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> None:
+    """F02-T24 AC4: the stored `cut` names `tool` when a call never ended; the page draws that call from its
+    `tool` events, so the entry adds no row of its own."""
+    payload = {**TOOL_STATUS_PAYLOAD, "cut": ["tools", "tool"]}
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
+            (Jsonb(payload),),
+        ).fetchone()
+        assert row
+
+    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+
+    assert steps.count(CUT_MARK) == 2  # the cut `tools` step and the cut call, nothing more
+    assert f"tools {CUT_MARK} cut: started and never ended cut — — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut get_document · site-design — —" in steps
+    assert f"tool {CUT_MARK} cut: started and never ended cut — — —" not in steps
+    assert "1 step · 1 tool call · 0 fallbacks" in steps
+
+
+# -- F02-T24 AC3: citations are numbered by first use, as on the site ---------------------------------------
+
+FIRST_USE_HITS = [  # retrieval order; chunk ids no corpus holds, so the page shows them from the trace alone
+    {"id": 1_000_021, "title": "Alpha", "score": 0.9, "similarity": 0.8, "excerpt": "alpha text"},
+    {"id": 1_000_022, "title": "Bravo", "score": 0.7, "similarity": 0.6, "excerpt": "bravo text"},
+    {"id": 1_000_023, "title": "Charlie", "score": 0.5, "similarity": 0.4, "excerpt": "charlie text"},
+    {"id": 1_000_024, "title": "Delta", "score": 0.3, "similarity": None, "excerpt": "delta text"},
+]
+LIST_PROJECTS = {"id": "tool:list_projects:", "tool": "list_projects", "argument": None, "url": SITE_URL}
+FIRST_USE_PAYLOAD = {
+    "question": "What has he built?",
+    "events": [
+        {"kind": "retrieval", "corpus_version": 1, "hits": FIRST_USE_HITS},
+        *[
+            {
+                "kind": "tool",
+                "i": 0,
+                "name": "list_projects",
+                "argument": None,
+                "status": status,
+                "ms": ms,
+                "cached": cached,
+                "chunks": [],
+            }
+            for status, ms, cached in [("start", None, None), ("ok", 4, False)]
+        ],
+        {"kind": "claim", "i": 0, "text": "First claim.", "sources": [1_000_023], "verdict": "supported"},
+        {
+            "kind": "claim",
+            "i": 1,
+            "text": "Second claim.",
+            "sources": [1_000_021, 1_000_023],
+            "verdict": "partial",
+            "tool_sources": [LIST_PROJECTS],
+        },
+        {"kind": "claim", "i": 2, "text": "Third claim.", "sources": [1_000_024], "verdict": "unsupported"},
+    ],
+    "cut": [],
+    "done": {"cached": False, "contact": []},
+}
+
+
+def test_citations_are_numbered_by_first_use_as_on_the_site(pages: Any, corpus_database: str) -> None:
+    """Charlie is cited first, then Alpha and the tool source; Delta only by the removed claim, so it follows;
+    Bravo, cited by none, comes last. The table lists them in that order."""
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'answered', 900, 0, %s) RETURNING id",
+            (Jsonb(FIRST_USE_PAYLOAD),),
+        ).fetchone()
+        assert row
+
+    html = open_trace(pages, row[0], "en").content.decode()
+    text = visible_text(html)
+
+    assert "First claim. supported [1]" in text
+    assert "Second claim. partly supported [2] [1] [3]" in text
+    assert "Third claim. removed: not supported by the sources [4]" in text
+    assert (
+        "[1] Charlie charlie text 0.400 0.500 "
+        "[2] Alpha alpha text 0.800 0.900 "
+        f"[3] {SITE_URL} list_projects — — — "
+        "[4] Delta delta text — 0.300 "
+        "5 Bravo bravo text 0.600 0.700"
+    ) in sources_of(text)
+    assert 'data-cites="2 1 3"' in html  # the highlight reads the claim's numbers

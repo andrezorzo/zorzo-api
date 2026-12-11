@@ -27,8 +27,11 @@ EMBEDDING_DIM = 1024
 GUARD_LAYERS = ("L0", "L1", "L2", "L3", "L4", "L5", "L6")
 # A project's status (LLD "6.1 Corpus version"), the core's values written out here like the guard layers.
 DOCUMENT_STATUSES = ("active", "maintained", "paused", "archived")
+# The corpus version visitors are served (LLD "6.1 Corpus version"); ingest writes its own copy of the value,
+# since the apps share no code (ADR 0015).
+ACTIVE_VERSION = "active"
 # The statuses of a version a run let go live (LLD "6.1 Corpus version").
-WENT_LIVE = ("active", "retired")
+WENT_LIVE = (ACTIVE_VERSION, "retired")
 
 
 def _in(field: str, values: tuple[str, ...]) -> Q:
@@ -55,11 +58,11 @@ class CorpusVersion(models.Model):
         db_table = "corpus_versions"
         constraints = [
             models.CheckConstraint(
-                condition=_in("status", ("candidate", "active", "retired", "rejected")),
+                condition=_in("status", ("candidate", ACTIVE_VERSION, "retired", "rejected")),
                 name="corpus_versions_status_check",
             ),
             models.UniqueConstraint(
-                fields=["status"], condition=Q(status="active"), name="corpus_versions_one_active"
+                fields=["status"], condition=Q(status=ACTIVE_VERSION), name="corpus_versions_one_active"
             ),
         ]
 

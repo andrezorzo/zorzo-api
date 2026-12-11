@@ -27,6 +27,7 @@ Recorded for a later cleanup task; none blocks this task.
   the target and the page reads it as stored (a harness change, outside this task).
 - `apps/dashboard/pages/templates/pages/evals.html`: `n = {{ n }}` isn't in the catalogs (a statistics symbol,
   same in both languages); the run line's `blocktranslate` passes one value with `with` and the other bare.
+  **Status (F02-T24):** fixed.
 
 ## code-review high, round 1
 
@@ -38,6 +39,7 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/templates/pages/evals.html`: `n` and the dataset case counts print as raw ints while
   values use `format.count` (grouping, the language's separator). Suggested fix: format both with
   `format.count`.
+  **Status (F02-T24):** sent to F02-T32.
 - `apps/dashboard/pages/evals.py`: the language columns follow jsonb key order (Postgres sorts keys by length,
   then bytes); `en`, `pt` come out right by chance. Suggested fix: an explicit order (the domain's, or `en`,
   `pt` first).
@@ -45,14 +47,17 @@ Recorded for a later cleanup task; none blocks this task.
 - `apps/dashboard/pages/templates/pages/evals.html`: every row's link reads "definition"; a screen reader's
   link list has a dozen identical entries (WCAG 2.4.4). Suggested fix: visually hidden metric label in the
   link.
+  **Status (F02-T24):** sent to F02-T32.
 - `apps/dashboard/pages/static/pages/styles.css` and `evals.html`: a reported metric renders an empty verdict
   span with margins (uneven gap); on mobile the datasets cards show the case count with no label. Suggested
   fix: render the span only with a verdict; a `data-label` on the count cell.
+  **Status (F02-T24):** sent to F02-T32.
 
 ## manual check
 
 - `apps/dashboard/pages/static/pages/styles.css`: at 390 and 360 px a cell with a target and a verdict wraps
   "n = 28" across two lines. Suggested fix: `white-space: nowrap` on the `n` span.
+  **Status (F02-T24):** sent to F02-T32.
 
 ## code-review high, round 2
 

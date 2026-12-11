@@ -8,13 +8,13 @@ and only when that URL is `http` or `https`.
 from dataclasses import dataclass
 from typing import Any
 
-from data.models import Document
+from data.models import ACTIVE_VERSION, Document
 from django.http import HttpRequest, HttpResponse
 
 from pages.format import web_link
 from pages.http import render_public
 
-NO_DATE = "—"
+_NO_DATE = "—"
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ def sources_page(request: HttpRequest) -> HttpResponse:
 
 
 def _sources_context() -> dict[str, Any]:
-    documents = list(Document.objects.filter(corpus_version__status="active").order_by("doc_key"))
+    documents = list(Document.objects.filter(corpus_version__status=ACTIVE_VERSION).order_by("doc_key"))
     return {
         "sources": [_source(document) for document in documents],
         "version": documents[0].corpus_version_id if documents else None,
@@ -47,5 +47,5 @@ def _source(document: Document) -> _Source:
         url=web_link(document.source_url),
         kind=document.kind,
         lang=document.lang,
-        updated=document.updated.isoformat() if document.updated is not None else NO_DATE,
+        updated=document.updated.isoformat() if document.updated is not None else _NO_DATE,
     )

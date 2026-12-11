@@ -1,0 +1,2 @@
+<td class="rank mono">{% if source.cited %}<span class="ref solid">[{{ source.number }}]</span>{% else %}<span class="dim">{{ source.number }}</span>{% endif %}</td>
+          <td class="doc">{% if source.link %}<a href="{{ source.link }}" target="_blank" rel="noopener">{{ source.link }}</a>{% else %}{{ source.title }}{% endif %}{% for mark in source.marks %} <span class="via mono">{{ mark }}</span>{% endfor %}</td>

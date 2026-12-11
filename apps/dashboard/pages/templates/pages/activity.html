@@ -176,7 +176,7 @@
       <div class="y-axis mono" aria-hidden="true">{% for tick in budget.ticks %}<span>{{ tick }}</span>{% endfor %}</div>
       <svg class="plot" viewBox="{{ chart_frame.columns_box }}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <g class="grid">{% for y in budget.gridlines %}<line x1="0" x2="{{ chart_frame.columns_width }}" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
-        {% for day in budget.days %}<g class="spend-day" data-tip="spend-{{ forloop.counter }}"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% for day in budget.days %}<g class="col-day" data-tip="spend-{{ forloop.counter }}"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
         {% endfor %}
         <line class="cap" x1="0" x2="{{ chart_frame.columns_width }}" y1="{{ budget.cap_y|unlocalize }}" y2="{{ budget.cap_y|unlocalize }}" vector-effect="non-scaling-stroke"/>
       </svg>

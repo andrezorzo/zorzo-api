@@ -50,6 +50,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `services/trace.py`: a tool call cut by the step's deadline (a `start` with no end) leaves no span and isn't
   listed in `cut`; emit leftover calls as cut entries in `build`.
   **Status (F02-T18):** fix in F02-T24: list the unended calls in `cut` as `tool`.
+  **Status (F02-T24):** fixed.
 - `services/tool_loop.py`, `tool_calls_schema`: a new Pydantic class per tool-step request; cache it per menu
   (corpus version and tool names) in the registry.
 

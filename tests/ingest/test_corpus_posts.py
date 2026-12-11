@@ -107,7 +107,7 @@ REFS = [
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/evals/runner.py:730", "async def run_eval"),
     Ref(BACKEND, "zorzo-api/apps/evals/"),
     Ref(BACKEND, "zorzo-api/apps/dashboard/"),
-    Ref(BACKEND, "zorzo-api/apps/dashboard/data/models.py:44", "class CorpusVersion"),
+    Ref(BACKEND, "zorzo-api/apps/dashboard/data/models.py:47", "class CorpusVersion"),
     Ref(BACKEND, "zorzo-api/domains/zorzo/src/domain_zorzo/"),
     Ref(BACKEND, "zorzo-api/domains/zorzo/src/domain_zorzo/domain.yaml"),
     Ref(BACKEND, "zorzo-api/config/"),

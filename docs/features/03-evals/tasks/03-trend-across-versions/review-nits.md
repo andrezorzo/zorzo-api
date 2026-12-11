@@ -21,6 +21,7 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
 - `apps/dashboard/pages/static/pages/styles.css`: the live and blocked states are styled in three parallel rule
   sets (`.e-mark`, `.e-dot`, `.e-run-mark`). Suggested fix: shared custom properties per state, if a state is
   added.
+  **Status (F02-T24):** kept: no state was added: live and blocked only.
 - `tests/dashboard/test_evals_page.py`: `trend_section` slices the raw section next to `section_text`, which
   returns visible text; the AC1 expected rows are written out by hand. Suggested fix: one raw-slice helper both
   use; zip the expected rows from the seed.
@@ -53,12 +54,14 @@ Nits from the reviews of this task, left for a later cleanup task (file, problem
 - `apps/dashboard/pages/templates/pages/eval_trend.html`, legend: the "blocked" and "live, blocked" entries are
   CSS dots without the cross the chart draws on a blocked run's point. Suggested fix: small inline SVG glyphs for
   the legend marks.
+  **Status (F02-T24):** sent to F02-T32.
 
 ## code-review high, round 3 (2026-12-04)
 
 - `apps/dashboard/pages/templates/pages/evals.html`, no-results sentence: with no active version at all, "none
   of them is the live version's" is said while a retired version's run can carry the live mark. Suggested fix:
   a second wording when no version is active.
+  **Status (F02-T24):** sent to F02-T32.
 - `tests/dashboard/test_evals_page.py`: no scene with stored runs but no gated metric (runs, no charts), where
   the sentence must stay hidden. Suggested fix: add it to the parametrized no-results test.
   **Status (F02-T20):** fixed in F02-T20
