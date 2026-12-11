@@ -25,4 +25,4 @@ legend's "blocked" and "live, blocked" marks show the chart's cross.
 Seen by the implementer: a reported metric (Recall) shows no gap where the verdict was; the datasets card
 shows "cases" above its count.
 
-Verdict of André: pending (human review, to be recorded by the owner).
+Verdict of André: ok (2026-12-11).
