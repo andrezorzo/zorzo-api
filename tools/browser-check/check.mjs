@@ -273,10 +273,31 @@ async function beamMove(page) {
   return { a, b: await sampleLight(page), moved };
 }
 
+/* A point of `locator`'s box where elementFromPoint finds the target itself or a child of it, tried down its middle
+   column; throws, naming what covers it, when none does (F02-T42: a covered target is the page's fault, and a
+   forced hover would hide it). */
+async function pointOn(page, locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error("tip target not rendered");
+  const x = box.x + box.width / 2;
+  const ys = [0.5, 0.25, 0.75, 0.1, 0.9].map((f) => box.y + box.height * f);
+  const found = await locator.evaluate((target, [x, ys]) => {
+    const name = (el) => (el ? `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}` : "nothing");
+    const y = ys.find((y) => target.contains(document.elementFromPoint(x, y)));
+    return y === undefined ? { covered: name(document.elementFromPoint(x, ys[0])) } : { y };
+  }, [x, ys]);
+  if (found.covered) throw new Error(`tip target covered: ${found.covered} at its centre (${Math.round(x)},${Math.round(ys[0])})`);
+  return { x, y: found.y };
+}
+
 /* Hovers a tip target, then leaves to a point outside every target: the tip shown, and hidden after. */
 async function hoverTip(page, locator) {
   await locator.scrollIntoViewIfNeeded();
-  await locator.hover({ force: true });
+  // tips.js closes every tip on scroll; the scroll's event lands a frame later, so it must pass before the hover
+  // opens one (F02-T42).
+  await frames(page);
+  const { x, y } = await pointOn(page, locator);
+  await page.mouse.move(x, y);
   const shownOk = await until(page, () => document.querySelectorAll(".tip:not([hidden])").length > 0);
   const tips = await visibleTips(page);
   const away = await outsidePoint(page, "[data-tip], .steps3d");
@@ -574,6 +595,10 @@ try {
       });
 
       await attempt("AC4 light SVG: aria-hidden, no text, pointer-events none, links reachable", async () => {
+        // elementFromPoint finds nothing outside the viewport, and the items before may have scrolled the tabs out
+        // of it (F02-T42).
+        await page.locator("a.tab").first().scrollIntoViewIfNeeded();
+        await frames(page);
         const s = await page.evaluate(() => {
           const svg = document.querySelector("svg.light");
           const tab = document.querySelector("a.tab");
