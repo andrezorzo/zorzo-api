@@ -53,13 +53,13 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   **Status (F02-T27):** kept: its condition ("when a second domain or language appears") isn't met: zorzo still has one domain and two languages.
 - `tests/core/test_prompts.py`: a language the domain adds fails the new test with a bare `KeyError` from
   `names[code]`. Suggested fix: assert `code in names` with a message naming `answer.md`.
-  **Status (F02-T21):** fixed: `assert code in names` with a message before `names[code]`, in zorzo-api #254.
+  **Status (F02-T21):** fixed: `assert code in names` with a message before `names[code]`, in zorzo-api #<n>.
 - `tests/core/test_prompts.py` and `answer.md`: the code-to-name mapping is written in both. Suggested fix: the
   domain-level `name` above, which the test then reads.
   **Status (F02-T27):** kept: its fix is the `name` of the language-names item above, whose condition isn't met.
 - `tests/core/test_prompts.py`: the module docstring covers only F01-T07 AC4 (length). Suggested fix: widen it
   to the language rule.
-  **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #254.
+  **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #<n>.
 - `docs/lld.md` 6.3: the rule "an answer only in the run's language, whatever the passages' or question's" lives
   only in the prompt and its test. Suggested fix: one line in 6.3 through the lld skill.
   **Status (F02-T19):** fixed: LLD 6.3 has an "Answer language" line.
