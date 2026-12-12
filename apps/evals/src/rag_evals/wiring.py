@@ -345,8 +345,9 @@ async def open_run(
             wrap_router=partial(FaultyRouter, switch=faults),
             paid_first=paid_first,
         )
+        gateways.append(gateway)  # closed on exit even when the judge gateway's build raises
         judge_gateway = build_judge_gateway(config, keys, budget)
-        gateways += [gateway, judge_gateway]
+        gateways.append(judge_gateway)
         wiring = await build_wiring(
             settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )

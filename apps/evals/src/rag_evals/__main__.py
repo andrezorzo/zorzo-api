@@ -108,6 +108,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 judge_model=config.evals.judge.name,
                 app_env=settings.app_env,
             )
+            _emit(report, run, run_id, linked)  # before the alert step: a failure there keeps the report
             if config.nightly is not None:
                 await _nightly_alert(started, run, report, run_id)
     except (VersionRefusedError, MissingSourcesError, ToolExpectationError, DomainError) as exc:
@@ -120,7 +121,6 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
         # request (the prompt, a key fragment); a traceback would print it.
         log.error("eval_failed", error=type(exc).__name__)
         return 1
-    _emit(report, run, run_id, linked)
     finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
     return 0 if finished else 1
 

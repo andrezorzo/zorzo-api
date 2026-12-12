@@ -33,6 +33,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `apps/evals/src/rag_evals/__main__.py`: an exception in the alert path after the run is stored (`missed()`
   KeyError, `build_alerter`, `alerter.close()`) skips the report and the JSON summary; print them before the alert
   step, or wrap `nightly_alert` and `close` in their own try.
+  **Status (F02-T26):** fixed.
 - `packages/core/src/rag_core/adapters/pgvector_store.py` `newer_run`: counts nightly rows as a newer run of the
   version ("only full runs are stored" no longer holds); add `AND n.run_kind = 'pre_release'` before any
   re-activation path exists.
