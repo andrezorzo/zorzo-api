@@ -152,9 +152,9 @@ AC1 and AC2 take the siblings' amended wording, and AC3 to AC7, one per named be
 **Mark:** document
 
 **Scenario:** Given the records commit, when the reviewer opens each source `review-nits.md` of the inventory,
-then every item listed carries a status with `F02-T27`: `fixed in zorzo-api #<n>`, `kept: <reason>`,
+then every item listed carries a status with `F02-T27`: `fixed in zorzo-api #254`, `kept: <reason>`,
 `obsolete: <reason>` or `sent to F02-T32: <behavior>`, as the inventory says; a named item that already reads
-"Fix in F02-T27 … (F02-T18)" gets ` Fixed in zorzo-api #<n>. (F02-T27)` appended. Placement as F02-T18 did: the
+"Fix in F02-T27 … (F02-T18)" gets ` Fixed in zorzo-api #254. (F02-T27)` appended. Placement as F02-T18 did: the
 Status cell of a four-column table; appended to the last cell of a three-column one; a `**Status (F02-T27):**`
 line under a bullet. `grep -rc "F02-T27)" docs/features --include=review-nits.md` adds up to 72, and no item
 outside the inventory gets the mark.

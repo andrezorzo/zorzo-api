@@ -93,9 +93,9 @@ Nothing to verify: the contract does not change.
   (stronger corpus-reference checks) follow this rule: if the stronger check fails on the current corpus, the
   failing rows get `xfail` with the reason and the corpus fix goes in the PR notes for F02-T32.
 - **Record format.** A four-column table: replace `open` in the Status cell with `fixed: <one line>, in
-  zorzo-api #<n>. (F02-T21)`. A three-column table: append ` **Status (F02-T21):** <same>` to the last cell, as
+  zorzo-api #254. (F02-T21)`. A three-column table: append ` **Status (F02-T21):** <same>` to the last cell, as
   F02-T18 did. A bullet: add an indented `**Status (F02-T21):** <same>` line. A named item that already has a
-  F02-T18 status keeps it and gets ` Fixed in zorzo-api #<n>. (F02-T21)` appended. A zorzo-site item names the
+  F02-T18 status keeps it and gets ` Fixed in zorzo-api #254. (F02-T21)` appended. A zorzo-site item names the
   zorzo-site PR (`zorzo-site #<n>`). Kept and obsolete use the same places, with their reason. The PR numbers are
   filled in the records commit, once the PRs exist.
 - **One fix, two records.** The hung-search flake is recorded twice (A3 in F01-T09, A14 in F02-T13); one change

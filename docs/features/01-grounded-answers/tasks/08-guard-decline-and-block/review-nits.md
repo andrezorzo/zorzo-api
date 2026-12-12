@@ -173,6 +173,6 @@ are open.
   `app.state.embedder`, while the cache and suggestions keep the startup embedder: if the fake gateway ever
   returned a valid route they would go vacuous (the hung-search trap). Patch `embed` on the one embedder with
   `monkeypatch.setattr`.
-  **Status (F02-T21):** fixed: both tests patch `embed` on the one embedder with `monkeypatch`, in zorzo-api #<n>.
+  **Status (F02-T21):** fixed: both tests patch `embed` on the one embedder with `monkeypatch`, in zorzo-api #254.
 - `tests/api/test_ask.py`: optional, tie `HANG_S` to the deadline (for example `100 * HUNG_DEADLINE_S`).
-  **Status (F02-T21):** fixed: `HANG_S = 100 * HUNG_DEADLINE_S`, in zorzo-api #<n>.
+  **Status (F02-T21):** fixed: `HANG_S = 100 * HUNG_DEADLINE_S`, in zorzo-api #254.

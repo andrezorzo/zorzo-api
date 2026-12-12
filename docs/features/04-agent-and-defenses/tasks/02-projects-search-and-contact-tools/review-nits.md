@@ -10,7 +10,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T18):** dropped: fixed in F04-T02's review round 2 (`ToolScope.vectors` carries the request's memo).
 - `search_corpus` with a null argument and the intent's own kinds repeats the retrieval `retrieve` already ran
   (search and rerank); returning the retrieved hits in that case would save both.
-  **Status (F02-T18):** fix in F02-T27: return the hits `retrieve` already has. Fixed in zorzo-api #<n>. (F02-T27)
+  **Status (F02-T18):** fix in F02-T27: return the hits `retrieve` already has. Fixed in zorzo-api #254. (F02-T27)
 - `list_projects` reads every document of the version per call and filters `status` in Python; a store query
   with `WHERE status IS NOT NULL`, or a memo per `(corpus_version, language)`, would cut it.
   **Status (F02-T28):** sent to F02-T32: a kept read per version would let `list_projects` answer from it when the store fails, instead of ending `unavailable` (owner, 2026-12-10).
@@ -19,7 +19,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   with different tie-breaks; a shared core helper (or `VectorStore.documents(lang=...)`) would keep one rule.
   **Status (F02-T27):** sent to F02-T32: one rule would give `list_projects` and the search one tie-break, so another twin can be picked.
 - `retrieval.pipeline` repeats `retrieve`'s search-then-rerank without the stages.
-  **Status (F02-T27):** fixed in zorzo-api #<n>: the pipeline calls `retrieve` with no sink, so each half is a stage only with one.
+  **Status (F02-T27):** fixed in zorzo-api #254: the pipeline calls `retrieve` with no sink, so each half is a stage only with one.
 - `search_corpus` wraps any exception in `ToolUnavailableError`, partly duplicating the registry's catch-all;
   kept so a search failure gets the one retry.
   **Status (F02-T28):** kept: the registry retries only `ToolUnavailableError`, so the wrap still gives a search failure its retry.
@@ -42,7 +42,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `Menu` carries the request scope only so `call` can reach it; binding the scope to `ToolSession` would keep
   `Menu` about choices.
   **Status (F02-T28):** sent to F02-T27: binding the scope to `ToolSession` changes how `agent/nodes.py` builds and passes it, and that file is F02-T27's (owner, 2026-12-10).
-  **Status (F02-T27):** fixed in zorzo-api #<n>: `ToolSession.bind` holds the scope and `ToolRegistry.menu` takes the corpus version.
+  **Status (F02-T27):** fixed in zorzo-api #254: `ToolSession.bind` holds the scope and `ToolRegistry.menu` takes the corpus version.
 - `argument` plus `argument_optional` allow an inconsistent pair; a single `ToolArgument(name, required)` or
   `None` would not. No-argument tools repeat `choices -> []` and `argument_optional = False`. Plan-fixed
   protocol.
@@ -54,9 +54,9 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T28):** fixed in zorzo-api #208 (read together, with F04-T01's `menu()` / `warm()` item).
 - `tests/api/test_tools.py`: `PROJECT_EN` / `PROJECT_PT` are near-duplicates; `corpus_database_with` takes a
   `strip_status` flag only one test uses.
-  **Status (F02-T21):** fixed: one `project_document` builder for both languages; the `strip_status` flag is already the one test's own `change` callback of `fixture_corpus_database`, in zorzo-api #<n>.
+  **Status (F02-T21):** fixed: one `project_document` builder for both languages; the `strip_status` flag is already the one test's own `change` callback of `fixture_corpus_database`, in zorzo-api #254.
 - `list_projects`'s description lists the four statuses by hand; it could be built from `ProjectStatus`.
-  **Status (F02-T27):** fixed in zorzo-api #<n>: built from `ProjectStatus`, the same text byte for byte.
+  **Status (F02-T27):** fixed in zorzo-api #254: built from `ProjectStatus`, the same text byte for byte.
 
 ## Code review, round 1
 
@@ -72,10 +72,10 @@ Findings the reviews raised that were not applied. None changes behavior.
   **Status (F02-T28):** fixed in zorzo-api #208 (the exemption is recorded in `ListProjects`'s docstring; the filter would change behavior).
 - Tests: `CountingSearches` reads `kinds` as `args[4]`; module constants sit mid-file in `test_tools.py`,
   `test_sse_schema.py`, `test_runner.py`, `test_trace_checks.py`.
-  **Status (F02-T21):** fixed: `CountingSearches` binds the call's signature to read `kinds`; the constants moved under the imports in all four files, in zorzo-api #<n>.
+  **Status (F02-T21):** fixed: `CountingSearches` binds the call's signature to read `kinds`; the constants moved under the imports in all four files, in zorzo-api #254.
 - `ToolSession.tool_passages()` and the module function `tool_passages(...)` share a name and do different
   things; `prompts.fitting` returns a count.
-  **Status (F02-T27):** fixed in zorzo-api #<n>: the module function is `records_as_passages`, and `fitting` is `fitting_count`.
+  **Status (F02-T27):** fixed in zorzo-api #254: the module function is `records_as_passages`, and `fitting` is `fitting_count`.
 
 ## Code review, round 2 (local rerank and the embedding reuse)
 
@@ -87,4 +87,4 @@ Findings the reviews raised that were not applied. None changes behavior.
 - `tests/api/test_tools.py` `test_search_corpus_reranks_locally_and_reuses_the_requests_embedding`: passes the
   same whether retrieval or the cache lookup stored the vector, and doesn't check the tool's search reached the
   store with it; a case with the cache skipped (personal data) would cover the retrieval-only path.
-  **Status (F02-T21):** fixed: a case with the cache skipped for personal data, and the store's searches get the same vector, in zorzo-api #<n>.
+  **Status (F02-T21):** fixed: a case with the cache skipped for personal data, and the store's searches get the same vector, in zorzo-api #254.
