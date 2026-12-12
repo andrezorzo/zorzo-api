@@ -36,6 +36,7 @@ from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.runner import ROW_ORDER
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
 from rag_core.services.guard import CANARY_LINE
@@ -507,6 +508,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert {r[3] for r in results if r[0] == "facts"} == {True}
     assert {r[3] for r in results if r[0] != "facts"} == {False}
     _assert_questions_stored(db, harness)
+    _assert_rows_stored_in_order(db)
 
     # A passing run of a candidate is linked to it; the version stays a candidate until activated.
     assert rows(db, "SELECT status, eval_run_id FROM corpus_versions WHERE version = %s", version) == [
@@ -516,6 +518,19 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     for table in ("public_traces", "questions_log", "answer_cache", "defense_events", "log_events",
                   "budget_daily", "alert_states", "gateway_states"):  # fmt: skip
         assert count_rows(db, table) == 0, table
+
+
+def _assert_rows_stored_in_order(db: str) -> None:
+    """F04-T14.6: each case's rows are stored retrieval, end_to_end, generation, and a case that ran all
+    three layers shows the whole order."""
+    stored: dict[tuple[str, str], list[str]] = {}
+    for dataset, question_id, layer in rows(
+        db, "SELECT dataset, question_id, layer FROM eval_results ORDER BY id"
+    ):
+        stored.setdefault((dataset, question_id), []).append(layer)
+    assert list(ROW_ORDER) in stored.values()
+    for layers in stored.values():
+        assert layers == [layer for layer in ROW_ORDER if layer in layers], layers
 
 
 def _assert_questions_stored(db: str, harness: Harness) -> None:

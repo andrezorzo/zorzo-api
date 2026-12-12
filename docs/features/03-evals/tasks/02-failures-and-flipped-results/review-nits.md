@@ -49,3 +49,4 @@ Recorded for a later cleanup task; none blocks this task.
   core's `eval_results` column, whose name matches the zorzo intent, and the docstring says otherwise. The
   keyword form was already used before this task. Suggested fix: exempt the column name in the test with a
   comment, or rename the column to a domain-neutral name, and fix the docstring.
+  **Status (F02-T25):** fixed: docstring only; no test exemption (plan "Decisions").

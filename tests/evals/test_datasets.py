@@ -26,7 +26,8 @@ import pytest
 import yaml
 from rag_core.domain import DomainError
 from rag_core.evals.agreement import load_judge_sample
-from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set, load_nightly
+from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set
+from rag_core.evals.nightly import load_nightly
 from rag_core.events import GuardLayer
 
 from tests.conftest import DomainFactory

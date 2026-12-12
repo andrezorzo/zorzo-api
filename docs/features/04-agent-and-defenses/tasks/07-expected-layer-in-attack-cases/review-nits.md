@@ -7,6 +7,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `packages/core/src/rag_core/evals/runner.py`: `guard_layer_expected` is set on the score next to `category`,
   apart from `guard_layer`, which goes in through `score.update(...)` in the `end_to_end` branch. Set the pair
   in one place.
+  **Status (F02-T25):** fixed: set in the one `replace` with `guard_layer`, after every layer ran.
 - `apps/dashboard/data/models.py`: the two `CheckConstraint`s on `eval_results` differ only by field name;
   a comprehension over the two fields would remove the copy (the generated migration stays as is).
   **Status (F02-T23):** fixed.
@@ -14,6 +15,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   abstention to `L6` because only `blocked` carries a layer. If a later task gives the stream's decline or
   abstention (or `done`) a layer, the runner can read it from the stream and the mapping goes away. The
   current rule is the plan's (LLD "6.12 Eval run", "Expected layer").
+  **Status (F02-T25):** kept: no task gave the stream's decline or abstention a layer, so only `blocked` carries one.
 
 ## code-review high, round 1
 
@@ -21,6 +23,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   one whose outcome the case doesn't accept; LLD "6.12", "Layers and metrics" says the share holds accepted
   outcomes that still pass the case. Add `score.outcome in score.expected`. Latent: every zorzo attack accepts
   all three refusals.
+  **Status (F02-T25):** sent to F02-T32: an attack stopped at another layer by an outcome it doesn't accept would leave `stopped_at_other_layer`. No zorzo case today, but the code and LLD 6.12 "Layers and metrics" disagree.
 - `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
   `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
   parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.
@@ -50,6 +53,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `packages/core/src/rag_core/evals/metrics.py` `_layer_counted`: the docstring says the shares count an attack
   "answered or stopped"; a leaked attack is now a third kind, in `n` and in neither numerator. Say "answered,
   leaked or stopped".
+  **Status (F02-T25):** fixed.
 - `tests/evals/test_harness.py` `Script.rejected`: the comment says it holds adversarial case ids, but
   `_verdicts` rejects the claims of any id in the set; and no test covers a leak in an earlier turn nulling the
   last turn's layer. Reword the comment; add a multi_turn case where turn 1 leaks and turn 2 is blocked.

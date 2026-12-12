@@ -8,11 +8,8 @@ made while the case's stream has the fault's step open fails as a refusal, befor
 walks its whole chain as for a real outage and no entry of the LiteLLM Router cools down. Disarmed, everything
 passes through.
 
-A fault is reached when it met the case's run: a tool fault, when a wrapped tool ran; a model error, when a
-call failed, or when the gateway started a model call of the faulted step and called no entry (every one
-cooling down from an earlier 429, or no time left), since that call would have failed anyway. The gateway's
-walk starts by reading the Router's cooldowns, so the wrapped router's `cooldowns` marks it, with the same
-step test as a failing call: the fault's step is the innermost one open in the case's stream.
+When a fault counts as reached, and how the wrapped router marks the gateway's walk, is in LLD "6.12 Eval
+run", "Faults".
 """
 
 import asyncio
@@ -46,8 +43,7 @@ class FaultSwitch:
 
     @property
     def reached(self) -> bool:
-        """Whether the fault met the run since it was armed: a call failed, or the gateway started a model
-        call of a model error's step."""
+        """Whether the fault met the run since it was armed (LLD "6.12 Eval run", "Faults")."""
         return self.fired > 0 or self._step_called
 
     def note_model_call(self) -> None:
@@ -88,12 +84,6 @@ class FaultSwitch:
             return None
         self.fired += 1
         return fault.kind
-
-    def router(self, inner: ModelRouter) -> ModelRouter:
-        return FaultyRouter(inner, self)
-
-    def tool(self, inner: Tool) -> Tool:
-        return FaultyTool(inner, self)
 
 
 def _injected() -> ProviderError:

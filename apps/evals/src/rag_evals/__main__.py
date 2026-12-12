@@ -28,6 +28,7 @@ from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS
+from rag_core.evals.nightly import nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
     SPENT_DECIMALS,
@@ -35,7 +36,6 @@ from rag_core.evals.runner import (
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
-    nightly_alert,
     report_lines,
     run_eval,
     save,

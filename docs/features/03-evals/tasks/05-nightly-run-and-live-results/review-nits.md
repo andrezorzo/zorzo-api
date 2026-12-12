@@ -17,6 +17,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `packages/core/src/rag_core/evals/metrics.py` `NIGHTLY_COVERAGE`: a second encoding of which cases feed each gated
   metric, next to `aggregate`'s own filters; a test that builds scores from zorzo's subset and asserts `aggregate`
   measures every gated metric would catch the two drifting apart.
+  **Status (F02-T25):** strengthened: `test_zorzos_nightly_subset_gives_every_gated_metric_a_case_in_each_language` scores the nightly subset as expected and checks `aggregate` gives every gated metric a nonzero `n` in each language.
 - `tests/evals/test_harness.py` nightly tests: each ingests the fixture corpus into its own database; ingest once
   per session into a template database and clone it per test (`CREATE DATABASE … TEMPLATE`), as
   `create_migrated_database()` does for the migrated template.
@@ -25,6 +26,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   plan names them): the coverage check needs a function-local import of `NIGHTLY_COVERAGE` (metrics imports
   datasets), and the runner depends on `Alerts`. A `rag_core/evals/nightly.py` holding the coverage check and
   `nightly_alert` would remove both.
+  **Status (F02-T25):** fixed: `NIGHTLY_COVERAGE`, `load_nightly`, `nightly_alert` and `EVAL_REGRESSION` live in `rag_core/evals/nightly.py`.
 
 ## Code review high, round 1 (2026-12-07)
 
@@ -39,8 +41,10 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   **Status (F02-T24):** fixed.
 - `packages/core/src/rag_core/evals/datasets.py` `load_nightly`: a non-string entry (`- {id: …}`) raises TypeError
   (unhashable) instead of DomainError; check each id is a `str`.
+  **Status (F02-T25):** sent to F02-T32: a mapping entry would be refused with `DomainError` instead of raising `TypeError`. The command's message and its exit path would change.
 - PEP 8 order: `NIGHTLY_COVERAGE` (metrics.py) sits after `_only`/`_public`, and `NightlySubset` (datasets.py) after
   `load_eval_set`; move them to the constants after the imports.
+  **Status (F02-T25):** fixed: with F03-T05.2: `NIGHTLY_COVERAGE` sits right after `nightly.py`'s imports, `_only` and `_public` are now `expects_only` and `expects_public_ok` in `datasets.py`, and `NightlySubset` is among its constants.
 - `infra/systemd/zorzo-nightly-eval.service` timeout comment: 26 cases, not 24 (about 29 min with the pause, so
   90 min is about three times).
   **Status (F02-T28):** fixed in zorzo-api #207: the comment states the new timeout's arithmetic (3 × 29 min + the 5-minute wait).

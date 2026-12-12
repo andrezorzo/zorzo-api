@@ -61,6 +61,7 @@ Findings the reviews raised that were not applied. None changes behavior.
   description to keep the core generic; a per-tool label for null would restore the plan's text.
 - `evals/runner.py`: the failure reason stays "a cited chunk was not retrieved" when a cited tool source has
   no `ok` call; say "a cited chunk or tool source was not returned".
+  **Status (F02-T25):** sent to F02-T32: the stored reason, which `/dash/evals` shows, would read "a cited chunk or tool source was not returned".
 - `tools/list_projects.py`: ignores `scope.kinds`, unlike `search_corpus` ("a tool never widens what an intent
   reads"); latent while only `projects_live` (every kind) declares it. Filter by kinds or record the exemption.
   **Status (F02-T28):** fixed in zorzo-api #208 (the exemption is recorded in `ListProjects`'s docstring; the filter would change behavior).

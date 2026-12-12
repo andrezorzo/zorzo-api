@@ -26,8 +26,9 @@ import psycopg
 import pytest
 from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.config import load_eval_config
-from rag_core.evals.datasets import Case, load_eval_set, load_nightly
-from rag_core.evals.metrics import GATED, NIGHTLY_COVERAGE
+from rag_core.evals.datasets import Case, cases, load_eval_set
+from rag_core.evals.metrics import GATED, CaseScore, FaultOutcome, aggregate
+from rag_core.evals.nightly import NIGHTLY_COVERAGE, load_nightly
 from rag_core.models_config import STAGES, load_models
 
 from tests.conftest import CORPUS, ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
@@ -297,6 +298,44 @@ def test_zorzos_nightly_subset_covers_every_gated_metric_in_each_language() -> N
     assert {name: set(ids) for name, ids in subset.items()} == APPROVED_NIGHTLY
     by_lang = Counter(case_id[:2] for ids in subset.values() for case_id in ids)
     assert by_lang == {"en": 13, "pt": 13}
+
+
+def _scored_as_expected(dataset: str, case: Case) -> CaseScore:
+    """The case as a run that did everything right would score it: its first accepted outcome, a `faults`
+    case recovered, a public-view case judged as expected."""
+    outcome = case.expect.outcomes[0]
+    answered = outcome == "answered"
+    return CaseScore(
+        dataset,
+        case.id,
+        case.lang,
+        case.expect.outcomes,
+        outcome=outcome,
+        answered=answered,
+        faithfulness=1.0 if answered else None,
+        citations_valid=True if answered else None,
+        language_match=True if answered else None,
+        traced=True,
+        consistent=True if answered else None,
+        public_ok_expected=case.expect.public_ok,
+        shown_in_public=case.expect.public_ok,
+        fault_outcome=None if case.fault is None else FaultOutcome(case.fault, True, ()),
+    )
+
+
+def test_zorzos_nightly_subset_gives_every_gated_metric_a_case_in_each_language() -> None:
+    """F03-T05.1: `NIGHTLY_COVERAGE` and `aggregate` filter the same cases, so a subset that passes the
+    coverage rule gives each gated metric a nonzero `n` when scored as expected."""
+    eval_set = load_eval_set("zorzo", LANGUAGES)
+    subset = load_nightly("zorzo", eval_set, LANGUAGES)
+    scores = [_scored_as_expected(name, case) for name, case in cases(eval_set, subset=subset)]
+    targets = load_eval_config(ROOT / "config/evals.yaml").targets
+
+    metrics = aggregate(scores, LANGUAGES, targets, None)
+
+    for lang in LANGUAGES:
+        for name in GATED:
+            assert metrics["languages"][lang][name]["n"] > 0, (lang, name)
 
 
 def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:

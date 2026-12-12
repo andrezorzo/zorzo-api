@@ -15,7 +15,7 @@ from rag_core.adapters.alerts import LogAlerter, LogAlertStore
 from rag_core.adapters.event_log import LogEventLog
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.datasets import Fault
-from rag_core.evals.faults import FaultSwitch
+from rag_core.evals.faults import FaultSwitch, FaultyRouter, FaultyTool
 from rag_core.evals.runner import CollectingSink
 from rag_core.limits import load_limits
 from rag_core.models_config import load_models
@@ -107,7 +107,7 @@ class RecordingBudget(RunBudget):
 
 def _gateway(switch: FaultSwitch, inner: InnerRouter, budget: RunBudget) -> ModelGateway:
     alerts = Alerts(LogAlertStore(), LogAlerter(), LIMITS)
-    return ModelGateway(CONFIG, switch.router(inner), budget, alerts, LogEventLog(), LIMITS)
+    return ModelGateway(CONFIG, FaultyRouter(inner, switch), budget, alerts, LogEventLog(), LIMITS)
 
 
 def _deadline() -> float:
@@ -224,7 +224,7 @@ def _document_tool() -> FakeTool:
 
 async def _call(switch: FaultSwitch, tool: FakeTool) -> tuple[str, float]:
     """One registry call of the wrapped tool, with its status and how long it took."""
-    registry = ToolRegistry([switch.tool(tool)])
+    registry = ToolRegistry([FaultyTool(tool, switch)])
     deadline = _deadline()
     menu = await registry.menu([tool.name], SCOPE, deadline)
     started = time.perf_counter()
@@ -241,7 +241,7 @@ async def test_a_tool_timeout_hangs_until_the_registry_cuts_it_is_retried_once_a
     assert took >= 2 * TOOL_TIMEOUT_S  # each attempt hung until the registry's timeout cut it
     assert tool.runs == 0
     # The name, description, argument, timeout and values pass through.
-    wrapped = switch.tool(tool)
+    wrapped = FaultyTool(tool, switch)
     assert (
         wrapped.name,
         wrapped.description,
