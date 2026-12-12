@@ -1682,7 +1682,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
   the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
   the cases that failed to measure, with no question or answer text, so the site can publish it as is
-  (zorzo-site LLD, "Blog").
+  (zorzo-site LLD, "Blog"). A results path the command can't write (its folder can't be created, or a file
+  can't be created in it) refuses the run before the database or any model call, naming the path: the file is
+  written last, and a run that had already spent the day's free quota would be lost (F02-T26).
 - **Per-call stats**: the run's gateway counts, per entry and in memory, requests,
   successes, failures by kind (429, timeout, empty answer, schema miss, other) and each call's latency; the
   results file reads the candidate's. They live in the gateway, where empty answers and schema misses are
