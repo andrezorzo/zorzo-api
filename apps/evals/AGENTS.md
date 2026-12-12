@@ -59,8 +59,8 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   free entries answer only its failures), up to `run_budget_usd` (0.50; about US$0.08-0.10 a full run), and the
   eval judge is the paid model `config/evals.yaml` names, with its decision in that file's header (the
   configured judge provider's key, here `OPENROUTER_API_KEY`, required in any environment, by the eval command
-  and the agreement check: without it they refuse to start), owner's decisions of 2026-12-02 and 2026-12-07. With this config and the production
-  models file, the run's paid spend comes from the production OpenRouter key's credit. A run with the production
+  and the agreement check: without it they refuse to start); the owner's decisions are in that file. With this
+  config and the production models file, the run's paid spend comes from the production OpenRouter key's credit. A run with the production
   models file (`APP_ENV=production`, or `--models config/models.yaml`) still uses the free quotas shared with
   visitors when a paid entry fails or its budget runs out (OpenRouter's: about 50 requests a day without account credit, about 1,000 only after it; Google AI
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
