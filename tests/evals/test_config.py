@@ -72,3 +72,8 @@ def test_the_judges_name_carries_its_params_so_a_change_of_params_is_a_change_of
     tuned = _config(paid=True, price=PRICE, params={"sort": "throughput", "reasoning_effort": "low"}).judge
     assert tuned.name == "openrouter/test/eval-judge (reasoning_effort=low, sort=throughput)"
     assert _config(params={"reasoning_effort": "none"}).judge.name != tuned.name
+
+
+def test_a_judge_whose_params_hold_only_defaults_keeps_its_plain_name() -> None:
+    assert _config(params={}).judge.name == "openrouter/test/eval-judge"
+    assert _config(params={"reasoning_effort": None}).judge.name == "openrouter/test/eval-judge"

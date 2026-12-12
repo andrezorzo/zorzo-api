@@ -49,9 +49,9 @@ class EvalJudge(BaseModel):
         params when it has any, since they change how it judges, so a change of params is a change of judge
         at activation (LLD "6.1 Corpus version")."""
         name = f"{self.provider}/{self.model}"
-        if self.params is None:
+        fields = {} if self.params is None else self.params.model_dump(exclude_defaults=True)
+        if not fields:  # no params, or only their defaults: the same judge
             return name
-        fields = self.params.model_dump(exclude_defaults=True)
         return f"{name} ({', '.join(f'{key}={value}' for key, value in sorted(fields.items()))})"
 
     def stage(self) -> Stage:
