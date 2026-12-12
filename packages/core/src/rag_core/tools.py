@@ -52,14 +52,16 @@ class Choice:
 @dataclass(frozen=True)
 class ToolScope:
     """What a call knows of its request: the corpus version, the standalone question, the answer language,
-    the intent's document kinds (empty means every kind) and the texts the request embedded so far, by text
-    (a search reuses the question's embedding; None: nothing kept)."""
+    the intent's document kinds (empty means every kind), the texts the request embedded so far, by text
+    (a search reuses the question's embedding; None: nothing kept), and the hits the request's retrieval
+    ranked for the question in those kinds and that language (None: nothing to reuse)."""
 
     corpus_version: int
     question: str
     language: str
     kinds: tuple[str, ...] = ()
     vectors: MutableMapping[str, list[float]] | None = field(default=None, compare=False)
+    retrieved: tuple[SearchHit, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

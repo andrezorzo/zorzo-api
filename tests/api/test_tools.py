@@ -530,15 +530,30 @@ def test_search_corpus_searches_one_document_kind(
     assert outcome(stream) == "answered"
 
 
-def test_search_corpus_with_no_kind_searches_what_the_intent_reads(
+def test_search_corpus_with_no_kind_returns_the_retrievals_hits_without_searching_again(
     client: TestClient, fake: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # F02-T27 AC6: null asks for the search the retrieval already ran (the standalone question, every kind
+    # `about_andre` reads, the answer's language), so its ranked hits come back as they are.
     searches = CountingSearches(client, monkeypatch)
+    embedder = client.app.state.embedder  # type: ignore[attr-defined]
+    real_embed = embedder.embed
+    embedded: list[str] = []
+
+    async def embed(texts: list[str]) -> list[list[float]]:
+        embedded.extend(texts)
+        result: list[list[float]] = await real_embed(texts)
+        return result
+
+    monkeypatch.setattr(embedder, "embed", embed)
     script_answer(fake, tool_calls(("search_corpus", None)), DONE)
     stream = ask(client)
     end = tool_events(stream)[-1]
     assert (end["name"], end["argument"], end["status"]) == ("search_corpus", None, "ok")
-    assert searches.kinds == [None, None]  # `about_andre` reads every kind, as its retrieval did
+    retrieved = [h["id"] for h in stream.only("retrieval")[0].data["hits"]]
+    assert end["chunks"] == retrieved  # in the retrieval's order
+    assert searches.kinds == [None]  # the retrieval's search only
+    assert embedded == [STANDALONE]  # embedded once, for the cache lookup and the retrieval
 
 
 @pytest.mark.parametrize(

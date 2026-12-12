@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from rag_core.agent.context import AgentContext
 from rag_core.agent.state import AgentState
 from rag_core.events import BlockCategory, Blocked, Claim, ContactOption, Guard, GuardLayer, Token
-from rag_core.ports import Passage, ToolPassage, chunks_of
+from rag_core.ports import Passage, SearchHit, ToolPassage, chunks_of
 from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
@@ -86,12 +86,14 @@ def _language(state: AgentState, ctx: AgentContext) -> str:
     return answer_language(state["route"].language, ctx.languages)
 
 
-def _scope(state: AgentState, ctx: AgentContext) -> ToolScope:
-    """What a tool call knows of the request: its version, the standalone question, the answer language and
-    the intent's document kinds."""
+def _scope(state: AgentState, ctx: AgentContext, retrieved: Sequence[SearchHit] | None = None) -> ToolScope:
+    """What a tool call knows of the request: its version, the standalone question, the answer language, the
+    intent's document kinds and, in the tool step, the hits the first retrieval ranked for them."""
     route = state["route"]
     kinds = ctx.intents[route.intent].kinds
-    return ToolScope(ctx.corpus_version, route.standalone_question, _language(state, ctx), kinds, ctx.vectors)
+    language = _language(state, ctx)
+    found = None if retrieved is None else tuple(retrieved)
+    return ToolScope(ctx.corpus_version, route.standalone_question, language, kinds, ctx.vectors, found)
 
 
 def answer_prompt(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
@@ -285,7 +287,9 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     async def ask(prompt: list[dict[str, str]], schema: type[BaseModel], until: float) -> BaseModel | None:
         return await ctx.call(TOOLS_STEP, "route", prompt, schema, until)
 
-    ctx.tool_session.bind(_scope(state, ctx))
+    # The step runs once, after the first retrieval: of the standalone question, in the intent's kinds and
+    # the answer's language, which is what `search_corpus` with null would search again.
+    ctx.tool_session.bind(_scope(state, ctx, retrieved=ctx.found))
     with stage(ctx.sink, TOOLS_STEP):
         menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, ctx.corpus_version, deadline_at)
         step = await run_tool_step(

@@ -13,7 +13,7 @@ part: 2
 # Tools
 
 The tool step lets the agent call read-only tools when the question's intent declares them. The core runs them
-and never names one. `ToolRegistry` at `zorzo-api/packages/core/src/rag_core/tools.py:169` holds the tools the
+and never names one. `ToolRegistry` at `zorzo-api/packages/core/src/rag_core/tools.py:171` holds the tools the
 domain built at startup and runs a request's calls: it checks each argument against the values the corpus version
 allows, reuses a repeated call's result, applies a timeout and retries a transient failure with tenacity.
 `run_tool_step` at `zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111` is the loop: each turn asks

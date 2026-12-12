@@ -19,8 +19,10 @@ KIND_LABELS = {
 
 class SearchCorpus:
     """Values: the domain's document kinds the version holds, each labeled; null searches every kind the
-    intent reads. Result: the reranked chunks of the search (`RERANK_TOP_N` at most). A kind the intent
-    doesn't read returns nothing, without searching: a tool never widens what an intent reads."""
+    intent reads, or returns the hits the request's retrieval already ranked for that search
+    (`scope.retrieved`) without searching again. Result: the reranked chunks of the search (`RERANK_TOP_N` at
+    most). A kind the intent doesn't read returns nothing, without searching: a tool never widens what an
+    intent reads."""
 
     name = "search_corpus"
     description = (
@@ -45,6 +47,8 @@ class SearchCorpus:
         ]
 
     async def run(self, argument: str | None, scope: ToolScope) -> ToolResult:
+        if argument is None and scope.retrieved is not None:
+            return ToolResult(scope.retrieved)
         if argument is not None and scope.kinds and argument not in scope.kinds:
             return ToolResult()
         kinds = [argument] if argument is not None else list(scope.kinds) or None
