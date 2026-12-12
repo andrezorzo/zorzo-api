@@ -18,7 +18,6 @@ Found by the reviews of the branch; never fixed in this task (AGENTS.md, "Review
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `tests/evals/test_warm_up.py` `test_the_command_passes_its_pause_to_the_run` | Rated important by the review, but plan-fixed (F02-T13 L12: the test calls `_run_options` and keeps its assertion), so not changed: it no longer proves `_main` forwards `options.pause_s` to `run_eval`. Reported to the owner. | Keep a test that stubs `run_eval` and asserts the `pause_s`, `layers`, `datasets`, `subset` and `run_kind` it receives. |
 | `apps/evals/src/rag_evals/__main__.py` `_check_results_path` | `exc.strerror` drops the cause: a parent that is a regular file prints `File exists`; a read-only folder prints `Permission denied`. It also leaves new empty folders when the run is refused later. | Build the message from the exception's class and `filename`; move the probe next to `write_results`. |
 | `apps/evals/src/rag_evals/probe.py` `_main` | The `ConfigError` refusal (plan-approved, F02-T14 L36) has no test. | A probe test with `EMBEDDER=fake` outside `APP_ENV=local`. |
 | `packages/core/src/rag_core/evals/runner.py` `run_eval(langs=...)` | A `langs` that doesn't cover the selected cases fails with a `KeyError` after model calls started. | Validate coverage and raise `MissingSourcesError`, or a value type from `check_sources`. |

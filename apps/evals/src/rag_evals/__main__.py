@@ -129,11 +129,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 config.eval_set,
                 run.version,
                 run.wiring,
-                datasets=options.datasets,
-                layers=options.layers,
-                pause_s=options.pause_s,
-                subset=options.subset,
-                run_kind=options.run_kind,
+                **vars(options),  # exactly what `_run_options` built
             )
             run_id, linked = await save(
                 report,
