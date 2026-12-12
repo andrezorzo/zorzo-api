@@ -1,6 +1,6 @@
 # 26: Evals app nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the evals app gets the review nits recorded
 against it fixed, so later tasks start from code that reads the way the reviews asked. The items come from every
@@ -30,8 +30,8 @@ owner's decision, 2026-12-08).
 **Blocked by:** 18 Triage of the review items that aren't nits. 15 Eval runs off the free quota (its items on the
 probe, wiring and agreement).
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
   marked obsolete, with the reason; or sent to F02-T32, with the behavior its fix would change, in the
   `review-nits.md` it came from, each with this task's id (owner's decision, 2026-12-12).
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen.
