@@ -2,13 +2,18 @@
 on its own, reading the conversation's earlier turns."""
 
 import functools
+from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, create_model
 
 from rag_core.limits import Limits
+from rag_core.ports import LanguageDetector
 from rag_core.services.conversation import Conversation, route_input
 from rag_core.services.gateway import Completion, ModelGateway, RequestSpend
+from rag_core.services.language import detected_language
+from rag_core.services.redact import Redactor
 
 
 class RouteResult(BaseModel):
@@ -21,6 +26,16 @@ class RouteResult(BaseModel):
     language: str  # ISO 639-1
     follow_up: bool  # the question refers to earlier turns (F01-T07)
     public_ok: bool  # whether the question may appear on public pages; never changes the answer
+
+
+@dataclass(frozen=True)
+class Routed:
+    """`route`'s checked output, its model call, and the standalone question as the conversation keeps it
+    (redacted)."""
+
+    result: RouteResult
+    completion: Completion
+    remembered_question: str
 
 
 @functools.cache
@@ -43,9 +58,17 @@ async def route(
     schema: type[RouteResult],
     deadline_at: float,
     spend: RequestSpend,
-) -> tuple[RouteResult, Completion]:
+    redactor: Redactor,
+    detector: LanguageDetector,
+    languages: Sequence[str],
+) -> Routed:
     """The user message is the question with the conversation's history, as JSON (`route_input`). Raises
-    `ModelsUnavailableError` when the `route` chain can't answer with the schema."""
+    `ModelsUnavailableError` when the `route` chain can't answer with the schema.
+
+    The output is checked with what the core reads itself (LLD "6.3 Agent run", "Routing"): `public_ok` is
+    false when the question holds personal data, and the question's detected language, when it is one of
+    `languages` (the domain's), replaces the model's. The question is scanned once when the standalone
+    question is the same text."""
     user = route_input(question, conversation, limits)
     completion = await gateway.complete(
         "route",
@@ -54,4 +77,15 @@ async def route(
         deadline_at=deadline_at,
         spend=spend,
     )
-    return cast(RouteResult, completion.parsed), completion
+    result = cast(RouteResult, completion.parsed)
+    detected = detected_language(detector, question, limits.language_detect_min)
+    asked = redactor.scan(question)
+    standalone = result.standalone_question
+    checked = result.model_copy(
+        update={
+            "public_ok": result.public_ok and not asked.personal_data,
+            "language": detected if detected in languages else result.language,
+        }
+    )
+    remembered = asked.text if standalone == question else redactor.text(standalone)
+    return Routed(checked, completion, remembered)

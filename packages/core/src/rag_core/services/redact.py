@@ -29,6 +29,7 @@ import html
 import re
 import unicodedata
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from rag_core import pii
@@ -70,6 +71,14 @@ CAMEL_CASE = re.compile(r"(?:[A-Z][a-z]+)+[A-Z]*\d{0,2}")
 Span = tuple[int, int, str]
 
 
+@dataclass(frozen=True)
+class Scanned:
+    """One read of a text: what `Redactor.text` returns for it and whether `Redactor.personal_data` holds."""
+
+    text: str
+    personal_data: bool
+
+
 class Redactor:
     """`allowlist`: the domain's `pii_allowlist`. `secrets`: every secret value the app holds (the settings'
     `secret_values()`, plus whatever a later setting adds, such as the canary)."""
@@ -93,6 +102,14 @@ class Redactor:
         if found is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
             return REDACTED_MARK
         return _replace(*found)
+
+    def scan(self, value: str) -> Scanned:
+        """`text` and `personal_data` of `value` from one read of its spans."""
+        found = self._canonical_spans(value)
+        if found is None:
+            return Scanned(REDACTED_MARK, personal_data=True)
+        labels = [label for _, _, label in _merged(found[1])]
+        return Scanned(_replace(*found), personal_data=any(label != SECRET_MARK for label in labels))
 
     def findings(self, value: str) -> list[str]:
         """The labels of what `text` would replace in `value`, one per merged span, in order (`[redacted]`

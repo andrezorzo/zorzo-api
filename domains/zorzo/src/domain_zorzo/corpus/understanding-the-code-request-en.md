@@ -39,7 +39,7 @@ LangSmith.
 
 The agent is a bounded LangGraph state machine in `zorzo-api/packages/core/src/rag_core/agent/` (ADR 0006): fixed
 steps, fixed edges and a cap on every loop, never a loop where the model picks the next step. `build_graph` at
-`zorzo-api/packages/core/src/rag_core/agent/graph.py:96` wires them: guard, route, cache, retrieve, the tool step
+`zorzo-api/packages/core/src/rag_core/agent/graph.py:97` wires them: guard, route, cache, retrieve, the tool step
 when the intent declares tools, assess, an optional reformulate, answer, verify and an optional repair, with exits
 to abstain, decline, contact and a search-only answer. Each step is a function that calls the services, which
 reach it through LangGraph's runtime context, and returns only the state it changes. A model failure never

@@ -1,11 +1,19 @@
 """The local language detector's reading of a text, as the agent and the degraded modes use it (LLD "1. Code
 structure", language detection)."""
 
+from collections.abc import Sequence
+
 import structlog
 
 from rag_core.ports import LanguageDetector
 
 log = structlog.get_logger()
+
+
+def answer_language(language: str | None, languages: Sequence[str]) -> str:
+    """The language an answer is written in, and a search keeps a mirrored document in: `language` (the
+    route's, or the detected one) when the domain declares it, else the default (the first of `languages`)."""
+    return language if language is not None and language in languages else languages[0]
 
 
 def detected_language(detector: LanguageDetector, text: str, min_score: float) -> str | None:

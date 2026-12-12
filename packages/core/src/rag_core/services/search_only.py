@@ -17,7 +17,7 @@ from rag_core.ports import ActiveCorpus, Embedder, LanguageDetector, Reranker, T
 from rag_core.services import retrieval
 from rag_core.services.answer_cache import AnswerCacheService, end_with_hit
 from rag_core.services.guard import CanaryWatch
-from rag_core.services.language import detected_language
+from rag_core.services.language import answer_language, detected_language
 from rag_core.services.stream import emit_degraded, end_with_error, stage
 from rag_core.services.verification import publishable
 from rag_core.units import MS_PER_S
@@ -80,7 +80,7 @@ async def run_degraded(
     link_hosts: Sequence[str],
     canary: CanaryWatch,
     contact: Sequence[ContactOption] = (),
-    languages: Sequence[str] = (),
+    languages: Sequence[str],
 ) -> list[Claim] | None:
     """A question asked in a degraded mode (LLD "6.9 Answer cache", in degraded mode): the first question of
     a conversation is looked up in the answer cache with no model call, and a hit is served as a cached
@@ -113,18 +113,11 @@ async def run_degraded(
         deadline_at=deadline_at,
         contact=contact,
         vectors=vectors,
-        lang=_searched_in(lang, languages),
+        # A detected language the domain doesn't declare becomes its default, as the agent's answer language
+        # does (LLD "6.3 Agent run"); with no detection, none, so the best hit decides.
+        lang=None if lang is None else answer_language(lang, languages),
     )
     return None
-
-
-def _searched_in(lang: str | None, languages: Sequence[str]) -> str | None:
-    """The language the search keeps a mirrored document in: a detected language the domain doesn't declare
-    becomes its default (the first), as the agent's answer language does (LLD "6.3 Agent run"); with no
-    detection, none, so the best hit decides."""
-    if lang is None or not languages or lang in languages:
-        return lang
-    return languages[0]
 
 
 async def _served_from_cache(

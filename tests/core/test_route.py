@@ -10,10 +10,12 @@ from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
 from rag_core.services.conversation import Conversation
 from rag_core.services.gateway import ModelsUnavailableError, RequestSpend
-from rag_core.services.route import route, route_schema
+from rag_core.services.redact import Redactor
+from rag_core.services.route import Routed, route, route_schema
 
 from tests.conftest import reset_tables
 from tests.core.test_gateway import LIMITS, make_gateway
+from tests.fakes.agent import FixedLanguage
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
@@ -29,6 +31,8 @@ OUTPUT = {
 INTENTS = load_intents("zorzo", load_domain("zorzo").document_kinds)
 PROMPTS = load_prompts("zorzo", INTENTS)
 SCHEMA = route_schema(tuple(INTENTS))
+LANGUAGES = ("en", "pt")
+PERSONAL_QUESTION = "Can he write to joao.silva@gmail.com?"
 
 
 @pytest.fixture
@@ -39,12 +43,14 @@ async def setup(database_url: str) -> AsyncIterator[tuple[FakeOpenRouter, Databa
     await db.close()
 
 
-async def run(fake: FakeOpenRouter, db: Database) -> object:
+async def routed(
+    fake: FakeOpenRouter, db: Database, question: str = QUESTION, detected: str | None = None
+) -> Routed:
     gateway = make_gateway(db, fake, RecordingAlerter())
     try:
         deadline_at = asyncio.get_running_loop().time() + 10
-        result, _ = await route(
-            QUESTION,
+        return await route(
+            question,
             Conversation(),
             limits=LIMITS,
             gateway=gateway,
@@ -52,10 +58,16 @@ async def run(fake: FakeOpenRouter, db: Database) -> object:
             schema=SCHEMA,
             deadline_at=deadline_at,
             spend=RequestSpend(LIMITS.request_cost_cap_usd),
+            redactor=Redactor(),
+            detector=FixedLanguage(detected),
+            languages=LANGUAGES,
         )
-        return result
     finally:
         await gateway.close()
+
+
+async def run(fake: FakeOpenRouter, db: Database) -> object:
+    return (await routed(fake, db)).result
 
 
 async def test_route_returns_the_five_fields_in_one_call(setup: tuple[FakeOpenRouter, Database]) -> None:
@@ -87,3 +99,26 @@ async def test_an_unknown_intent_is_a_schema_miss(setup: tuple[FakeOpenRouter, D
     with pytest.raises(ModelsUnavailableError):
         await run(fake, db)
     assert len(fake.requests) == 2  # the miss gets one more try on the same entry; the chain has no other
+
+
+async def test_route_reads_the_language_and_personal_data_itself(
+    setup: tuple[FakeOpenRouter, Database],
+) -> None:
+    # F02-T17: `route()` returns what the core checks, not the model's free `language` and `public_ok`.
+    fake, db = setup
+    output = {**OUTPUT, "standalone_question": PERSONAL_QUESTION, "language": "es"}
+    fake.script(ROUTE, Reply(json.dumps(output)))
+    result = await routed(fake, db, PERSONAL_QUESTION, detected="pt")
+    assert (result.result.language, result.result.public_ok) == ("pt", False)
+    assert result.result.standalone_question == PERSONAL_QUESTION  # retrieval searches it as written
+    assert result.remembered_question == "Can he write to [email]?"
+
+
+async def test_a_detected_language_outside_the_domain_keeps_routes(
+    setup: tuple[FakeOpenRouter, Database],
+) -> None:
+    fake, db = setup
+    fake.script(ROUTE, Reply(json.dumps(OUTPUT)))
+    result = await routed(fake, db, detected="es")
+    assert (result.result.language, result.result.public_ok) == ("en", True)
+    assert result.remembered_question == OUTPUT["standalone_question"]

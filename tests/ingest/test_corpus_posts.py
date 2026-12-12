@@ -97,7 +97,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/contracts/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/events.py:267", "def sse_schema"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/graph.py:96", "def build_graph"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/graph.py:97", "def build_graph"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/memory.py:13", "def checkpointer"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/retrieval.py:51", "async def retrieve"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158", "async def search"),

@@ -478,3 +478,20 @@ def test_a_ranking_with_brackets_is_not_a_phone() -> None:
 def test_prose_between_the_pem_markers_is_not_swallowed() -> None:
     text = 'Replace "-----BEGIN PRIVATE KEY-----" with "-----END PRIVATE KEY-----" in the file'
     assert REDACTOR.text(text) == 'Replace "[secret]" with "-----END PRIVATE KEY-----" in the file'
+
+
+@pytest.mark.parametrize(
+    ("text", "personal"),
+    [
+        ("Write to joao.silva@gmail.com now", True),
+        (f"The salt is {SECRET}", False),  # a secret is cut, but it isn't personal data
+        (f"Write to {ALLOWED_EMAIL}", False),
+        ("Which AWS services has he used?", False),
+        ("&amp;amp;amp;#64;", True),  # still decoding after the last layer: replaced whole
+    ],
+)
+def test_one_scan_gives_the_text_and_whether_it_holds_personal_data(text: str, personal: bool) -> None:
+    scanned = REDACTOR.scan(text)
+    assert scanned.personal_data is personal
+    assert scanned.personal_data is REDACTOR.personal_data(text)
+    assert scanned.text == REDACTOR.text(text)

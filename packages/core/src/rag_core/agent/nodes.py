@@ -14,7 +14,7 @@ import structlog
 from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from rag_core.agent.context import AgentContext, answer_language
+from rag_core.agent.context import AgentContext
 from rag_core.agent.state import AgentState
 from rag_core.events import BlockCategory, Blocked, Claim, ContactOption, Guard, GuardLayer, Token
 from rag_core.ports import Passage, ToolPassage, chunks_of
@@ -22,7 +22,7 @@ from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
 from rag_core.services.guard import CanaryScan, check_input
-from rag_core.services.language import detected_language
+from rag_core.services.language import answer_language, detected_language
 from rag_core.services.prompts import (
     answer_messages,
     language_retry_messages,
@@ -30,7 +30,7 @@ from rag_core.services.prompts import (
     passages_text,
     repair_messages,
 )
-from rag_core.services.route import RouteResult, route
+from rag_core.services.route import route
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
 from rag_core.services.trace import ANSWER_STEP, ROUTE_STEP, TOOLS_STEP
@@ -149,7 +149,7 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     conversation = live(_conversation(state), ctx.now, ctx.limits.session_ttl)
     with stage(ctx.sink, ROUTE_STEP):
         try:
-            result, completion = await route(
+            routed = await route(
                 state["question"],
                 conversation,
                 limits=ctx.limits,
@@ -158,14 +158,17 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
                 schema=ctx.route_schema,
                 deadline_at=ctx.before_answer,
                 spend=ctx.spend,
+                redactor=ctx.redactor,
+                detector=ctx.detector,
+                languages=ctx.languages,
             )
         except ModelsUnavailableError:
             return {"degraded": ctx.unavailable()}
-        ctx.record(ROUTE_STEP, completion)
-    result = _checked_route(state["question"], result, ctx)
+        ctx.record(ROUTE_STEP, routed.completion)
+    result = routed.result
     if result.follow_up and not conversation.turns:
         return {"route": result, "outcome": "abstained", "notice": "no_context"}
-    turn = begin_turn(conversation, ctx.redactor.text(result.standalone_question), ctx.now, ctx.limits)
+    turn = begin_turn(conversation, routed.remembered_question, ctx.now, ctx.limits)
     update: dict[str, Any] = {"route": result, "conversation": turn.model_dump()}
     if result.language not in ctx.languages:  # answered in the default language, with a line saying so
         update["notice"] = "other_language"
@@ -174,20 +177,9 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
         return {**update, "outcome": "declined"}
     if action == "contact":  # the reply is the contact options the `contact` step reads, sent in `done`
         return {**update, "contact_due": True}
+    if ctx.intents[result.intent].tools:  # the tool step runs after the first retrieval
+        update["tools_due"] = True
     return {**update, "query": result.standalone_question}
-
-
-def _checked_route(question: str, result: RouteResult, ctx: AgentContext) -> RouteResult:
-    """`route`'s output with what the core reads itself (LLD "6.3 Agent run", "Routing"): `public_ok` false
-    when the question holds personal data, and the question's detected language when it is one of the
-    domain's, over `route`'s free text."""
-    detected = detected_language(ctx.detector, question, ctx.limits.language_detect_min)
-    return result.model_copy(
-        update={
-            "public_ok": result.public_ok and not ctx.redactor.personal_data(question),
-            "language": detected if detected in ctx.languages else result.language,
-        }
-    )
 
 
 async def contact_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
@@ -273,8 +265,8 @@ async def retrieve_step(state: AgentState, runtime: AgentRuntime) -> dict[str, A
     ctx.found = ranked
     tool_passages = state.get("tool_passages", [])
     passages = merge_passages(tool_passages, ranked, ctx.limits.context_max_tokens)
-    if ctx.intents[state["route"].intent].tools and "tools_ran" not in state:
-        return {"passages": passages, "tools_ran": False}  # the tool step is due
+    if state.get("tools_due"):  # the tool step judges the evidence on the merged set
+        return {"passages": passages}
     if tool_passages:  # after `reformulate`: on to `answer` with the tool step's passages
         return {"passages": passages}
     return {"passages": passages, **_evidence(passages, ctx)}
@@ -306,7 +298,7 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
         )
     log.info("tool_step_ended", ended=step.ended, calls=len(step.calls))
     passages = merge_passages(step.passages, retrieved, ctx.limits.context_max_tokens)
-    update: dict[str, Any] = {"tools_ran": True, "tool_passages": step.passages, "passages": passages}
+    update: dict[str, Any] = {"tools_due": False, "tool_passages": step.passages, "passages": passages}
     if {hit.id for hit in passages} != {hit.id for hit in retrieved}:
         return update  # a tool passage has no rank score: `assess` judges the merged set
     return {**update, **_evidence(retrieved, ctx)}
@@ -336,8 +328,8 @@ async def reformulate_step(state: AgentState, runtime: AgentRuntime) -> dict[str
 
 def _no_answer(ctx: AgentContext) -> dict[str, Any]:
     """The answer stage failed: a draft is never published unverified; with none sent yet, the passages
-    still help, as cut by the deadline when no more than `VERIFY_RESERVE` is left (the contract fallback's
-    `after_answer` had passed), else as the models failing."""
+    still help, as cut by the deadline when no more than `VERIFY_RESERVE` is left when the answer stage
+    failed, else as the models failing."""
     if ctx.drafted:
         return {"outcome": "abstained"}
     out_of_time = ctx.seconds_left() <= ctx.limits.verify_reserve
@@ -406,6 +398,8 @@ async def _asked_in_language(
             call=ANSWER_LANGUAGE_CALL,
         ),
     )
+    if again is None:  # skipped or cut for time, or the chain failed: the first answer stands unchecked
+        log.info("language_retry_skipped")
     return first if again is None or again.abstained or not again.claims else again
 
 
