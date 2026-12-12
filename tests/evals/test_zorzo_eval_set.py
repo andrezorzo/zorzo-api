@@ -325,5 +325,11 @@ def test_the_production_eval_judge_draws_on_no_free_quota() -> None:
     assert judge.model not in held  # it never judges its own answers, nor shares a chain's quota
 
 
+def test_the_production_eval_judges_agreement_reaches_the_minimum() -> None:
+    config = load_eval_config(ROOT / "config" / "evals.yaml")
+    assert config.judge.agreement is not None
+    assert config.judge.agreement >= config.judge_agreement_min  # else activation refuses it (LLD 6.1)
+
+
 def test_the_production_eval_config_has_paid_first_on() -> None:
     assert load_eval_config(ROOT / "config" / "evals.yaml").paid_first is True

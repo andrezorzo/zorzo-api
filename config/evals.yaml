@@ -1,28 +1,31 @@
 # Eval config (LLD "Configuration", eval config; "6.12 Eval run"). Not part of `model_config_version`: a
 # target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1"), unless
 # the judge's provider must be added to the models config, which changes that version.
-# The eval judge: one pinned paid model, with no fallback: OpenRouter's Mistral Small 24B (owner's decision,
-# 2026-12-07, F02-T15, replacing Groq's free Qwen 3.8, whose quota the chains share and which ran out in
-# F02-T14's closing run). It draws on no free quota, no chain of config/models.yaml holds it, so it never judges
-# its own answers, and it doesn't reason. Its price is OpenRouter's public price, read on 2026-12-07; a full
-# run's ~200 judge calls cost about US$0.006, reserved against the run's budget. It has structured outputs
-# (OpenRouter lists them for it, and it answered the chains' schema-bound calls until F02-T14); a reply that
-# doesn't validate leaves the case unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written
-# from `python -m rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
-# docs/features/02-transparency/tasks/15-eval-runs-off-the-free-quota/judge-agreement.md; until it reaches
+# The eval judge: one pinned paid model, with no fallback: OpenRouter's GLM 5.3 Flash with `reasoning_effort:
+# low` (owner's decision, 2026-12-11, F02-T44, replacing OpenRouter's Mistral Small 24B of F02-T15). It draws
+# on no free quota, no chain of config/models.yaml holds it, so it never judges its own answers. It reasons by
+# default: `reasoning_effort: low` (F02-T43's params) and `max_tokens` 2000 leave room for the reasoning and
+# the reply. `sort` sends its price to OpenRouter as `max_price`, with `require_parameters`, so only providers
+# listed at or under that price that take every field of the call (structured outputs included) serve it
+# (Relace and Fireworks on 2026-12-11; the ceiling doesn't pin them); its price is OpenRouter's public price,
+# read on 2026-12-11, reserved against the run's budget. A reply that doesn't validate leaves the case
+# unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written from `python -m
+# rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
+# docs/features/02-transparency/tasks/44-glm-eval-judge/judge-agreement.md; until it reaches
 # `judge_agreement_min`, any change of judge is refused at activation once a version is active (LLD "6.1
 # Corpus version"). `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45): each judge call is cut there, not at
 # config/limits.yaml's `timeout_judge`, which is production's verification stage's, sized for its short calls;
 # it must be shorter than `request_deadline`, each judge call's deadline.
 judge:
   provider: openrouter
-  model: "mistralai/mistral-small-24b-instruct-2501"
-  max_tokens: 300
+  model: "z-ai/glm-5.3-flash"
+  max_tokens: 2000
   timeout: 15
   paid: true
-  price: {input_per_mtok: 0.05, output_per_mtok: 0.08}
+  price: {input_per_mtok: 0.0375, output_per_mtok: 0.125}
   structured_outputs: true
-  agreement: 0.9364
+  params: {reasoning_effort: low, sort: throughput}
+  agreement: 0.9545
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
   faithfulness: 0.90  # FAITHFULNESS_MIN
