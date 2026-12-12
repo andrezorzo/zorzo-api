@@ -1,6 +1,6 @@
 # 46: Language retry names the language
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing a visitor sees changes, except that fewer Portuguese answers come back in English. When
 an answer's claims read in another of the domain's languages, the answer stage is asked once more (LLD "6.4 Answer

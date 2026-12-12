@@ -420,7 +420,9 @@ domain pieces, not ports (section 6.5).
 ### Logs
 
 - Structured JSON on stdout through structlog, collected by Docker and journald. Every line carries
-  `trace_id`, level and an event name.
+  `trace_id`, level and an event name. In an eval run, every line logged while a case runs also carries
+  `case`, the case as the run's report names it (`<dataset>/<id>`), so a line such as `language_retry`
+  (section 6.4) is tied to its case (F02-T46).
 - Edge and infrastructure events from the closed catalog (fallback, cooldown start and end, rate limit,
   deploy, ingest, snapshot failure, retention failure) also go to `log_events`, through the EventLog port: a rate limit
   (with the empty buckets' kinds and no trace id, since a refused request has no trace), the cooldowns and
@@ -431,8 +433,9 @@ domain pieces, not ports (section 6.5).
   quote the request or the provider's answer; the gateway logs each model failure by kind. The `boto3`,
   `botocore`, `s3transfer` and `urllib3` loggers run at `warning`: at `debug` botocore logs each signed
   request with its headers (F05-T04).
-- Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry; `error` for
-  bugs (recursion limit, "context too long", parse failure after the retry).
+- Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry of a
+  failed call (the language check's retry is `info`, section 6.4, "Language retry log"); `error` for bugs
+  (recursion limit, "context too long", parse failure after the retry).
 - Never logged: secrets, raw IP, the question before scrubbing, Turnstile tokens. Full prompts are never
   stored, logged or sent.
 
@@ -502,8 +505,13 @@ domain pieces, not ports (section 6.5).
   waits at most `POOL_WAIT` for a pooled connection.
 - **Domain values:** `domain.yaml` declares the domain's `document_kinds` and its `languages`, a mapping
   from ISO 639-1 code to the Postgres text search configuration of that language (zorzo: `en: english`,
-  `pt: portuguese`); the first language is the default. zorzo's `post` kind marks a document that is also a page
-  of the site's blog (section 5, "Published data", "Corpus posts on the blog"; F04-T09): the kind is the only
+  `pt: portuguese`); the first language is the default. `language_names` gives each of those codes the name a
+  model reads (zorzo: `en: English`, `pt: Brazilian Portuguese`), which the language check's retry line uses
+  (section 6.4, "Language check"; F02-T46): a text search configuration is not a name (a language without its
+  own configuration uses `simple`). Its codes must be exactly those of `languages`, each with a non-blank
+  name, or the domain doesn't load and the API, the ingest and the eval command stop. zorzo's `post` kind
+  marks a document that is also a page of the site's blog (section 5, "Published data", "Corpus posts on the
+  blog"; F04-T09): the kind is the only
   mark, so a document of any other kind is never a blog page. Each intent in `intents.yaml` has a `description`,
   and the `route` prompt's `$intents` slot, its only slot, is filled with the intents and their
   descriptions at startup. A configuration Postgres doesn't have (resolved by the queries' own cast to
@@ -1067,14 +1075,31 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   the passages and the verdicts), verify again, then abstain.
 - **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined; when
   it reads one of the domain's languages other than the answer language at or above `LANGUAGE_DETECT_MIN`, the
-  answer stage is asked once more, with the same messages and one more user line naming the answer language,
-  through the schema-bound call (no more tokens), within the time that leaves the judge `VERIFY_RESERVE` (6.3
-  "Deadlines propagate"); that second answer is the one verified, whatever its language, unless it doesn't
-  come in time, abstains or has no claim, when the first one is. The retry has its own call name in the call
-  record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers
-  it (a short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as
-  after an extra object. A `repair`'s answer gets the same check and the same single retry, with the repair's
-  messages, within the same time (F02-T27, owner's decision of 2026-12-09: one more model call accepted).
+  answer stage is asked once more, with the same messages, then the first answer's contract as JSON in the
+  model's turn, then one more user line, through the schema-bound call (no more tokens), within the time that
+  leaves the judge `VERIFY_RESERVE` (6.3 "Deadlines propagate"); that second answer is the one verified,
+  whatever its language, unless it doesn't come in time, abstains or has no claim, when the first one is
+  (F02-T46, owner's decision of 2026-12-12: the visitor keeps a verified answer; revisited after the next
+  pre-release run's `language_retry` lines). The model's turn (F02-T46, owner's decision of 2026-12-12) gives
+  it a concrete answer to translate: without it, the line spoke of an answer the model couldn't see. The line
+  (F02-T46) names the language the claims were read in and the answer language, each by its name in the
+  domain's `language_names` and its code ("Configuration", domain values), and asks for every claim in the
+  answer language whatever language the passages use: a code alone ("not in `pt`") left a model writing
+  English again (F02-T27's pre-release run 10). The retry has its own call name in the call record
+  (`answer_language`), since its deadline is the core's. A language outside the domain never triggers it (a
+  short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as after
+  an extra object. A `repair`'s answer gets the same check and the same single retry, with the repair's
+  messages and the first repair in the model's turn, within the same time (F02-T27, owner's decision of
+  2026-12-09: one more model call accepted).
+- **Language retry log** (F02-T46): each retry logs one `language_retry` line at `info` when its call ends,
+  with `step` (`answer` or `repair`), `language` (the answer language's code), `first_read` (the code the
+  check read in the first answer), `second` (`none` when no second answer came: skipped or cut for time, or
+  the chain failed; `abstained`; `no_claims`; or `claims`), `second_read` (the code the detector reads in the
+  second answer's claims at or above `LANGUAGE_DETECT_MIN`, in any language; null below it, when the detector
+  fails, or with no claim text) and `kept` (`first` or `second`); never the question's or the answer's text.
+  `info`, not `warning`: a retry is the check doing its job, not a failure. A run the request's deadline cuts
+  while the retry waits logs no line (`deadline_exceeded` says so). An eval run's line also carries the case
+  ("Logs").
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
