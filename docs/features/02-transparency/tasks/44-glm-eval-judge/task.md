@@ -1,6 +1,6 @@
 # 44: GLM eval judge
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval judge moves from OpenRouter's Mistral Small 24B to OpenRouter's GLM 5.3 Flash
 (`z-ai/glm-5.3-flash`) with `reasoning_effort: low` (the judge's params, F02-T43). Measured on 2026-12-11 with
@@ -22,9 +22,9 @@ F02-T43 (owner's decision, 2026-12-11).
 
 **Blocked by:** F02-T43, F02-T45.
 
-- [ ] **AC1** · The agreement check of the new judge, with the config it ships with, is recorded in the task
+- [x] **AC1** · The agreement check of the new judge, with the config it ships with, is recorded in the task
   folder in the format of F02-T15's `judge-agreement.md`, with its cost, and reaches `JUDGE_AGREEMENT_MIN` with
   every item answered (document).
-- [ ] **AC2** · `config/evals.yaml` holds the new judge with its params and measured `agreement`, and the
+- [x] **AC2** · `config/evals.yaml` holds the new judge with its params and measured `agreement`, and the
   production judge still draws on no free quota and is held by no chain (test).
-- [ ] **AC3** · `docs/lld.md` names the new judge and the owner's decision in "Eval judge" (document).
+- [x] **AC3** · `docs/lld.md` names the new judge and the owner's decision in "Eval judge" (document).
