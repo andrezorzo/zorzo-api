@@ -350,7 +350,12 @@ async def test_a_doc_key_ending_in_its_own_or_no_declared_language_passes(
 
 async def test_the_kinds_and_languages_come_from_the_domain(tmp_path: Path) -> None:
     (tmp_path / "manual.md").write_text(document(kind="manual", lang="es"))
-    other = DomainConfig(name="other", languages={"es": "spanish"}, document_kinds=("manual",))
+    other = DomainConfig(
+        name="other",
+        languages={"es": "spanish"},
+        language_names={"es": "Spanish"},
+        document_kinds=("manual",),
+    )
     documents, problems = await check(tmp_path, NoSecrets(), other)
     assert problems == [] and documents[0].meta.kind == "manual" and documents[0].meta.lang == "es"
 

@@ -11,7 +11,7 @@ from string import Template
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rag_core.events import ContactOption
 from rag_core.limits import Limits
@@ -35,6 +35,9 @@ class DomainConfig(BaseModel):
     name: str
     # ISO 639-1 code → the Postgres text search configuration of that language; the first is the default.
     languages: dict[str, str] = Field(min_length=1)
+    # Each of those codes → the language's name a model reads, e.g. in the language retry's line (LLD "6.4
+    # Answer contract and verification", "Language check"); a search configuration is not a name.
+    language_names: dict[str, str]
     document_kinds: tuple[str, ...] = Field(min_length=1)  # the `kind`s a corpus document may have
     # Exact strings the PII pass lets through, e.g. the owner's public email (LLD "6.1 Corpus version").
     pii_allowlist: tuple[str, ...] = ()
@@ -42,6 +45,22 @@ class DomainConfig(BaseModel):
     contact: tuple[ContactOption, ...] = ()
     # Hosts (and their subdomains) a claim may link to; a claim with any other link is removed (LLD "6.4").
     link_hosts: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _names_every_language(self) -> "DomainConfig":
+        """`language_names` names exactly the codes of `languages`, each with a non-blank name: the core reads
+        a name with no fallback to the code."""
+        unnamed = sorted(set(self.languages) - set(self.language_names))
+        undeclared = sorted(set(self.language_names) - set(self.languages))
+        blank = sorted(code for code, name in self.language_names.items() if not name.strip())
+        for problem, codes in (
+            ("no name for", unnamed),
+            ("a name for undeclared", undeclared),
+            ("a blank name for", blank),
+        ):
+            if codes:
+                raise ValueError(f"language_names has {problem} languages {codes}")
+        return self
 
 
 class Example(BaseModel):

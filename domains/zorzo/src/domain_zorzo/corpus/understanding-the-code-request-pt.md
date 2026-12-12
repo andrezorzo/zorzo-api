@@ -21,7 +21,7 @@ No núcleo, os serviços guardam as regras e só falam com o mundo por portas, e
 núcleo nunca importa o app da API, do ingest ou das evals, nem um domínio, o domínio nunca importa um adapter, e o dashboard nunca importa o
 núcleo: contratos de import em `zorzo-api/pyproject.toml` garantem isso na CI. A configuração `DOMAIN` escolhe o
 pacote de domínio, carregado na inicialização por `load_domain` em
-`zorzo-api/packages/core/src/rag_core/domain.py:65`, então outro domínio é outra pasta, não uma mudança no núcleo
+`zorzo-api/packages/core/src/rag_core/domain.py:84`, então outro domínio é outra pasta, não uma mudança no núcleo
 (ADR 0011).
 
 # O app da API

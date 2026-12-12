@@ -569,7 +569,12 @@ def test_refuses_a_text_search_configuration_postgres_lacks(
     # F01-T14 AC3: checked before the run writes anything.
     name = make_domain(
         "klingon",
-        {"domain.yaml": "name: klingon\nlanguages: {en: english, es: klingon}\ndocument_kinds: [manual]\n"},
+        {
+            "domain.yaml": (
+                "name: klingon\nlanguages: {en: english, es: klingon}\n"
+                "language_names: {en: English, es: Klingon}\ndocument_kinds: [manual]\n"
+            )
+        },
         from_sample=True,
     )
     result = run_ingest(db, tmp_path / "data", domain=name, domains_dir=make_domain.folder)

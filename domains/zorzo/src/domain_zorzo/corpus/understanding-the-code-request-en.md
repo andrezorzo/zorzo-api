@@ -20,7 +20,7 @@ zorzo-site. zorzo-api is one uv workspace, its members listed at `zorzo-api/pypr
 the services hold the rules and reach the outside only through ports, and only the adapters open connections.
 The core never imports the API, ingest or evals app, or a domain, the domain never imports an adapter, and the dashboard never imports
 the core: import contracts in `zorzo-api/pyproject.toml` hold this in CI. The `DOMAIN` setting picks the domain
-package, loaded at startup by `load_domain` at `zorzo-api/packages/core/src/rag_core/domain.py:65`, so another
+package, loaded at startup by `load_domain` at `zorzo-api/packages/core/src/rag_core/domain.py:84`, so another
 domain is another folder, not a change to the core (ADR 0011).
 
 # The API app

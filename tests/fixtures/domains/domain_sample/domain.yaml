@@ -4,4 +4,7 @@ name: sample
 languages:
   en: english
   es: spanish
+language_names:
+  en: English
+  es: Spanish
 document_kinds: [manual, faq]
