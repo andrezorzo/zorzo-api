@@ -1578,7 +1578,10 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `route`, `answer` and `judge` chains share and which ran out 15 minutes into F02-T14's closing run, for a
   paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving against the
   run's budget ("Spend"); it was adopted once its agreement check reached `JUDGE_AGREEMENT_MIN` ("Judge
-  agreement"; 0.936 on 2026-12-08). A model without structured outputs is asked for JSON mode and its reply is
+  agreement"; 0.936 on 2026-12-08). Owner's decision, 2026-12-11 (F02-T44): it moves to OpenRouter's
+  `z-ai/glm-5.3-flash` with `reasoning_effort: low` (the judge's params, section 3 "Configuration"), whose
+  agreement was 0.973 on 2026-12-11 against Mistral's 0.936, every item answered; its price ceiling limits it to
+  the providers the agreement was measured on. A model without structured outputs is asked for JSON mode and its reply is
   validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and
   answer relevancy, context relevancy and correctness (F03-T04); a reported metric's low value is never a
   row's reason. A call that fails while the judge's entry is cooling for a 429 (section 6.6) is asked again

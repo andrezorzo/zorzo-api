@@ -1,6 +1,6 @@
 # 44: GLM eval judge
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The eval judge moves from OpenRouter's Mistral Small 24B to OpenRouter's GLM 5.3 Flash
 (`z-ai/glm-5.3-flash`) with `reasoning_effort: low` (the judge's params, F02-T43). Measured on 2026-12-11 with
