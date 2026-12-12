@@ -93,7 +93,8 @@ from rag_core.ports import (
 )
 from rag_core.services import retrieval
 from rag_core.services.redact import Redactor
-from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
+from rag_core.services.trace import ROUTE_STEP, TOOLS_STEP, FanOutSink, TraceRecorder, redacted_trace
+from rag_core.services.verification import claims_text
 from rag_core.tools import ToolRegistry
 from rag_core.units import MS_PER_S
 
@@ -106,12 +107,10 @@ PRE_RELEASE: Final = "pre_release"
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
-ROUTE_STEP = "route"  # the trace span whose model the `end_to_end` row records
 LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has no category
 # The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
-TOOLS_STEP = "tools"  # the tool step's `stage`, whose `model` events count against `MAX_LOOP_MODEL_CALLS`
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -511,7 +510,7 @@ async def _generation(
         correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
     failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
-    answer = " ".join(claim.text for claim in published)
+    answer = claims_text(published)
     ranked = wiring.detector.ranked(answer, LANGUAGE_RANKS)
     language = ranked[0][0] if ranked else None
     match = language_matches(ranked, case.lang, wiring.languages, wiring.foreign_language_min)
@@ -578,7 +577,7 @@ def _end_to_end_row(
         },
         reason="; ".join(reasons) or None,
         expected=case.expect.answer or ", ".join(case.expect.outcomes),
-        answer=" ".join(c.text for c in published) or None,
+        answer=claims_text(published) or None,
         guard_layer_ended=guard_layer,
     )
 

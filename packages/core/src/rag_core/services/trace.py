@@ -9,12 +9,12 @@ import hmac
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 import structlog
 
-from rag_core.events import Done, Model, Stage, StreamEvent, Token, Usage
+from rag_core.events import Done, Model, Stage, StageName, StreamEvent, Token, Usage
 from rag_core.events import Tool as ToolEvent
 from rag_core.ports import SpanRow, StoredTrace, TraceFacts, TraceSink
 from rag_core.services.redact import Redactor
@@ -23,6 +23,11 @@ from rag_core.units import MS_PER_S
 log = structlog.get_logger()
 
 TOOL_STEP = "tool"  # the `step` of a tool call's span (LLD "4. Data", `trace_spans`)
+# The steps the evals look up by name: `route`'s span holds the `end_to_end` row's model, the `tools` stage's
+# `model` events count against `MAX_LOOP_MODEL_CALLS`, and the report times `answer`'s start.
+ROUTE_STEP: Final[StageName] = "route"
+TOOLS_STEP: Final[StageName] = "tools"
+ANSWER_STEP: Final[StageName] = "answer"
 
 
 def hashed_session(session: UUID, key: bytes) -> str:

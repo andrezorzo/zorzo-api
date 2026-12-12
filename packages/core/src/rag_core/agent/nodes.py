@@ -33,6 +33,7 @@ from rag_core.services.prompts import (
 from rag_core.services.route import RouteResult, route
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
+from rag_core.services.trace import ANSWER_STEP, ROUTE_STEP, TOOLS_STEP
 from rag_core.services.verification import (
     AnswerContract,
     CheckedClaim,
@@ -40,6 +41,7 @@ from rag_core.services.verification import (
     Verdicts,
     apply_verdicts,
     cite,
+    claims_text,
     coherent,
     draft_text,
     enforce_links,
@@ -145,7 +147,7 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     (`no_context`) and is not remembered; any other routed question becomes the conversation's new turn."""
     ctx = runtime.context
     conversation = live(_conversation(state), ctx.now, ctx.limits.session_ttl)
-    with stage(ctx.sink, "route"):
+    with stage(ctx.sink, ROUTE_STEP):
         try:
             result, completion = await route(
                 state["question"],
@@ -159,7 +161,7 @@ async def route_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
             )
         except ModelsUnavailableError:
             return {"degraded": ctx.unavailable()}
-        ctx.record("route", completion)
+        ctx.record(ROUTE_STEP, completion)
     result = _checked_route(state["question"], result, ctx)
     if result.follow_up and not conversation.turns:
         return {"route": result, "outcome": "abstained", "notice": "no_context"}
@@ -194,7 +196,7 @@ async def contact_step(state: AgentState, runtime: AgentRuntime) -> dict[str, An
     `done` carries; a call that doesn't end `ok` leaves `done` the domain's list."""
     ctx = runtime.context
     [name] = ctx.intents[state["route"].intent].tools
-    with stage(ctx.sink, "tools"):
+    with stage(ctx.sink, TOOLS_STEP):
         menu = await ctx.tools.menu([name], _scope(state, ctx), ctx.before_answer)
         call = await ctx.tool_session.call(menu, name, None, ctx.before_answer)
     update: dict[str, Any] = {"outcome": "answered"}
@@ -288,9 +290,9 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     deadline_at = ctx.before_answer - ctx.limits.timeout_route
 
     async def ask(prompt: list[dict[str, str]], schema: type[BaseModel], until: float) -> BaseModel | None:
-        return await ctx.call("tools", "route", prompt, schema, until)
+        return await ctx.call(TOOLS_STEP, "route", prompt, schema, until)
 
-    with stage(ctx.sink, "tools"):
+    with stage(ctx.sink, TOOLS_STEP):
         menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, _scope(state, ctx), deadline_at)
         step = await run_tool_step(
             state["route"].standalone_question,
@@ -347,7 +349,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     if ctx.seconds_left() < ctx.limits.answer_reserve:
         return {"degraded": "deadline"}
     prompt = answer_prompt(state, ctx)
-    with stage(ctx.sink, "answer"):
+    with stage(ctx.sink, ANSWER_STEP):
         try:
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
@@ -368,7 +370,7 @@ def _in_another_language(answer: AnswerContract, language: str, ctx: AgentContex
     """Whether the claims read, at `LANGUAGE_DETECT_MIN` or above, in one of the domain's languages other
     than the answer's; a language outside the domain never counts (a short Portuguese claim reads as
     Spanish)."""
-    text = " ".join(claim.text for claim in answer.claims)
+    text = claims_text(answer.claims)
     detected = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
     return detected is not None and detected != language and detected in ctx.languages
 
@@ -396,7 +398,7 @@ async def _asked_in_language(
     again = cast(
         AnswerContract | None,
         await ctx.call(
-            "answer",
+            ANSWER_STEP,
             "answer",
             language_retry_messages(prompt, language),
             AnswerContract,
@@ -413,7 +415,7 @@ async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> Answ
     return cast(
         AnswerContract | None,
         await ctx.call(
-            "answer",
+            ANSWER_STEP,
             "answer",
             prompt,
             AnswerContract,
@@ -434,7 +436,7 @@ async def _stream_draft(prompt: list[dict[str, str]], ctx: AgentContext) -> Comp
     ) as parts:
         async for part in parts:
             if isinstance(part, Completion):
-                ctx.record("answer", part)  # first: a leak in the last chunk still cost what it cost
+                ctx.record(ANSWER_STEP, part)  # first: a leak in the last chunk still cost what it cost
                 _release(text, sent, scan, ctx, final=True)
                 return part
             text += part

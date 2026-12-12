@@ -73,7 +73,7 @@ supersedes ADR 0007).
 # Verification and the answer cache
 
 The answer model writes a contract: claims, each citing passages by number. `cite` at
-`zorzo-api/packages/core/src/rag_core/services/verification.py:124` maps the numbers to chunk ids, or to a tool's
+`zorzo-api/packages/core/src/rag_core/services/verification.py:134` maps the numbers to chunk ids, or to a tool's
 source, and drops a claim that cites nothing or a passage the request never had. A judge model then labels each
 claim against the passages it cites, and only those. An unsupported claim is removed, so is a claim linking
 outside the allowed hosts, and a canary hidden in the prompt blocks an answer that leaks it; a repair step may

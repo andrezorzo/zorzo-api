@@ -9,9 +9,9 @@ passages only.
 import contextlib
 import json
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from langchain_core.utils.json import parse_partial_json
 from pydantic import BaseModel, ConfigDict
@@ -28,6 +28,16 @@ _STRICT = ConfigDict(extra="forbid", frozen=True)
 # or an example object, is passed over until one parses as the answer).
 _JSON_START = re.compile(r'\{\s*"')
 _DECODER = json.JSONDecoder(strict=False)  # a raw newline inside a string is read, as the draft reads it
+
+
+class _Text(Protocol):
+    @property
+    def text(self) -> str: ...
+
+
+def claims_text(claims: Iterable[_Text]) -> str:
+    """The claims' texts joined with a space: what the language detector reads of an answer."""
+    return " ".join(claim.text for claim in claims)
 
 
 class AnswerClaim(BaseModel):
