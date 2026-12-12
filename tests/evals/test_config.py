@@ -1,16 +1,15 @@
 """The eval judge's call params in the eval config (F02-T43, LLD 3 "Configuration", "Eval config")."""
 
-from pathlib import Path
-
 import pytest
 import yaml
 from pydantic import ValidationError
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.models_config import EntryParams, Provider, load_models
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-EVAL_CONFIG = FIXTURES / "evals.test.yaml"
-MODELS = FIXTURES / "models.test.yaml"
+from tests.conftest import ROOT
+
+EVAL_CONFIG = ROOT / "tests" / "fixtures" / "evals.test.yaml"
+MODELS = ROOT / "tests" / "fixtures" / "models.test.yaml"
 PRICE = {"input_per_mtok": 0.05, "output_per_mtok": 0.08}
 
 

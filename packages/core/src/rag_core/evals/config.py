@@ -40,8 +40,7 @@ class EvalJudge(BaseModel):
             return self
         if self.params.json_mode:
             raise ValueError("the eval judge's params can't set json_mode: structured_outputs decides it")
-        if self.params.sort is not None and self.price is None:
-            raise ValueError(f"the eval judge {self.model} sorts its providers under a price it doesn't have")
+        self.stage()  # the entry's own checks (a sorted entry needs a price), at load
         return self
 
     @property
@@ -62,14 +61,13 @@ class EvalJudge(BaseModel):
 
     def models(self, base: ModelsConfig) -> ModelsConfig:
         """The models config with its `judge` stage replaced by this one entry, for the eval judge's gateway.
-        Raises ValueError when the provider isn't one of the config's, or isn't OpenRouter's for a judge that
-        sorts its providers."""
+        Raises ValueError when the provider isn't one of the config's, or the judge's entry breaks one of the
+        config's checks."""
         if self.provider not in base.providers:
             raise ValueError(f"the eval judge's provider {self.provider!r} is not in the models config")
-        sorts = self.params is not None and self.params.sort is not None
-        if sorts and base.providers[self.provider].kind != "openrouter":
-            raise ValueError("only an OpenRouter eval judge sorts its providers")
-        return with_stage(base, "judge", self.stage())
+        # with_stage copies without validating: validated here, so the config's own checks (only an OpenRouter
+        # entry sorts its providers) hold for the judge's entry too.
+        return ModelsConfig.model_validate(with_stage(base, "judge", self.stage()).model_dump())
 
 
 class Targets(BaseModel):
