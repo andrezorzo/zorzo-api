@@ -5,8 +5,6 @@ site's blog read.
 The results file holds numbers and labels only, never a question or an answer, so it can be published as is.
 """
 
-import os
-import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -15,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.metrics import P50, P95, TOOL_METRICS, quantile
+from rag_core.files import atomic_write
 from rag_core.models_config import STAGES, Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
@@ -204,12 +203,4 @@ def _ms(seconds: float | None) -> int | None:
 
 def write_results(path: Path, results: StageResults) -> None:
     """Write the results file atomically: a reader never sees half of it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as file:
-            file.write(results.model_dump_json(indent=2) + "\n")
-        os.replace(temp, path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
+    atomic_write(path, (results.model_dump_json(indent=2) + "\n").encode())

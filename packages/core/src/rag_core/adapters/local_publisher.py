@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from rag_core.files import atomic_write
+
 
 class LocalDataPublisher:
     def __init__(self, root: Path) -> None:
@@ -13,6 +15,4 @@ class LocalDataPublisher:
         for name, content in files.items():
             (target / name).write_bytes(content)
         # The manifest goes last and atomically, so the front never reads a folder that isn't there yet.
-        tmp = self.root / "manifest.json.tmp"
-        tmp.write_bytes(manifest)
-        tmp.replace(self.root / "manifest.json")
+        atomic_write(self.root / "manifest.json", manifest)

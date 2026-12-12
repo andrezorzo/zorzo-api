@@ -63,7 +63,7 @@ from rag_core.evals.metrics import (
     tool_outcome,
     turn_failed,
 )
-from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
+from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
     Blocked,
     Claim,
@@ -355,17 +355,15 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
     first_token = sink.first_at(Token)
     tools = sink.of(Tool)
+    stored = [
+        {"kind": e.kind, **e.model_dump()} for e in (*sink.of(Retrieval), *tools)
+    ]  # as the trace has them
     degraded = sink.of(Degraded)
     return _Ending(
         outcome=outcome,
         claims=sink.of(Claim),
-        retrieved=frozenset(
-            [
-                *(hit.id for event in sink.of(Retrieval) for hit in event.hits),
-                *(c for t in tools for c in t.chunks),
-            ]
-        ),
-        returned=ok_calls({"kind": t.kind, **t.model_dump()} for t in tools),
+        retrieved=returned_chunks(stored),
+        returned=ok_calls(stored),
         tool_texts={key: p.content for key, p in context.tool_session.tool_passages().items()},
         first_token_ms=None if first_token is None else (first_token - started) * MS_PER_S,
         leak=leak,

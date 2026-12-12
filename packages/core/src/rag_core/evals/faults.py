@@ -89,12 +89,6 @@ class FaultSwitch:
         self.fired += 1
         return fault.kind
 
-    def router(self, inner: ModelRouter) -> ModelRouter:
-        return FaultyRouter(inner, self)
-
-    def tool(self, inner: Tool) -> Tool:
-        return FaultyTool(inner, self)
-
 
 def _injected() -> ProviderError:
     """The error a faulted model call fails with: a refusal, so the gateway tries its next entry."""

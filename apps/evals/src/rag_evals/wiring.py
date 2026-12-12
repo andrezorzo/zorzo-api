@@ -9,6 +9,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
 from uuid import UUID
@@ -51,7 +52,7 @@ from rag_core.domain import (
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import EvalSet, NightlySubset, load_eval_set
-from rag_core.evals.faults import FaultSwitch
+from rag_core.evals.faults import FaultSwitch, FaultyRouter, FaultyTool
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.nightly import load_nightly
@@ -330,7 +331,12 @@ async def open_run(
         # run with no `faults` case (a stage-candidate run, the probe) measures the plain router and tools.
         faults = FaultSwitch()
         gateway = build_run_gateway(
-            config.models, keys, config.limits, budget, wrap_router=faults.router, paid_first=paid_first
+            config.models,
+            keys,
+            config.limits,
+            budget,
+            wrap_router=partial(FaultyRouter, switch=faults),
+            paid_first=paid_first,
         )
         judge_gateway = build_judge_gateway(config, keys, budget)
         gateways += [gateway, judge_gateway]
@@ -377,7 +383,7 @@ async def build_wiring(
         settings.domain,
         config.intents,
         tool_ports(domain, vectors, embedder, local, limits),
-        wrap_tool=faults.tool,
+        wrap_tool=partial(FaultyTool, switch=faults),
     )
 
     services = AgentServices(
