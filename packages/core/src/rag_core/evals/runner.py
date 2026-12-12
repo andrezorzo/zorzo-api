@@ -112,7 +112,6 @@ LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has n
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
 TOOLS_STEP = "tools"  # the tool step's `stage`, whose `model` events count against `MAX_LOOP_MODEL_CALLS`
-SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -736,16 +735,20 @@ async def run_eval(
     pause_s: float = 0,
     subset: NightlySubset | None = None,
     run_kind: RunKind = PRE_RELEASE,
+    langs: Mapping[str, str] | None = None,
 ) -> RunReport:
     """Runs the cases of the given datasets (all by default), or of the nightly `subset` (a `nightly` run, not
     a partial one), through the given layers, sleeping `pause_s` before every case after the first, whether
     or not either calls a model (so never after the last, and outside every question's deadline), which keeps
     a run under a provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a
     case expects a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a
-    tool or argument the registry doesn't have for the version."""
+    tool or argument the registry doesn't have for the version. `langs`: the expected
+    sources' languages, when the caller already ran `check_sources` over these datasets or more (it then isn't
+    run again); None checks them here."""
     selected = cases(eval_set, datasets, subset)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
-    langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
+    if langs is None:
+        langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
     report = RunReport(eval_set.version, version, partial, run_kind=run_kind)

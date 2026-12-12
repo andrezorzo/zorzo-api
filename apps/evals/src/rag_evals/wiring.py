@@ -59,7 +59,7 @@ from rag_core.evals.nightly import load_nightly
 from rag_core.evals.runner import PRE_RELEASE, EvalWiring, Layer
 from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits
-from rag_core.models_config import Entry, ModelsConfig, config_version, load_models
+from rag_core.models_config import Entry, ModelsConfig, config_version, load_models, pinned_entry
 from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, RunKind, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
@@ -71,6 +71,8 @@ from rag_core.telemetry import configure_logging
 from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
+
+SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
 
 
 @dataclass(frozen=True)
@@ -210,7 +212,7 @@ def start(
             check_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
         if candidate is not None:
             stage = candidate[0]
-            pinned = config.models.stage(stage).chain[0]  # the stage holds the entry alone
+            pinned = pinned_entry(config.models, stage)  # the stage holds the entry alone
             check_provider(
                 config.models, pinned.provider, keys, settings.app_env, f"the {stage} stage's entry"
             )
@@ -293,6 +295,11 @@ def run_budget(config: RunConfig) -> RunBudget:
     return RunBudget(*config.evals.budget(config.run_kind))
 
 
+def spent_usd(budget: RunBudget) -> float:
+    """The run's settled paid spend, in US$, as the summary prints it."""
+    return round(budget.spent, SPENT_DECIMALS)
+
+
 def build_judge_gateway(config: RunConfig, keys: Mapping[str, str | None], budget: RunBudget) -> ModelGateway:
     """The eval judge's gateway: its one pinned entry, cut at the judge's own timeout, reserving against the
     run's `budget`; no database."""
@@ -338,8 +345,9 @@ async def open_run(
             wrap_router=partial(FaultyRouter, switch=faults),
             paid_first=paid_first,
         )
+        gateways.append(gateway)  # closed on exit even when the judge gateway's build raises
         judge_gateway = build_judge_gateway(config, keys, budget)
-        gateways += [gateway, judge_gateway]
+        gateways.append(judge_gateway)
         wiring = await build_wiring(
             settings, config, db, version, embedder, (gateway, judge_gateway), budget, layers, faults
         )

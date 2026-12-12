@@ -120,19 +120,11 @@ def _exit_code(monkeypatch: pytest.MonkeyPatch, *args: str) -> object:
     return exited.value.code
 
 
-def test_the_command_passes_its_pause_to_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    """F02-T13: `--pause` reaches `run_eval` as `pause_s`; every database and model seam is stubbed."""
-    config: Any = SimpleNamespace(
-        domain=SimpleNamespace(languages={"en": "english"}), judge_models=None, limits=None,
-        models=SimpleNamespace(providers={"p": KEYLESS}),
-        evals=SimpleNamespace(paid_first=False, judge=SimpleNamespace(
-            name="p/m", provider="p", paid=False), budget=lambda kind: (0, "EVAL_RUN_BUDGET_USD")),
-        eval_set=None, model_config_version="c", nightly=None, run_kind="pre_release",
-    )  # fmt: skip
-    settings: Any = SimpleNamespace(app_env="local", log_level="INFO", database_url="", provider_keys=dict)
-    passed = _stub_command(monkeypatch, config, settings)
-    assert _exit_code(monkeypatch, "--pause", str(PAUSE_S)) == 0
-    assert passed["pause_s"] == PAUSE_S
+def test_the_command_passes_its_pause_to_the_run() -> None:
+    """F02-T13: `--pause` reaches `run_eval` as `pause_s`."""
+    config: Any = SimpleNamespace(nightly=None, run_kind="pre_release")
+    args = command._parse(["--version", str(VERSION), "--pause", str(PAUSE_S)])
+    assert command._run_options(args, config).pause_s == PAUSE_S
 
 
 def _with(models: ModelsConfig, name: str, provider: Provider) -> ModelsConfig:

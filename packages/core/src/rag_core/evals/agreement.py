@@ -164,6 +164,14 @@ class Share:
     def value(self) -> float | None:
         return self.matched / self.n if self.n else None
 
+    def rounded(self, decimals: int) -> float | None:
+        """The value rounded to `decimals`, for an output line."""
+        return None if self.value is None else round(self.value, decimals)
+
+    def percent(self) -> str:
+        """The value as a percentage with one decimal; `none` with none judged."""
+        return "none" if self.value is None else f"{self.value:.1%}"
+
 
 @dataclass
 class AgreementResult:

@@ -16,10 +16,14 @@ apps/evals/AGENTS.md ("Commands").
 
 import argparse
 import asyncio
+import errno
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,15 +31,15 @@ import structlog
 from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
 from rag_core.domain import DomainError
-from rag_core.evals.datasets import DATASETS
+from rag_core.evals.datasets import DATASETS, NightlySubset
 from rag_core.evals.nightly import nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
-    SPENT_DECIMALS,
     Layer,
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
+    check_sources,
     report_lines,
     run_eval,
     save,
@@ -48,6 +52,7 @@ from rag_core.evals.stage import (
     stage_metrics,
     write_results,
 )
+from rag_core.ports import RunKind
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import EntryStats
 
@@ -67,6 +72,8 @@ from rag_evals.wiring import (
     finish,
     open_run,
     pause_seconds,
+    refuse,
+    spent_usd,
     start,
 )
 
@@ -82,24 +89,47 @@ NIGHTLY = "--nightly"
 NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", *STAGE_OPTIONS)
 
 
+@dataclass(frozen=True)
+class RunOptions:
+    """What the command passes `run_eval` besides the run's own eval set, version and wiring."""
+
+    datasets: list[str] | None
+    layers: list[Layer]
+    pause_s: float
+    subset: NightlySubset | None
+    run_kind: RunKind
+
+
+def _layers(args: argparse.Namespace) -> list[Layer]:
+    return [args.layer] if args.layer else list(LAYERS)
+
+
+def _run_options(args: argparse.Namespace, config: RunConfig) -> RunOptions:
+    """`run_eval`'s keyword arguments for the command's options and config."""
+    return RunOptions(
+        datasets=args.dataset,
+        layers=_layers(args),
+        pause_s=args.pause,
+        subset=config.nightly,
+        run_kind=config.run_kind,
+    )
+
+
 async def _main(args: argparse.Namespace, started: Started) -> int:
     settings, config = started.settings, started.config
-    layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
+    layers = _layers(args)
     try:
         async with open_run(
             settings, config, started.keys, args.version, layers, paid_first=_paid_first(args, config)
         ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
+            options = _run_options(args, config)
             report = await run_eval(
                 config.eval_set,
                 run.version,
                 run.wiring,
-                datasets=args.dataset,
-                layers=layers,
-                pause_s=args.pause,
-                subset=config.nightly,
-                run_kind=config.run_kind,
+                **vars(options),  # exactly what `_run_options` built
             )
             run_id, linked = await save(
                 report,
@@ -108,6 +138,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
                 judge_model=config.evals.judge.name,
                 app_env=settings.app_env,
             )
+            _emit(report, run, run_id, linked)  # before the alert step: a failure there keeps the report
             if config.nightly is not None:
                 await _nightly_alert(started, run, report, run_id)
     except (VersionRefusedError, MissingSourcesError, ToolExpectationError, DomainError) as exc:
@@ -120,7 +151,6 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
         # request (the prompt, a key fragment); a traceback would print it.
         log.error("eval_failed", error=type(exc).__name__)
         return 1
-    _emit(report, run, run_id, linked)
     finished = report.stopped is None and (report.passed or (report.partial and report.passed is None))
     return 0 if finished else 1
 
@@ -154,7 +184,7 @@ def _emit(report: RunReport, run: Run, run_id: int | None = None, linked: bool =
     summary = {
         **report.summary(),
         "paid_first": run.gateway.paid_first,
-        "spent_usd": round(run.budget.spent, SPENT_DECIMALS),
+        "spent_usd": spent_usd(run.budget),
         "stored": run_id is not None,
         "run_id": run_id,
         "linked": linked,
@@ -167,12 +197,14 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
     datasets = STAGE_DATASETS[args.stage]
+    # The probe's cases' sources and the stage's datasets', before any model call, once for both runs.
+    langs = await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
     probe = await probe_candidate(
         config,
         run,
         args.version,
         args.stage,
-        checked_datasets(args.stage),  # the probe's cases' sources and the stage's datasets'
+        langs,
         repeat=default_repeat(args.candidate),
         pause_s=args.pause,
     )
@@ -191,7 +223,9 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     if args.pause:
         await asyncio.sleep(args.pause)
     start = run.gateway.call_count()
-    report = await run_eval(config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause)
+    report = await run_eval(
+        config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause, langs=langs
+    )
     _emit(report, run)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's
         return 1
@@ -281,12 +315,28 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def _check_results_path(path: Path) -> None:
+    """Raises `OSError` when `write_results` couldn't write `path`: its folder can't be made, or holds no new
+    file, or a directory is in the way (`os.replace` can't overwrite one). Leaves only the folder behind."""
+    if path.is_dir():
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    os.close(fd)
+    Path(temp).unlink()
+
+
 def main() -> None:
     args = _parse()
     candidate = (args.stage, args.candidate) if args.stage else None
     started = start(
         PROG, args.models, candidate, check=check_probe_cases if candidate else None, nightly=args.nightly
     )
+    if args.results is not None:  # a stage-candidate run: before the database or any model call
+        try:
+            _check_results_path(args.results)
+        except OSError as exc:
+            refuse(PROG, "start", ValueError(f"results file {args.results}: {exc.strerror or exc}"))
     finish(PROG, _main(args, started))
 
 
