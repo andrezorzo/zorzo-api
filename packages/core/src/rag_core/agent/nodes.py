@@ -364,8 +364,10 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
         try:
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
-            read = _other_language(answer, language, ctx) if isinstance(answer, AnswerContract) else None
-            if isinstance(answer, AnswerContract) and read is not None:
+            if (
+                isinstance(answer, AnswerContract)
+                and (read := _other_language(answer, language, ctx)) is not None
+            ):
                 answer = await _asked_in_language(answer, prompt, language, read, ctx, ANSWER_STEP)
         except ModelsUnavailableError:
             return _no_answer(ctx)
@@ -382,9 +384,15 @@ def _other_language(answer: AnswerContract, language: str, ctx: AgentContext) ->
     """The domain language other than the answer's that the claims read in, at `LANGUAGE_DETECT_MIN` or
     above; None otherwise. A language outside the domain never counts (a short Portuguese claim reads as
     Spanish)."""
+    read = _claims_language(answer, ctx)
+    return read if read != language and read in ctx.languages else None
+
+
+def _claims_language(answer: AnswerContract, ctx: AgentContext) -> str | None:
+    """The language the answer's claims, joined, read in at `LANGUAGE_DETECT_MIN` or above, in any language;
+    None below it, when the detector fails, or with no claim text."""
     text = claims_text(answer.claims)
-    detected = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
-    return detected if detected is not None and detected != language and detected in ctx.languages else None
+    return detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
 
 
 async def _answer_contract(
@@ -426,9 +434,8 @@ async def _asked_in_language(
         ),
     )
     second = _retry_second(again)
-    text = claims_text(again.claims) if again is not None else ""
-    # Read by the check's own rule, in any language, for the log only: it decides nothing.
-    second_read = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
+    # Read by the check's own rule, for the log only: it decides nothing.
+    second_read = _claims_language(again, ctx) if again is not None else None
     kept: Kept = "second" if second == "claims" else "first"
     # Codes and fixed words only: never the question, the claims, the gap or the line sent to the model.
     log.info(
@@ -584,8 +591,9 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             AnswerContract | None,
             await ctx.call("repair", "answer", prompt, AnswerContract, deadline_at=ctx.after_answer),
         )
-        read = _other_language(answer, language, ctx) if answer is not None else None
-        if answer is not None and read is not None:  # as the first answer is
+        if (
+            answer is not None and (read := _other_language(answer, language, ctx)) is not None
+        ):  # as the first
             answer = await _asked_in_language(answer, prompt, language, read, ctx, "repair")
     if answer is None:
         return {"outcome": "abstained"}

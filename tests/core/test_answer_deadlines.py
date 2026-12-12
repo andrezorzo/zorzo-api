@@ -34,7 +34,14 @@ from structlog.testing import capture_logs
 
 from tests.conftest import served
 from tests.core.test_gateway import CONFIG, Rig, rig  # noqa: F401 (`rig` is a fixture)
-from tests.fakes.agent import LIMITS, SECONDS_LEFT, FixedLanguage, agent_context
+from tests.fakes.agent import (
+    LIMITS,
+    SECONDS_LEFT,
+    FixedLanguage,
+    agent_context,
+    language_retries,
+    retry_line,
+)
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROUTE = RouteResult(
@@ -296,19 +303,7 @@ async def test_a_language_retry_cut_at_its_deadline_keeps_the_first_answer(
     assert update == {"answer": PORTUGUESE}
     assert ended < verification_time(ctx) + RETRY_CUT_MARGIN_S  # cut at its deadline, not its timeout
     # F02-T46 AC2: the retry's one line says no second answer came.
-    retries = [line for line in logs if line["event"] == "language_retry"]
-    assert retries == [
-        {
-            "event": "language_retry",
-            "log_level": "info",
-            "step": "answer",
-            "language": "en",
-            "first_read": "pt",
-            "second": "none",
-            "second_read": None,
-            "kept": "first",
-        }
-    ]
+    assert language_retries(logs) == [retry_line("answer", "en", "pt", "none", None, "first")]
 
 
 class FailsOnSecondRead:
@@ -331,17 +326,5 @@ async def test_a_detector_failing_on_the_second_answer_logs_no_reading() -> None
     with capture_logs() as logs:
         update = await answer_step(cast(Any, answer_state()), runtime(ctx))
     assert update["answer"] == ENGLISH
-    retries = [line for line in logs if line["event"] == "language_retry"]
-    assert retries == [
-        {
-            "event": "language_retry",
-            "log_level": "info",
-            "step": "answer",
-            "language": "en",
-            "first_read": "pt",
-            "second": "claims",
-            "second_read": None,
-            "kept": "second",
-        }
-    ]
+    assert language_retries(logs) == [retry_line("answer", "en", "pt", "claims", None, "second")]
     assert {"event": "language_detection_failed", "log_level": "warning", "error": "RuntimeError"} in logs

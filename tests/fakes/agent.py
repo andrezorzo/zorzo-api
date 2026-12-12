@@ -1,7 +1,9 @@
 """Stand-ins for what the agent's steps are run with in unit tests: the sink recorder, the language detector
-and an `AgentContext` builder (every field of the context is set here, in one place)."""
+an `AgentContext` builder (every field of the context is set here, in one place), and the language retry's
+log line."""
 
 import asyncio
+from collections.abc import MutableMapping, Sequence
 from typing import Any, cast
 from uuid import uuid4
 
@@ -77,3 +79,25 @@ def agent_context(**overrides: Any) -> AgentContext:
         "tools": ToolRegistry([]),
     }
     return AgentContext(**{**fields, **overrides})
+
+
+def language_retries(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
+    """The `language_retry` lines among captured logs."""
+    return [line for line in logs if line["event"] == "language_retry"]
+
+
+def retry_line(
+    step: str, language: str, first_read: str, second: str, second_read: str | None, kept: str
+) -> dict[str, Any]:
+    """F02-T46 AC2: one `language_retry` line as captured, with nothing else of its own (the configured
+    processors would add the time and `trace_id`)."""
+    return {
+        "event": "language_retry",
+        "log_level": "info",
+        "step": step,
+        "language": language,
+        "first_read": first_read,
+        "second": second,
+        "second_read": second_read,
+        "kept": kept,
+    }
