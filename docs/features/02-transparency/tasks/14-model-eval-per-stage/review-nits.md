@@ -85,6 +85,7 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
   **Status (F02-T32):** accepted risk (residual-risk.md)
 - `apps/evals/src/rag_evals/probe.py` `ask_all`: when `_cooled_down` returns False (a cooldown past the cap) the
   tries end with no line saying why. Suggested fix: a probe line or warning naming the cooldown's end.
+  **Status (F02-T26):** fixed.
 - `tests/evals/test_probe.py`: no test makes the first forced try wait out a cooldown left by the case runs.
   **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` constants comment and `docs/lld.md` values row: still say "a new try"

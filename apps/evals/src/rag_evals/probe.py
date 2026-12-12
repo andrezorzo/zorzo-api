@@ -205,7 +205,10 @@ async def run_probe(
                 for _ in range(PROBE_FORCE_ATTEMPTS):
                     valid = _valid(asked[this_pass:], lang)
                     missing = [k for k in STAGE_CALLS[stage] if k not in valid]
-                    if not missing or not await wait_out_cooldown(gateway, entry, PROBE_COOLDOWN_WAIT_MAX_S):
+                    if not missing:
+                        break
+                    if not await wait_out_cooldown(gateway, entry, PROBE_COOLDOWN_WAIT_MAX_S):
+                        _warn_tries_ended(gateway, entry, lang, missing)
                         break
                     if await ask(lang, _force_missing(missing, question, wiring)):
                         return False
@@ -236,6 +239,20 @@ async def probe_candidate(
     entry = candidate_key(config, stage)
     return await run_probe(
         config.eval_set, version, run.wiring, run.gateway, entry, stage, langs, repeat=repeat, pause_s=pause_s
+    )
+
+
+def _warn_tries_ended(gateway: ModelGateway, entry: str, lang: str, unasked: Sequence[str]) -> None:
+    """Says why the forced tries in `lang` ended: the entry's cooldown ends after `PROBE_COOLDOWN_WAIT_MAX_S`,
+    so the calls `unasked` are never asked and the verdict names them."""
+    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
+    log.warning(
+        "probe_tries_ended",
+        entry=entry,
+        lang=lang,
+        unasked=list(unasked),
+        cooldown_until=None if until is None else until.isoformat(),
+        wait_max_s=PROBE_COOLDOWN_WAIT_MAX_S,
     )
 
 
