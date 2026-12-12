@@ -6,11 +6,12 @@ apart by their output schema; the answer streams its JSON; the judge returns ver
 
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping, Sequence
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from tests.api.test_ask import QUESTION, ask
 from tests.conftest import api_settings, build_app, short_reserve_limits
@@ -437,9 +438,53 @@ def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake
         draft=answer(CLAIM_READ_AS_SPANISH),
         judge=verdicts((0, "supported")),
     )
-    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    with capture_logs() as logs:
+        stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     assert fake.models_called().count(ANSWER_A) == 1
+    assert language_retries(logs) == []  # F02-T46 AC2: a check that doesn't fire logs no retry line
     assert [c["text"] for c in claims(stream)] == [CLAIM_READ_AS_SPANISH[0][0]]
+
+
+def language_retries(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
+    return [line for line in logs if line["event"] == "language_retry"]
+
+
+def retry_line(step: str, second: str, second_read: str | None, kept: str) -> dict[str, Any]:
+    """F02-T46 AC2: the one line of a Portuguese answer's retry after claims read in English, and nothing
+    else of its own (the configured processors would add the time and `trace_id`)."""
+    return {
+        "event": "language_retry",
+        "log_level": "info",
+        "step": step,
+        "language": "pt",
+        "first_read": "en",
+        "second": second,
+        "second_read": second_read,
+        "kept": kept,
+    }
+
+
+@pytest.mark.parametrize(
+    ("second", "line"),
+    [
+        (answer(CLAIMS_PT), retry_line("answer", "claims", "pt", "second")),
+        (answer(CLAIMS), retry_line("answer", "claims", "en", "second")),  # still English: verified as is
+        (answer([], abstained=True), retry_line("answer", "abstained", None, "first")),
+        (answer([]), retry_line("answer", "no_claims", None, "first")),
+    ],
+    ids=["portuguese", "english", "abstained", "no-claim"],
+)
+def test_each_language_retry_logs_one_line_without_text(
+    client: TestClient, fake: FakeOpenRouter, second: Reply, line: dict[str, Any]
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", second)
+    with capture_logs() as logs:
+        ask(client, {**QUESTION, "q": QUESTION_PT})
+    retries = language_retries(logs)
+    assert retries == [line]
+    texts = [QUESTION_PT, *(t for t, _ in CLAIMS), *(t for t, _ in CLAIMS_PT)]
+    assert not [text for text in texts for value in retries[0].values() if text in str(value)]
 
 
 @pytest.mark.parametrize("second", [answer([], abstained=True), answer([])], ids=["abstained", "no-claim"])
@@ -494,3 +539,14 @@ def test_a_second_repair_that_abstains_keeps_the_first(client: TestClient, fake:
     assert len(repair_requests(fake)) == 2
     assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_EN]
     assert outcome(stream) == "answered"
+
+
+def test_a_repairs_language_retry_logs_its_step(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    fake.script_schema(
+        "Verdicts", verdicts((0, "unsupported"), (1, "unsupported")), verdicts((0, "supported"))
+    )
+    fake.script_schema("AnswerContract", answer(REPAIR_EN), answer(REPAIR_PT))
+    with capture_logs() as logs:
+        ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert language_retries(logs) == [retry_line("repair", "claims", "pt", "second")]  # the first answer: pt

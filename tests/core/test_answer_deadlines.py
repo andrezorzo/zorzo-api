@@ -295,4 +295,53 @@ async def test_a_language_retry_cut_at_its_deadline_keeps_the_first_answer(
         await gateway.close()
     assert update == {"answer": PORTUGUESE}
     assert ended < verification_time(ctx) + RETRY_CUT_MARGIN_S  # cut at its deadline, not its timeout
-    assert {"event": "language_retry_skipped", "log_level": "info"} in logs
+    # F02-T46 AC2: the retry's one line says no second answer came.
+    retries = [line for line in logs if line["event"] == "language_retry"]
+    assert retries == [
+        {
+            "event": "language_retry",
+            "log_level": "info",
+            "step": "answer",
+            "language": "en",
+            "first_read": "pt",
+            "second": "none",
+            "second_read": None,
+            "kept": "first",
+        }
+    ]
+
+
+class FailsOnSecondRead:
+    """A detector that reads the first text as Portuguese and fails on every one after it."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    def detect(self, text: str, min_score: float = 0.0) -> str | None:
+        self.reads += 1
+        if self.reads > 1:
+            raise RuntimeError("detector failed")
+        return "pt"
+
+
+async def test_a_detector_failing_on_the_second_answer_logs_no_reading() -> None:
+    # F02-T46 AC2: the second answer is kept and verified; its reading is null, the failure its own warning.
+    gateway = RecordingGateway(draft=PORTUGUESE.model_dump_json(), reply=ENGLISH)
+    ctx = context(gateway, detector=FailsOnSecondRead())
+    with capture_logs() as logs:
+        update = await answer_step(cast(Any, answer_state()), runtime(ctx))
+    assert update["answer"] == ENGLISH
+    retries = [line for line in logs if line["event"] == "language_retry"]
+    assert retries == [
+        {
+            "event": "language_retry",
+            "log_level": "info",
+            "step": "answer",
+            "language": "en",
+            "first_read": "pt",
+            "second": "claims",
+            "second_read": None,
+            "kept": "second",
+        }
+    ]
+    assert {"event": "language_detection_failed", "log_level": "warning", "error": "RuntimeError"} in logs

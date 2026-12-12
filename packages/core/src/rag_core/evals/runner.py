@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from typing import Any, Final, Literal, TypeVar
 from uuid import UUID, uuid4
 
+from structlog.contextvars import bound_contextvars
+
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import Agent, run_agent, trace_facts
 from rag_core.evals.config import Targets
@@ -754,7 +756,9 @@ async def run_eval(
     for n, (name, case) in enumerate(selected):
         if n and pause_s:
             await asyncio.sleep(pause_s)
-        score, rows = await _run_case(name, case, version, langs, wiring, layers)
+        # Every line the case logs (a `language_retry`, say) names it, as the report does (LLD "Logs").
+        with bound_contextvars(case=f"{name}/{case.id}"):
+            score, rows = await _run_case(name, case, version, langs, wiring, layers)
         report.scores.append(score)
         report.results.extend(rows)
         reached = wiring.budget_reached()

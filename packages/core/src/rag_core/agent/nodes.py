@@ -75,6 +75,10 @@ LEAKED: Literal["leaked"] = "leaked"  # what `_answer_contract` returns for a dr
 ANSWER_CONTRACT_CALL = "answer_contract"
 # The language retry's name in the call record, so a cut there is told apart from the contract fallback's.
 ANSWER_LANGUAGE_CALL = "answer_language"
+# The `language_retry` line's values (LLD "6.4 Answer contract and verification", "Language retry log"): what
+# the retry's call returned (`none`: skipped or cut for time, or the chain failed), and which answer stands.
+type RetrySecond = Literal["none", "abstained", "no_claims", "claims"]
+type Kept = Literal["first", "second"]
 
 
 class _CanaryLeakError(Exception):
@@ -421,9 +425,31 @@ async def _asked_in_language(
             call=ANSWER_LANGUAGE_CALL,
         ),
     )
-    if again is None:  # skipped or cut for time, or the chain failed: the first answer stands unchecked
-        log.info("language_retry_skipped")
-    return first if again is None or again.abstained or not again.claims else again
+    second = _retry_second(again)
+    text = claims_text(again.claims) if again is not None else ""
+    # Read by the check's own rule, in any language, for the log only: it decides nothing.
+    second_read = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
+    kept: Kept = "second" if second == "claims" else "first"
+    # Codes and fixed words only: never the question, the claims, the gap or the line sent to the model.
+    log.info(
+        "language_retry",
+        step=step,
+        language=language,
+        first_read=read,
+        second=second,
+        second_read=second_read,
+        kept=kept,
+    )
+    return again if again is not None and kept == "second" else first
+
+
+def _retry_second(again: AnswerContract | None) -> RetrySecond:
+    """What the language retry's call returned, as its log line says."""
+    if again is None:
+        return "none"
+    if again.abstained:
+        return "abstained"
+    return "claims" if again.claims else "no_claims"
 
 
 async def _ask_contract(prompt: list[dict[str, str]], ctx: AgentContext) -> AnswerContract | None:
