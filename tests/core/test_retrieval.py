@@ -1,9 +1,11 @@
 """F01 AC4: the retrieval service orders hits by the reranker and falls back to the fused order;
 F02-T12 AC1: the excerpt a `retrieval` hit carries."""
 
+import random
 from collections.abc import Sequence
 from pathlib import Path
 
+import pytest
 from rag_core.evals.runner import CollectingSink
 from rag_core.limits import load_limits
 from rag_core.ports import DocumentInfo, SearchHit
@@ -14,6 +16,11 @@ LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
     update={"rerank_top_n": 3}
 )
 FUSED = [SearchHit(i, f"t{i}", f"c{i}", 1.0 / i) for i in range(1, 6)]
+EQUIVALENCE_SEED = 2712
+EQUIVALENCE_TEXTS = 2000
+RANDOM_TEXT_MAX_CHARS = 400
+# Letters, the whitespace `str.split` collapses (Unicode's too) and punctuation, for the random texts.
+RANDOM_ALPHABET = "ab xyz\t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\u00a0\u2003\u3000.-/é"
 
 
 class Embedder:
@@ -115,3 +122,46 @@ def test_a_first_word_longer_than_the_limit_is_cut_inside_it() -> None:
     url = "https://example.com/" + "x" * EXCERPT_CHARS
     cut = excerpt(f"{url} and more")
     assert cut == url[: EXCERPT_CHARS - len(EXCERPT_MARK)] + EXCERPT_MARK
+
+
+def _excerpt_by_the_full_split(text: str) -> str:
+    """`excerpt` as F02-T12 wrote it, splitting the whole text: the reference the bounded one must equal."""
+    flat = " ".join(text.split())
+    if len(flat) <= EXCERPT_CHARS:
+        return flat
+    room = EXCERPT_CHARS - len(EXCERPT_MARK)
+    space = flat.rfind(" ", 0, room + 1)
+    return flat[: space if space > 0 else room] + EXCERPT_MARK
+
+
+def _random_texts() -> list[str]:
+    rng = random.Random(EQUIVALENCE_SEED)
+    return [
+        "".join(rng.choices(RANDOM_ALPHABET, k=rng.randint(0, RANDOM_TEXT_MAX_CHARS)))
+        for _ in range(EQUIVALENCE_TEXTS)
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "   \n\t ",
+        "a" * EXCERPT_CHARS,
+        "a" * (EXCERPT_CHARS - 2) + " b",
+        "a" * (EXCERPT_CHARS + 1),
+        "x" * (EXCERPT_CHARS * 3) + " tail",
+        "word  \n\t " * EXCERPT_CHARS,
+        "a" * (EXCERPT_CHARS - len(EXCERPT_MARK)) + " rest of it",  # a space right at the cut
+        "a" * (EXCERPT_CHARS - len(EXCERPT_MARK) - 1) + " rest of it",
+        " " + "a" * (EXCERPT_CHARS - len(EXCERPT_MARK)) + " b c d",
+    ],
+)
+def test_the_bounded_excerpt_matches_the_full_split_on_its_edges(text: str) -> None:
+    # F02-T27 (F02-T12's nit): `excerpt` reads words only until the cut is known, with the same output.
+    assert excerpt(text) == _excerpt_by_the_full_split(text)
+
+
+def test_the_bounded_excerpt_matches_the_full_split() -> None:
+    for text in _random_texts():
+        assert excerpt(text) == _excerpt_by_the_full_split(text), repr(text)

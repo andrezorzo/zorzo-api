@@ -1,9 +1,11 @@
 """Retrieval (ADR 0001, ADR 0009): hybrid search over one corpus version, then the rerank chain."""
 
 from collections.abc import MutableMapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 
 import structlog
 
+from rag_core.events import StageName
 from rag_core.limits import Limits
 from rag_core.ports import Embedder, Reranker, SearchHit, TraceSink, VectorStore
 from rag_core.services.stream import stage
@@ -61,19 +63,9 @@ async def retrieve(
     lang: str | None = None,
 ) -> list[SearchHit]:
     """Search, then rerank, each as a step of the stream."""
-    with stage(sink, "retrieve"):
-        hits = await search(
-            question,
-            corpus_version,
-            embedder=embedder,
-            store=store,
-            limits=limits,
-            kinds=kinds,
-            vectors=vectors,
-            lang=lang,
-        )
-    with stage(sink, "rerank"):
-        return await rerank(question, hits, rerankers=rerankers, limits=limits)
+    return await _search_then_rerank(
+        question, corpus_version, embedder, store, rerankers, limits, kinds, vectors, lang, sink
+    )
 
 
 def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranker], limits: Limits) -> Search:
@@ -87,6 +79,27 @@ def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranke
         lang: str | None,
         vectors: MutableMapping[str, list[float]] | None = None,
     ) -> list[SearchHit]:
+        return await _search_then_rerank(
+            question, corpus_version, embedder, store, rerankers, limits, kinds, vectors, lang, None
+        )
+
+    return run
+
+
+async def _search_then_rerank(
+    question: str,
+    corpus_version: int,
+    embedder: Embedder,
+    store: VectorStore,
+    rerankers: Sequence[Reranker],
+    limits: Limits,
+    kinds: Sequence[str] | None,
+    vectors: MutableMapping[str, list[float]] | None,
+    lang: str | None,
+    sink: TraceSink | None,
+) -> list[SearchHit]:
+    """`search`, then `rerank`; with a `sink`, each half is a step of its stream."""
+    with _stage(sink, "retrieve"):
         hits = await search(
             question,
             corpus_version,
@@ -97,6 +110,9 @@ def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranke
             vectors=vectors,
             lang=lang,
         )
+    with _stage(sink, "rerank"):
         return await rerank(question, hits, rerankers=rerankers, limits=limits)
 
-    return run
+
+def _stage(sink: TraceSink | None, name: StageName) -> AbstractContextManager[None]:
+    return nullcontext() if sink is None else stage(sink, name)

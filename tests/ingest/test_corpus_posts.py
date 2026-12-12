@@ -1,8 +1,8 @@
 """F04-T10 AC1: the corpus posts and their code references.
 
 - Every corpus document of kind `post`, in both languages, fits `get_document`'s cap: split by the ingest's
-  own chunker with the real `limits.yaml`, `fitting()` keeps all its chunks (LLD "6.5 Tools"), so the tool
-  opens it whole. F04-T11 to F04-T13 add no size check of their own: this one covers every post.
+  own chunker with the real `limits.yaml`, `fitting_count()` keeps all its chunks (LLD "6.5 Tools"), so the
+  tool opens it whole. F04-T11 to F04-T13 add no size check of their own: this one covers every post.
 - A code reference in a corpus document is an inline code span `<repo>/<path>:<line>`, or `<repo>/<path>` for
   a file or folder (LLD "Published data", "Corpus posts on the blog"). Each one has a row in the hand-written
   table below, as `test_corpus_values.py` does for rule values, and appears in both languages of its post. A
@@ -99,7 +99,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/graph.py:97", "def build_graph"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/memory.py:13", "def checkpointer"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/retrieval.py:51", "async def retrieve"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/retrieval.py:53", "async def retrieve"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158", "async def search"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/gateway.py:204", "class ModelGateway"),
     Ref(REQUEST, "zorzo-api/config/models.yaml"),
@@ -114,8 +114,8 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/guard.py:73", "async def check_input"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/prompt_guard.py"),
     # Part 2: zorzo-api's tools, ingest, evals and dashboard.
-    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:170", "class ToolRegistry"),
-    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/services/tool_loop.py:101", "async def run_tool_step"),
+    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:169", "class ToolRegistry"),
+    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111", "async def run_tool_step"),
     Ref(BACKEND, "zorzo-api/domains/zorzo/src/domain_zorzo/tools/"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/ingest/"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:56", "async def run_ingest"),

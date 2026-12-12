@@ -1,6 +1,7 @@
 """Stream primitives shared by every answer path (LLD "Stream events"): step events, the passages, the
 search-only end and the end of a stream that hit a bug."""
 
+import re
 import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -25,6 +26,7 @@ from rag_core.units import elapsed_ms
 # constant rather than a `limits.yaml` value (which would change `model_config_version`).
 EXCERPT_CHARS = 160
 EXCERPT_MARK = "..."  # ASCII, which NFKC leaves as it is: the stored excerpt matches the stream's
+_WORD = re.compile(r"\S+")  # a run between the whitespace `str.split` splits on
 
 
 @contextmanager
@@ -40,7 +42,14 @@ def excerpt(text: str) -> str:
     """At most `EXCERPT_CHARS` of `text`, whitespace runs as one space; a longer text is cut at its last space
     that leaves room for `EXCERPT_MARK`, or inside its first word when that alone is too long, and ends with
     the mark. Not `textwrap.shorten`, which returns only the mark for a long first word."""
-    flat = " ".join(text.split())
+    words: list[str] = []
+    length = -1  # of the words joined with one space
+    for word in _WORD.finditer(text):  # only until the cut is known, not the whole chunk
+        words.append(word.group())
+        length += len(words[-1]) + 1
+        if length > EXCERPT_CHARS:
+            break
+    flat = " ".join(words)
     if len(flat) <= EXCERPT_CHARS:
         return flat
     room = EXCERPT_CHARS - len(EXCERPT_MARK)

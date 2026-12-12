@@ -188,8 +188,9 @@ async def contact_step(state: AgentState, runtime: AgentRuntime) -> dict[str, An
     `done` carries; a call that doesn't end `ok` leaves `done` the domain's list."""
     ctx = runtime.context
     [name] = ctx.intents[state["route"].intent].tools
+    ctx.tool_session.bind(_scope(state, ctx))
     with stage(ctx.sink, TOOLS_STEP):
-        menu = await ctx.tools.menu([name], _scope(state, ctx), ctx.before_answer)
+        menu = await ctx.tools.menu([name], ctx.corpus_version, ctx.before_answer)
         call = await ctx.tool_session.call(menu, name, None, ctx.before_answer)
     update: dict[str, Any] = {"outcome": "answered"}
     options = [
@@ -284,8 +285,9 @@ async def tools_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     async def ask(prompt: list[dict[str, str]], schema: type[BaseModel], until: float) -> BaseModel | None:
         return await ctx.call(TOOLS_STEP, "route", prompt, schema, until)
 
+    ctx.tool_session.bind(_scope(state, ctx))
     with stage(ctx.sink, TOOLS_STEP):
-        menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, _scope(state, ctx), deadline_at)
+        menu = await ctx.tools.menu(ctx.intents[state["route"].intent].tools, ctx.corpus_version, deadline_at)
         step = await run_tool_step(
             state["route"].standalone_question,
             retrieved,

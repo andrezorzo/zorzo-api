@@ -49,7 +49,7 @@ with a serializer limited to plain types (ADR 0001). Only `rag_core.agent` impor
 
 # Retrieval
 
-`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:51` embeds the question, searches one
+`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:53` embeds the question, searches one
 corpus version and reranks the hits. The search is hybrid in one SQL query, pgvector's similarity and Postgres
 full-text search in each language fused by reciprocal rank fusion, in `search` at
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`. The corpus lives in the same Postgres as

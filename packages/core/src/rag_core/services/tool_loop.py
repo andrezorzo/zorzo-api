@@ -2,6 +2,8 @@
 registry runs them, and their passages join the set `assess`, `answer` and `verify` read."""
 
 import asyncio
+import copy
+import functools
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -18,6 +20,9 @@ Ending = Literal[
     "no_tools", "done", "max_tool_calls", "max_model_calls", "refused", "no_new_passage", "model", "deadline"
 ]
 Ask = Callable[[list[dict[str, str]], type[BaseModel], float], Awaitable[BaseModel | None]]
+# The tool calls' schemas kept, one per menu (its tools and their values): a version's menus are few, and an
+# ingest that changes the values adds one.
+TOOL_SCHEMAS_KEPT = 64
 
 
 class ToolCallRequest(BaseModel):
@@ -45,21 +50,26 @@ class ToolStep:
 
 def tool_calls_schema(menu: Menu) -> type[ToolCalls]:
     """`ToolCalls` whose JSON Schema names only the menu's tools and their argument values (one flat union);
-    its validation stays loose, so a call outside them reaches the registry and is refused there."""
-    names = list(menu.items)
-    values = list(dict.fromkeys(c.value for item in menu.items.values() for c in item.choices))
-    argument: dict[str, Any] = (
-        {"anyOf": [{"type": "string", "enum": values}, {"type": "null"}]} if values else {"type": "null"}
-    )
+    its validation stays loose, so a call outside them reaches the registry and is refused there. Built once
+    per menu."""
+    values = dict.fromkeys(c.value for item in menu.items.values() for c in item.choices)
+    return _tool_calls_schema(tuple(menu.items), tuple(values))
+
+
+@functools.lru_cache(maxsize=TOOL_SCHEMAS_KEPT)
+def _tool_calls_schema(names: tuple[str, ...], values: tuple[str, ...]) -> type[ToolCalls]:
+    argument: dict[str, Any] = {"type": "null"}
+    if values:
+        argument = {"anyOf": [{"type": "string", "enum": list(values)}, {"type": "null"}]}
     item = {
         "type": "object",
-        "properties": {"tool": {"type": "string", "enum": names}, "argument": argument},
+        "properties": {"tool": {"type": "string", "enum": list(names)}, "argument": argument},
         "required": ["tool", "argument"],
         "additionalProperties": False,
     }
 
     def narrow(schema: dict[str, Any]) -> None:
-        schema["properties"]["calls"]["items"] = item
+        schema["properties"]["calls"]["items"] = copy.deepcopy(item)  # the class is shared: never its dict
 
     config = ConfigDict(extra="forbid", frozen=True, json_schema_extra=narrow)
     return type("ToolCalls", (ToolCalls,), {"model_config": config, "__module__": __name__})

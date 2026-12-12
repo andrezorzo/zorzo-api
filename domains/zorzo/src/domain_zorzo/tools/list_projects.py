@@ -2,10 +2,15 @@
 answer's language."""
 
 from collections.abc import Sequence
+from typing import get_args
 
+from rag_core.ingest.frontmatter import ProjectStatus
 from rag_core.ports import DocumentInfo, StoreUnavailableError
-from rag_core.services.prompts import fitting
+from rag_core.services.prompts import fitting_count
 from rag_core.tools import Choice, ToolPorts, ToolRecord, ToolResult, ToolScope, ToolUnavailableError
+
+_STATUSES: tuple[str, ...] = get_args(ProjectStatus)
+_STATUSES_TEXT = f"{', '.join(_STATUSES[:-1])} or {_STATUSES[-1]}"  # "active, maintained, paused or archived"
 
 
 class ListProjects:
@@ -20,7 +25,7 @@ class ListProjects:
 
     name = "list_projects"
     description = (
-        "Lists his projects, each with its status (active, maintained, paused or archived) and its link. Use "
+        f"Lists his projects, each with its status ({_STATUSES_TEXT}) and its link. Use "
         "it for a question about his projects as a whole."
     )
     argument = None
@@ -45,7 +50,7 @@ class ListProjects:
         records = [
             ToolRecord(f"{d.title}; status: {d.status}; link: {d.source_url}", d.source_url) for d in projects
         ]
-        kept = fitting([r.text for r in records], self._ports.limits.context_max_tokens)
+        kept = fitting_count([r.text for r in records], self._ports.limits.context_max_tokens)
         return ToolResult(records=records[:kept])
 
 
