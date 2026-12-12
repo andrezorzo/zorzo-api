@@ -9,6 +9,8 @@ from typing import Any, cast
 
 import pytest
 from pydantic import BaseModel
+from rag_core.adapters.factory import build_run_gateway
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.agent.context import AgentContext
 from rag_core.agent.nodes import (
     ANSWER_CONTRACT_CALL,
@@ -19,6 +21,7 @@ from rag_core.agent.nodes import (
 )
 from rag_core.ports import SearchHit
 from rag_core.services.gateway import (
+    OK,
     STREAM_CALL,
     Completion,
     ModelGateway,
@@ -27,10 +30,12 @@ from rag_core.services.gateway import (
 )
 from rag_core.services.route import RouteResult
 from rag_core.services.verification import AnswerClaim, AnswerContract, CheckedClaim
+from structlog.testing import capture_logs
 
-from tests.core.test_gateway import Rig, rig  # noqa: F401 (`rig` is a fixture)
+from tests.conftest import served
+from tests.core.test_gateway import CONFIG, Rig, rig  # noqa: F401 (`rig` is a fixture)
 from tests.fakes.agent import LIMITS, SECONDS_LEFT, FixedLanguage, agent_context
-from tests.fakes.openrouter import Reply
+from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROUTE = RouteResult(
     intent="any", standalone_question="Who is he?", language="en", follow_up=False, public_ok=True
@@ -55,6 +60,10 @@ JUDGE_LEFT_S = 0.3  # the request's time left once the draft ends: well under TI
 JUDGE_CUT_MARGIN_S = 0.5  # how far past the request's deadline a judge cut by it may still be running
 NO_TIME_FRACTION = 0.5  # of `VERIFY_RESERVE`: too little for a call that must leave verification its time
 PASSAGE = SearchHit(1, "FAQ", "He builds data pipelines.", 1.0, authority=3)  # what ENGLISH's claim cites
+RETRY_LEFT_S = 0.3  # the language retry's time once the draft ends: its deadline cuts the hanging call
+RETRY_CUT_MARGIN_S = 0.5  # how far past its deadline a cut retry may still be running
+# Every schema-bound call after the draft, in the order a run that needs them all makes them.
+CALLS_AFTER_THE_DRAFT = [ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, "repair"]
 
 
 class RecordingGateway:
@@ -72,11 +81,13 @@ class RecordingGateway:
         self.draft, self.reply = draft, reply
         self.stream_fails, self.before_failing = stream_fails, before_failing
         self.deadlines: dict[str, float] = {}
+        self.calls: list[tuple[str, float]] = []  # each schema-bound call's name and deadline, in order
 
     async def complete(
         self, stage: str, messages: Any, *, deadline_at: float, call: str, **_: Any
     ) -> Completion:
         self.deadlines[call] = deadline_at
+        self.calls.append((call, deadline_at))
         if self.reply is None:
             raise ModelsUnavailableError
         return Completion(self.reply.model_dump_json(), self.reply, USAGE, 0.0, "t", "t/m")
@@ -228,3 +239,59 @@ async def test_a_stream_failing_before_its_first_token_with_little_time_left_is_
     ctx.gateway = cast(ModelGateway, gateway)
     update = await answer_step(cast(Any, answer_state()), runtime(ctx))
     assert update == {"degraded": "deadline"}
+
+
+async def test_every_call_after_the_draft_keeps_the_verifications_time() -> None:
+    # F02-T27 (F02-T30's nit): every schema-bound call after the draft passes `after_answer`, so a new one
+    # that keeps `ctx.call`'s default (the request's deadline) fails here.
+    gateway = RecordingGateway(draft=NOT_THE_CONTRACT, reply=PORTUGUESE)  # fallback, then language retry
+    ctx = context(gateway, detector=FixedLanguage("pt"))
+    drafted = await answer_step(cast(Any, answer_state()), runtime(ctx))
+    assert drafted == {"answer": PORTUGUESE}
+    await repair_step(cast(Any, repair_state()), runtime(ctx))
+    assert [call for call, _ in gateway.calls] == CALLS_AFTER_THE_DRAFT
+    assert {deadline for _, deadline in gateway.calls} == {verification_time(ctx)}
+
+
+def run_gateway(fake: FakeOpenRouter) -> ModelGateway:
+    """A gateway that records its calls (an eval run's), over the fake provider."""
+    budget = RunBudget(0.0, "EVAL_RUN_BUDGET_USD")
+    return build_run_gateway(served(CONFIG, fake), {"openrouter": "test-key"}, LIMITS, budget)
+
+
+async def test_the_language_retry_is_recorded_as_its_own_call() -> None:
+    # F02-T27 (F02-T17's nit): the retry's call record is `answer_language`, apart from the streamed draft.
+    fake = FakeOpenRouter()
+    fake.script(STREAM_MODEL, Reply(PORTUGUESE.model_dump_json()), Reply(ENGLISH.model_dump_json()))
+    gateway = run_gateway(fake)
+    try:
+        ctx = context(gateway, detector=FixedLanguage("pt"))
+        update = await answer_step(cast(Any, answer_state()), runtime(ctx))
+    finally:
+        await gateway.close()
+    assert update["answer"] == ENGLISH
+    calls = [(c.call, c.outcome) for c in gateway.stats().calls]
+    assert calls == [(STREAM_CALL, OK), (ANSWER_LANGUAGE_CALL, OK)]
+
+
+async def test_a_language_retry_cut_at_its_deadline_keeps_the_first_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # F02-T27 (F02-T17's nits): the retry hangs; `after_answer` cuts it, the first answer stands and a log
+    # line says the check's retry didn't run.
+    fake = FakeOpenRouter()
+    fake.script(STREAM_MODEL, Reply(PORTUGUESE.model_dump_json()))
+    fake.always(STREAM_MODEL, "hang")
+    gateway = run_gateway(fake)
+    loop = asyncio.get_running_loop()
+    try:
+        ctx = context(gateway, detector=FixedLanguage("pt"))
+        draft_takes_the_time(monkeypatch, gateway, ctx, LIMITS.verify_reserve + RETRY_LEFT_S)
+        with capture_logs() as logs:
+            update = await answer_step(cast(Any, answer_state()), runtime(ctx))
+        ended = loop.time()
+    finally:
+        await gateway.close()
+    assert update == {"answer": PORTUGUESE}
+    assert ended < verification_time(ctx) + RETRY_CUT_MARGIN_S  # cut at its deadline, not its timeout
+    assert {"event": "language_retry_skipped", "log_level": "info"} in logs
