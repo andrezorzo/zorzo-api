@@ -17,8 +17,10 @@ from tests.conftest import CORPUS, ROOT
 MODELS = load_models(ROOT / "config" / "models.yaml")
 SITE_DIR = os.environ.get("ZORZO_SITE_DIR")
 LANGS = ("en", "pt")
-# Each provider's public name, as the texts write it: a provider the models config gains fails until named.
-PUBLIC_NAMES = {"groq": "Groq", "google": "Google AI Studio", "openrouter": "OpenRouter"}
+# Every provider's public name, as the texts write it, including one the models config doesn't hold (NVIDIA
+# NIM, which the site overview once listed): a provider the config gains fails until named here, and a name
+# whose provider the config doesn't hold must be gone from the texts.
+PUBLIC_NAMES = {"groq": "Groq", "google": "Google AI Studio", "openrouter": "OpenRouter", "nvidia": "NVIDIA"}
 SECTION = {"en": "# Who answers the questions", "pt": "# Quem responde as perguntas"}
 POST_PAID = {"en": "paid fallback on {}", "pt": "reserva paga no {}"}
 FOOTER_PAID = {"en": "a paid model on {}", "pt": "um modelo pago no {}"}
@@ -45,14 +47,19 @@ def _post_section(lang: str) -> str:
 
 
 def _assert_names(text: str, paid: str) -> None:
+    """Every provider of the models config is named, and no other; the paid phrase is there for exactly the
+    providers with a paid entry."""
+    paid_providers = _paid_providers()
     for provider, name in PUBLIC_NAMES.items():
-        assert name in text, f"{provider} is not named"
-    for provider in _paid_providers():
-        assert paid.format(PUBLIC_NAMES[provider]) in text, f"{provider} is not said to be paid"
+        held = provider in MODELS.providers
+        assert (name in text) == held, f"{provider} is {'not ' if held else ''}named"
+        is_paid = provider in paid_providers
+        said = "not said" if is_paid else "said"
+        assert (paid.format(name) in text) == is_paid, f"{provider} is {said} to be paid"
 
 
 def test_every_provider_of_the_models_config_has_a_public_name() -> None:
-    assert set(PUBLIC_NAMES) == set(MODELS.providers)
+    assert set(MODELS.providers) <= set(PUBLIC_NAMES)
 
 
 @pytest.mark.parametrize("lang", LANGS)
