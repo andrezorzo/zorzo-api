@@ -14,6 +14,7 @@ Recorded during the task's reviews, for a later cleanup task; not fixed here.
 | `packages/core/src/rag_core/evals/nightly.py` (`load_nightly`) | The `Counter` and "repeated ids" filter repeats the idiom in `agreement.py` (`load_judge_sample`). The error texts differ. | A shared `repeated(ids)` helper, if a third copy appears. |
 | `packages/core/src/rag_core/evals/runner.py` (`_turns`) | `stored` deep-dumps every `Retrieval` event only to read chunk ids, so `returned_chunks` can share its code with `consistency`. One extra dump per case. | A `returned_chunks` that reads typed events too, or build the dicts for the `tool` events only. |
 | `packages/core/src/rag_core/evals/runner.py` (`_run_case`) | `guard_layer_expected` is now set only when the end-to-end layer ran (F04-T07.1), so a generation-only `CaseScore` holds `None` where it held the case's layer. Only `_layer_counted`, behind `_ran`, reads it. | None needed while only those readers exist; document it on `CaseScore.guard_layer_expected`. |
+| `packages/core/src/rag_core/evals/trace_checks.py` (`returned_chunks`) | `Sequence` is the right type (the body walks `events` twice) but nothing says why, so a later edit could widen it to `Iterable` and a generator would drop the `tool` chunks. `consistency` takes `events` from `payload` (`Any`), so mypy can't check it. | A docstring line saying it takes a sequence, and an annotation on `events` in `consistency`. |
 
 ## Security audit, focused (2026-12-12)
 
