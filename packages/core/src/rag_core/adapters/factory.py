@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from rag_core.adapters.postgres import Database
 from rag_core.limits import Limits
-from rag_core.models_config import STAGES, ModelsConfig, Provider
+from rag_core.models_config import ModelsConfig, Provider
 from rag_core.ports import (
     Alerter,
     AlertStore,
@@ -75,7 +75,7 @@ def provider_keys(
 ) -> dict[str, str | None]:
     """Each provider's key; in production a provider a chain uses needs its key, and can't be NVIDIA's: its
     hosted trial is for tests and evals only (ADR 0017), whatever file MODELS_FILE names."""
-    used = {e.provider for name in STAGES for e in models.stage(name).chain}
+    used = {entry.provider for _, entry in models.entries()}
     found: dict[str, str | None] = {}
     for name, provider in models.providers.items():
         if name in used:

@@ -9,7 +9,15 @@ from pydantic import BaseModel, ValidationError
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import load_limits
-from rag_core.models_config import STAGES, Provider, StageName, config_version, entry_id, load_models
+from rag_core.models_config import (
+    STAGES,
+    Provider,
+    StageName,
+    config_version,
+    entry_id,
+    load_models,
+    pinned_entry_id,
+)
 
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
@@ -87,6 +95,23 @@ def test_loads_stages_chains_and_prices(tmp_path: Path) -> None:
     paid = answer.chain[1]
     assert paid.paid and paid.price is not None and paid.price.output_per_mtok == 0.4
     assert models.stage("rerank").chain == []
+
+
+def test_the_entries_come_in_file_order_with_their_stage(tmp_path: Path) -> None:
+    models = load_models(write(tmp_path, VALID))
+    assert [(stage, entry.model) for stage, entry in models.entries()] == [
+        ("route", "a/route:free"),
+        ("answer", "a/answer:free"),
+        ("answer", "a/answer"),
+        ("judge", "a/judge:free"),
+    ]
+
+
+def test_a_pinned_entry_is_its_stages_only_one(tmp_path: Path) -> None:
+    models = load_models(write(tmp_path, VALID))
+    assert pinned_entry_id(models, "judge") == "judge:openrouter/a/judge:free"
+    with pytest.raises(ValueError, match="one entry alone"):
+        pinned_entry_id(models, "answer")
 
 
 @pytest.mark.parametrize("name", ["models.yaml", "models.local.yaml"])

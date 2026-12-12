@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.metrics import P50, P95, TOOL_METRICS, quantile
 from rag_core.files import atomic_write
-from rag_core.models_config import STAGES, Entry, ModelsConfig, Stage, with_stage
+from rag_core.models_config import Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
 
@@ -69,12 +69,7 @@ def probe_entry(models: ModelsConfig, provider: str, model: str) -> Entry:
     """The probed entry: an entry of some chain of the models config, free or paid; a paid one is probed as
     paid, with its price, under the run's budget (LLD "Configuration"). Raises `ConfigError` for a model the
     config doesn't list (the round's candidates come in a round file, `--models`), or whose entries differ."""
-    entries = {
-        entry
-        for name in STAGES
-        for entry in models.stage(name).chain
-        if entry.provider == provider and entry.model == model
-    }
+    entries = {entry for _, entry in models.entries() if entry.provider == provider and entry.model == model}
     if not entries:
         raise ConfigError(
             f"{provider}/{model} must be an entry of the models config (use --models with a round file)"

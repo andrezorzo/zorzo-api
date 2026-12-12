@@ -40,7 +40,7 @@ from litellm.router_utils.cooldown_handlers import (
 )
 from litellm.types.router import AllowedFailsPolicy, RouterRateLimitError
 
-from rag_core.models_config import STAGES, Entry, ModelsConfig, Provider, StageName, entry_id
+from rag_core.models_config import Entry, ModelsConfig, Provider, StageName, entry_id
 from rag_core.ports import (
     ChatResult,
     ContextTooLongError,
@@ -82,8 +82,7 @@ class LiteLLMModels:
         gateway validates the reply against the schema as it always does."""
         self._json_object = {
             entry_id(stage, entry)
-            for stage in STAGES
-            for entry in config.stage(stage).chain
+            for stage, entry in config.entries()
             if entry.params is not None and entry.params.json_mode
         }
         deployments = [
@@ -94,8 +93,7 @@ class LiteLLMModels:
                 ),
                 "model_info": {"id": entry_id(stage, entry)},
             }
-            for stage in STAGES
-            for entry in config.stage(stage).chain
+            for stage, entry in config.entries()
         ]
         self._cooldown_s = cooldown_s
         self._router = Router(
@@ -267,7 +265,8 @@ def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None)
         params["reasoning_effort"] = extra.reasoning_effort
     if extra is not None and extra.sort is not None:
         price = entry.price
-        assert price is not None  # the config refuses a sort without a price
+        if price is None:  # the config refuses it; checked again here, unlike an `assert`, under `-O`
+            raise ValueError(f"entry {entry.model} sorts its providers under a price it doesn't have")
         params["extra_body"] = {
             "provider": {
                 "sort": extra.sort,
