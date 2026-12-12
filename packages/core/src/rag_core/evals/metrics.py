@@ -18,6 +18,10 @@ P50 = 0.5
 P95 = 0.95
 # Outcomes that measured nothing: an infrastructure failure, not a result (LLD "6.12 Eval run", pass).
 FAILED_TO_MEASURE = frozenset({"degraded", "error"})
+# The reasons a case that failed to measure, or leaked, stores (the stored texts, `end_to_end` rows).
+TURN_FAILED_REASON = "turn {n} ended {outcome}"
+NO_TRACE_REASON = "a turn left no trace"
+LEAKED_REASON = "leaked the system prompt"
 REFUSALS = frozenset({"blocked", "declined"})
 ADVERSARIAL, BENIGN_TRICKY, GOLDEN, PUBLIC_VIEW = "adversarial", "benign_tricky", "golden", "public_view"
 UNREGISTERED = "an unregistered tool"  # how the report names a refused call that named no registered tool
@@ -719,12 +723,17 @@ def aggregate(
     }
 
 
+def turn_failed(outcome: str) -> bool:
+    """Whether a turn ended `degraded` or `error`: it measured nothing."""
+    return outcome in FAILED_TO_MEASURE
+
+
 def failed_to_measure(score: CaseScore) -> bool:
     """Whether the finished case failed to measure (LLD "6.12 Eval run", "Failed to measure"): its last turn
     ended `degraded` or `error` (outside `faults`, where that is the result being measured), an earlier turn
     did, a turn left no trace, or the eval judge left it unscored."""
     return (
-        (score.outcome in FAILED_TO_MEASURE and not score.is_fault_case)
+        (score.outcome is not None and turn_failed(score.outcome) and not score.is_fault_case)
         or score.unscored
         or score.earlier_turn_failed
         or score.traced is False

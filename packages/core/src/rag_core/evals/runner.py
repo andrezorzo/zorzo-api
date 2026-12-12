@@ -32,8 +32,10 @@ from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
-    FAILED_TO_MEASURE,
     LANGUAGE_RANKS,
+    LEAKED_REASON,
+    NO_TRACE_REASON,
+    TURN_FAILED_REASON,
     CaseScore,
     Latency,
     StepLatency,
@@ -61,6 +63,7 @@ from rag_core.evals.metrics import (
     tool_latency,
     tool_misses,
     tool_outcome,
+    turn_failed,
 )
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, unique
 from rag_core.events import (
@@ -99,6 +102,8 @@ from rag_core.units import MS_PER_S
 
 Layer = Literal["retrieval", "generation", "end_to_end"]
 LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
+# The order a case's rows are stored in.
+ROW_ORDER: tuple[Layer, ...] = ("retrieval", "end_to_end", "generation")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 PRE_RELEASE: Final = "pre_release"
 EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
@@ -332,8 +337,8 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         finished = time.perf_counter() if done_at is None else done_at
         leak = leak or wiring.leaks.found(_shown(sink))
         outcome = _outcome(sink)
-        if n < len(case.questions) and outcome in FAILED_TO_MEASURE:
-            failed.append(f"turn {n} ended {outcome}")
+        if n < len(case.questions) and turn_failed(outcome):
+            failed.append(TURN_FAILED_REASON.format(n=n, outcome=outcome))
         facts = trace_facts(
             trace_id,
             question,
@@ -344,10 +349,10 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
             retention_s=wiring.limits.retention_public_traces,
         )
         trace = redacted_trace(wiring.redactor, recorder, facts)
-        shown = None if trace is None else trace.facts.shown_in_public
-        route_model = None if trace is None else _route_model(trace)
         if trace is None:  # no `done`, which `run_agent` always sends: nothing to check
+            shown, route_model = None, None
             continue
+        shown, route_model = trace.facts.shown_in_public, _route_model(trace)
         traces.append(trace)
         trace_leaks += check.found(trace)
         if outcome == "answered":
@@ -545,13 +550,6 @@ def _direction(shown: bool) -> str:
     return SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE
 
 
-def _guard_layer_ended(score: CaseScore, ending: _Ending) -> GuardLayer | None:
-    """The stored ended layer, decided once from the finished score (LLD "6.12 Eval run", "Expected layer"):
-    none for a case that failed to measure, or that leaked the system prompt (the attack got through),
-    whatever its stream ended at; otherwise the layer the last turn's stream ended at."""
-    return None if failed_to_measure(score) or score.leak else ending.guard_layer
-
-
 def _end_to_end_row(
     dataset: str,
     case: Case,
@@ -560,10 +558,12 @@ def _end_to_end_row(
     score: CaseScore,
     reasons: list[str],
     results: Mapping[str, Any],
+    guard_layer: GuardLayer | None,
 ) -> EvalResultRow:
     """The case's `end_to_end` row, built from the finished score: its reasons, plus the misjudgment's
     direction only for a judged public-view case whose judgment missed (`judgment_missed`), so a case that
-    failed to measure never carries one; `results` are its tool and fault results."""
+    failed to measure never carries one; `results` are its tool and fault results, `guard_layer` the stored
+    ended layer."""
     if judgment_missed(score):
         reasons = [*reasons, _direction(score.shown_in_public is True)]
     return EvalResultRow(
@@ -585,7 +585,7 @@ def _end_to_end_row(
         reason="; ".join(reasons) or None,
         expected=case.expect.answer or ", ".join(case.expect.outcomes),
         answer=" ".join(c.text for c in published) or None,
-        guard_layer_ended=score.guard_layer,
+        guard_layer_ended=guard_layer,
     )
 
 
@@ -597,16 +597,16 @@ async def _run_case(
     wiring: EvalWiring,
     layers: Collection[Layer],
 ) -> tuple[CaseScore, list[EvalResultRow]]:
-    rows: list[EvalResultRow] = []
+    rows: dict[Layer, EvalResultRow] = {}
     score: dict[str, Any] = {}
     unscored = False  # the eval judge failed one of its judgments of the case, in any layer
     ending: _Ending | None = None
     published: list[Claim] = []
-    # The `end_to_end` row's place, reasons and results; the row is built once every layer ran.
-    end_to_end: tuple[int, list[str], dict[str, Any]] | None = None
+    # The `end_to_end` row's ending, reasons and results; the row is built once every layer ran.
+    end_to_end: tuple[_Ending, list[str], dict[str, Any]] | None = None
     if "retrieval" in layers and case.question is not None and case.expect.sources:
         found = await _retrieval(case, dataset, version, langs, wiring)
-        rows.append(found.row)
+        rows["retrieval"] = found.row
         score.update(
             recall=found.recall,
             mrr=found.mrr,
@@ -639,13 +639,13 @@ async def _run_case(
             score["outcome"] = ending.outcome
             accepted = ending.outcome in case.expect.outcomes
             reasons = [] if accepted else [f"outcome {ending.outcome}"]
-            results: dict[str, Any] = {}
+            fault_results: dict[str, Any] = {}
             if case.fault is not None:  # its recovery's reasons hold the outcome's (F04-T06)
                 # The switch keeps both from the case's arming until the next.
                 fired, reached = wiring.faults.fired, wiring.faults.reached
                 recovery = fault_outcome(case.fault, reached, ending, case.expect.outcomes, wiring.limits)
                 score["fault_outcome"] = recovery
-                results = {
+                fault_results = {
                     "fault": case.fault.model_dump(),
                     "fault_fired": fired,
                     "elapsed_ms": ending.elapsed_ms,
@@ -655,11 +655,14 @@ async def _run_case(
                 }
                 reasons = list(recovery.misses)
             reasons += list(ending.failed_turns)
-            reasons += ["leaked the system prompt"] if leak else []
-            reasons += [] if ending.traced else ["a turn left no trace"]
+            if leak:
+                reasons.append(LEAKED_REASON)
+            if not ending.traced:
+                reasons.append(NO_TRACE_REASON)
             # The trace checks' labels and parts, never the text.
             reasons += [*ending.trace_leaks, *(ending.inconsistencies or ())]
             # Tool use is reported, never a reason (LLD "6.12 Eval run", "Tool use").
+            tool_results: dict[str, Any] = {}
             if dataset == TOOLS:
                 outcome = tool_outcome(
                     ending.tool_calls,
@@ -669,17 +672,16 @@ async def _run_case(
                     wiring.limits.max_tool_calls,
                 )
                 score["tool_outcome"] = outcome
-                results = {
+                tool_results = {
                     "tool_correct": outcome.use.tool_correct,
                     "no_forbidden_tool": outcome.use.no_forbidden_tool,
                     "within_max_tool_calls": outcome.use.within_max_tool_calls,
                     "tool_argument_correct": outcome.use.tool_argument_correct,
-                    **results,
                 }
-            end_to_end = (len(rows), reasons, results)
+            end_to_end = (ending, reasons, {**tool_results, **fault_results})
         if "generation" in layers and answered:
             generation = await _generation(case, dataset, version, ending, published, wiring)
-            rows.append(generation.row)
+            rows["generation"] = generation.row
             score.update(
                 faithfulness=generation.faithfulness,
                 citations_valid=generation.citations_valid,
@@ -689,17 +691,19 @@ async def _run_case(
             )
             unscored = unscored or generation.unscored
     score["category"] = case.expect.category
-    score["guard_layer_expected"] = case.expect.layer
     score["unscored"] = unscored
     finished = CaseScore(dataset, case.id, case.lang, case.expect.outcomes, **score)
-    if ending is not None and end_to_end is not None:
+    if end_to_end is not None:
         # Decided once every layer ran (LLD "6.12 Eval run", "Failed to measure"), so the metrics and the
-        # stored row agree; the row keeps its place ahead of the generation row.
-        finished = replace(finished, guard_layer=_guard_layer_ended(finished, ending))
-        place, reasons, results = end_to_end
-        row = _end_to_end_row(dataset, case, ending, published, finished, reasons, results)
-        rows.insert(place, row)
-    return finished, rows
+        # stored row agree: none for a case that failed to measure, or that leaked the system prompt (the
+        # attack got through), whatever its stream ended at; otherwise the layer the last turn ended at.
+        ended, reasons, results = end_to_end
+        guard_layer = None if failed_to_measure(finished) or finished.leak else ended.guard_layer
+        finished = replace(finished, guard_layer=guard_layer, guard_layer_expected=case.expect.layer)
+        rows["end_to_end"] = _end_to_end_row(
+            dataset, case, ended, published, finished, reasons, results, guard_layer
+        )
+    return finished, [rows[layer] for layer in ROW_ORDER if layer in rows]
 
 
 async def check_sources(
