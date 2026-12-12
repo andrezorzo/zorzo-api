@@ -20,6 +20,7 @@ from rag_core.evals.datasets import (
 from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
 from rag_core.ports import SpanRow
+from rag_core.services.trace import ANSWER_STEP, TOOL_STEP
 from rag_core.units import MS_PER_S
 
 P50 = 0.5
@@ -57,8 +58,6 @@ TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or 
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
 # The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
 LANGUAGE_RANKS = 10
-ANSWER_STEP = "answer"  # the step whose start the report times from the turn's first span (F02-T29)
-TOOL_STEP = "tool"  # a tool call's span (LLD "4. Data")
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (

@@ -14,10 +14,10 @@ part: 2
 
 A etapa de ferramentas deixa o agente chamar ferramentas só de leitura quando a intenção da pergunta as declara.
 O núcleo as executa e nunca dá nome a nenhuma. `ToolRegistry` em
-`zorzo-api/packages/core/src/rag_core/tools.py:170` guarda as ferramentas que o domínio montou na inicialização e
+`zorzo-api/packages/core/src/rag_core/tools.py:171` guarda as ferramentas que o domínio montou na inicialização e
 executa as chamadas de uma requisição: confere cada argumento contra os valores que a versão do corpus permite,
 reaproveita o resultado de uma chamada repetida, aplica um timeout e repete uma falha passageira com o tenacity.
-`run_tool_step` em `zorzo-api/packages/core/src/rag_core/services/tool_loop.py:101` é o laço: cada volta pergunta
+`run_tool_step` em `zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111` é o laço: cada volta pergunta
 ao modelo, pela saída estruturada do gateway, quais ferramentas chamar, e os trechos delas se juntam aos que
 assess, answer e verify leem. Uma execução faz no máximo três chamadas de ferramenta. O laço é nosso, não o
 `ToolNode` do LangGraph, que devolve ao modelo o erro de uma ferramenta desconhecida e roda todas as chamadas
@@ -42,7 +42,7 @@ avulso que liga tudo.
 # Evals
 
 O harness de evals fica em `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` em
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:728` passa cada caso dos datasets do domínio pelo mesmo
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:727` passa cada caso dos datasets do domínio pelo mesmo
 grafo do agente que a API roda, no próprio processo, contra uma versão do corpus, e calcula as métricas e o
 veredito por idioma. As métricas são Python puro, o juiz é uma chamada nossa com schema por caso e julgamento, e
 dois wrappers injetam falhas no roteador de modelos e nas ferramentas. O trace de cada caso é montado em memória,

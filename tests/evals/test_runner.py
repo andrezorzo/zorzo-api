@@ -391,9 +391,8 @@ class ToolAgent:
         self, given: dict[str, Any], *, context: Any, **__: Any
     ) -> AsyncIterator[dict[str, Any]]:
         context.sink.record(Retrieval(hits=[Hit(id=1, title="FAQ", score=1.0)], corpus_version=7))
-        menu = await context.tool_session.registry.menu(
-            ["opener"], ToolScope(7, "q", "en"), context.deadline_at
-        )
+        menu = await context.tool_session.registry.menu(["opener"], 7, context.deadline_at)
+        context.tool_session.bind(ToolScope(7, "q", "en"))
         await context.tool_session.call(menu, "opener", None, context.deadline_at)
         for claim in self.claims:
             context.sink.record(claim)
@@ -471,10 +470,9 @@ async def _tool_passages() -> list[Any]:
             pass
 
     session = registry.session(Nowhere())
+    session.bind(ToolScope(7, "q", "en"))
     deadline_at = asyncio.get_running_loop().time() + 1
-    await session.call(
-        await registry.menu(["opener"], ToolScope(7, "q", "en"), deadline_at), "opener", None, deadline_at
-    )
+    await session.call(await registry.menu(["opener"], 7, deadline_at), "opener", None, deadline_at)
     return list(session.tool_passages().values())
 
 

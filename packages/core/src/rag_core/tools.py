@@ -52,14 +52,16 @@ class Choice:
 @dataclass(frozen=True)
 class ToolScope:
     """What a call knows of its request: the corpus version, the standalone question, the answer language,
-    the intent's document kinds (empty means every kind) and the texts the request embedded so far, by text
-    (a search reuses the question's embedding; None: nothing kept)."""
+    the intent's document kinds (empty means every kind), the texts the request embedded so far, by text
+    (a search reuses the question's embedding; None: nothing kept), and the hits the request's retrieval
+    ranked for the question in those kinds and that language (None: nothing to reuse)."""
 
     corpus_version: int
     question: str
     language: str
     kinds: tuple[str, ...] = ()
     vectors: MutableMapping[str, list[float]] | None = field(default=None, compare=False)
+    retrieved: tuple[SearchHit, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,6 @@ class Menu:
     """The tools one turn offers, by name, in the intent's order."""
 
     items: Mapping[str, MenuItem]
-    scope: ToolScope
 
     def __bool__(self) -> bool:
         return bool(self.items)
@@ -207,14 +208,14 @@ class ToolRegistry:
         self._values[tool.name] = (corpus_version, item)
         return item
 
-    async def menu(self, names: Collection[str], scope: ToolScope, deadline_at: float) -> Menu:
-        """The tools of `names` with their values for the scope's version; a tool whose values can't be read
+    async def menu(self, names: Collection[str], corpus_version: int, deadline_at: float) -> Menu:
+        """The tools of `names` with their values for the version; a tool whose values can't be read
         before `deadline_at` is left out (logged at `warning`), and so is a tool that takes a required
         argument with no values this version (nothing it could be called with; logged at `info`). The tools'
         values are read together."""
         tools = [tool for name in names if (tool := self._tools.get(name)) is not None]
         read = await asyncio.gather(
-            *(self._item(tool, scope.corpus_version, deadline_at) for tool in tools), return_exceptions=True
+            *(self._item(tool, corpus_version, deadline_at) for tool in tools), return_exceptions=True
         )
         items: dict[str, MenuItem] = {}
         for tool, item in zip(tools, read, strict=True):
@@ -225,8 +226,8 @@ class ToolRegistry:
             elif tool.argument is None or item.choices or tool.argument_optional:
                 items[tool.name] = item
             else:
-                log.info("tool_without_values", tool=tool.name, corpus_version=scope.corpus_version)
-        return Menu(items, scope)
+                log.info("tool_without_values", tool=tool.name, corpus_version=corpus_version)
+        return Menu(items)
 
     async def argument_values(
         self, name: str, corpus_version: int, deadline_at: float
@@ -252,18 +253,25 @@ class ToolRegistry:
             raise failures[0]
 
     def session(self, sink: TraceSink) -> "ToolSession":
-        """The calls of one request, sending their `tool` events to `sink`."""
+        """The calls of one request, sending their `tool` events to `sink`; `ToolSession.bind` gives it the
+        request's scope before its first call."""
         return ToolSession(self, sink)
 
 
 @dataclass
 class ToolSession:
-    """One request's tool calls: numbered from 0, memoized by tool and validated argument."""
+    """One request's tool calls, in the scope `bind` gave it: numbered from 0, memoized by tool and validated
+    argument."""
 
     registry: ToolRegistry
     sink: TraceSink
     _count: int = 0
     _memo: dict[tuple[str, str | None], tuple[ToolEndStatus, Sequence[Passage]]] = field(default_factory=dict)
+    _scope: ToolScope | None = None
+
+    def bind(self, scope: ToolScope) -> None:
+        """What the request's calls know of it (`ToolScope`); a call before it raises."""
+        self._scope = scope
 
     def tool_passages(self) -> Mapping[str, ToolPassage]:
         """The passages that aren't chunks the request's calls returned, by id, in call order."""
@@ -273,7 +281,11 @@ class ToolSession:
 
     async def call(self, menu: Menu, tool: str, argument: str | None, deadline_at: float) -> CallOutcome:
         """Validates the call against the turn's `menu`, then runs it (or returns its memoized result), with
-        a `tool` event at its start and at its end. Never raises but for a cancellation."""
+        a `tool` event at its start and at its end. Never raises but for a cancellation, or `RuntimeError`
+        before `bind`."""
+        scope = self._scope
+        if scope is None:
+            raise RuntimeError("a tool session calls in the scope bound to it: call `bind` first")
         i = self._count
         self._count += 1
         item = menu.items.get(tool)
@@ -290,7 +302,7 @@ class ToolSession:
             self._send(i, tool, argument, status, ms=0, cached=True, passages=passages)
             return CallOutcome(status, passages, tool, argument)
         started = time.perf_counter()
-        status, passages = await _run(item.tool, argument, menu.scope, deadline_at)
+        status, passages = await _run(item.tool, argument, scope, deadline_at)
         self._memo[key] = (status, passages)
         self._send(i, tool, argument, status, ms=elapsed_ms(started), cached=False, passages=passages)
         return CallOutcome(status, passages, tool, argument)
@@ -343,7 +355,7 @@ def _valid(item: MenuItem, argument: str | None) -> bool:
     return True
 
 
-def tool_passages(tool: str, argument: str | None, records: Sequence[ToolRecord]) -> list[ToolPassage]:
+def records_as_passages(tool: str, argument: str | None, records: Sequence[ToolRecord]) -> list[ToolPassage]:
     """The records of one call as passages: id `tool:<name>:<argument>` (empty for no argument), plus `:<n>`
     from 1 when there are several; the source carries the tool, the argument and the record's link."""
     base = f"tool:{tool}:{'' if argument is None else argument}"
@@ -379,5 +391,5 @@ async def _run(
     except Exception as exc:
         log.error("tool_failed", tool=tool.name, error=type(exc).__name__)  # the type only: it may quote data
         return "unavailable", ()
-    passages: list[Passage] = [*result.passages, *tool_passages(tool.name, argument, result.records)]
+    passages: list[Passage] = [*result.passages, *records_as_passages(tool.name, argument, result.records)]
     return ("ok" if passages else "empty"), passages

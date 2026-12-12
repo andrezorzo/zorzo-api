@@ -22,9 +22,9 @@ class AgentState(TypedDict, total=False):
     query: Annotated[str, UntrackedValue]
     # In rerank order, trimmed to the prompt's budget; cited by number.
     passages: Annotated[list[Passage], UntrackedValue]
-    # A tool intent's tool step: False once the first retrieval found its passages and the step is due, True
-    # once it ran (LLD "6.3 Agent run", "Tool step"); absent for an intent with no tools.
-    tools_ran: Annotated[bool, UntrackedValue]
+    # A tool intent: set by `route`, so the first retrieval's edge goes to the tool step, which clears it (LLD
+    # "6.3 Agent run", "Tool step").
+    tools_due: Annotated[bool, UntrackedValue]
     # The tool step's passages, kept apart so a retrieval after `reformulate` keeps them ahead of its own.
     tool_passages: Annotated[list[Passage], UntrackedValue]
     # A `contact` intent: set by `route`, so its edge goes to the `contact` step.

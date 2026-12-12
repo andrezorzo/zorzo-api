@@ -13,10 +13,10 @@ part: 2
 # Tools
 
 The tool step lets the agent call read-only tools when the question's intent declares them. The core runs them
-and never names one. `ToolRegistry` at `zorzo-api/packages/core/src/rag_core/tools.py:170` holds the tools the
+and never names one. `ToolRegistry` at `zorzo-api/packages/core/src/rag_core/tools.py:171` holds the tools the
 domain built at startup and runs a request's calls: it checks each argument against the values the corpus version
 allows, reuses a repeated call's result, applies a timeout and retries a transient failure with tenacity.
-`run_tool_step` at `zorzo-api/packages/core/src/rag_core/services/tool_loop.py:101` is the loop: each turn asks
+`run_tool_step` at `zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111` is the loop: each turn asks
 the model, through the gateway's structured output, which tools to call, and their passages join the ones assess,
 answer and verify read. A run makes at most three tool calls. It is our own loop, not LangGraph's `ToolNode`,
 which sends an unknown tool's error back to the model and runs every call at once with no cap (LLD "1. Code
@@ -40,7 +40,7 @@ manifest (ADRs 0013, 0010, 0020). `zorzo-api/apps/ingest/` is the one-shot comma
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:728` runs each case of the domain's datasets through the
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:727` runs each case of the domain's datasets through the
 same agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict
 per language. The metrics are plain Python, the judge is our own schema-bound call per case and judgment, and two
 pass-through wrappers inject faults into the model router and the tools. Each case's trace is built in memory, as

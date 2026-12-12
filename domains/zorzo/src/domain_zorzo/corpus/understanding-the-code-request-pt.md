@@ -39,7 +39,7 @@ se afasta dele. Um fan-out manda cada evento para o stream, para o trace guardad
 
 O agente é uma máquina de estados LangGraph limitada em `zorzo-api/packages/core/src/rag_core/agent/` (ADR 0006):
 etapas fixas, arestas fixas e um limite em cada laço, nunca um laço em que o modelo escolhe a próxima etapa.
-`build_graph` em `zorzo-api/packages/core/src/rag_core/agent/graph.py:96` liga as etapas: guard, route, cache,
+`build_graph` em `zorzo-api/packages/core/src/rag_core/agent/graph.py:97` liga as etapas: guard, route, cache,
 retrieve, a etapa de ferramentas quando a intenção as declara, assess, um reformulate opcional, answer, verify e
 um repair opcional, com saídas para abstenção, recusa, contato e resposta só de busca. Cada etapa é uma função
 que chama os serviços, que chegam a ela pelo contexto de runtime do LangGraph, e devolve só o estado que muda. Uma
@@ -50,7 +50,7 @@ guarda no Postgres pelo id da sessão, com um serializador limitado a tipos simp
 
 # Retrieval
 
-`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:51` calcula o embedding da pergunta,
+`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:53` calcula o embedding da pergunta,
 busca numa versão do corpus e reordena os resultados. A busca é híbrida numa só consulta SQL, a similaridade do
 pgvector e a busca textual do Postgres em cada idioma fundidas por reciprocal rank fusion, em `search` em
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`. O corpus fica no mesmo Postgres de todo o
@@ -61,7 +61,7 @@ ONNX, depois a ordem fundida, então um nível que falha nunca derruba a pergunt
 
 # O model gateway
 
-Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:206`.
+Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:204`.
 Cada estágio (route, rerank, answer, judge) tem uma cadeia em `zorzo-api/config/models.yaml`. O gateway a
 percorre: cada entrada gratuita fora de cooldown, depois a entrada paga se a estimativa couber no que sobra do
 orçamento do dia e da requisição, reservada no Postgres antes da chamada e acertada depois. Toda chamada roda
@@ -74,7 +74,7 @@ provedores podem servir produção depende dos termos de cada um (ADR 0017, que 
 # Verification e o answer cache
 
 O modelo de resposta escreve um contrato: afirmações, cada uma citando trechos por número. `cite` em
-`zorzo-api/packages/core/src/rag_core/services/verification.py:124` mapeia os números para ids de chunk, ou para a
+`zorzo-api/packages/core/src/rag_core/services/verification.py:134` mapeia os números para ids de chunk, ou para a
 fonte de uma ferramenta, e descarta a afirmação que não cita nada ou cita um trecho que a requisição nunca teve.
 Um modelo juiz então rotula cada afirmação contra os trechos que ela cita, e só esses. Uma afirmação sem apoio é
 removida, assim como uma com link fora dos hosts permitidos, e um canary escondido no prompt bloqueia a resposta

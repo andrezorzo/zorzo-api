@@ -226,9 +226,11 @@ async def _call(switch: FaultSwitch, tool: FakeTool) -> tuple[str, float]:
     """One registry call of the wrapped tool, with its status and how long it took."""
     registry = ToolRegistry([FaultyTool(tool, switch)])
     deadline = _deadline()
-    menu = await registry.menu([tool.name], SCOPE, deadline)
+    menu = await registry.menu([tool.name], SCOPE.corpus_version, deadline)
+    session = registry.session(CollectingSink())
+    session.bind(SCOPE)
     started = time.perf_counter()
-    outcome = await registry.session(CollectingSink()).call(menu, tool.name, "site-design", deadline)
+    outcome = await session.call(menu, tool.name, "site-design", deadline)
     return outcome.status, time.perf_counter() - started
 
 

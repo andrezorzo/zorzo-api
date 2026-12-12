@@ -1,9 +1,11 @@
 """Retrieval (ADR 0001, ADR 0009): hybrid search over one corpus version, then the rerank chain."""
 
 from collections.abc import MutableMapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 
 import structlog
 
+from rag_core.events import StageName
 from rag_core.limits import Limits
 from rag_core.ports import Embedder, Reranker, SearchHit, TraceSink, VectorStore
 from rag_core.services.stream import stage
@@ -51,7 +53,7 @@ async def rerank(
 async def retrieve(
     question: str,
     corpus_version: int,
-    sink: TraceSink,
+    sink: TraceSink | None,
     embedder: Embedder,
     store: VectorStore,
     rerankers: Sequence[Reranker],
@@ -60,8 +62,8 @@ async def retrieve(
     vectors: MutableMapping[str, list[float]] | None = None,
     lang: str | None = None,
 ) -> list[SearchHit]:
-    """Search, then rerank, each as a step of the stream."""
-    with stage(sink, "retrieve"):
+    """Search, then rerank; with a `sink`, each as a step of its stream."""
+    with _stage(sink, "retrieve"):
         hits = await search(
             question,
             corpus_version,
@@ -72,7 +74,7 @@ async def retrieve(
             vectors=vectors,
             lang=lang,
         )
-    with stage(sink, "rerank"):
+    with _stage(sink, "rerank"):
         return await rerank(question, hits, rerankers=rerankers, limits=limits)
 
 
@@ -87,16 +89,21 @@ def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranke
         lang: str | None,
         vectors: MutableMapping[str, list[float]] | None = None,
     ) -> list[SearchHit]:
-        hits = await search(
+        return await retrieve(
             question,
             corpus_version,
+            sink=None,
             embedder=embedder,
             store=store,
+            rerankers=rerankers,
             limits=limits,
             kinds=kinds,
             vectors=vectors,
             lang=lang,
         )
-        return await rerank(question, hits, rerankers=rerankers, limits=limits)
 
     return run
+
+
+def _stage(sink: TraceSink | None, name: StageName) -> AbstractContextManager[None]:
+    return nullcontext() if sink is None else stage(sink, name)

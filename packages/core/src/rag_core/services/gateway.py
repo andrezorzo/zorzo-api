@@ -27,7 +27,7 @@ from pydantic import BaseModel, ValidationError
 from rag_core.background import BackgroundTasks
 from rag_core.events import DegradedReason
 from rag_core.limits import Limits
-from rag_core.models_config import STAGES, Entry, ModelsConfig, StageName, entry_id
+from rag_core.models_config import Entry, ModelsConfig, StageName, entry_id
 from rag_core.ports import (
     ActiveCooldown,
     Budget,
@@ -61,7 +61,11 @@ MAX_COST_OVER_ESTIMATE = 2
 # cancels (`CANCEL_WAIT_S`): Docker kills the container 10 s after SIGTERM.
 SHUTDOWN_DRAIN_S = 6.0
 STREAM_CALL = "answer"  # a streamed answer's call record name; a schema-bound call's is its caller's
-OK: Final = "ok"  # a call record's outcome when the entry answered, and validly
+# Why a call to an entry didn't answer validly, as the per-call stats count it (LLD "6.12 Eval run").
+FailureKind = Literal["rate_limited", "timeout", "empty", "schema_miss", "other"]
+FAILURE_KINDS: tuple[FailureKind, ...] = get_args(FailureKind)
+Outcome = FailureKind | Literal["ok"]  # how a call record's request ended
+OK: Final[Outcome] = "ok"  # a call record's outcome when the entry answered, and validly
 # A caller waiting out a cooldown (`wait_out_cooldown`) sleeps this much past its end, so the Router's own
 # expiry (set a moment later) has passed when it asks again.
 COOLDOWN_MARGIN_S = 1.0
@@ -87,12 +91,6 @@ def _reason(exc: BaseException) -> Why:
     if isinstance(exc, RateLimitedError):
         return Why.RATE_LIMITED
     return Why.TIMEOUT if isinstance(exc, TimeoutError) else Why.FAILED
-
-
-# Why a call to an entry didn't answer validly, as the per-call stats count it (LLD "6.12 Eval run").
-FailureKind = Literal["rate_limited", "timeout", "empty", "schema_miss", "other"]
-FAILURE_KINDS: tuple[FailureKind, ...] = get_args(FailureKind)
-Outcome = FailureKind | Literal["ok"]  # how a call record's request ended
 
 
 @dataclass(frozen=True)
@@ -420,10 +418,9 @@ class ModelGateway:
                 else f"today's budget of US${cap} is spent; questions go search-only",
                 severity=0 if state == "paid_disabled" else 1,  # search-only: told within a minute
             )
-        # Looked at in every mode, so the cooldowns the gateway holds and reports never outlive the Router's.
+        # Looked at in every mode, so the cooldowns the gateway holds and reports never outlive the Router's,
+        # and `providers_down` closes once a free entry is back, search-only mode included.
         await self._note_cooldowns()
-        if state == "degraded":
-            return "budget_exhausted"
         answer = self.config.stage("answer")
         cooling = [self._cooling.get(entry_id("answer", e)) for e in answer.free]
         all_cooling = bool(cooling) and all(c is not None for c in cooling)
@@ -432,6 +429,8 @@ class ModelGateway:
         else:
             message = f"every free answer entry ({len(answer.free)}) is cooling down"
             self.alerts.raise_soon("providers_down", message)
+        if state == "degraded":
+            return "budget_exhausted"
         paid_can_run = (
             answer.paid is not None
             and state == "normal"
@@ -446,24 +445,23 @@ class ModelGateway:
         """The active cooldowns as the gateway last read them from the Router (after each call and in
         `mode()`), in models-file order: stage, then chain position."""
         active = []
-        for stage in STAGES:
-            for entry in self.config.stage(stage).chain:
-                key = entry_id(stage, entry)
-                cooldown = self._cooling.get(key)
-                if cooldown is None:
-                    continue
-                started_at = datetime.fromtimestamp(cooldown.started_at, UTC)
-                active.append(
-                    ActiveCooldown(
-                        stage=stage,
-                        provider=entry.provider,
-                        model=entry.model,
-                        status=cooldown.status,
-                        started_at=started_at,
-                        until=started_at + timedelta(seconds=cooldown.length_s),
-                        entry=key,
-                    )
+        for stage, entry in self.config.entries():
+            key = entry_id(stage, entry)
+            cooldown = self._cooling.get(key)
+            if cooldown is None:
+                continue
+            started_at = datetime.fromtimestamp(cooldown.started_at, UTC)
+            active.append(
+                ActiveCooldown(
+                    stage=stage,
+                    provider=entry.provider,
+                    model=entry.model,
+                    status=cooldown.status,
+                    started_at=started_at,
+                    until=started_at + timedelta(seconds=cooldown.length_s),
+                    entry=key,
                 )
+            )
         return active
 
     async def drain(self, timeout: float | None = None) -> None:
@@ -546,8 +544,9 @@ class ModelGateway:
             log.warning("model_empty_answer", stage=stage, model=entry.model)
             self._record(stage, entry, STREAM_CALL, "empty", result.tokens_out, started)
             return
-        answered: Outcome = OK if valid is None or valid(result.text) else "schema_miss"
-        self._record(stage, entry, STREAM_CALL, answered, result.tokens_out, started)
+        if self._calls is not None:  # only a call record reads `valid`'s verdict
+            answered: Outcome = OK if valid is None or valid(result.text) else "schema_miss"
+            self._record(stage, entry, STREAM_CALL, answered, result.tokens_out, started)
         usage = Usage(result.tokens_in, result.tokens_out)
         outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
 
@@ -855,13 +854,18 @@ class ModelGateway:
             log.error("budget_settle_failed", error=str(exc))
 
 
-async def wait_out_cooldown(gateway: ModelGateway, entry: str, max_wait_s: float) -> bool:
+async def wait_out_cooldown(
+    gateway: ModelGateway, entry: str, max_wait_s: float, *, status: str | None = None
+) -> bool:
     """Waits out `entry`'s cooldown (an entry id), as the gateway last read it, when it ends within
     `max_wait_s`; True at once when none is active, False without waiting when it ends later (a day's quota).
-    For a caller that isn't latency-bound (the probe, the eval judge) and asks the entry again after it."""
-    until = max((c.until for c in gateway.cooldowns() if c.entry == entry), default=None)
+    With `status` (`RATE_LIMITED`), only a cooldown of that status is waited out, and without one it is False
+    at once: there is nothing to wait for. For a caller that isn't latency-bound (the probe, the eval judge)
+    and asks the entry again after it."""
+    cooling = [c for c in gateway.cooldowns() if c.entry == entry and status in (None, c.status)]
+    until = max((c.until for c in cooling), default=None)
     if until is None:
-        return True
+        return status is None
     wait_s = (until - gateway.clock()).total_seconds()
     if wait_s > max_wait_s:
         return False

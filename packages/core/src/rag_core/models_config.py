@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Literal, Self, get_args
 from urllib.parse import urlparse
@@ -24,6 +24,7 @@ STAGES: tuple[StageName, ...] = get_args(StageName)  # in the models file's orde
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 NVIDIA_KEY_ENV = "NVIDIA_API_KEY"  # NVIDIA's hosted endpoints, by their key variable (ADR 0017)
+NVIDIA_KEY_MARKS = ("NVIDIA", "NGC")  # a key variable naming either is NVIDIA's, in any case (NGC: its cloud)
 # `${NAME}` or `${NAME:-default}` in a provider's base URL, read from the environment at load.
 _VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")
 
@@ -37,7 +38,7 @@ class Price(BaseModel):
 class EntryParams(BaseModel):
     """What an entry's calls add (F02-T14): `reasoning_effort`, passed to the provider, so a model that
     reasons by default can answer within `max_tokens`; `json_mode`, JSON mode asked instead of a schema;
-    `sort`, on a paid OpenRouter entry, OpenRouter's fastest provider at or under the entry's price
+    `sort`, on an OpenRouter entry with a price, OpenRouter's fastest provider at or under that price
     (F02-T15)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -60,9 +61,14 @@ class Entry(BaseModel):
     def _paid_has_price(self) -> Self:
         if self.paid and self.price is None:
             raise ValueError(f"paid entry {self.model} needs a price")
-        if self.params is not None and self.params.sort is not None and self.price is None:
+        if self.sorts and self.price is None:
             raise ValueError(f"entry {self.model} sorts its providers under a price it doesn't have")
         return self
+
+    @property
+    def sorts(self) -> bool:
+        """Whether the entry asks OpenRouter to sort its providers (`params.sort`)."""
+        return self.params is not None and self.params.sort is not None
 
 
 class Stage(BaseModel):
@@ -103,9 +109,10 @@ class Provider(BaseModel):
 
     @property
     def is_nvidia(self) -> bool:
-        """Whether this is NVIDIA's hosted endpoints (by its URL or key variable): their trial is for tests
-        and evals only, never production (ADR 0017)."""
-        return "nvidia" in self.base_url.lower() or self.key_env == NVIDIA_KEY_ENV
+        """Whether this is NVIDIA's hosted endpoints (a base URL naming NVIDIA, or a key variable naming
+        NVIDIA or NGC): their trial is for tests and evals only, never production (ADR 0017)."""
+        key = (self.key_env or "").upper()
+        return "nvidia" in self.base_url.lower() or any(mark in key for mark in NVIDIA_KEY_MARKS)
 
 
 def _is_openrouter(url: str) -> bool:
@@ -138,6 +145,12 @@ class ModelsConfig(BaseModel):
         stage: Stage = getattr(self.stages, name)
         return stage
 
+    def entries(self) -> Iterator[tuple[StageName, Entry]]:
+        """Every chain entry with its stage, in models-file order: stage, then chain position."""
+        for name in STAGES:
+            for entry in self.stage(name).chain:
+                yield name, entry
+
     @model_validator(mode="after")
     def _chains_are_usable(self) -> Self:
         for name in STAGES:
@@ -147,8 +160,7 @@ class ModelsConfig(BaseModel):
             for entry in stage.chain:
                 if entry.provider not in self.providers:
                     raise ValueError(f"stage {name} uses unknown provider {entry.provider}")
-                sorts = entry.params is not None and entry.params.sort is not None
-                if sorts and self.providers[entry.provider].kind != "openrouter":
+                if entry.sorts and self.providers[entry.provider].kind != "openrouter":
                     raise ValueError(f"stage {name}: only an OpenRouter entry sorts its providers")
             paid = [i for i, e in enumerate(stage.chain) if e.paid]
             if name == "rerank" and paid:
@@ -173,8 +185,12 @@ def entry_id(stage: StageName, entry: Entry) -> str:
 
 
 def pinned_entry(config: ModelsConfig, stage: StageName) -> Entry:
-    """The entry of a stage that holds one entry alone (a candidate's pinned stage, the eval judge)."""
-    return config.stage(stage).chain[0]
+    """The entry of a stage that holds one entry alone (a candidate's pinned stage, the eval judge). Raises
+    ValueError when the stage holds more than one entry."""
+    chain = config.stage(stage).chain
+    if len(chain) > 1:
+        raise ValueError(f"stage {stage} must hold one entry alone, not {len(chain)}")
+    return chain[0]
 
 
 def pinned_entry_id(config: ModelsConfig, stage: StageName) -> str:

@@ -435,3 +435,44 @@ def test_a_second_answer_that_abstains_or_has_no_claim_keeps_the_first(
     assert len([r for r in fake.requests if schema_title(r.body) == "AnswerContract"]) == 1
     assert [c["text"] for c in claims(stream)] == [CLAIMS[0][0], CLAIMS[1][0]]
     assert outcome(stream) == "answered"
+
+
+# -- F02-T27 AC7: a repaired answer gets the same language check ---------------------------------------------
+
+REPAIR_EN = CLAIMS  # reads as English at or above `LANGUAGE_DETECT_MIN`
+REPAIR_PT = CLAIMS_PT
+BOTH_SUPPORTED = verdicts((0, "supported"), (1, "supported"))
+
+
+def repair_requests(fake: FakeOpenRouter) -> list[dict[str, Any]]:
+    """The schema-bound answer requests: the repair, then its language retry."""
+    return [r.body for r in fake.requests if schema_title(r.body) == "AnswerContract"]
+
+
+def test_a_repair_in_another_domain_language_is_asked_again_once(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    fake.script_schema(
+        "Verdicts", verdicts((0, "unsupported"), (1, "unsupported")), verdicts((0, "supported"))
+    )
+    fake.script_schema("AnswerContract", answer(REPAIR_EN), answer(REPAIR_PT))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    repair, retry = repair_requests(fake)
+    assert retry["messages"][:-1] == repair["messages"]  # the repair's messages, then the language line
+    assert "pt" in retry["messages"][-1]["content"]
+    assert stages(stream)[-3:] == ["verify", "repair", "verify"]
+    assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_PT]  # the second repair is verified
+    assert outcome(stream) == "answered"
+
+
+def test_a_second_repair_that_abstains_keeps_the_first(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    fake.script_schema(
+        "Verdicts", verdicts((0, "unsupported"), (1, "unsupported")), verdicts((0, "supported"))
+    )
+    fake.script_schema("AnswerContract", answer(REPAIR_EN), answer([], abstained=True))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert len(repair_requests(fake)) == 2
+    assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_EN]
+    assert outcome(stream) == "answered"

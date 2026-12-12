@@ -708,6 +708,24 @@ async def test_mode_follows_the_budget_and_the_cooldowns(rig: Rig) -> None:
     assert sorted(kind for kind, _ in rig.alerter.sent) == ["budget_exhausted", "providers_down"]
 
 
+async def test_search_only_mode_closes_providers_down_when_an_entry_is_back(rig: Rig) -> None:
+    # F02-T27 AC4: with the day's budget spent, `mode()` still evaluates `providers_down` (LLD "6.10 Alerts").
+    cooling = {f"answer:openrouter/{free}": Cooldown("401", time.time(), 60.0) for free in (A, B)}
+    looks = iter([cooling, {}])
+
+    async def cooldowns() -> dict[str, Cooldown]:
+        return next(looks)
+
+    rig.gateway.models.cooldowns = cooldowns  # type: ignore[method-assign]
+    rig.seed_budget(0.10, paid_disabled=True, degraded=True)
+    assert await rig.gateway.mode() == "budget_exhausted"  # every free answer entry cooling
+    await rig.gateway.drain()
+    assert "providers_down" in [kind for kind, _ in rig.alerter.sent]
+    assert await rig.gateway.mode() == "budget_exhausted"  # the cooldowns have ended
+    await rig.gateway.drain()
+    assert ("providers_down", "resolved: providers_down") in rig.alerter.sent
+
+
 async def test_quota_exhausted_when_every_free_answer_entry_was_cooled_by_a_429(rig: Rig) -> None:
     rig.seed_budget(0.08, paid_disabled=True)
     rig.fake.script(A, "rate_limited")

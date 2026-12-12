@@ -19,13 +19,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from rag_core.agent import nodes
-from rag_core.agent.context import AgentContext, answer_language
+from rag_core.agent.context import AgentContext
 from rag_core.agent.state import AgentState
 from rag_core.events import NO_USAGE_OUTCOMES, Claim, Done, Outcome, Usage
 from rag_core.limits import Limits
 from rag_core.ports import TraceFacts
 from rag_core.services.answer_cache import end_with_hit
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
+from rag_core.services.language import answer_language
 from rag_core.services.stream import emit_degraded, end_with_error
 from rag_core.units import MS_PER_S
 
@@ -81,7 +82,7 @@ def _next_after_retrieve(state: AgentState) -> str:
     evidence skips `assess`."""
     if state.get("reformulated"):
         return "answer"
-    if state.get("tools_ran") is False:
+    if state.get("tools_due"):
         return "tools"
     return "answer" if state.get("skip_assess") else "assess"
 

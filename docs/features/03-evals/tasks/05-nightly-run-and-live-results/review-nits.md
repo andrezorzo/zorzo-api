@@ -37,6 +37,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `packages/core/src/rag_core/adapters/pgvector_store.py` `newer_run`: counts nightly rows as a newer run of the
   version ("only full runs are stored" no longer holds); add `AND n.run_kind = 'pre_release'` before any
   re-activation path exists.
+  **Status (F02-T27):** kept: its condition ("before any re-activation path exists") isn't met: a retired version can't be activated again, and nightly runs read the active version only.
 - `apps/dashboard/pages/templates/pages/eval_live.html`: "detected" compares with the literal `"is-fail"`, not
   `FAIL_CLASS`; pass a per-cell flag or the constant.
   **Status (F02-T24):** fixed.

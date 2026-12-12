@@ -8,6 +8,7 @@ from typing import Any, cast
 import pytest
 from domain_zorzo.tools import build_tools
 from domain_zorzo.tools.documents import VersionDocuments
+from domain_zorzo.tools.list_projects import ListProjects
 from domain_zorzo.tools.search_corpus import SearchCorpus
 from rag_core.domain import load_domain
 from rag_core.limits import load_limits
@@ -124,3 +125,11 @@ async def test_the_tools_that_list_documents_share_one_read_per_version() -> Non
     assert store.reads == 3
     await tools["search_corpus"].choices(VERSION + 1)
     assert store.reads == 4
+
+
+def test_the_list_projects_description_names_the_four_statuses() -> None:
+    # F02-T27 (F04-T02's nit): built from `ProjectStatus`, the same text the model has always read.
+    assert ListProjects.description == (
+        "Lists his projects, each with its status (active, maintained, paused or archived) and its link. Use "
+        "it for a question about his projects as a whole."
+    )
