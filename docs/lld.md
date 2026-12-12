@@ -467,7 +467,8 @@ domain pieces, not ports (section 6.5).
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
   passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test checks
   that none names NVIDIA; production startup (API and eval) refuses a chain provider whose base URL names
-  NVIDIA or whose key is `NVIDIA_API_KEY`, whatever file `MODELS_FILE` names. An entry enters after a probe
+  NVIDIA or whose key variable's name holds `NVIDIA` or `NGC` (any case), whatever file `MODELS_FILE` names;
+  the test applies the same rule (F02-T27). An entry enters after a probe
   passes: every call of its stage's schema, in English and Portuguese, under the stage's `max_tokens` and
   `TIMEOUT_<STAGE>`, answers valid at least once in each language, and at most `PROBE_FAILURE_MAX` of the
   calls to the entry fail (a model whose reasoning uses up `max_tokens` answers empty, and a call that never
@@ -1072,7 +1073,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   come in time, abstains or has no claim, when the first one is. The retry has its own call name in the call
   record (`answer_language`), since its deadline is the core's. A language outside the domain never triggers
   it (a short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as
-  after an extra object.
+  after an extra object. A `repair`'s answer gets the same check and the same single retry, with the repair's
+  messages, within the same time (F02-T27, owner's decision of 2026-12-09: one more model call accepted).
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
@@ -1144,7 +1146,7 @@ trace has an `ok` `tool` end of that tool and argument (section 6.12).
 
 | Tool | Status | Behavior |
 | --- | --- | --- |
-| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` that have at least one document in the request's corpus version, in the domain's order (each labeled by the tool; F04-T15), optional: null searches the intent's kinds → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09), the "Understanding the code" series and the "Reading the dashboard" series. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
+| `search_corpus` | existing (F04-T02) | `kind` from the domain's `document_kinds` that have at least one document in the request's corpus version, in the domain's order (each labeled by the tool; F04-T15), optional: null asks for the intent's kinds, which the request's `retrieve` step already searched with the same question and language, so it returns the hits `retrieve` ranked, without searching again (F02-T27, owner's decision of 2026-12-09); a kind → the retrieval pipeline (hybrid search and only the local rerank levels, reusing the request's embedding of the question, no stream events; owner decision of 2026-12-05, so one attempt fits `TIMEOUT_SEARCH_CORPUS`) of the standalone question, with that kind and the answer language, as chunks, at most `RERANK_TOP_N`; a kind the intent doesn't read (when it declares kinds) returns none without searching, so a tool never widens what an intent reads. Timeout `TIMEOUT_SEARCH_CORPUS`. Questions about the code land here, answered from the corpus's site documents and posts: "How the site works" (F04-T09), the "Understanding the code" series and the "Reading the dashboard" series. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `get_document` | existing (F04-T01) | `doc_key` from the documents of the request's corpus version (each labeled with its title, kind and language) → the document's chunks in order (chunk id), whole chunks up to `CONTEXT_MAX_TOKENS`, each a passage with the document's title and authority, so the answer summarizes the whole document and every claim still cites a chunk; the document's link reaches the visitor through each cited chunk's `source_url` (section 5, "Published data"). No summary is stored at ingest. Timeout `TIMEOUT_GET_DOCUMENT`. zorzo: `about_andre`, `about_system` and `projects_live` declare it |
 | `list_projects` | existing (F04-T02) | No argument → the documents of the request's version that declare a `status` (section 6.1), one passage per project: a mirrored pair (section 6.3) is one project, read from the document in the answer language when the pair has one; each passage is the title, the status and the link (`source_url`), ordered by `doc_key`, and its tool source carries the link. Whole passages up to `CONTEXT_MAX_TOKENS`; `empty` when the version has no project. Timeout `TIMEOUT_LIST_PROJECTS`. zorzo: `projects_live` |
 | `contact_options` | existing (F04-T02) | Returns links only: the domain's `contact` options, in their order (section "Configuration", "Domain values"); never sends anything. No argument, timeout `CONTACT_OPTIONS_TIMEOUT`; the `contact` intent declares it and calls it with no model call (section 6.3, "Routing"), and every other `done` keeps carrying the domain's list |
@@ -2146,7 +2148,7 @@ endpoints and per-environment switches.
 | `OLLAMA_URL`, `EMBED_MODEL_TAG` | api, ingest, evals | Ollama endpoint (embeddings, and the local profile's chat models) and the pinned embedding tag | env file |
 | `EMBEDDER`, `RERANKER` | api, ingest, evals | `ollama` / `local`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
 | `LIMITS_FILE` | api, dashboard, ingest, evals, backup | Path of `limits.yaml` (the dashboard reads the retention values, and its served pages the budget's cap and cutoff); unset is `config/limits.yaml`, which the dashboard resolves at the repository root, since gunicorn serves it from `apps/dashboard` | env file |
-| `MODELS_FILE` | api, dashboard, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration"); the dashboard reads only the chains (section 8, "Dashboard pages") | env file |
+| `MODELS_FILE` | api, dashboard, evals, ingest | Path of the models config; default per `APP_ENV` (section 3 "Configuration"), also when set blank (an uncommented `MODELS_FILE=` in an env file; F02-T27); the dashboard reads only the chains (section 8, "Dashboard pages") | env file |
 | `RERANK_CACHE_DIR` | api, evals | Where the rerank model is baked in the image | env file |
 | `GUARD_CLASSIFIER` | api, evals | `prompt_guard`, or `fake` (deterministic, accepted only with `APP_ENV=local`) | env file |
 | `GUARD_CACHE_DIR` | api, evals | Where the `L2` classifier is baked in the image | env file |
