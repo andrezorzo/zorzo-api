@@ -277,9 +277,9 @@ async def retrieve_step(state: AgentState, runtime: AgentRuntime) -> dict[str, A
     ctx.found = ranked
     tool_passages = state.get("tool_passages", [])
     passages = merge_passages(tool_passages, ranked, ctx.limits.context_max_tokens)
-    if state.get("tools_due"):  # the tool step judges the evidence on the merged set
-        return {"passages": passages}
-    if tool_passages:  # after `reformulate`: on to `answer` with the tool step's passages
+    # A due tool step judges the evidence on the merged set; after `reformulate`, the run goes on to
+    # `answer` with the tool step's passages.
+    if state.get("tools_due") or tool_passages:
         return {"passages": passages}
     return {"passages": passages, **_evidence(passages, ctx)}
 

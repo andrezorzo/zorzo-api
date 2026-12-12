@@ -79,13 +79,15 @@ async def route(
     )
     result = cast(RouteResult, completion.parsed)
     detected = detected_language(detector, question, limits.language_detect_min)
-    asked = redactor.scan(question)
-    standalone = result.standalone_question
+    if result.standalone_question == question:
+        scanned = redactor.scan(question)
+        personal, remembered = scanned.personal_data, scanned.text
+    else:
+        personal, remembered = redactor.personal_data(question), redactor.text(result.standalone_question)
     checked = result.model_copy(
         update={
-            "public_ok": result.public_ok and not asked.personal_data,
+            "public_ok": result.public_ok and not personal,
             "language": detected if detected in languages else result.language,
         }
     )
-    remembered = asked.text if standalone == question else redactor.text(standalone)
     return Routed(checked, completion, remembered)

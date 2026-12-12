@@ -53,7 +53,7 @@ async def rerank(
 async def retrieve(
     question: str,
     corpus_version: int,
-    sink: TraceSink,
+    sink: TraceSink | None,
     embedder: Embedder,
     store: VectorStore,
     rerankers: Sequence[Reranker],
@@ -62,43 +62,7 @@ async def retrieve(
     vectors: MutableMapping[str, list[float]] | None = None,
     lang: str | None = None,
 ) -> list[SearchHit]:
-    """Search, then rerank, each as a step of the stream."""
-    return await _search_then_rerank(
-        question, corpus_version, embedder, store, rerankers, limits, kinds, vectors, lang, sink
-    )
-
-
-def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranker], limits: Limits) -> Search:
-    """The search and rerank of a question with `kinds` and a language, sending no stream event: what a tool
-    reads the corpus with (`ToolPorts.search`, LLD "6.5 Tools"). `rerankers` are the local levels only."""
-
-    async def run(
-        question: str,
-        corpus_version: int,
-        kinds: Sequence[str] | None,
-        lang: str | None,
-        vectors: MutableMapping[str, list[float]] | None = None,
-    ) -> list[SearchHit]:
-        return await _search_then_rerank(
-            question, corpus_version, embedder, store, rerankers, limits, kinds, vectors, lang, None
-        )
-
-    return run
-
-
-async def _search_then_rerank(
-    question: str,
-    corpus_version: int,
-    embedder: Embedder,
-    store: VectorStore,
-    rerankers: Sequence[Reranker],
-    limits: Limits,
-    kinds: Sequence[str] | None,
-    vectors: MutableMapping[str, list[float]] | None,
-    lang: str | None,
-    sink: TraceSink | None,
-) -> list[SearchHit]:
-    """`search`, then `rerank`; with a `sink`, each half is a step of its stream."""
+    """Search, then rerank; with a `sink`, each as a step of its stream."""
     with _stage(sink, "retrieve"):
         hits = await search(
             question,
@@ -112,6 +76,33 @@ async def _search_then_rerank(
         )
     with _stage(sink, "rerank"):
         return await rerank(question, hits, rerankers=rerankers, limits=limits)
+
+
+def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranker], limits: Limits) -> Search:
+    """The search and rerank of a question with `kinds` and a language, sending no stream event: what a tool
+    reads the corpus with (`ToolPorts.search`, LLD "6.5 Tools"). `rerankers` are the local levels only."""
+
+    async def run(
+        question: str,
+        corpus_version: int,
+        kinds: Sequence[str] | None,
+        lang: str | None,
+        vectors: MutableMapping[str, list[float]] | None = None,
+    ) -> list[SearchHit]:
+        return await retrieve(
+            question,
+            corpus_version,
+            sink=None,
+            embedder=embedder,
+            store=store,
+            rerankers=rerankers,
+            limits=limits,
+            kinds=kinds,
+            vectors=vectors,
+            lang=lang,
+        )
+
+    return run
 
 
 def _stage(sink: TraceSink | None, name: StageName) -> AbstractContextManager[None]:

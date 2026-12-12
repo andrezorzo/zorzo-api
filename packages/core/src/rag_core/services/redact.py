@@ -98,31 +98,25 @@ class Redactor:
 
     def text(self, value: str) -> str:
         """The text with nothing hidden, no personal data and no secret."""
-        found = self._canonical_spans(value)
-        if found is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
-            return REDACTED_MARK
-        return _replace(*found)
+        return self.scan(value).text
 
     def scan(self, value: str) -> Scanned:
         """`text` and `personal_data` of `value` from one read of its spans."""
         found = self._canonical_spans(value)
-        if found is None:
+        if found is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
             return Scanned(REDACTED_MARK, personal_data=True)
-        labels = [label for _, _, label in _merged(found[1])]
-        return Scanned(_replace(*found), personal_data=any(label != SECRET_MARK for label in labels))
+        return Scanned(_replace(*found), personal_data=_holds_personal_data(_labels(found[1])))
 
     def findings(self, value: str) -> list[str]:
         """The labels of what `text` would replace in `value`, one per merged span, in order (`[redacted]`
         for a text it would replace whole); empty when it would change nothing but the canonical form."""
         found = self._canonical_spans(value)
-        if found is None:
-            return [REDACTED_MARK]
-        return [label for _, _, label in _merged(found[1])]
+        return [REDACTED_MARK] if found is None else _labels(found[1])
 
     def personal_data(self, value: str) -> bool:
         """Whether `text` would cut personal data out of `value` outside the allowlist (secrets aside), or
         replace it whole."""
-        return any(label != SECRET_MARK for label in self.findings(value))
+        return _holds_personal_data(self.findings(value))
 
     def _canonical_spans(self, value: str) -> tuple[str, list[Span]] | None:
         """The canonical text and the spans `text` replaces in it, after the allowlist; None when the text
@@ -209,6 +203,16 @@ def _forms(secret: str) -> set[str]:
     """A secret as it may be written in the text: as is, in NFKC, and as a page would show it."""
     layers = _layers(secret)
     return {secret, _nfkc(secret), *(layers[-1:] if layers else [])}
+
+
+def _labels(spans: list[Span]) -> list[str]:
+    """The label of each merged span, in order."""
+    return [label for _, _, label in _merged(spans)]
+
+
+def _holds_personal_data(labels: list[str]) -> bool:
+    """Whether a text with these labels holds personal data: anything replaced but a secret."""
+    return any(label != SECRET_MARK for label in labels)
 
 
 def _merged(spans: list[Span]) -> list[Span]:
