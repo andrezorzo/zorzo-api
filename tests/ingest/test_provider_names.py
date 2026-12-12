@@ -44,18 +44,21 @@ def _post_section(lang: str) -> str:
     return _flat(text[start : end if end != -1 else None])
 
 
-def _assert_names(text: str, paid: dict[str, str], lang: str) -> None:
-    assert set(PUBLIC_NAMES) == set(MODELS.providers), "a provider of the models config has no public name"
-    for provider in MODELS.providers:
-        assert PUBLIC_NAMES[provider] in text, f"{provider} is not named"
+def _assert_names(text: str, paid: str) -> None:
+    for provider, name in PUBLIC_NAMES.items():
+        assert name in text, f"{provider} is not named"
     for provider in _paid_providers():
-        assert paid[lang].format(PUBLIC_NAMES[provider]) in text, f"{provider} is not said to be paid"
+        assert paid.format(PUBLIC_NAMES[provider]) in text, f"{provider} is not said to be paid"
+
+
+def test_every_provider_of_the_models_config_has_a_public_name() -> None:
+    assert set(PUBLIC_NAMES) == set(MODELS.providers)
 
 
 @pytest.mark.parametrize("lang", LANGS)
 def test_the_site_post_names_every_provider_of_the_models_config(lang: str) -> None:
     section = _post_section(lang)
-    _assert_names(section, POST_PAID, lang)
+    _assert_names(section, POST_PAID[lang])
     assert GOOGLE_USE[lang] in section
 
 
@@ -63,4 +66,4 @@ def test_the_site_post_names_every_provider_of_the_models_config(lang: str) -> N
 @pytest.mark.parametrize("lang", LANGS)
 def test_the_footer_names_every_provider_of_the_models_config(lang: str) -> None:
     strings = json.loads((Path(str(SITE_DIR)) / "src" / "i18n" / f"{lang}.json").read_text())
-    _assert_names(_flat(strings["footer"]["privacy"]), FOOTER_PAID, lang)
+    _assert_names(_flat(strings["footer"]["privacy"]), FOOTER_PAID[lang])
