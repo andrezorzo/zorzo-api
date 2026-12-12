@@ -2252,6 +2252,10 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   order the free tiers are Groq's and Google's, and OpenRouter is the paid fallback only. The corpus text is a new
   corpus version, so a task after F02-T14's full run updates both (owner's decision, 2026-12-07): to settle before
   production.
+- [ ] The "Understanding the code" site posts (corpus `understanding-the-code-site-en.md` and `-pt.md`) and
+  `tests/ingest/test_corpus_posts.py` cite `zorzo-site/src/content.config.ts:312` for `corpusPosts`, which sits
+  further down: the next task that changes the corpus fixes the line in its version (F02-T16's AC3 and AC5, moved
+  there so no paid eval run is spent on a line number; owner's decision, 2026-12-12).
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
   carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument

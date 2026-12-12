@@ -1,6 +1,6 @@
 # 16: Provider names in the footer and privacy page
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who reads the site's footer or asks the agent about privacy learns which companies
 receive their question: Groq's and Google AI Studio's free tiers, and OpenRouter's paid model, with its daily
@@ -34,13 +34,15 @@ T32-08, added by task 32's triage, owner's decision, 2026-12-11).
   OpenRouter's paid model with a daily cap; zorzo-site's privacy e2e test checks the new text.
 - [ ] **AC2** · The "How the site works" post (corpus `how-the-site-works-en.md` and `-pt.md`, F04-T09), in its
   passage on who answers the questions, names Groq, Google AI Studio and OpenRouter, says which is free and which
-  is paid, and keeps what Google may do with what its free tier receives (ADR 0017); its passage on the answer
-  models (EN and PT) matches the chain in `config/models.yaml`.
-- [ ] **AC3** · The corpus change is ingested as a new corpus version, and that version is activated only after a
+  is paid, and keeps what Google may do with what its free tier receives (ADR 0017), and a test holds those names
+  to the providers of `config/models.yaml` (the passage on the answer models went with F04-T09; owner's decision,
+  2026-12-12).
+- **AC3** (moved to the next task that changes the corpus; owner's decision, 2026-12-12: no paid run for a
+  line number) · The corpus change is ingested as a new corpus version, and that version is activated only after a
   pre-release eval run passes, recorded in the task folder in the format of task 15's `eval-run.md`, with its time
   and cost.
 - [ ] **AC4** · `docs/lld.md` "Open questions": the free-tier notice item is checked, pointing to this task.
-- [ ] **AC5** · The "Understanding the code" site post (corpus `understanding-the-code-site-en.md` and
+- **AC5** (moved with AC3; `docs/lld.md` "Open questions" keeps it) · The "Understanding the code" site post (corpus `understanding-the-code-site-en.md` and
   `-pt.md`) and its row in `tests/ingest/test_corpus_posts.py` cite the line where `const corpusPosts` sits in
   zorzo-site's `src/content.config.ts`, and `test_corpus_posts` passes with `ZORZO_SITE_DIR` set; the change
   rides AC3's corpus version.
