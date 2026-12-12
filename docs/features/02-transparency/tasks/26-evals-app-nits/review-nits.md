@@ -25,3 +25,9 @@ Found by the reviews of the branch; never fixed in this task (AGENTS.md, "Review
 | `apps/evals/src/rag_evals/probe.py` `_warn_tries_ended` | Re-reads the cooldown after `wait_out_cooldown` said False, so it can print `cooldown_until=None`; the `PROBE_FORCE_ATTEMPTS` end logs nothing. | `wait_out_cooldown` returns the end it used (F02-T27's file); log both end reasons in one place. |
 | `apps/evals/src/rag_evals/__main__.py` `RunOptions`, `_run_options`, `_layers` | Indirection that exists for the test (plan-fixed). | Drop it if the pause test is rebuilt over the stubbed `_main`. |
 | `packages/core/src/rag_core/evals/agreement.py` `Share.rounded`, `Share.percent` | Output formatting in the core dataclass (plan-fixed, F02-T15 L9, rule A). | Keep the helpers in `rag_evals.agreement`. |
+
+## Code review high, round 2 (2026-12-12, the `**vars(options)` fix)
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `apps/evals/src/rag_evals/__main__.py` `_main` | `**vars(options)` ties each `RunOptions` field to a `run_eval` keyword by name only; a field `run_eval` lacks fails at run time with `eval_failed error=TypeError`. | A test that every `RunOptions` field is a `run_eval` parameter, or explicit keywords. |
