@@ -16,9 +16,12 @@ apps/evals/AGENTS.md ("Commands").
 
 import argparse
 import asyncio
+import errno
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,6 +70,7 @@ from rag_evals.wiring import (
     finish,
     open_run,
     pause_seconds,
+    refuse,
     spent_usd,
     start,
 )
@@ -286,12 +290,28 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def _check_results_path(path: Path) -> None:
+    """Raises `OSError` when `write_results` couldn't write `path`: its folder can't be made, or holds no new
+    file, or a directory is in the way (`os.replace` can't overwrite one). Leaves only the folder behind."""
+    if path.is_dir():
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    os.close(fd)
+    Path(temp).unlink()
+
+
 def main() -> None:
     args = _parse()
     candidate = (args.stage, args.candidate) if args.stage else None
     started = start(
         PROG, args.models, candidate, check=check_probe_cases if candidate else None, nightly=args.nightly
     )
+    if args.results is not None:  # a stage-candidate run: before the database or any model call
+        try:
+            _check_results_path(args.results)
+        except OSError as exc:
+            refuse(PROG, "start", ValueError(f"results file {args.results}: {exc.strerror or exc}"))
     finish(PROG, _main(args, started))
 
 

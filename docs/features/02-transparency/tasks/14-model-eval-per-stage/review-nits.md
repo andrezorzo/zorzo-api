@@ -112,7 +112,7 @@ The direct `langgraph` import in `rag_evals.probe` (logged above as a packaging 
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `apps/evals/src/rag_evals/__main__.py` `_stage_run` | `--results` is first touched after the probe and the whole run: an unwritable path loses a run that already spent the day's free quota | check the results folder is writable before `open_run`, and name the path in the error **Status (F02-T18):** fix in F02-T26: check the results path is writable before `open_run`. |
+| `apps/evals/src/rag_evals/__main__.py` `_stage_run` | `--results` is first touched after the probe and the whole run: an unwritable path loses a run that already spent the day's free quota | check the results folder is writable before `open_run`, and name the path in the error **Status (F02-T18):** fix in F02-T26: check the results path is writable before `open_run`. **Status (F02-T26):** fixed. |
 | `packages/core/src/rag_core/services/gateway.py` `_relay` | `valid(result.text)` runs on every production streamed answer though the API gateway never records | compute the outcome only when `self._calls is not None` |
 | `packages/core/pyproject.toml` | `Field(exclude_if=...)` (models_config.py) needs pydantic 2.12; rag-core declares `>=2.8`, and an older pydantic would put `params: null` in `config_version` | raise the bound to `pydantic>=2.12` **Status (F02-T28):** fixed in zorzo-api #208. |
 | `packages/core/src/rag_core/models_config.py` `EntryParams.reasoning_effort` | any string passes; a typo loads and then fails every call to the entry | a `Literal` of the accepted values |

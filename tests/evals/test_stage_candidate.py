@@ -305,3 +305,23 @@ def test_a_stage_candidate_run_whose_paid_eval_judge_has_a_zero_budget_refuses_t
     assert ran.code == 1, ran.output
     assert "refusing to start: the eval judge is paid and EVAL_RUN_BUDGET_USD is 0" in ran.output
     assert fake.requests == [] and not results.exists()
+
+
+def test_an_unwritable_results_path_refuses_the_run_before_the_database_or_any_model_call(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """F02-T14 review, task 18's named item: the check runs before `open_run`, so a day's free quota isn't
+    spent on a run whose results can't be written. A version that doesn't exist proves it: the run would
+    refuse that first if it got as far as the database."""
+    blocker = tmp_path / "not-a-folder"
+    blocker.write_text("a regular file, so no results file can be created under it")  # fails even as root
+    results = blocker / "results.json"
+    ran = run_command(
+        db, fake, tmp_path, stage_domain, "--version", "999",
+        "--stage", "route", "--candidate", f"openrouter/{ROUTE_MODEL}", "--results", str(results),
+    )  # fmt: skip
+    assert ran.code == 1, ran.output
+    assert f"refusing to start: results file {results}" in ran.output
+    assert "does not exist" not in ran.output  # the version was never looked up
+    assert fake.requests == []
+    assert blocker.read_text().startswith("a regular file")
