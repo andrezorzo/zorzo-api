@@ -1,6 +1,6 @@
 # 15: Eval runs off the free quota
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A full eval run finishes with every case measured, without spending the free model quota the
 visitors' answers depend on. Task 14's closing run (`eval-run.md`, run 1, 2026-12-07) failed because Groq's free
@@ -25,6 +25,6 @@ entries. Owner's decision, 2026-12-07.
   owner's labels is recorded in the task folder.
 - [x] **AC2** · Pre-release and nightly eval runs call the paid entry first in every stage, within their run budgets;
   the production chains keep task 14's order.
-- [ ] **AC3** · A full eval run with this setup is recorded in the task folder, in the format of task 14's
+- [x] **AC3** · A full eval run with this setup is recorded in the task folder, in the format of task 14's
   `eval-run.md`, with its time and cost; the candidate version is activated only if it passes (moved from task 14's
   AC5, owner's decision, 2026-12-07).
