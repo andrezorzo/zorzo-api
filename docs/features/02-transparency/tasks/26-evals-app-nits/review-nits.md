@@ -13,3 +13,16 @@ Found by the reviews of the branch; never fixed in this task (AGENTS.md, "Review
 | `apps/evals/src/rag_evals/__main__.py` `main` | An `OSError` is wrapped in a `ValueError` only to fit `refuse`'s message. | Let `refuse` take a message, or raise a dedicated error type from `_check_results_path`. |
 | `packages/core/src/rag_core/evals/runner.py` `run_eval(langs=...)` | Nothing checks that `langs` covers the selected cases. | A value type returned by `check_sources` that `run_eval` accepts; or a `KeyError` guard. |
 | `packages/core/src/rag_core/services/gateway.py` `wait_out_cooldown` | `_warn_tries_ended` reads `gateway.cooldowns()` again for the cooldown's end. | `wait_out_cooldown` returns the end (or None) instead of a bool (F02-T27's file). |
+
+## Code review high, round 1 (2026-12-12)
+
+| File | Problem | Suggested fix |
+| --- | --- | --- |
+| `tests/evals/test_warm_up.py` `test_the_command_passes_its_pause_to_the_run` | Rated important by the review, but plan-fixed (F02-T13 L12: the test calls `_run_options` and keeps its assertion), so not changed: it no longer proves `_main` forwards `options.pause_s` to `run_eval`. Reported to the owner. | Keep a test that stubs `run_eval` and asserts the `pause_s`, `layers`, `datasets`, `subset` and `run_kind` it receives. |
+| `apps/evals/src/rag_evals/__main__.py` `_check_results_path` | `exc.strerror` drops the cause: a parent that is a regular file prints `File exists`; a read-only folder prints `Permission denied`. It also leaves new empty folders when the run is refused later. | Build the message from the exception's class and `filename`; move the probe next to `write_results`. |
+| `apps/evals/src/rag_evals/probe.py` `_main` | The `ConfigError` refusal (plan-approved, F02-T14 L36) has no test. | A probe test with `EMBEDDER=fake` outside `APP_ENV=local`. |
+| `packages/core/src/rag_core/evals/runner.py` `run_eval(langs=...)` | A `langs` that doesn't cover the selected cases fails with a `KeyError` after model calls started. | Validate coverage and raise `MissingSourcesError`, or a value type from `check_sources`. |
+| `apps/evals/src/rag_evals/agreement.py` `summary` | It now takes the spend already rounded, so another caller passing `budget.spent` prints float noise. | Round inside `summary`, or pass the budget. |
+| `apps/evals/src/rag_evals/probe.py` `_warn_tries_ended` | Re-reads the cooldown after `wait_out_cooldown` said False, so it can print `cooldown_until=None`; the `PROBE_FORCE_ATTEMPTS` end logs nothing. | `wait_out_cooldown` returns the end it used (F02-T27's file); log both end reasons in one place. |
+| `apps/evals/src/rag_evals/__main__.py` `RunOptions`, `_run_options`, `_layers` | Indirection that exists for the test (plan-fixed). | Drop it if the pause test is rebuilt over the stubbed `_main`. |
+| `packages/core/src/rag_core/evals/agreement.py` `Share.rounded`, `Share.percent` | Output formatting in the core dataclass (plan-fixed, F02-T15 L9, rule A). | Keep the helpers in `rag_evals.agreement`. |
