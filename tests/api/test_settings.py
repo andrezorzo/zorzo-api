@@ -1,14 +1,18 @@
 """The secret values the trace redactor is given (F01-T10 AC3), the canary's format, and a LangSmith key
 needing its project."""
 
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import pytest
 from pydantic import ValidationError
 from rag_api.settings import PUBLISHED_LOCAL_DB_PASSWORD
 from rag_core.services.guard import CANARY_MIN_CHARS, new_canary
+from rag_core.settings import ModelsFileSettings
 
 from tests.conftest import PRODUCTION, api_settings
+
+LOCAL_URL = "postgresql://zorzo:zorzo@localhost:5432/zorzo"
 
 
 def test_the_database_password_is_one_of_the_secret_values() -> None:
@@ -100,3 +104,19 @@ def test_langsmith_starts_with_a_key_and_its_project_or_without_a_key(
 ) -> None:
     settings = api_settings(URL, **environment, langsmith_api_key=key, langsmith_project=project)
     assert settings.langsmith_project == project
+
+
+@pytest.mark.parametrize(
+    ("app_env", "default"), [("production", "config/models.yaml"), ("local", "config/models.local.yaml")]
+)
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_models_file_is_the_app_env_default(
+    monkeypatch: pytest.MonkeyPatch, app_env: Literal["local", "production"], default: str, blank: str
+) -> None:
+    # F02-T27 AC3: as in the dashboard, a blank `MODELS_FILE` (compose's `${VAR:-}`) means unset.
+    monkeypatch.setenv("MODELS_FILE", blank)
+    settings = ModelsFileSettings(app_env=app_env, domain="zorzo", database_url=LOCAL_URL)
+    assert settings.models_path == Path(default)
+    monkeypatch.setenv("MODELS_FILE", "config/other.yaml")  # a set path still wins
+    set_path = ModelsFileSettings(app_env=app_env, domain="zorzo", database_url=LOCAL_URL)
+    assert set_path.models_path == Path("config/other.yaml")

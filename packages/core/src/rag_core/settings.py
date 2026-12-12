@@ -53,8 +53,13 @@ def blank_is_unset(value: object) -> object:
 class ModelsFileSettings(AppSettings):
     """The models config an app loads (LLD "Configuration")."""
 
-    # Unset: config/models.yaml, or config/models.local.yaml with APP_ENV=local.
+    # Unset or blank: config/models.yaml, or config/models.local.yaml with APP_ENV=local.
     models_file: Path | None = None
+
+    @field_validator("models_file", mode="before")
+    @classmethod
+    def _blank_models_file_is_unset(cls, value: object) -> object:
+        return blank_is_unset(value)
 
     @property
     def models_path(self) -> Path:

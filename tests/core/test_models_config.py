@@ -132,8 +132,25 @@ def test_the_production_file_has_no_nvidia_provider() -> None:
     for name, provider in raw["providers"].items():
         base_url = str(provider["base_url"])
         assert "${" not in base_url, f"{name}: the production base URLs are written out"
-        assert not Provider(**provider).is_nvidia, name  # any host or path naming NVIDIA, or its key
-        assert not str(provider.get("key_env", "")).upper().startswith("NVIDIA"), name  # any NVIDIA key name
+        assert not Provider(**provider).is_nvidia, name  # any host or path naming NVIDIA, or a key naming it
+
+
+@pytest.mark.parametrize(
+    ("base_url", "key_env", "nvidia"),
+    [
+        ("https://example.com/v1", "NVIDIA_API_KEY", True),
+        ("https://example.com/v1", "BUILD_NVIDIA_KEY", True),
+        ("https://example.com/v1", "NGC_API_KEY", True),
+        ("https://example.com/v1", "ngc_key", True),
+        ("https://integrate.api.nvidia.com/v1", None, True),
+        ("https://api.groq.com/openai/v1", "GROQ_API_KEY", False),
+        ("https://generativelanguage.googleapis.com/v1beta/openai", "GOOGLE_AI_API_KEY", False),
+        ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", False),
+    ],
+)
+def test_any_key_naming_nvidia_or_ngc_is_nvidias(base_url: str, key_env: str | None, nvidia: bool) -> None:
+    # F02-T27 AC5: one rule, which the production-file test above applies too (ADR 0017).
+    assert Provider(base_url=base_url, key_env=key_env).is_nvidia is nvidia
 
 
 @pytest.mark.parametrize(
