@@ -526,7 +526,9 @@ domain pieces, not ports (section 6.5).
   monthly cost goal) is not checked.
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
-  JSON mode instead of a schema) and its measured `agreement`), the gated
+  JSON mode instead of a schema), optional `params` (F02-T43: an entry's call params, as in "Models config",
+  without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load) and its
+  measured `agreement`), the gated
   targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (F02-T15) and
   `JUDGE_AGREEMENT_MIN`; the judge's `agreement` is what the agreement check measured (section 6.12, "Judge
   agreement"). It is not part of `model_config_version`, so
