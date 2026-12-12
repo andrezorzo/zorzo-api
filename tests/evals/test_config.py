@@ -64,3 +64,11 @@ def test_a_judge_that_sorts_its_providers_needs_an_openrouter_provider() -> None
     judge = _config(provider="ollama", paid=True, price=PRICE, params={"sort": "throughput"}).judge
     with pytest.raises(ValueError, match="OpenRouter"):
         judge.models(models)
+
+
+def test_the_judges_name_carries_its_params_so_a_change_of_params_is_a_change_of_judge() -> None:
+    plain = _config(structured_outputs=True).judge
+    assert plain.name == "openrouter/test/eval-judge"
+    tuned = _config(paid=True, price=PRICE, params={"sort": "throughput", "reasoning_effort": "low"}).judge
+    assert tuned.name == "openrouter/test/eval-judge (reasoning_effort=low, sort=throughput)"
+    assert _config(params={"reasoning_effort": "none"}).judge.name != tuned.name

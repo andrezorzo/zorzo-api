@@ -45,8 +45,14 @@ class EvalJudge(BaseModel):
 
     @property
     def name(self) -> str:
-        """As `eval_runs.judge_model` records it."""
-        return f"{self.provider}/{self.model}"
+        """As `eval_runs.judge_model` and the agreement report record it: `<provider>/<model>`, then its
+        params when it has any, since they change how it judges, so a change of params is a change of judge
+        at activation (LLD "6.1 Corpus version")."""
+        name = f"{self.provider}/{self.model}"
+        if self.params is None:
+            return name
+        fields = self.params.model_dump(exclude_defaults=True)
+        return f"{name} ({', '.join(f'{key}={value}' for key, value in sorted(fields.items()))})"
 
     def stage(self) -> Stage:
         """The judge as a stage of one entry, with its params; without structured outputs, the entry also asks
