@@ -50,10 +50,11 @@ from rag_core.domain import (
     tool_ports,
 )
 from rag_core.evals.config import EvalConfig, load_eval_config
-from rag_core.evals.datasets import EvalSet, NightlySubset, load_eval_set, load_nightly
+from rag_core.evals.datasets import EvalSet, NightlySubset, load_eval_set
 from rag_core.evals.faults import FaultSwitch
 from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
+from rag_core.evals.nightly import load_nightly
 from rag_core.evals.runner import PRE_RELEASE, EvalWiring, Layer
 from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits

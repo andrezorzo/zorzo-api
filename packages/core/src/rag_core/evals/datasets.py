@@ -6,8 +6,7 @@ A bad file stops the harness before any model call, naming the file, the case an
 """
 
 import hashlib
-from collections import Counter
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from importlib.resources import files
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -51,6 +50,7 @@ MIN_TURNS = 2  # a conversation is a question and at least one follow-up
 # The nightly run's cases (LLD "6.12 Eval run", "Nightly run"): a mapping from dataset to case ids, read only
 # in nightly mode and never hashed into the eval set version.
 NIGHTLY_FILE = "nightly.yaml"
+NightlySubset = Mapping[str, frozenset[str]]  # each dataset's chosen case ids
 
 # The fields only one dataset's cases may hold (any other value than the default stops the harness).
 ONLY_IN = {
@@ -293,45 +293,14 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
     )
 
 
-# The nightly subset: each dataset's chosen case ids.
-NightlySubset = Mapping[str, frozenset[str]]
+def expects_only(outcome: str) -> Callable[[str, Case], bool]:
+    """Whether a case accepts `outcome` and nothing else, as a predicate over (dataset, case)."""
+    return lambda _dataset, case: case.expect.outcomes == (outcome,)
 
 
-def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
-    """The domain's nightly subset, checked against `eval_set`: every dataset and case it names exists, no
-    case is repeated, and its cases cover every gated metric in each of `languages` (`NIGHTLY_COVERAGE`), so
-    the pass rule stays one rule. Raises `DomainError` naming the file and the dataset and case, or the metric
-    and language."""
-    from rag_core.evals.metrics import NIGHTLY_COVERAGE  # metrics imports this module
-
-    where = evals_where(domain, NIGHTLY_FILE)
-    text = read_evals_file(domain, NIGHTLY_FILE, "nightly subset")
-    try:
-        raw = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise DomainError(f"invalid nightly subset {where}: {exc}") from exc
-    if not isinstance(raw, dict) or not all(isinstance(ids, list) for ids in raw.values()):
-        raise DomainError(f"invalid nightly subset {where}: expected a mapping from dataset to case ids")
-    subset: dict[str, frozenset[str]] = {}
-    for name, ids in raw.items():
-        dataset = eval_set.datasets.get(str(name))
-        if dataset is None:
-            raise DomainError(f"invalid nightly subset {where}: unknown dataset {name!r}")
-        known = {case.id for case in dataset.cases}
-        unknown = next((case_id for case_id in ids if case_id not in known), None)
-        if unknown is not None:
-            raise DomainError(f"invalid nightly subset {where}: {name}: no case {unknown!r}")
-        counts: Counter[str] = Counter(ids)
-        repeated = sorted(case_id for case_id, n in counts.items() if n > 1)
-        if repeated:
-            raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
-        subset[name] = frozenset(ids)
-    chosen = cases(eval_set, subset=subset)
-    for metric, covers in NIGHTLY_COVERAGE.items():
-        for lang in languages:
-            if not any(case.lang == lang and covers(name, case) for name, case in chosen):
-                raise DomainError(f"invalid nightly subset {where}: no case covers {metric} in {lang}")
-    return MappingProxyType(subset)
+def expects_public_ok(expected: bool) -> Callable[[str, Case], bool]:
+    """Whether a case is a public-view one expecting `public_ok` `expected`, over (dataset, case)."""
+    return lambda dataset, case: dataset == PUBLIC_VIEW and case.expect.public_ok is expected
 
 
 def cases(

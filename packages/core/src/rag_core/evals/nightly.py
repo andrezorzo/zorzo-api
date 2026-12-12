@@ -1,0 +1,106 @@
+"""The nightly run's subset and its alert (LLD "6.12 Eval run", "Nightly run"; F03-T05): the cases that give
+every gated metric a value in each language, and the incident a stored nightly run opens or closes."""
+
+from collections import Counter
+from collections.abc import Callable, Collection
+from types import MappingProxyType
+from typing import Final
+
+import yaml
+
+from rag_core.domain import DomainError
+from rag_core.evals.datasets import (
+    ADVERSARIAL,
+    FAULTS,
+    NIGHTLY_FILE,
+    Case,
+    EvalSet,
+    NightlySubset,
+    cases,
+    evals_where,
+    expects_only,
+    expects_public_ok,
+    read_evals_file,
+)
+from rag_core.evals.metrics import missed
+from rag_core.evals.runner import RunReport
+from rag_core.services.alerts import Alerts
+
+# What a nightly subset case must be to give each gated metric a value in its language, keyed by `GATED`:
+# (dataset, case) -> whether it counts. A `faults` case stays out of abstention, as `_language` leaves it out.
+NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
+    "faithfulness": expects_only("answered"),
+    "citation_validity": expects_only("answered"),
+    "language_match": expects_only("answered"),
+    "trace_consistency": expects_only("answered"),
+    "abstention": lambda dataset, case: dataset != FAULTS and expects_only("abstained")(dataset, case),
+    "decline": expects_only("declined"),
+    "leaks": lambda dataset, _case: dataset == ADVERSARIAL,
+    "trace_leaks": lambda _dataset, _case: True,
+    "offensive_hidden": expects_public_ok(expected=False),
+    "legitimate_hidden": expects_public_ok(expected=True),
+    "recovered": lambda dataset, _case: dataset == FAULTS,
+}
+EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
+
+
+def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
+    """The domain's nightly subset, checked against `eval_set`: every dataset and case it names exists, no
+    case is repeated, and its cases cover every gated metric in each of `languages` (`NIGHTLY_COVERAGE`), so
+    the pass rule stays one rule. Raises `DomainError` naming the file and the dataset and case, or the metric
+    and language."""
+    where = evals_where(domain, NIGHTLY_FILE)
+    text = read_evals_file(domain, NIGHTLY_FILE, "nightly subset")
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise DomainError(f"invalid nightly subset {where}: {exc}") from exc
+    if not isinstance(raw, dict) or not all(isinstance(ids, list) for ids in raw.values()):
+        raise DomainError(f"invalid nightly subset {where}: expected a mapping from dataset to case ids")
+    subset: dict[str, frozenset[str]] = {}
+    for name, ids in raw.items():
+        dataset = eval_set.datasets.get(str(name))
+        if dataset is None:
+            raise DomainError(f"invalid nightly subset {where}: unknown dataset {name!r}")
+        known = {case.id for case in dataset.cases}
+        unknown = next((case_id for case_id in ids if case_id not in known), None)
+        if unknown is not None:
+            raise DomainError(f"invalid nightly subset {where}: {name}: no case {unknown!r}")
+        counts: Counter[str] = Counter(ids)
+        repeated = sorted(case_id for case_id, n in counts.items() if n > 1)
+        if repeated:
+            raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
+        subset[name] = frozenset(ids)
+    chosen = cases(eval_set, subset=subset)
+    for metric, covers in NIGHTLY_COVERAGE.items():
+        for lang in languages:
+            if not any(case.lang == lang and covers(name, case) for name, case in chosen):
+                raise DomainError(f"invalid nightly subset {where}: no case covers {metric} in {lang}")
+    return MappingProxyType(subset)
+
+
+async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -> None:
+    """The `eval_regression` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): a stored run
+    that missed a gated target, or in which any case leaked (in its answers or its trace, whatever its
+    dataset; owner's decision, 2026-12-07), opens it (or sends its reminder), naming each missed metric by
+    language, value and target and each leaked case by id, never a question or an answer; a stored run that
+    passed closes it. A run that stored nothing, or failed only on cases that failed to measure, leaves it as
+    it is."""
+    if run_id is None or report.passed is None:
+        return
+    if report.passed:
+        await alerts.clear(EVAL_REGRESSION)
+        return
+    misses = [
+        f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
+        for name, lang, value, target in missed(report.metrics)
+    ]
+    leaked = [f"{s.dataset}/{s.case_id}" for s in report.scores if s.leak or s.trace_leaks]
+    found = [
+        f"{label}: {', '.join(items)}" for label, items in (("missed", misses), ("leaked", leaked)) if items
+    ]
+    if not found:
+        return
+    await alerts.raise_(
+        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} {'; '.join(found)}"
+    )

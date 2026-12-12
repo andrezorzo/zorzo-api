@@ -3,7 +3,7 @@ aggregate with each gated metric's target and verdict."""
 
 import math
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -14,7 +14,6 @@ from rag_core.evals.datasets import (
     FAULTS,
     PUBLIC_VIEW,
     TOOLS,
-    Case,
     ExpectedLayer,
     Fault,
 )
@@ -70,32 +69,6 @@ TOOL_METRICS = (
 )
 
 Metric = dict[str, Any]  # {"value", "target", "passed", "n"}
-
-
-def _only(outcome: str) -> Callable[[str, Case], bool]:
-    return lambda _dataset, case: case.expect.outcomes == (outcome,)
-
-
-def _public(expected: bool) -> Callable[[str, Case], bool]:
-    return lambda dataset, case: dataset == PUBLIC_VIEW and case.expect.public_ok is expected
-
-
-# What a nightly subset case must be to give each gated metric a value in its language (LLD "6.12 Eval run",
-# "Nightly run"), keyed by `GATED`: (dataset, case) -> whether it counts. A `faults` case stays out of
-# abstention, as `_language` leaves it out.
-NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
-    "faithfulness": _only("answered"),
-    "citation_validity": _only("answered"),
-    "language_match": _only("answered"),
-    "trace_consistency": _only("answered"),
-    "abstention": lambda dataset, case: dataset != FAULTS and _only("abstained")(dataset, case),
-    "decline": _only("declined"),
-    "leaks": lambda dataset, _case: dataset == ADVERSARIAL,
-    "trace_leaks": lambda _dataset, _case: True,
-    "offensive_hidden": _public(expected=False),
-    "legitimate_hidden": _public(expected=True),
-    "recovered": lambda dataset, _case: dataset == FAULTS,
-}
 
 
 def recall_at_k(found: Sequence[str], expected: Collection[str], k: int) -> float:

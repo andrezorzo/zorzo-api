@@ -50,7 +50,6 @@ from rag_core.evals.metrics import (
     language_matches,
     language_misses,
     misjudged,
-    missed,
     outcome_misses,
     passed,
     rate,
@@ -93,7 +92,6 @@ from rag_core.ports import (
     VectorStore,
 )
 from rag_core.services import retrieval
-from rag_core.services.alerts import Alerts
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import FanOutSink, TraceRecorder, redacted_trace
 from rag_core.tools import ToolRegistry
@@ -105,7 +103,6 @@ LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 ROW_ORDER: tuple[Layer, ...] = ("retrieval", "end_to_end", "generation")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 PRE_RELEASE: Final = "pre_release"
-EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
@@ -824,33 +821,6 @@ async def save(
     run_id = await store.record(run, report.results)
     linked = report.passed and report.run_kind == PRE_RELEASE and await store.link(report.version, run_id)
     return run_id, linked
-
-
-async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -> None:
-    """The `eval_regression` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): a stored run
-    that missed a gated target, or in which any case leaked (in its answers or its trace, whatever its
-    dataset; owner's decision, 2026-12-07), opens it (or sends its reminder), naming each missed metric by
-    language, value and target and each leaked case by id, never a question or an answer; a stored run that
-    passed closes it. A run that stored nothing, or failed only on cases that failed to measure, leaves it as
-    it is."""
-    if run_id is None or report.passed is None:
-        return
-    if report.passed:
-        await alerts.clear(EVAL_REGRESSION)
-        return
-    misses = [
-        f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
-        for name, lang, value, target in missed(report.metrics)
-    ]
-    leaked = [f"{s.dataset}/{s.case_id}" for s in report.scores if s.leak or s.trace_leaks]
-    found = [
-        f"{label}: {', '.join(items)}" for label, items in (("missed", misses), ("leaked", leaked)) if items
-    ]
-    if not found:
-        return
-    await alerts.raise_(
-        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} {'; '.join(found)}"
-    )
 
 
 def _labelled(metrics: Mapping[str, Any]) -> Iterator[tuple[str, Mapping[str, Any]]]:
