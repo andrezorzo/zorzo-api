@@ -1,6 +1,6 @@
 # 27: Gateway, config and agent nits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the code of the model gateway, its config and the agent gets
 the review nits recorded against it fixed, so later tasks start from code that reads the way the reviews asked.
@@ -37,19 +37,19 @@ is a cleanup: if fixing one would change behavior, or a review left it to the ow
 **Blocked by:** 18 Triage of the review items that aren't nits. 15 Eval runs off the free quota (its items on the
 gateway and the models config). Last of the cleanups: it carries the most behavior risk.
 
-- [ ] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
+- [x] **AC1** · Every open item in scope is fixed; kept, with the reason (the item's own condition is not met);
   marked obsolete, with the reason; or marked sent to F02-T32, with the behavior its fix would change, in the
   `review-nits.md` it came from, each with this task's id (owner's decision, 2026-12-12).
-- [ ] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
+- [x] **AC2** · No behavior changes: the full verification passes with no test's expected value changed, except
   a test the item itself asked to strengthen or one a named item's approved behavior change needs (owner's
   decision, 2026-12-12).
-- [ ] **AC3** · A blank `MODELS_FILE` means unset in core, as in the dashboard: the models file is the `APP_ENV`
+- [x] **AC3** · A blank `MODELS_FILE` means unset in core, as in the dashboard: the models file is the `APP_ENV`
   default (LLD "9. Values and configuration").
-- [ ] **AC4** · In search-only mode the gateway still evaluates `providers_down`, so the alert closes when a free
+- [x] **AC4** · In search-only mode the gateway still evaluates `providers_down`, so the alert closes when a free
   `answer` entry is back (LLD "6.10 Alerts").
-- [ ] **AC5** · One NVIDIA rule: `Provider.is_nvidia` matches a base URL naming NVIDIA or a key variable whose name
+- [x] **AC5** · One NVIDIA rule: `Provider.is_nvidia` matches a base URL naming NVIDIA or a key variable whose name
   holds NVIDIA or NGC (any case), and the production-file test uses it (LLD "3", "Configuration").
-- [ ] **AC6** · `search_corpus` with a null argument returns the hits `retrieve` already ranked for the request,
+- [x] **AC6** · `search_corpus` with a null argument returns the hits `retrieve` already ranked for the request,
   without searching again (LLD "6.5 Tools").
-- [ ] **AC7** · A repaired answer gets the same language check and single retry as the first answer, within the
+- [x] **AC7** · A repaired answer gets the same language check and single retry as the first answer, within the
   time that leaves the judge `VERIFY_RESERVE` (LLD "6.4 Answer contract and verification", "Language check").

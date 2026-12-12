@@ -148,6 +148,7 @@ These were found while reviewing the cleanup itself; they are open.
 - `packages/core/src/rag_core/agent/nodes.py` `_block`: after the reorder, if `sink.record(Blocked)` raises,
   `defenses.record` is skipped (no defense row or count). Practically unreachable (a `put_nowait` queue behind
   the guarded `FanOutSink`); an optional `try/finally`.
+  **Status (F02-T27):** sent to F02-T32: with a `try/finally`, a defense row would be stored when the `blocked` event failed.
 - `apps/api/src/rag_api/main.py` `_warm_up`: re-raises `group.exceptions[0]`; if several warm-ups ever raise, it
   may not be the classifier's error (today only the classifier raises).
   **Status (F02-T28):** fixed in zorzo-api #208 (`_warm_up` raises the classifier task's own error).

@@ -2258,10 +2258,11 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   production. Settled by F02-T16: the "How the site works" post already named them right (F04-T09), the footer
   now names Groq's and Google AI Studio's free tiers and OpenRouter's paid model, and
   `tests/ingest/test_provider_names.py` holds both to `config/models.yaml`.
-- [ ] The "Understanding the code" site posts (corpus `understanding-the-code-site-en.md` and `-pt.md`) and
+- [x] The "Understanding the code" site posts (corpus `understanding-the-code-site-en.md` and `-pt.md`) and
   `tests/ingest/test_corpus_posts.py` cite `zorzo-site/src/content.config.ts:312` for `corpusPosts`, which sits
   further down: the next task that changes the corpus fixes the line in its version (F02-T16's AC3 and AC5, moved
-  there so no paid eval run is spent on a line number; owner's decision, 2026-12-12).
+  there so no paid eval run is spent on a line number; owner's decision, 2026-12-12). Settled by F02-T27, whose
+  corpus version cites line 338.
 - [ ] `RELEVANCE_FLOOR` and `ASSESS_SKIP_SCORE`: calibrated at M3; the code compares them with the best rerank score, section 6.3 says the best fused score: settle which at calibration.
 - [ ] Route accuracy as a metric of its own: it needs an expected intent per eval case, which no dataset
   carries. The other agent metrics are settled (F04 spec; measured since F04-T05): tool correctness, tool argument

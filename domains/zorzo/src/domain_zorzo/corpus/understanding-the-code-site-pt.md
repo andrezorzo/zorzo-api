@@ -28,7 +28,7 @@ o backend ficam em dois repositórios (ADR 0010), e a parte 1 cobre o zorzo-api.
 O blog tem duas fontes. As rodadas de eval de modelos ficam em `zorzo-site/src/content/rounds/`, uma pasta por
 rodada com os arquivos de resultado e o texto. Os posts do corpus, esta série inclusive, são os arquivos do
 corpus do zorzo-api do tipo `post`, escolhidos pelo front matter: `corpusPosts` em
-`zorzo-site/src/content.config.ts:312` é a coleção deles, e as checagens dela recusam um post que o dono não
+`zorzo-site/src/content.config.ts:338` é a coleção deles, e as checagens dela recusam um post que o dono não
 revisou, um sem o outro idioma ou uma série quebrada, então o build falha dizendo o arquivo. As regras de
 Markdown são plugins remark em `zorzo-site/src/markdown/`: nada de HTML cru, nenhum link fora dos hosts
 permitidos, e títulos rebaixados sob os da página. `zorzo-site/src/lib/blog.mjs` transforma as rodadas e os posts

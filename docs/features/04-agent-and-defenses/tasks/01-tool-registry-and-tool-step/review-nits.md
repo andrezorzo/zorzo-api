@@ -14,19 +14,24 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
 - `packages/core/src/rag_core/agent/graph.py` and `nodes.py`: the tool step's routing rides a tri-state
   `tools_ran` (absent, False, True) plus `tool_passages`, and `retrieve_step` knows which pass it is on. An
   explicit edge condition (a `tools_due` flag the step clears) would keep `retrieve_step` tool-agnostic.
+  **Status (F02-T27):** fixed in zorzo-api #<n>: `route_step` sets `tools_due` (as `contact_due`), the tool step clears it, and the edges read it.
 - `nodes.py`: the evidence rules (`_evidence`) are reached from three places (no-tools retrieve, unchanged set
   after tools, skipped after `reformulate` with tool passages); one evidence judgment on the merged set, run
   by whichever step goes on to `assess`, would remove the branching. `_after_retrieve` and `_after_tools`
   repeat the `skip_assess` choice.
+  **Status (F02-T27):** sent to F02-T32: one judgment on the merged set would make the evidence rules read tool passages, which have no rank score.
 - `services/tool_loop.py`: `merge_passages` (a token count) runs per turn and again per call to detect a new
   passage; an id-set check on `found` would be cheaper (it would count a passage already retrieved as new).
+  **Status (F02-T27):** sent to F02-T32: an id-set check would count a passage already retrieved as new.
 - `tool_loop.py`: a turn's tool calls run one after another; `asyncio.gather` would cut latency, at the cost of
   reworking the early exits (`no_new_passage`, `refused`) and the call numbering.
+  **Status (F02-T27):** sent to F02-T32: running them at once would change call order, numbering and early exits.
 - `tools.py`, `menu()` / `warm()`: tools are read sequentially and two cold misses read the same values twice;
   a per-key in-flight future and `asyncio.gather` across tools would avoid it. One tool today.
   **Status (F02-T28):** fixed in zorzo-api #208 (a per-tool lock and `asyncio.gather` across tools).
 - `adapters/pgvector_store.py`, `document_chunks`: fetches the whole document, then `fit_passages` trims in
   Python; a token-aware limit would read less. Documents are small.
+  **Status (F02-T27):** kept: its condition holds: documents are still small.
 - `tests/fakes/openrouter.py`: the default reply hardcodes the `ToolCalls` schema title; `tests/conftest.py`,
   `build_app` repeats `create_app`'s `build_registry` wiring. A shared wiring helper taking the limits, and a
   per-title default registered by the fixture, would keep the tool step out of shared test infrastructure.
@@ -65,6 +70,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   **Status (F02-T24):** fixed.
 - `services/tool_loop.py`, `tool_calls_schema`: a new Pydantic class per tool-step request; cache it per menu
   (corpus version and tool names) in the registry.
+  **Status (F02-T27):** fixed in zorzo-api #<n>: cached by the menu's tool names and values (`functools.lru_cache`, bounded).
 
 ## code-review high, round 2
 

@@ -27,7 +27,7 @@ backend live in two repositories (ADR 0010), and part 1 covers zorzo-api.
 
 The blog has two sources. The model eval rounds live in `zorzo-site/src/content/rounds/`, one folder per round
 with its results files and its text. The corpus posts, this series included, are zorzo-api's corpus files of kind
-`post`, picked by their front matter: `corpusPosts` at `zorzo-site/src/content.config.ts:312` is their
+`post`, picked by their front matter: `corpusPosts` at `zorzo-site/src/content.config.ts:338` is their
 collection, and its checks refuse a post the owner hasn't reviewed, one missing its other language, or a broken
 series, so the build fails naming the file. The Markdown rules are remark plugins in `zorzo-site/src/markdown/`:
 no raw HTML, no link outside the allowed hosts, and headings moved under the page's own.

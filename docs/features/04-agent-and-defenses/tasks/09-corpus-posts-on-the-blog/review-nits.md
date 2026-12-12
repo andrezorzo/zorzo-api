@@ -32,7 +32,7 @@ file too (`AGENTS.md`, "Git conventions").
 | domains/zorzo/src/domain_zorzo/corpus/how-the-site-works-pt.md | Nothing enforces that `get_document` returns the post whole; PT is at 2,498 of 2,500 estimated tokens after the owner's review | Test that chunks each real post and asserts `fitting(contents, context_max_tokens) == len(chunks)` **Status (F02-T19):** obsolete: `test_every_corpus_post_opens_whole_within_get_document_cap` in `tests/ingest/test_corpus_posts.py` (F04-T10) chunks every real post, `how-the-site-works-pt` included, and asserts `fitting(...) == len(chunks)`. |
 | packages/core/src/rag_core/ingest/frontmatter.py `series` | A name of only spaces passes `min_length=1` | `pattern=r"\S"` or a stripping constraint **Status (F02-T28):** sent to F02-T32: the ingest would refuse a series name of only spaces **Status (F02-T32):** accepted risk (residual-risk.md) |
 | packages/core/src/rag_core/ingest/gate.py `IMAGE` | Only `![` and `<img`; `<svg>`, `<picture>`, `<image>`, `<object>`, `<embed>`, `data:image/` pass | Widen the regex and the parametrized test **Status (F02-T28):** sent to F02-T32: the ingest gate would refuse more image markup (`<svg>`, `<picture>`, `data:image/` …) **Status (F02-T32):** accepted risk (residual-risk.md) |
-| domains/zorzo/src/domain_zorzo/tools/get_document.py | Description lists "a page about this site", not posts | "a page or post about this site" |
+| domains/zorzo/src/domain_zorzo/tools/get_document.py | Description lists "a page about this site", not posts | "a page or post about this site" **Status (F02-T27):** sent to F02-T32: `get_document`'s description is model-facing tool text, which would change. |
 
 ### zorzo-site
 
