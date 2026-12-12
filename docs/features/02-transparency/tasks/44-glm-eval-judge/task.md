@@ -20,7 +20,7 @@ F02-T43 (owner's decision, 2026-12-11).
 - The judge's params and its name with them (F02-T43).
 - The activation rule for a change of judge (LLD 6.1 "Corpus version").
 
-**Blocked by:** F02-T43.
+**Blocked by:** F02-T43, F02-T45.
 
 - [ ] **AC1** · The agreement check of the new judge, with the config it ships with, is recorded in the task
   folder in the format of F02-T15's `judge-agreement.md`, with its cost, and reaches `JUDGE_AGREEMENT_MIN` with
