@@ -214,11 +214,8 @@ class EvalJudge:
                 # Only an entry cooling for a 429 is asked again: a reply that doesn't validate, a 5xx, a
                 # timeout or a 401/404 cooldown fails the judgment at once (LLD 6.12 "Eval judge").
                 entry = pinned_entry_id(self.gateway.config, JUDGE_STAGE)
-                cooling = any(c.entry == entry and c.status == RATE_LIMITED for c in self.gateway.cooldowns())
-                if (
-                    attempt == JUDGE_ATTEMPTS - 1
-                    or not cooling
-                    or not await wait_out_cooldown(self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S)
+                if attempt == JUDGE_ATTEMPTS - 1 or not await wait_out_cooldown(
+                    self.gateway, entry, JUDGE_COOLDOWN_WAIT_MAX_S, status=RATE_LIMITED
                 ):
                     counted.failures += 1
                     raise JudgeError(f"{_label(judgment)}: the eval judge did not answer") from exc

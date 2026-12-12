@@ -54,8 +54,9 @@ class StatusReporter:
         cooldowns and today's budget row, and runs the alert checks; it may raise `StoreUnavailableError`."""
         reason = await self.gateway.mode()
         cooldowns = tuple(self.gateway.cooldowns())
-        # What this state holds is no change to report again; with no await since `mode()`'s look, no change
-        # made after the look is cleared.
+        # What this state holds is no change to report again. A question's look that overlaps `mode()`'s and
+        # ends first may be replaced by this older one (`_note_cooldowns` keeps the last writer's); its change
+        # then waits for the next refresh.
         self.gateway.cooldowns_changed.clear()
         taken_at = self.clock()
         self._seq += 1
@@ -103,8 +104,9 @@ class StatusReporter:
             finally:
                 self._writing = False
             if not written:
-                # A take that failed before its look left the change set: the next try waits a whole refresh
-                # instead of spinning on it (the timed refresh then reports the change).
+                # A report that didn't write (its take or its write failed) may leave the change set: the next
+                # try waits a whole refresh instead of spinning on it. A change noted during a failed write
+                # waits too, never lost: the timed refresh's take reads every cooldown.
                 self.gateway.cooldowns_changed.clear()
             if self._stopping:
                 return

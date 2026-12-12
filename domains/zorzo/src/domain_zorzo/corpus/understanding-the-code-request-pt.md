@@ -61,7 +61,7 @@ ONNX, depois a ordem fundida, então um nível que falha nunca derruba a pergunt
 
 # O model gateway
 
-Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:206`.
+Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:204`.
 Cada estágio (route, rerank, answer, judge) tem uma cadeia em `zorzo-api/config/models.yaml`. O gateway a
 percorre: cada entrada gratuita fora de cooldown, depois a entrada paga se a estimativa couber no que sobra do
 orçamento do dia e da requisição, reservada no Postgres antes da chamada e acertada depois. Toda chamada roda

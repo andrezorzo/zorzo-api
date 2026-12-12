@@ -60,7 +60,7 @@ local cross-encoder on ONNX, then the fused order, so a failed level never fails
 
 # The model gateway
 
-Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:206`.
+Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:204`.
 Each stage (route, rerank, answer, judge) has a chain in `zorzo-api/config/models.yaml`. The gateway walks it:
 each free entry not cooling down, then the paid entry if its estimate fits what the day's budget and the request
 have left, reserved in Postgres before the call and settled after it. Every call runs under the request's
