@@ -59,7 +59,7 @@ from rag_core.evals.nightly import load_nightly
 from rag_core.evals.runner import PRE_RELEASE, EvalWiring, Layer
 from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits
-from rag_core.models_config import Entry, ModelsConfig, config_version, load_models
+from rag_core.models_config import Entry, ModelsConfig, config_version, load_models, pinned_entry
 from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, RunKind, TraceSink
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
@@ -212,7 +212,7 @@ def start(
             check_provider(config.models, config.evals.judge.provider, keys, settings.app_env)
         if candidate is not None:
             stage = candidate[0]
-            pinned = config.models.stage(stage).chain[0]  # the stage holds the entry alone
+            pinned = pinned_entry(config.models, stage)  # the stage holds the entry alone
             check_provider(
                 config.models, pinned.provider, keys, settings.app_env, f"the {stage} stage's entry"
             )

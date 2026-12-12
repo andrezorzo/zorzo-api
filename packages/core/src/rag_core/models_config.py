@@ -172,9 +172,14 @@ def entry_id(stage: StageName, entry: Entry) -> str:
     return f"{stage}:{entry.provider}/{entry.model}"
 
 
+def pinned_entry(config: ModelsConfig, stage: StageName) -> Entry:
+    """The entry of a stage that holds one entry alone (a candidate's pinned stage, the eval judge)."""
+    return config.stage(stage).chain[0]
+
+
 def pinned_entry_id(config: ModelsConfig, stage: StageName) -> str:
     """The entry id of a stage that holds one entry alone (a candidate's pinned stage, the eval judge)."""
-    return entry_id(stage, config.stage(stage).chain[0])
+    return entry_id(stage, pinned_entry(config, stage))
 
 
 def load_models(path: Path) -> ModelsConfig:
