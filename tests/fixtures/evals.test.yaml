@@ -4,6 +4,7 @@ judge:
   provider: openrouter
   model: "test/eval-judge"
   max_tokens: 200
+  timeout: 15
   structured_outputs: false  # JSON mode, like the real free judge
 targets:
   faithfulness: 0.90
