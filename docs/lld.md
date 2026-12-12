@@ -527,8 +527,8 @@ domain pieces, not ports (section 6.5).
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
   JSON mode instead of a schema), optional `params` (F02-T43: an entry's call params, as in "Models config",
-  without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load) and its
-  measured `agreement`), the gated
+  without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load), its
+  per-call `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45) and its measured `agreement`), the gated
   targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (F02-T15) and
   `JUDGE_AGREEMENT_MIN`; the judge's `agreement` is what the agreement check measured (section 6.12, "Judge
   agreement"). It is not part of `model_config_version`, so
@@ -1582,7 +1582,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `z-ai/glm-5.3-flash` with `reasoning_effort: low` (the judge's params, section 3 "Configuration"), whose
   agreement was 0.973 on 2026-12-11 against Mistral's 0.936, every item answered; its price ceiling limits it to
   the providers the agreement was measured on. A model without structured outputs is asked for JSON mode and its reply is
-  validated against the schema. Each judgment is one call per case with its own prompt: faithfulness, and
+  validated against the schema. Each judge call is cut at `EVAL_JUDGE_TIMEOUT`, not at `TIMEOUT_JUDGE`,
+  which stays the production `judge` stage's, tied to `ANSWER_RESERVE` and `VERIFY_RESERVE` and sized for the
+  verifier's short calls (section 6.3, "Agent run"): a reasoning judge takes longer a call (F02-T45). Each judgment is one call per case with its own prompt: faithfulness, and
   answer relevancy, context relevancy and correctness (F03-T04); a reported metric's low value is never a
   row's reason. A call that fails while the judge's entry is cooling for a 429 (section 6.6) is asked again
   once the cooldown ends, up to `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than
@@ -2108,6 +2110,7 @@ endpoints and per-environment switches.
 | `TAP_SLOP` | 10 CSS px (owner's value, F02-T35) | The farthest a finger may move from where it went down and still tap on the trace (section 8, "Dashboard pages", 3D chart) | Code (`pages/static/pages/js/trace.js`, `TAP_SLOP_PX`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` (section 8, "Live results"). Code, not `limits.yaml`, whose every change empties the answer cache and changes `model_config_version` (owner's decision, F03-T05) | Code (`pages/evals.py`) |
 | `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement") | `config/evals.yaml` |
+| `EVAL_JUDGE_TIMEOUT` | 15 s | Per-call timeout of the eval judge (section 6.12, "Eval judge"), in place of `TIMEOUT_JUDGE`; must be shorter than `REQUEST_DEADLINE`, each judge call's deadline, checked at load. Set when GLM 5.3 Flash averaged 4.4 s a call, sequential, in F02-T44's agreement check (2026-12-11), with no per-call distribution measured | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
