@@ -45,6 +45,12 @@ The hierarchy is feature → task, and each feature has two documents, the PRD a
   is frozen as the record of what was approved: only the owner unfreezes it, and a decision in it that
   proves wrong is fixed in the spec, the LLD or a new task. Outside the feature folder, a task is
   identified as `F<NN>-T<NN>`, like `F01-T02`.
+- **What a plan decides:** besides the contract and the criteria, the internal behavior that can be decided
+  before the code exists: the edge, failure, partial and multi-turn cases, and what state each one leaves. A
+  case the plan can't decide is named in it as the implementer's decision, never left unsaid. Before the
+  plan stops for approval, its rules are checked against its own contract and criteria, so the two never
+  contradict each other. The serious review findings have come from a plan's silence or contradiction, the
+  same whichever model implemented it.
 
 **Folder structure**
 
