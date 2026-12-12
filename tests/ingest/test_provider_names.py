@@ -66,7 +66,8 @@ def test_every_provider_of_the_models_config_has_a_public_name() -> None:
 def test_the_site_post_names_every_provider_of_the_models_config(lang: str) -> None:
     section = _post_section(lang)
     _assert_names(section, POST_PAID[lang])
-    assert GOOGLE_USE[lang] in section
+    # What Google may do with what its free tier receives is said only while Google receives questions.
+    assert (GOOGLE_USE[lang] in section) == ("google" in MODELS.providers)
 
 
 @pytest.mark.skipif(SITE_DIR is None, reason="ZORZO_SITE_DIR is not set")
