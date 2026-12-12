@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,7 +31,7 @@ import structlog
 from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
 from rag_core.domain import DomainError
-from rag_core.evals.datasets import DATASETS
+from rag_core.evals.datasets import DATASETS, NightlySubset
 from rag_core.evals.nightly import nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
@@ -51,6 +52,7 @@ from rag_core.evals.stage import (
     stage_metrics,
     write_results,
 )
+from rag_core.ports import RunKind
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import EntryStats
 
@@ -87,24 +89,51 @@ NIGHTLY = "--nightly"
 NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", *STAGE_OPTIONS)
 
 
+@dataclass(frozen=True)
+class RunOptions:
+    """What the command passes `run_eval` besides the run's own eval set, version and wiring."""
+
+    datasets: list[str] | None
+    layers: list[Layer]
+    pause_s: float
+    subset: NightlySubset | None
+    run_kind: RunKind
+
+
+def _layers(args: argparse.Namespace) -> list[Layer]:
+    return [args.layer] if args.layer else list(LAYERS)
+
+
+def _run_options(args: argparse.Namespace, config: RunConfig) -> RunOptions:
+    """`run_eval`'s keyword arguments for the command's options and config."""
+    return RunOptions(
+        datasets=args.dataset,
+        layers=_layers(args),
+        pause_s=args.pause,
+        subset=config.nightly,
+        run_kind=config.run_kind,
+    )
+
+
 async def _main(args: argparse.Namespace, started: Started) -> int:
     settings, config = started.settings, started.config
-    layers: list[Layer] = [args.layer] if args.layer else list(LAYERS)
+    layers = _layers(args)
     try:
         async with open_run(
             settings, config, started.keys, args.version, layers, paid_first=_paid_first(args, config)
         ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
+            options = _run_options(args, config)
             report = await run_eval(
                 config.eval_set,
                 run.version,
                 run.wiring,
-                datasets=args.dataset,
-                layers=layers,
-                pause_s=args.pause,
-                subset=config.nightly,
-                run_kind=config.run_kind,
+                datasets=options.datasets,
+                layers=options.layers,
+                pause_s=options.pause_s,
+                subset=options.subset,
+                run_kind=options.run_kind,
             )
             run_id, linked = await save(
                 report,
