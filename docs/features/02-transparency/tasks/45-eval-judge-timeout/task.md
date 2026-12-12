@@ -1,6 +1,6 @@
 # 45: Eval judge timeout
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The eval judge gets its own per-call timeout in the eval config, apart from `timeout_judge`.
 Today each eval judge call is cut at `timeout_judge` (5 s, `config/limits.yaml`), the `judge` stage's timeout in
