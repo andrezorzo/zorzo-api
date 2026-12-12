@@ -4,6 +4,7 @@ datasets only, and the results file, run as a subprocess on the fixture corpus w
 
 import json
 import shutil
+import stat
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import psycopg
 import pytest
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.stage import (
+    RESULTS_FILE_MODE,
     STAGE_DATASETS,
     STAGE_METRICS,
     Failures,
@@ -241,6 +243,7 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
     )
     assert ran.code == 0, ran.output
     text = path.read_text()
+    assert stat.S_IMODE(path.stat().st_mode) == RESULTS_FILE_MODE  # F02-T25: the owner only
     results = StageResults.model_validate_json(text)
     assert (results.stage, results.candidate) == ("route", f"openrouter/{ROUTE_MODEL}")
     assert results.corpus_version == 1
