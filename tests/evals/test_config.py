@@ -100,6 +100,9 @@ def test_the_judges_limits_carry_its_timeout_and_leave_the_base_ones_unchanged()
 def test_a_judge_without_a_positive_timeout_is_refused(timeout: float) -> None:
     with pytest.raises(ValidationError, match="timeout"):
         _config(timeout=timeout)
+
+
+def test_a_judge_without_a_timeout_is_refused() -> None:
     raw = yaml.safe_load(EVAL_CONFIG.read_text())
     del raw["judge"]["timeout"]
     with pytest.raises(ValidationError, match="timeout"):
