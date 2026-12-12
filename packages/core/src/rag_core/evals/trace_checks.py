@@ -72,7 +72,7 @@ def ok_calls(events: Iterable[Mapping[str, Any]]) -> frozenset[tuple[str | None,
     )
 
 
-def returned_chunks(events: Iterable[Mapping[str, Any]]) -> frozenset[int]:
+def returned_chunks(events: Sequence[Mapping[str, Any]]) -> frozenset[int]:
     """The chunk ids a question's retrieval hits and its `tool` events' calls returned, among stream events as
     stored: what an answer may cite."""
     return frozenset(
