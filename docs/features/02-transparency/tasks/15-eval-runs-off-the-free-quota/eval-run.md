@@ -145,4 +145,6 @@ Not gated, for the record: recall en 0.974 / pt 0.974, MRR en 0.737 / pt 0.714, 
 0.90, context relevancy en 0.469 / pt 0.504, answer relevancy en 0.954 / pt 0.942, correctness en 0.875 / pt 0.75,
 tool correctness en 0.429 / pt 0.286, first-token p95 en 8.8 s / pt 7.4 s.
 
-**Next:** the owner's call.
+**Owner's decision, 2026-12-12:** no fourth run. Every gate passed, and the one unmeasured case answered in run 2,
+so another run (about US$0.22) would only confirm a case that already passed. This run closes AC3: it is recorded
+with its time and cost, and version 22, which didn't pass, was not activated.
