@@ -1,6 +1,6 @@
 # 43: Eval judge call params
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval judge in the eval config takes the same call params a models-config entry takes
 (`reasoning_effort`, `sort`), so a judge that reasons by default can be asked to reason less and answer within its
@@ -20,8 +20,8 @@ of this task.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A judge with `reasoning_effort` (and `sort`) in the eval config sends them in each judge call; a
+- [x] **AC1** · A judge with `reasoning_effort` (and `sort`) in the eval config sends them in each judge call; a
   judge without params is called as before (test).
-- [ ] **AC2** · An eval config whose judge params ask for JSON mode, or carry a field a models-config entry
+- [x] **AC2** · An eval config whose judge params ask for JSON mode, or carry a field a models-config entry
   doesn't take, is refused at load (test).
-- [ ] **AC3** · `docs/lld.md` describes the judge's params in the eval config (document).
+- [x] **AC3** · `docs/lld.md` describes the judge's params in the eval config (document).

@@ -290,7 +290,7 @@ class EvalRun(models.Model):
     dataset = models.TextField()
     metrics = models.JSONField()  # each metric per language, with its target and verdict (LLD "6.12")
     passed = models.BooleanField()
-    judge_model = models.TextField()  # the eval judge, `<provider>/<model>` (F01-T11)
+    judge_model = models.TextField()  # the eval judge, `<provider>/<model>` [params] (F01-T11, F02-T43)
     app_env = models.TextField()  # where the run ran: a `local` run never activates a version (F01-T11)
 
     class Meta:

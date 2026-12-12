@@ -27,18 +27,39 @@ class EvalJudge(BaseModel):
     # False for a model without structured outputs: it is asked for JSON mode, and its reply is validated
     # against the schema; a reply that isn't leaves the case unscored.
     structured_outputs: bool = True
+    # An entry's call params (F02-T43), as a models-config entry takes them, so a judge that reasons by
+    # default can answer within `max_tokens`. `structured_outputs` alone decides JSON mode: no `json_mode`.
+    params: EntryParams | None = None
     # Its measured agreement with the owner's labeled sample (`python -m rag_evals.agreement`, F02-T15); None
     # until measured.
     agreement: float | None = Field(default=None, ge=0, le=1)
 
+    @model_validator(mode="after")
+    def _params_fit(self) -> Self:
+        if self.params is None:
+            return self
+        if self.params.json_mode:
+            raise ValueError("the eval judge's params can't set json_mode: structured_outputs decides it")
+        self.stage()  # the entry's own checks (a sorted entry needs a price), at load
+        return self
+
     @property
     def name(self) -> str:
-        """As `eval_runs.judge_model` records it."""
-        return f"{self.provider}/{self.model}"
+        """As `eval_runs.judge_model` and the agreement report record it: `<provider>/<model>`, then its
+        params when it has any, since they change how it judges, so a change of params is a change of judge
+        at activation (LLD "6.1 Corpus version")."""
+        name = f"{self.provider}/{self.model}"
+        fields = {} if self.params is None else self.params.model_dump(exclude_defaults=True)
+        if not fields:  # no params, or only their defaults: the same judge
+            return name
+        return f"{name} ({', '.join(f'{key}={value}' for key, value in sorted(fields.items()))})"
 
     def stage(self) -> Stage:
-        """The judge as a stage of one entry; without structured outputs, the entry asks for JSON mode."""
-        params = None if self.structured_outputs else EntryParams(json_mode=True)
+        """The judge as a stage of one entry, with its params; without structured outputs, the entry also asks
+        for JSON mode."""
+        params = self.params
+        if not self.structured_outputs:
+            params = (params or EntryParams()).model_copy(update={"json_mode": True})
         entry = Entry(
             provider=self.provider, model=self.model, paid=self.paid, price=self.price, params=params
         )
@@ -46,10 +67,13 @@ class EvalJudge(BaseModel):
 
     def models(self, base: ModelsConfig) -> ModelsConfig:
         """The models config with its `judge` stage replaced by this one entry, for the eval judge's gateway.
-        Raises ValueError when the provider isn't one of the config's."""
+        Raises ValueError when the provider isn't one of the config's, or the judge's entry breaks one of the
+        config's checks."""
         if self.provider not in base.providers:
             raise ValueError(f"the eval judge's provider {self.provider!r} is not in the models config")
-        return with_stage(base, "judge", self.stage())
+        # with_stage copies without validating: validated here, so the config's own checks (only an OpenRouter
+        # entry sorts its providers) hold for the judge's entry too.
+        return ModelsConfig.model_validate(with_stage(base, "judge", self.stage()).model_dump())
 
 
 class Targets(BaseModel):
