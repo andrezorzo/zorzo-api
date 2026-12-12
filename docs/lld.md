@@ -1582,7 +1582,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `z-ai/glm-5.3-flash` with `reasoning_effort: low` and `sort: throughput` (the judge's params, section 3
   "Configuration"), whose agreement was 0.955 on 2026-12-11 against Mistral's 0.936, every item answered; `sort`
   sends its price to OpenRouter as `max_price` with `require_parameters` (an entry's price is sent only with
-  `sort`), so only the providers the agreement was measured on serve it. A model without structured outputs is asked for JSON mode and its reply is
+  `sort`), so only providers listed at or under that price, and taking every field of the call, serve it (Relace
+  and Fireworks on 2026-12-11; the ceiling doesn't pin them, and which one served each call isn't recorded). A model without structured outputs is asked for JSON mode and its reply is
   validated against the schema. Each judge call is cut at `EVAL_JUDGE_TIMEOUT`, not at `TIMEOUT_JUDGE`,
   which stays the production `judge` stage's, tied to `ANSWER_RESERVE` and `VERIFY_RESERVE` and sized for the
   verifier's short calls (section 6.3, "Agent run"): a reasoning judge takes longer a call (F02-T45). Each judgment is one call per case with its own prompt: faithfulness, and

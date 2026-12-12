@@ -9,7 +9,9 @@
   throughput}`, `max_tokens` 2000, price US$0.0375 / 0.125 per Mtok. With `sort`, the price goes to OpenRouter as
   `max_price` with `require_parameters` (`rag_core/adapters/litellm_models.py`, `_params`), so only providers at
   or under it that take every field of the call serve the judge: Relace (fp4, 0.0356 / 0.0784) and Fireworks
-  (0.0375 / 0.125) on 2026-12-11. Recorded as `openrouter/z-ai/glm-5.3-flash (reasoning_effort=low,
+  (0.0375 / 0.125) on 2026-12-11. The ceiling admits any provider listed under it, later ones too, and doesn't pin
+  these two; `throughput` sends most calls to the fastest, and the spend (US$0.00065) is near Fireworks' price, so
+  most of this check was likely Fireworks. Which provider served each call isn't recorded. Recorded as `openrouter/z-ai/glm-5.3-flash (reasoning_effort=low,
   sort=throughput)`.
 - **Sample:** `domains/zorzo/src/domain_zorzo/evals/judge_sample.yaml`, version `296e2410c90b`, 32 items and 110
   labels, as in F02-T15's check.
