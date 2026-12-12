@@ -152,7 +152,7 @@ def test_the_sources_checked_before_any_call_cover_the_stages_datasets_and_the_p
     assert "multi_turn" in checked_datasets("judge")  # a dataset the judge stage doesn't run
 
 
-def test_a_source_a_probe_case_expects_missing_from_the_version_refuses_the_probe_before_any_model_call(
+def test_a_source_a_probe_dataset_expects_missing_from_the_version_refuses_the_probe_before_any_model_call(
     db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
     source = tmp_path / "corpus"

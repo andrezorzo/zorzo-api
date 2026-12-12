@@ -35,6 +35,7 @@ from rag_core.evals.runner import (
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
+    check_sources,
     report_lines,
     run_eval,
     save,
@@ -167,12 +168,14 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
     datasets = STAGE_DATASETS[args.stage]
+    # The probe's cases' sources and the stage's datasets', before any model call, once for both runs.
+    langs = await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
     probe = await probe_candidate(
         config,
         run,
         args.version,
         args.stage,
-        checked_datasets(args.stage),  # the probe's cases' sources and the stage's datasets'
+        langs,
         repeat=default_repeat(args.candidate),
         pause_s=args.pause,
     )
@@ -191,7 +194,9 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     if args.pause:
         await asyncio.sleep(args.pause)
     start = run.gateway.call_count()
-    report = await run_eval(config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause)
+    report = await run_eval(
+        config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause, langs=langs
+    )
     _emit(report, run)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's
         return 1

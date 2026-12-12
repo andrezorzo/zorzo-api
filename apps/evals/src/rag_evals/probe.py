@@ -15,7 +15,7 @@ import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Awaitable, Collection, Sequence
+from collections.abc import Awaitable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -157,6 +157,7 @@ async def run_probe(
     gateway: ModelGateway,
     entry: str,
     stage: CandidateStage,
+    langs: Mapping[str, str],
     *,
     repeat: int = 1,
     pause_s: float = 0,
@@ -164,9 +165,14 @@ async def run_probe(
     """Asks the probe's cases `repeat` times, one at a time (`pause_s` before each run but the first), plus,
     on each pass and in each language, every call of `stage` the cases didn't reach (`STAGE_CALLS`), and
     judges the calls to `entry` (an entry id, `stage`'s candidate). Stops once the run's budget runs out
-    (`wiring.budget_reached`), after any run: a stopped probe failed. The gateway must record its calls
+    (`wiring.budget_reached`), after any run: a stopped probe failed. `langs`: the expected
+    sources' languages, already checked (`check_sources`). The gateway must record its calls
     (`build_run_gateway`)."""
     selected = probe_cases(eval_set)
+    singles = [
+        (case, eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}}))
+        for name, case in selected
+    ]
     languages = dict.fromkeys(case.lang for _, case in selected)
     start = gateway.call_count()
     asked: list[tuple[ProbeCall, CallRecord]] = []
@@ -191,14 +197,14 @@ async def run_probe(
         """Every pass; False when the run's budget stopped it."""
         for _ in range(repeat):
             this_pass = len(asked)
-            for name, case in selected:
-                single = eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}})
-                if await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS)):
+            for case, single in singles:
+                if await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS, langs=langs)):
                     return False
             for lang in languages:
                 question = next(case.questions[0] for _, case in selected if case.lang == lang)
                 for _ in range(PROBE_FORCE_ATTEMPTS):
-                    missing = [k for k in STAGE_CALLS[stage] if k not in _valid(asked[this_pass:], lang)]
+                    valid = _valid(asked[this_pass:], lang)
+                    missing = [k for k in STAGE_CALLS[stage] if k not in valid]
                     if not missing or not await wait_out_cooldown(gateway, entry, PROBE_COOLDOWN_WAIT_MAX_S):
                         break
                     if await ask(lang, _force_missing(missing, question, wiring)):
@@ -220,17 +226,16 @@ async def probe_candidate(
     run: Run,
     version: int,
     stage: CandidateStage,
-    datasets: Sequence[str],
+    langs: Mapping[str, str],
     *,
     repeat: int,
     pause_s: float = 0,
 ) -> Probe:
-    """Checks the expected sources of `datasets` on the version (before any model call), then probes the
-    entry `stage` is pinned to (`run_probe`). Raises `MissingSourcesError`."""
-    await check_sources(config.eval_set, version, run.store, datasets)
+    """Probes the entry `stage` is pinned to (`run_probe`); `langs`: the expected sources' languages, which
+    the command already checked on the version (`check_sources`), before any model call."""
     entry = candidate_key(config, stage)
     return await run_probe(
-        config.eval_set, version, run.wiring, run.gateway, entry, stage, repeat=repeat, pause_s=pause_s
+        config.eval_set, version, run.wiring, run.gateway, entry, stage, langs, repeat=repeat, pause_s=pause_s
     )
 
 
@@ -320,9 +325,8 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
             started.settings, config, started.keys, args.version, PROBE_LAYERS, paid_first=False
         ) as run:
             repeat = args.repeat or default_repeat(args.entry)
-            probe = await probe_candidate(
-                config, run, args.version, args.stage, PROBE_DATASETS, repeat=repeat
-            )
+            langs = await check_sources(config.eval_set, args.version, run.store, PROBE_DATASETS)
+            probe = await probe_candidate(config, run, args.version, args.stage, langs, repeat=repeat)
     except (VersionRefusedError, MissingSourcesError, DomainError) as exc:
         log.error("probe_refused", reason=str(exc))
         return 1
