@@ -33,6 +33,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   **Status (F02-T21):** fixed: `wire_tools` (`rag_api/wiring.py`) builds the registry for `create_app` and `build_app`; the `ToolCalls` default moved to the fixture, in zorzo-api #<n>.
 - `evals/trace_checks.py` and `tests/contract/sse.py`: each adds a `tool` branch next to `retrieval`; one
   accessor for "events that carry chunk ids" would serve the next evidence-bearing event.
+  **Status (F02-T25):** fixed: `returned_chunks(events)` beside `ok_calls`, used by `consistency` and the runner's `_turns`. `tests/contract/sse.py` has no chunk-id branch (its `tool` branch is `check_tool_calls`), so it doesn't change.
 - `domain.py`, `load_tools` / `build_registry` / `check_tools`: two layers of try/except re-wrap errors into
   `DomainError`; raise `DomainError` at the source and merge `check_tools` into `build_registry`.
   **Status (F02-T28):** fixed in zorzo-api #208 (`build_registry` raises `DomainError` itself and holds `check_tools`).

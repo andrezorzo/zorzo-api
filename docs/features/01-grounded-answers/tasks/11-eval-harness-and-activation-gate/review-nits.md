@@ -86,6 +86,7 @@ These were found while reviewing the cleanup itself; they are open.
 
 - `packages/core/src/rag_core/evals/runner.py` `LeakCheck`: a future prompt line with a non-slot `$word` would be
   skipped by the slot filter (`safe_substitute` leaves it literal); none today.
+  **Status (F02-T25):** kept: no prompt line holds a `$word` that isn't a slot. Every `$` in zorzo's prompts is a slot (`$answer_prompt`, `$intents`, `$language`, `$passages`, `$tools`, `$words_default`, `$words_max`), which is the item's own "none today".
 - `packages/core/src/rag_core/agent/memory.py` `in_memory()`: the docstring still says "for an eval run"; tests
   use it too.
   **Status (F02-T28):** fixed in zorzo-api #208.
