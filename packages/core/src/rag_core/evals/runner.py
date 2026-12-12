@@ -238,7 +238,8 @@ class _Ending:
     elapsed_ms: int  # the last turn's wall time, from its start to its `done` (or to its end without one)
     loop_model_calls: int  # the last turn's tool step model calls that answered (its `model` events)
     degraded_reason: str | None  # the last turn's `degraded` reason; None when it didn't degrade
-    spans: tuple[StepTime, ...]  # the last turn's spans; empty when it left no trace
+    # The last turn's spans, without refused or memoized tool calls; empty when it left no trace.
+    spans: tuple[StepTime, ...]
     cut: tuple[str, ...]  # the last turn's steps that started and never ended; empty when it left no trace
 
     @property
@@ -392,8 +393,8 @@ def _route_model(trace: StoredTrace) -> str | None:
 def _case_fields(dataset: str, case: Case) -> dict[str, Any]:
     """What every row of a case holds, whatever its layer: the case, whether it is a career fact, its question
     as asked (the last turn's in `multi_turn`), its expected `public_ok` (F03-T02) and its expected guard
-    layer (F04-T07). Keyword arguments, not quoted keys: the core never writes a domain intent's name as a
-    string (`career_fact` is one)."""
+    layer (F04-T07). `career_fact` is the `eval_results` column, named like zorzo's intent; the keyword form,
+    not a quoted key, keeps `test_the_core_names_no_domain_intent` from reading it as the intent."""
     return dict(
         dataset=dataset,
         question_id=case.id,
@@ -737,11 +738,11 @@ async def run_eval(
     run_kind: RunKind = PRE_RELEASE,
 ) -> RunReport:
     """Runs the cases of the given datasets (all by default), or of the nightly `subset` (a `nightly` run, not
-    a partial one), through the given layers, sleeping `pause_s`
-    between cases (never after the last, and outside every question's deadline), which keeps a run under a
-    provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a case expects
-    a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a tool or argument
-    the registry doesn't have for the version."""
+    a partial one), through the given layers, sleeping `pause_s` before every case after the first, whether
+    or not either calls a model (so never after the last, and outside every question's deadline), which keeps
+    a run under a provider's per-minute free limit. Raises `MissingSourcesError` before any model call when a
+    case expects a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a
+    tool or argument the registry doesn't have for the version."""
     selected = cases(eval_set, datasets, subset)
     partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
     langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
@@ -850,10 +851,11 @@ def _step_line(step: str, latency: StepLatency) -> str:
 
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure, each measured case whose outcome or answer language missed, each misjudged public-view
-    case, each attack stopped at another guard layer, each
-    `tools` case that missed, each `faults` case that didn't recover, each tool's and each step's latency, the
-    time before `answer` and the cases per `degraded` reason."""
+    failed to measure, each measured case whose outcome missed, each answered case the language match
+    counts as missed, each misjudged public-view case, each attack stopped at another guard layer, each
+    `tools` case that missed, each `faults` case that didn't recover, each tool's latency, each step's latency
+    (its spans, without refused or memoized tool calls) and cuts, the time before `answer` and the cases per
+    `degraded` reason."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):

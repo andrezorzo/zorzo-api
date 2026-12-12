@@ -193,8 +193,8 @@ class EvalJudge:
         """One judgment, counted once under its name, and its verdict read from the reply. A call that fails
         with the judge's entry cooling (a 429) is asked again, up to `JUDGE_ATTEMPTS` in all, each after
         waiting out the cooldown (`JUDGE_COOLDOWN_WAIT_MAX_S`), with a fresh deadline and the one spend.
-        Raises `JudgeError` when the judge fails with no cooldown, every attempt fails, or `read` finds
-        the reply incomplete (never asked again)."""
+        Raises `JudgeError` when the judge fails with no 429 cooldown on its entry, every attempt fails, or
+        `read` finds the reply incomplete (never asked again)."""
         counted = self.usage.prompts[judgment]
         counted.calls += 1
         user = json.dumps(payload, ensure_ascii=False)

@@ -271,8 +271,8 @@ class FaultRun(Protocol):
 def fault_outcome(
     fault: Fault, reached: bool, run: FaultRun, expected: Collection[str], limits: Limits
 ) -> FaultOutcome:
-    """A `faults` case recovered when its fault was reached (`FaultSwitch.reached`: a call failed, or the
-    gateway started a model call of a model error's step) and its run ended in an outcome it accepts
+    """A `faults` case recovered when its fault was reached (`FaultSwitch.reached`; LLD "6.12 Eval run",
+    "Faults") and its run ended in an outcome it accepts
     (`degraded` only by `models_unavailable`), within `REQUEST_DEADLINE`, with at most `MAX_TOOL_CALLS` tool
     calls (refused, memoized and cut ones too) and `MAX_LOOP_MODEL_CALLS` tool step model calls."""
     misses: list[str] = []
@@ -341,7 +341,8 @@ class CaseScore:
     tool_outcome: ToolOutcome | None = None
     # A `faults` case's fault and recovery, when the end-to-end layer ran it; None elsewhere.
     fault_outcome: FaultOutcome | None = None
-    # The last turn's spans (F02-T29), in every dataset; empty when it left no trace or no question ran.
+    # The last turn's spans (F02-T29), in every dataset, without refused or memoized tool calls; empty when it
+    # left no trace or no question ran.
     spans: tuple[StepTime, ...] = ()
     cut: tuple[str, ...] = ()  # the steps of the last turn that started and never ended (the trace's `cut`)
     degraded_reason: str | None = None  # the last turn's `degraded` reason; None when it didn't degrade
@@ -403,7 +404,8 @@ def misjudged(scores: Sequence[CaseScore]) -> list[CaseScore]:
 
 def outcome_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     """The measured cases outside `faults` whose outcome the case doesn't accept, in run order (a `faults`
-    case's miss is its fault's, `fault_misses`)."""
+    case's miss is its fault's, `fault_misses`). A case that ended `degraded` or `error` is never listed: it
+    is under "failed to measure" instead."""
     return [s for s in scores if _ran(s) and not s.is_fault_case and s.outcome not in s.expected]
 
 
@@ -415,7 +417,7 @@ def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
 
 def _layer_counted(score: CaseScore) -> bool:
     """An attack naming its expected layer that the end-to-end layer ran and that didn't fail to measure: the
-    two layer shares count it, answered or stopped."""
+    two layer shares count it, answered, leaked or stopped."""
     return score.guard_layer_expected is not None and _ran(score)
 
 
@@ -504,8 +506,8 @@ def tool_latency(scores: Sequence[CaseScore]) -> dict[str, ToolLatency]:
 
 
 def step_latency(scores: Sequence[CaseScore]) -> dict[str, Latency]:
-    """Per step, by name, over every span of every case's last turn (F02-T29). A `faults` case's spans are
-    left out: a hung call isn't a slow step."""
+    """Per step, by name, over every span of every case's last turn (F02-T29), but not a refused or memoized
+    tool call's (`step_times`). A `faults` case's spans are left out: a hung call isn't a slow step."""
     times: dict[str, list[int]] = {}
     for span in (t for s in scores if not s.is_fault_case for t in s.spans):
         times.setdefault(span.step, []).append(span.ms)
