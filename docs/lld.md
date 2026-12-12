@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-11 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-12 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -2124,7 +2124,7 @@ endpoints and per-environment switches.
 | `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50 | `config/evals.yaml` |
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
-| `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/runner.py`) |
+| `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/leaks.py`) |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
 | `SMOKE_HEALTH_TIMEOUT` | 180 s, polled every 5 s | How long the deploy waits for `/api/healthz` through the edge after `up` (and after a rollback); the API loads its rerank and guard models and the checkpointer's schema (`CHECKPOINT_SETUP`) before it answers | Code (`infra/deploy.sh`) |
 | `SMOKE_RUN_BUDGET_USD` | US$0.01 (`REQUEST_COST_CAP_USD`, one visitor question's cap) | Paid spend of one smoke run (section 6.12, "Smoke run"); with the chains' own order it spends only when every free entry of a stage fails | `config/evals.yaml` |
