@@ -52,6 +52,7 @@ STAGE_METRICS: Mapping[CandidateStage, tuple[str, ...]] = {
     "judge": ("faithfulness", "golden_answer_rate"),
 }
 SECONDS_DECIMALS = 3  # a probe call's seconds, as the results file keeps them
+RESULTS_FILE_MODE = 0o600  # the owner only, as `tempfile.mkstemp` creates it
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -203,4 +204,4 @@ def _ms(seconds: float | None) -> int | None:
 
 def write_results(path: Path, results: StageResults) -> None:
     """Write the results file atomically: a reader never sees half of it."""
-    atomic_write(path, (results.model_dump_json(indent=2) + "\n").encode())
+    atomic_write(path, (results.model_dump_json(indent=2) + "\n").encode(), mode=RESULTS_FILE_MODE)

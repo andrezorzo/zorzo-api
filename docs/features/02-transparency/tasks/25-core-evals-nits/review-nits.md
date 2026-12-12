@@ -6,7 +6,6 @@ Recorded during the task's reviews, for a later cleanup task; not fixed here.
 
 | File | Problem | Suggested fix |
 | --- | --- | --- |
-| `packages/core/src/rag_core/files.py` (`atomic_write`) | It always chmods the temporary file to 0644, ignoring the umask. `write_results` got mkstemp's 0600 before and now gets 0644; the publisher's manifest followed the umask before. No test pins file modes. | Take the mode from the umask (`0o666 & ~umask`), or give `atomic_write` a `mode` argument and let each caller keep its old one. |
 | `packages/core/src/rag_core/adapters/local_publisher.py` (`publish`) | The manifest's temporary file is now a random `.manifest.json.<random>.tmp`. A publish killed between write and replace leaves an orphan that nothing cleans up; the old fixed name was overwritten on the next publish. `atomic_write` also adds a `mkdir`. | Accept it and say so, or clean `.manifest.json.*.tmp` at the start of `publish`. |
 | `packages/core/src/rag_core/evals/faults.py` (module docstring) | It points to LLD 6.12 "Faults" for how the wrapped router's `cooldowns` marks the gateway's walk, but the LLD bullet doesn't say it. Only the one-line comment on `FaultyRouter.cooldowns` does. | Add the `cooldowns` marking and the innermost-open-step test to the LLD "Faults" bullet (through the `lld` skill), or keep a short note in `FaultyRouter`. |
 | `tests/evals/test_metrics.py` (`test_faithfulness_is_backed_claims_over_published_claims`) | After `faithfulness()` went, it asserts on `rate`, so its name no longer matches and it repeats the `rate` test. Nothing pins that `_generation` stores a `None` faithfulness for an answer with no published claim. | Rename it or merge it into the `rate` test, and add a runner or harness assertion for the `None` faithfulness. |
@@ -18,4 +17,4 @@ Recorded during the task's reviews, for a later cleanup task; not fixed here.
 
 ## Security audit, focused (2026-12-12)
 
-Nothing found in the diff. One nit: `files.py` (`atomic_write`) chmods the temporary file by path (`os.chmod(temp, ...)`) instead of by descriptor. The folder is the owner's own, so no one else can swap the file, but `os.fchmod(fd, ...)` states the intent. `os.replace` replaces a symlink at the target rather than writing through it, which is safer than the old `write_bytes`.
+Nothing found in the diff.
