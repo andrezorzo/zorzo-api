@@ -72,6 +72,8 @@ from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
 
+SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -291,6 +293,11 @@ class Run:
 def run_budget(config: RunConfig) -> RunBudget:
     """The run's budget in memory: `EVAL_RUN_BUDGET_USD`, or a nightly run's `NIGHTLY_RUN_BUDGET_USD`."""
     return RunBudget(*config.evals.budget(config.run_kind))
+
+
+def spent_usd(budget: RunBudget) -> float:
+    """The run's settled paid spend, in US$, as the summary prints it."""
+    return round(budget.spent, SPENT_DECIMALS)
 
 
 def build_judge_gateway(config: RunConfig, keys: Mapping[str, str | None], budget: RunBudget) -> ModelGateway:

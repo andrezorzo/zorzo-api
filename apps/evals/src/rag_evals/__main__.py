@@ -31,7 +31,6 @@ from rag_core.evals.datasets import DATASETS
 from rag_core.evals.nightly import nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
-    SPENT_DECIMALS,
     Layer,
     MissingSourcesError,
     RunReport,
@@ -67,6 +66,7 @@ from rag_evals.wiring import (
     finish,
     open_run,
     pause_seconds,
+    spent_usd,
     start,
 )
 
@@ -154,7 +154,7 @@ def _emit(report: RunReport, run: Run, run_id: int | None = None, linked: bool =
     summary = {
         **report.summary(),
         "paid_first": run.gateway.paid_first,
-        "spent_usd": round(run.budget.spent, SPENT_DECIMALS),
+        "spent_usd": spent_usd(run.budget),
         "stored": run_id is not None,
         "run_id": run_id,
         "linked": linked,

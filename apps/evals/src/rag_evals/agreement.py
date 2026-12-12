@@ -18,7 +18,6 @@ import structlog
 from rag_core.domain import DomainError
 from rag_core.evals.agreement import AgreementResult, JudgeSample, Share, load_judge_sample, measure
 from rag_core.evals.judge import EvalJudge
-from rag_core.evals.runner import SPENT_DECIMALS
 
 from rag_evals.wiring import (
     RunConfig,
@@ -27,6 +26,7 @@ from rag_evals.wiring import (
     finish,
     refuse,
     run_budget,
+    spent_usd,
     start,
 )
 
@@ -36,16 +36,8 @@ PROG = "rag-evals-agreement"  # how its refusals start
 VALUE_DECIMALS = 4  # an agreement on the output line
 
 
-def _value(share: Share) -> float | None:
-    return None if share.value is None else round(share.value, VALUE_DECIMALS)
-
-
 def _shares(shares: dict[str, Share]) -> dict[str, dict[str, float | int | None]]:
-    return {name: {"value": _value(share), "n": share.n} for name, share in shares.items()}
-
-
-def _percent(share: Share) -> str:
-    return "none" if share.value is None else f"{share.value:.1%}"
+    return {name: {"value": share.rounded(VALUE_DECIMALS), "n": share.n} for name, share in shares.items()}
 
 
 def report_lines(result: AgreementResult, languages: Sequence[str], minimum: float) -> list[str]:
@@ -56,8 +48,8 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
         outcome = f"FAIL {item.failed}" if item.failed else f"matched {item.matched}/{item.n}"
         lines.append(f"  {item.id} {item.lang} {item.judgment}: {outcome}")
     for name, share in [*result.by_judgment().items(), *result.by_language(languages).items()]:
-        lines.append(f"  {name}: {_percent(share)} (n={share.n})")
-    lines.append(f"overall: {_percent(result.overall)} (n={result.overall.n})")
+        lines.append(f"  {name}: {share.percent()} (n={share.n})")
+    lines.append(f"overall: {result.overall.percent()} (n={result.overall.n})")
     why = _why_not_passed(result, minimum)
     lines.append("agreement: passed" if why is None else f"agreement: {why}")
     return lines
@@ -72,7 +64,7 @@ def _why_not_passed(result: AgreementResult, minimum: float) -> str | None:
     if result.failed:
         return f"FAILED ({len(result.failed)} items failed: {', '.join(result.failed)})"
     if overall.value is None or overall.value < minimum:
-        return f"FAILED ({_percent(overall)} < {minimum:.0%})"
+        return f"FAILED ({overall.percent()} < {minimum:.0%})"
     return None
 
 
@@ -86,13 +78,13 @@ def summary(result: AgreementResult, config: RunConfig, version: str, spent: flo
     return {
         "judge": config.evals.judge.name,
         "sample": version,
-        "overall": _value(result.overall),
+        "overall": result.overall.rounded(VALUE_DECIMALS),
         "n": result.overall.n,
         "by_judgment": _shares(result.by_judgment()),
         "by_language": _shares(result.by_language(languages)),
         "min": minimum,
         "passed": passed(result, minimum),
-        "spent_usd": round(spent, SPENT_DECIMALS),
+        "spent_usd": spent,
         "failed": result.failed,
     }
 
@@ -109,7 +101,7 @@ async def _main(started: Started, sample: JudgeSample, version: str) -> int:
         await gateway.close()
     for line in report_lines(result, tuple(config.domain.languages), evals.judge_agreement_min):
         print(line, file=sys.stderr)
-    print(json.dumps({"agreement": summary(result, config, version, budget.spent)}), flush=True)
+    print(json.dumps({"agreement": summary(result, config, version, spent_usd(budget))}), flush=True)
     return 0 if passed(result, evals.judge_agreement_min) else 1
 
 
