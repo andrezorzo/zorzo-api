@@ -83,3 +83,4 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
   **Status (F02-T22):** fixed.
 - `apps/evals/src/rag_evals/probe.py` `_main` (pre-existing, F02-T14): a `ConfigError` from `open_run` is logged as
   `probe_failed` instead of printed as a refusal; add `except ConfigError: raise` before the generic handler.
+  **Status (F02-T26):** fixed.

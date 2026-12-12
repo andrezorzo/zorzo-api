@@ -22,6 +22,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import structlog
+from rag_core.adapters.factory import ConfigError
 from rag_core.agent.context import AgentContext
 from rag_core.agent.graph import NODES
 from rag_core.agent.nodes import ANSWER_CONTRACT_CALL, AgentRuntime, answer_prompt
@@ -325,6 +326,8 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
     except (VersionRefusedError, MissingSourcesError, DomainError) as exc:
         log.error("probe_refused", reason=str(exc))
         return 1
+    except ConfigError:
+        raise  # reported by `finish`, as the eval command does
     except Exception as exc:
         log.error("probe_failed", error=type(exc).__name__)  # the type only, as the eval command
         return 1
