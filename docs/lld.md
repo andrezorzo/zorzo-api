@@ -1579,9 +1579,10 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   paid model on OpenRouter, OpenRouter's `mistralai/mistral-small-24b-instruct-2501`, reserving against the
   run's budget ("Spend"); it was adopted once its agreement check reached `JUDGE_AGREEMENT_MIN` ("Judge
   agreement"; 0.936 on 2026-12-08). Owner's decision, 2026-12-11 (F02-T44): it moves to OpenRouter's
-  `z-ai/glm-5.3-flash` with `reasoning_effort: low` (the judge's params, section 3 "Configuration"), whose
-  agreement was 0.973 on 2026-12-11 against Mistral's 0.936, every item answered; its price ceiling limits it to
-  the providers the agreement was measured on. A model without structured outputs is asked for JSON mode and its reply is
+  `z-ai/glm-5.3-flash` with `reasoning_effort: low` and `sort: throughput` (the judge's params, section 3
+  "Configuration"), whose agreement was 0.955 on 2026-12-11 against Mistral's 0.936, every item answered; `sort`
+  sends its price to OpenRouter as `max_price` with `require_parameters` (an entry's price is sent only with
+  `sort`), so only the providers the agreement was measured on serve it. A model without structured outputs is asked for JSON mode and its reply is
   validated against the schema. Each judge call is cut at `EVAL_JUDGE_TIMEOUT`, not at `TIMEOUT_JUDGE`,
   which stays the production `judge` stage's, tied to `ANSWER_RESERVE` and `VERIFY_RESERVE` and sized for the
   verifier's short calls (section 6.3, "Agent run"): a reasoning judge takes longer a call (F02-T45). Each judgment is one call per case with its own prompt: faithfulness, and

@@ -2,14 +2,15 @@
 # target or judge change neither empties the answer cache nor counts as a models change (LLD "6.1"), unless
 # the judge's provider must be added to the models config, which changes that version.
 # The eval judge: one pinned paid model, with no fallback: OpenRouter's GLM 5.3 Flash with `reasoning_effort:
-# low` (owner's decision, 2026-12-11, F02-T44, replacing OpenRouter's Mistral Small 24B of F02-T15, agreement
-# 0.936). It draws on no free quota, no chain of config/models.yaml holds it, so it never judges its own
-# answers. It reasons by default: `reasoning_effort: low` (F02-T43's params) and `max_tokens` 1000 let it
-# answer every item of the agreement check. Its price is OpenRouter's public price, read on 2026-12-11, and is
-# also OpenRouter's `max_price`, so it limits the judge to the providers the agreement was measured on (Relace
-# and Fireworks); reserved against the run's budget. It has structured outputs; a reply that doesn't validate
-# leaves the case unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written from `python -m
-# rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
+# low` (owner's decision, 2026-12-11, F02-T44, replacing OpenRouter's Mistral Small 24B of F02-T15). It draws
+# on no free quota, no chain of config/models.yaml holds it, so it never judges its own answers. It reasons by
+# default: `reasoning_effort: low` (F02-T43's params) and `max_tokens` 2000 leave room for the reasoning and
+# the reply. `sort` sends its price to OpenRouter as `max_price`, with `require_parameters`, so only the
+# providers at or under that price that take every field of the call (structured outputs included) serve it,
+# the ones its agreement was measured on; its price is OpenRouter's public price, read on 2026-12-11, reserved
+# against the run's budget. A reply that doesn't validate leaves the case unscored, which fails the run (LLD
+# "6.12 Eval run"). `agreement`: written from `python -m rag_evals.agreement` over the owner's labeled sample
+# (`evals/judge_sample.yaml`), recorded in
 # docs/features/02-transparency/tasks/44-glm-eval-judge/judge-agreement.md; until it reaches
 # `judge_agreement_min`, any change of judge is refused at activation once a version is active (LLD "6.1
 # Corpus version"). `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45): each judge call is cut there, not at
@@ -18,13 +19,13 @@
 judge:
   provider: openrouter
   model: "z-ai/glm-5.3-flash"
-  max_tokens: 1000
+  max_tokens: 2000
   timeout: 15
   paid: true
   price: {input_per_mtok: 0.0375, output_per_mtok: 0.125}
   structured_outputs: true
-  params: {reasoning_effort: low}
-  agreement: 0.9727
+  params: {reasoning_effort: low, sort: throughput}
+  agreement: 0.9545
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
   faithfulness: 0.90  # FAITHFULNESS_MIN
