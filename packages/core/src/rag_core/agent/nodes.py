@@ -16,7 +16,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from rag_core.agent.context import AgentContext
 from rag_core.agent.state import AgentState
-from rag_core.events import BlockCategory, Blocked, Claim, ContactOption, Guard, GuardLayer, Token
+from rag_core.events import (
+    BlockCategory,
+    Blocked,
+    Claim,
+    ContactOption,
+    Guard,
+    GuardLayer,
+    StageName,
+    Token,
+)
 from rag_core.ports import Passage, SearchHit, ToolPassage, chunks_of
 from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
@@ -352,7 +361,7 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
             if isinstance(answer, AnswerContract) and _in_another_language(answer, language, ctx):
-                answer = await _asked_in_language(answer, prompt, language, ctx)
+                answer = await _asked_in_language(answer, prompt, language, ctx, ANSWER_STEP)
         except ModelsUnavailableError:
             return _no_answer(ctx)
     if answer == LEAKED:
@@ -388,15 +397,16 @@ async def _answer_contract(
 
 
 async def _asked_in_language(
-    first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext
+    first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext, step: StageName
 ) -> AnswerContract:
-    """The answer asked once more in its language (LLD "6.4 Answer contract and verification", "Language
-    check"), within the time that leaves verification `VERIFY_RESERVE` (`after_answer`). The first answer
-    stays when the second can't come in time, abstains or has no claim."""
+    """The answer (`answer`'s or `repair`'s, as `step` says) asked once more in its language, with the
+    messages it was asked with (LLD "6.4 Answer contract and verification", "Language check"), within the
+    time that leaves verification `VERIFY_RESERVE` (`after_answer`). The first answer stays when the second
+    can't come in time, abstains or has no claim."""
     again = cast(
         AnswerContract | None,
         await ctx.call(
-            ANSWER_STEP,
+            step,
             "answer",
             language_retry_messages(prompt, language),
             AnswerContract,
@@ -527,11 +537,12 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     # The question and the claims are text the visitor may have steered: as JSON strings they stay data.
     checked = [{"claim": c.text, "verdict": c.verdict} for c in state["claims"] if c.verdict != "gap"]
     user = json.dumps({"question": state["query"], "checked_claims": checked}, ensure_ascii=False)
+    language = _language(state, ctx)
     prompt = repair_messages(
         ctx.prompts.repair,
         ctx.prompts.answer,
         user,
-        language=_language(state, ctx),
+        language=language,
         passages=passages_text(state["passages"]),
         limits=ctx.limits,
     )
@@ -540,6 +551,8 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             AnswerContract | None,
             await ctx.call("repair", "answer", prompt, AnswerContract, deadline_at=ctx.after_answer),
         )
+        if answer is not None and _in_another_language(answer, language, ctx):  # as the first answer is
+            answer = await _asked_in_language(answer, prompt, language, ctx, "repair")
     if answer is None:
         return {"outcome": "abstained"}
     repairs = state.get("repairs", 0) + 1

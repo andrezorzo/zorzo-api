@@ -62,8 +62,9 @@ NO_TIME_FRACTION = 0.5  # of `VERIFY_RESERVE`: too little for a call that must l
 PASSAGE = SearchHit(1, "FAQ", "He builds data pipelines.", 1.0, authority=3)  # what ENGLISH's claim cites
 RETRY_LEFT_S = 0.3  # the language retry's time once the draft ends: its deadline cuts the hanging call
 RETRY_CUT_MARGIN_S = 0.5  # how far past its deadline a cut retry may still be running
-# Every schema-bound call after the draft, in the order a run that needs them all makes them.
-CALLS_AFTER_THE_DRAFT = [ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, "repair"]
+# Every schema-bound call after the draft, in the order a run that needs them all makes them: the repair's
+# language retry last (F02-T27 AC7).
+CALLS_AFTER_THE_DRAFT = [ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, "repair", ANSWER_LANGUAGE_CALL]
 
 
 class RecordingGateway:
