@@ -31,11 +31,13 @@ ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 STAGE_DOMAIN = "stage"
 EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 JUDGE_MAX_TOKENS = 200
+JUDGE_TIMEOUT_S = 15  # as tests/fixtures/evals.test.yaml
 JUDGE_INPUT_PER_MTOK, JUDGE_OUTPUT_PER_MTOK = 1.0, 4.0  # US$ per million tokens
 PAID_EVAL_JUDGE = {  # the test eval config's judge, paid (F02-T15 review)
     "provider": "openrouter",
     "model": EVAL_JUDGE,
     "max_tokens": JUDGE_MAX_TOKENS,
+    "timeout": JUDGE_TIMEOUT_S,
     "structured_outputs": False,
     "paid": True,
     "price": {"input_per_mtok": JUDGE_INPUT_PER_MTOK, "output_per_mtok": JUDGE_OUTPUT_PER_MTOK},

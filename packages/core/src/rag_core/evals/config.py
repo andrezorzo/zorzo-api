@@ -8,6 +8,7 @@ from typing import Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rag_core.limits import Limits
 from rag_core.models_config import Entry, EntryParams, ModelsConfig, Price, Stage, with_stage
 from rag_core.ports import RunKind
 
@@ -22,6 +23,9 @@ class EvalJudge(BaseModel):
     provider: str  # a provider of the models config the run uses
     model: str = Field(min_length=1)
     max_tokens: int = Field(gt=0)
+    # Seconds a judge call may take before it is cut (`EVAL_JUDGE_TIMEOUT`, F02-T45), in place of the limits'
+    # `timeout_judge`, which stays production's `judge` stage's (LLD 6.12 "Eval judge").
+    timeout: float = Field(gt=0)
     paid: bool = False
     price: Price | None = None
     # False for a model without structured outputs: it is asked for JSON mode, and its reply is validated
@@ -64,6 +68,19 @@ class EvalJudge(BaseModel):
             provider=self.provider, model=self.model, paid=self.paid, price=self.price, params=params
         )
         return Stage(max_tokens=self.max_tokens, chain=[entry])
+
+    def limits(self, base: Limits) -> Limits:
+        """The limits for the eval judge's gateway: `base` with `timeout_judge` replaced by the judge's
+        timeout. Raises ValueError when the timeout isn't shorter than `request_deadline`, each judge call's
+        deadline, which would cut the call first."""
+        if self.timeout >= base.request_deadline:
+            raise ValueError(
+                f"the eval judge's timeout ({self.timeout}) must be shorter than request_deadline "
+                f"({base.request_deadline})"
+            )
+        # model_copy skips the Limits validators on purpose: `answer_reserve` and `verify_reserve` bound one
+        # production request against `timeout_judge`, and the judge's gateway runs no answer or verification.
+        return base.model_copy(update={"timeout_judge": self.timeout})
 
     def models(self, base: ModelsConfig) -> ModelsConfig:
         """The models config with its `judge` stage replaced by this one entry, for the eval judge's gateway.

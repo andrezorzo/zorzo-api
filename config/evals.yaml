@@ -11,11 +11,14 @@
 # from `python -m rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
 # docs/features/02-transparency/tasks/15-eval-runs-off-the-free-quota/judge-agreement.md; until it reaches
 # `judge_agreement_min`, any change of judge is refused at activation once a version is active (LLD "6.1
-# Corpus version").
+# Corpus version"). `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45): each judge call is cut there, not at
+# config/limits.yaml's `timeout_judge`, which is production's verification stage's, sized for its short calls;
+# it must be shorter than `request_deadline`, each judge call's deadline.
 judge:
   provider: openrouter
   model: "mistralai/mistral-small-24b-instruct-2501"
   max_tokens: 300
+  timeout: 15
   paid: true
   price: {input_per_mtok: 0.05, output_per_mtok: 0.08}
   structured_outputs: true

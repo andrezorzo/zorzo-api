@@ -1,6 +1,6 @@
 # 45: Eval judge timeout
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval judge gets its own per-call timeout in the eval config, apart from `timeout_judge`.
 Today each eval judge call is cut at `timeout_judge` (5 s, `config/limits.yaml`), the `judge` stage's timeout in
@@ -24,7 +24,7 @@ would change production verification. Found by F02-T44's code review (owner's de
 
 **Blocked by:** none.
 
-- [ ] **AC1** · An eval judge call is cut at the eval config's judge timeout, not at `timeout_judge`, and the
+- [x] **AC1** · An eval judge call is cut at the eval config's judge timeout, not at `timeout_judge`, and the
   production `judge` stage still uses `timeout_judge` (test).
-- [ ] **AC2** · An eval config whose judge timeout is not a positive number of seconds is refused at load (test).
-- [ ] **AC3** · `docs/lld.md` describes the eval judge's timeout (document).
+- [x] **AC2** · An eval config whose judge timeout is not a positive number of seconds is refused at load (test).
+- [x] **AC3** · `docs/lld.md` describes the eval judge's timeout (document).

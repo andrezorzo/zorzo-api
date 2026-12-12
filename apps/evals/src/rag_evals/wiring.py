@@ -83,6 +83,7 @@ class RunConfig:
     limits: Limits
     models: ModelsConfig  # the run's: with a stage candidate, its stage holds the candidate alone
     judge_models: ModelsConfig
+    judge_limits: Limits  # `limits` with the eval judge's own timeout (F02-T45), for its gateway only
     model_config_version: str  # of `models`
     nightly: NightlySubset | None = None  # with `--nightly` only
 
@@ -131,6 +132,7 @@ def read_config(
         limits=limits,
         models=models,
         judge_models=evals.judge.models(models),
+        judge_limits=evals.judge.limits(limits),
         model_config_version=config_version(models, limits, prompts, intents),
         nightly=load_nightly(settings.domain, eval_set, domain.languages) if nightly else None,
     )
@@ -290,8 +292,9 @@ def run_budget(config: RunConfig) -> RunBudget:
 
 
 def build_judge_gateway(config: RunConfig, keys: Mapping[str, str | None], budget: RunBudget) -> ModelGateway:
-    """The eval judge's gateway: its one pinned entry, reserving against the run's `budget`; no database."""
-    return build_run_gateway(config.judge_models, keys, config.limits, budget)
+    """The eval judge's gateway: its one pinned entry, cut at the judge's own timeout, reserving against the
+    run's `budget`; no database."""
+    return build_run_gateway(config.judge_models, keys, config.judge_limits, budget)
 
 
 @asynccontextmanager
