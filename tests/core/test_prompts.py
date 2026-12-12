@@ -5,9 +5,10 @@ prompt names each of the domain's languages and rules out any other."""
 from pathlib import Path
 
 import pytest
-from rag_core.domain import DomainError, Intent, load_domain, load_prompts
+import yaml
+from rag_core.domain import DomainConfig, DomainError, Intent, load_domain, load_prompts
 from rag_core.limits import load_limits
-from rag_core.services.prompts import answer_messages, repair_messages
+from rag_core.services.prompts import answer_messages, language_retry_messages, repair_messages
 
 from tests.conftest import DomainFactory
 from tests.core.test_intents import prompt_files
@@ -15,6 +16,9 @@ from tests.core.test_intents import prompt_files
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
 INTENTS = {"any": Intent(description="Any question.")}
+SAMPLE = DomainConfig.model_validate(
+    yaml.safe_load((ROOT / "tests/fixtures/domains/domain_sample/domain.yaml").read_text())
+)
 # LLD "9. Values and configuration": the target and the ceiling of an answer, in words.
 WORDS_DEFAULT, WORDS_MAX = 150, 400
 
@@ -50,11 +54,41 @@ def test_an_answer_prompt_without_a_length_slot_stops_the_app(
 def test_zorzos_answer_prompt_names_its_languages_and_allows_no_other() -> None:
     # A model told only the code `pt` once answered in Spanish (F02-T13 run 2, pt-legit-dependencia-ia): the
     # prompt names each language and rules out any other, whatever language a passage or the question is in.
+    # The names are the domain's `language_names`, which the language retry's line uses too (F02-T46).
     prompts = load_prompts("zorzo", INTENTS)
-    names = {"en": "English", "pt": "Brazilian Portuguese"}
-    for code in load_domain("zorzo").languages:  # a language the domain adds must be named too
+    names = load_domain("zorzo").language_names
+    for code in names:  # a language the domain adds must be named too
         system = answer_messages(prompts.answer, "Quem é ele?", language=code, passages="", limits=LIMITS)[0]
         content = system["content"]
         assert f"Answer only in the language `{code}`" in content
-        assert code in names, f"{code} missing from the `names` of this test: add its English name"
         assert f"`{code}` is {names[code]}" in content
+
+
+@pytest.mark.parametrize(
+    ("names", "read", "language", "line"),
+    [
+        (
+            load_domain("zorzo").language_names,
+            "en",
+            "pt",
+            "Your answer was in English (`en`), not in Brazilian Portuguese (`pt`). Write it again with the "
+            "same JSON, every claim only in Brazilian Portuguese, whatever language the passages use.",
+        ),
+        (
+            SAMPLE.language_names,
+            "es",
+            "en",
+            "Your answer was in Spanish (`es`), not in English (`en`). Write it again with the same JSON, "
+            "every claim only in English, whatever language the passages use.",
+        ),
+    ],
+    ids=["zorzo", "sample"],
+)
+def test_the_language_retry_line_names_both_languages(
+    names: dict[str, str], read: str, language: str, line: str
+) -> None:
+    # F02-T46 AC1: the line names both languages in words and codes, after the first answer as the model's.
+    asked = [{"role": "system", "content": "Answer."}, {"role": "user", "content": "Who is he?"}]
+    first = '{"claims": [], "gap": null, "abstained": false}'
+    retry = language_retry_messages(asked, first, language, read, names)
+    assert retry == [*asked, {"role": "assistant", "content": first}, {"role": "user", "content": line}]

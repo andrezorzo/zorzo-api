@@ -28,7 +28,7 @@ pacote de domínio, carregado na inicialização por `load_domain` em
 
 A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:198`
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração
-errada para tudo antes de servir. `POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:127`. Ele
+errada para tudo antes de servir. `POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:128`. Ele
 roda o gate primeiro, então uma recusa é um erro HTTP simples, e só depois abre o stream: Server-Sent Events pelo
 sse-starlette, que traz o heartbeat, a desconexão e o enquadramento (ADR 0005). Cada etapa é um evento, um modelo
 Pydantic por tipo. Esses modelos são a fonte do JSON Schema do stream em `zorzo-api/contracts/`: `sse_schema` em

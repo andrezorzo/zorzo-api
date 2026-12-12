@@ -61,6 +61,7 @@ def agent_context(**overrides: Any) -> AgentContext:
         "prompts": load_prompts("zorzo", {"any": INTENT}),
         "intents": {"any": INTENT},
         "languages": ["en", "pt"],
+        "language_names": {"en": "English", "pt": "Brazilian Portuguese"},
         "sink": Recorder(),
         "corpus_version": 1,
         "deadline_at": asyncio.get_running_loop().time() + SECONDS_LEFT,

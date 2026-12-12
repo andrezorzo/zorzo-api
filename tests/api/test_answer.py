@@ -376,6 +376,18 @@ def schema_title(body: dict[str, Any]) -> str | None:
     return title
 
 
+def assert_names_both_languages(line: str) -> None:
+    """F02-T46 AC1: the retry line names the language read and the answer language, in words and by code."""
+    assert "English (`en`)" in line
+    assert "Brazilian Portuguese (`pt`)" in line
+
+
+def first_answer_turn(message: dict[str, str]) -> list[str]:
+    """The claims of the first answer the retry shows the model in its own turn (F02-T46)."""
+    assert message["role"] == "assistant"
+    return [claim["text"] for claim in json.loads(message["content"])["claims"]]
+
+
 def test_the_questions_detected_language_overrides_routes(client: TestClient, fake: FakeOpenRouter) -> None:
     script(fake, route=routed(standalone=QUESTION_PT, language="en"), draft=answer(CLAIMS_PT))
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
@@ -399,7 +411,12 @@ def test_an_answer_in_another_domain_language_is_asked_again_once(
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     retry = [r for r in fake.requests if schema_title(r.body) == "AnswerContract"]
     assert len(retry) == 1
-    assert "pt" in retry[0].body["messages"][-1]["content"]  # the line naming the answer language
+    draft = next(r for r in fake.requests if r.model == ANSWER_A and schema_title(r.body) is None)
+    retry_messages = retry[0].body["messages"]
+    assert retry_messages[:-2] == draft.body["messages"]  # the answer's own messages, unchanged
+    assert first_answer_turn(retry_messages[-2]) == [t for t, _ in CLAIMS]  # then the first answer
+    assert retry_messages[-1]["role"] == "user"
+    assert_names_both_languages(retry_messages[-1]["content"])  # then the line
     assert [c["text"] for c in claims(stream)] == [CLAIMS_PT[0][0], CLAIMS_PT[1][0]]
     assert outcome(stream) == "answered"
 
@@ -459,8 +476,9 @@ def test_a_repair_in_another_domain_language_is_asked_again_once(
     fake.script_schema("AnswerContract", answer(REPAIR_EN), answer(REPAIR_PT))
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     repair, retry = repair_requests(fake)
-    assert retry["messages"][:-1] == repair["messages"]  # the repair's messages, then the language line
-    assert "pt" in retry["messages"][-1]["content"]
+    assert retry["messages"][:-2] == repair["messages"]  # the repair's messages, the first repair, the line
+    assert first_answer_turn(retry["messages"][-2]) == [t for t, _ in REPAIR_EN]
+    assert_names_both_languages(retry["messages"][-1]["content"])
     assert stages(stream)[-3:] == ["verify", "repair", "verify"]
     assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_PT]  # the second repair is verified
     assert outcome(stream) == "answered"

@@ -93,7 +93,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/domain.py:84", "def load_domain"),
     Ref(REQUEST, "zorzo-api/apps/api/"),
     Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/main.py:198", "def create_app"),
-    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/ask.py:127", "async def ask"),
+    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/ask.py:128", "async def ask"),
     Ref(REQUEST, "zorzo-api/contracts/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/events.py:267", "def sse_schema"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/"),

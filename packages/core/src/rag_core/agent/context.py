@@ -42,6 +42,7 @@ class AgentContext:
     prompts: Prompts
     intents: Mapping[str, Intent]  # the domain's intents: what each one retrieves and does
     languages: Sequence[str]  # the domain's answer languages; the first is the default
+    language_names: Mapping[str, str]  # each language's name a model reads (the language retry's line)
     sink: TraceSink
     corpus_version: int
     deadline_at: float  # loop time
@@ -161,6 +162,7 @@ class AgentServices:
     prompts: Prompts
     intents: Mapping[str, Intent]
     languages: Sequence[str]
+    language_names: Mapping[str, str]
     classifier: InjectionClassifier
     defenses: DefenseLog
     suggestions: Suggestions
@@ -186,6 +188,7 @@ class AgentServices:
             prompts=self.prompts,
             intents=self.intents,
             languages=self.languages,
+            language_names=self.language_names,
             sink=sink,
             corpus_version=corpus_version,
             deadline_at=deadline_at,

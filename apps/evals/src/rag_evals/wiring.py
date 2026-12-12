@@ -403,6 +403,7 @@ async def build_wiring(
         prompts=prompts,
         intents=config.intents,
         languages=tuple(domain.languages),
+        language_names=domain.language_names,
         classifier=classifier,
         defenses=defenses,
         suggestions=suggestions,

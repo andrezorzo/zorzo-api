@@ -27,7 +27,7 @@ domain is another folder, not a change to the core (ADR 0011).
 
 The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:198`
 validates the settings, loads the domain and wires the adapters into the core's services, so a bad setting stops
-it before it serves. `POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:127`. It runs the gate
+it before it serves. `POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:128`. It runs the gate
 first, so a refusal is a plain HTTP error, and only then opens the stream: Server-Sent Events through
 sse-starlette, which brings the heartbeat, the disconnect and the framing (ADR 0005). Each step of a run is an
 event, one Pydantic model per kind. Those models are the source of the stream's JSON Schema in

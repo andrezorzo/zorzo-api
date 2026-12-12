@@ -29,6 +29,7 @@ async def test_the_answer_calls_usage_is_recorded_when_the_canary_completes_in_t
     context = agent_context(
         gateway=cast(Any, SimpleNamespace(stream=stream)),
         languages=["en"],
+        language_names={"en": "English"},
         sink=sink,
         detector=FixedLanguage(None),
     )

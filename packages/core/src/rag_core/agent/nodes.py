@@ -360,8 +360,9 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
         try:
             answer = await _answer_contract(prompt, ctx)
             language = _language(state, ctx)
-            if isinstance(answer, AnswerContract) and _in_another_language(answer, language, ctx):
-                answer = await _asked_in_language(answer, prompt, language, ctx, ANSWER_STEP)
+            read = _other_language(answer, language, ctx) if isinstance(answer, AnswerContract) else None
+            if isinstance(answer, AnswerContract) and read is not None:
+                answer = await _asked_in_language(answer, prompt, language, read, ctx, ANSWER_STEP)
         except ModelsUnavailableError:
             return _no_answer(ctx)
     if answer == LEAKED:
@@ -373,13 +374,13 @@ async def answer_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     return {"answer": answer}
 
 
-def _in_another_language(answer: AnswerContract, language: str, ctx: AgentContext) -> bool:
-    """Whether the claims read, at `LANGUAGE_DETECT_MIN` or above, in one of the domain's languages other
-    than the answer's; a language outside the domain never counts (a short Portuguese claim reads as
+def _other_language(answer: AnswerContract, language: str, ctx: AgentContext) -> str | None:
+    """The domain language other than the answer's that the claims read in, at `LANGUAGE_DETECT_MIN` or
+    above; None otherwise. A language outside the domain never counts (a short Portuguese claim reads as
     Spanish)."""
     text = claims_text(answer.claims)
     detected = detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
-    return detected is not None and detected != language and detected in ctx.languages
+    return detected if detected is not None and detected != language and detected in ctx.languages else None
 
 
 async def _answer_contract(
@@ -397,18 +398,24 @@ async def _answer_contract(
 
 
 async def _asked_in_language(
-    first: AnswerContract, prompt: list[dict[str, str]], language: str, ctx: AgentContext, step: StageName
+    first: AnswerContract,
+    prompt: list[dict[str, str]],
+    language: str,
+    read: str,
+    ctx: AgentContext,
+    step: StageName,
 ) -> AnswerContract:
-    """The answer (`answer`'s or `repair`'s, as `step` says) asked once more in its language, with the
-    messages it was asked with (LLD "6.4 Answer contract and verification", "Language check"), within the
-    time that leaves verification `VERIFY_RESERVE` (`after_answer`). The first answer stays when the second
-    can't come in time, abstains or has no claim."""
+    """The answer (`answer`'s or `repair`'s, as `step` says) asked once more in its language, read in `read`:
+    the messages it was asked with, the first answer in the model's turn and a line naming both languages
+    (LLD "6.4 Answer contract and verification", "Language check"), within the time that leaves verification
+    `VERIFY_RESERVE` (`after_answer`). The first answer stays when the second can't come in time, abstains or
+    has no claim."""
     again = cast(
         AnswerContract | None,
         await ctx.call(
             step,
             "answer",
-            language_retry_messages(prompt, language),
+            language_retry_messages(prompt, first.model_dump_json(), language, read, ctx.language_names),
             AnswerContract,
             deadline_at=ctx.after_answer,
             call=ANSWER_LANGUAGE_CALL,
@@ -551,8 +558,9 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             AnswerContract | None,
             await ctx.call("repair", "answer", prompt, AnswerContract, deadline_at=ctx.after_answer),
         )
-        if answer is not None and _in_another_language(answer, language, ctx):  # as the first answer is
-            answer = await _asked_in_language(answer, prompt, language, ctx, "repair")
+        read = _other_language(answer, language, ctx) if answer is not None else None
+        if answer is not None and read is not None:  # as the first answer is
+            answer = await _asked_in_language(answer, prompt, language, read, ctx, "repair")
     if answer is None:
         return {"outcome": "abstained"}
     repairs = state.get("repairs", 0) + 1

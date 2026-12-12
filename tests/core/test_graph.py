@@ -48,6 +48,7 @@ def run_context(sink: Recorder, deadline_s: float = STALL_S) -> AgentContext:
     return agent_context(
         sink=sink,
         languages=["en"],
+        language_names={"en": "English"},
         deadline_at=asyncio.get_running_loop().time() + deadline_s,
         detector=FixedLanguage(None),
     )
