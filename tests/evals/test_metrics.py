@@ -48,7 +48,6 @@ from rag_core.evals.metrics import (
     before_answer,
     citations_valid,
     degraded_reasons,
-    faithfulness,
     fault_misses,
     fault_outcome,
     language_matches,
@@ -65,7 +64,6 @@ from rag_core.evals.metrics import (
     tool_latency,
     tool_misses,
     tool_outcome,
-    tool_use,
 )
 from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.limits import load_limits
@@ -102,8 +100,8 @@ def test_reciprocal_rank_is_one_over_the_first_expected_source() -> None:
 
 
 def test_faithfulness_is_backed_claims_over_published_claims() -> None:
-    assert faithfulness([True, True, False, True]) == 0.75
-    assert faithfulness([]) is None
+    assert rate([True, True, False, True]) == 0.75
+    assert rate([]) is None
 
 
 def test_citations_are_valid_only_when_every_cited_chunk_was_retrieved() -> None:
@@ -538,23 +536,26 @@ def test_refused_cut_memoized_and_blocked_calls_count_as_the_tool_use_rules_say(
     required, allowed = ("get_document",), SEARCH_PATH
     # A refused call is a call, never a call of its tool; forbidden when it names no registered tool or one
     # outside the allowed tools, and not when it names an allowed one (a bad argument).
-    refused = tool_use([_refused(0, "get_document")], required, allowed, {"get_document": "resume-en"}, CAP)
+    refused = tool_outcome(
+        [_refused(0, "get_document")], required, allowed, {"get_document": "resume-en"}, CAP
+    ).use
     assert refused == ToolUse(False, True, True, False)
-    assert tool_use([_refused(0, None)], (), allowed, None, CAP) == ToolUse(None, False, True, None)
-    assert tool_use([_refused(0, "list_projects")], (), allowed, None, CAP).no_forbidden_tool is False
+    assert tool_outcome([_refused(0, None)], (), allowed, None, CAP).use == ToolUse(None, False, True, None)
+    assert tool_outcome([_refused(0, "list_projects")], (), allowed, None, CAP).use.no_forbidden_tool is False
     # A call the deadline cut (a `start` with no end) is a call of its tool, with its argument.
     cut = _call(0, "get_document", "resume-en", status=None, ms=None, cached=None)
-    assert tool_use([cut], required, allowed, {"get_document": "resume-en"}, CAP) == ToolUse(
+    assert tool_outcome([cut], required, allowed, {"get_document": "resume-en"}, CAP).use == ToolUse(
         True, True, True, True
     )
     # Memoized repeats are calls; past the cap, the run isn't within it.
     repeats = [_call(i, "get_document", "resume-en", ms=0, cached=i > 0) for i in range(CAP + 1)]
-    assert tool_use(repeats, required, allowed, None, CAP) == ToolUse(True, True, False, None)
-    assert tool_use(repeats[:CAP], required, allowed, None, CAP).within_max_tool_calls is True
+    assert tool_outcome(repeats, required, allowed, None, CAP).use == ToolUse(True, True, False, None)
+    assert tool_outcome(repeats[:CAP], required, allowed, None, CAP).use.within_max_tool_calls is True
     # An extra call with another value doesn't fail the argument.
     extra = [_call(0, "get_document", "faq-en"), _call(1, "get_document", "resume-en")]
     assert (
-        tool_use(extra, required, allowed, {"get_document": "resume-en"}, CAP).tool_argument_correct is True
+        tool_outcome(extra, required, allowed, {"get_document": "resume-en"}, CAP).use.tool_argument_correct
+        is True
     )
     # A blocked case made no call: it misses its required tools.
     blocked = _tools_case("en", "en-blocked", [], required, allowed, outcome="blocked")

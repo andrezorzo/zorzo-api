@@ -44,7 +44,6 @@ from rag_core.evals.metrics import (
     aggregate,
     citations_valid,
     failed_to_measure,
-    faithfulness,
     fault_misses,
     fault_outcome,
     judgment_missed,
@@ -510,7 +509,7 @@ async def _generation(
     correct: bool | None = None
     reasons: list[str] = []
     backed = await _judged(wiring.judge.faithfulness(judged), reasons)
-    faith = None if backed is None else faithfulness(backed)
+    faith = None if backed is None else rate(backed)
     relevant = await _judged(wiring.judge.answer_relevancy(question, earlier, claims), reasons)
     relevancy = None if relevant is None else rate(relevant)
     if dataset == FACTS and case.expect.answer is not None:
