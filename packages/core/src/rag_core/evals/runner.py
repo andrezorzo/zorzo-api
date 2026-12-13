@@ -45,6 +45,7 @@ from rag_core.evals.metrics import (
     StepTime,
     ToolCall,
     aggregate,
+    case_key,
     case_tallies,
     citations_valid,
     failed_to_measure,
@@ -793,7 +794,7 @@ async def run_eval(
         if n and pause_s:
             await asyncio.sleep(pause_s)
         # Every line the case logs (a `language_retry`, say) names it, as the report does (LLD "Logs").
-        with bound_contextvars(case=f"{name}/{case.id}"):
+        with bound_contextvars(case=case_key(name, case.id)):
             score, rows = await _run_case(name, case, version, langs, wiring, layers)
         ran.append(_Ran(name, case, score, rows))
         reached = wiring.budget_reached()
@@ -807,11 +808,10 @@ async def run_eval(
         report.results.extend(each.rows)
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
     report.metrics["retried"] = [{"case": case, "retries": n} for case, n in report.retried.items()]
-    report.metrics["unmeasured_allowed"] = None
+    allowed = None if partial else unmeasured_allowed(len(report.scores), wiring.unmeasured_max)
+    report.metrics["unmeasured_allowed"] = allowed
     report.judge = wiring.judge.usage.summary()
-    if not partial:
-        allowed = unmeasured_allowed(len(report.scores), wiring.unmeasured_max)
-        report.metrics["unmeasured_allowed"] = allowed
+    if allowed is not None:  # a run that gives a verdict
         report.unmeasured_max = wiring.unmeasured_max
         report.passed = report.stopped is None and passed(report.metrics, report.scores, allowed)
     return report
@@ -850,7 +850,7 @@ async def _retry(
         for n, each in enumerate(due):
             if n and pause_s:
                 await asyncio.sleep(pause_s)
-            key = f"{each.dataset}/{each.case.id}"
+            key = case_key(each.dataset, each.case.id)
             with bound_contextvars(case=key, retry=round_):
                 each.score, each.rows = await _run_case(
                     each.dataset, each.case, version, langs, wiring, layers
@@ -969,7 +969,7 @@ def _targeted_lines(report: RunReport) -> list[str]:
 def _retried_lines(report: RunReport, unmeasured: Collection[str]) -> list[str]:
     """One line per case a retry ran again (LLD "6.12 Eval run", "Retry"), by id and language, with its
     retries and whether its last attempt measured; never the question or the answer."""
-    langs = {f"{s.dataset}/{s.case_id}": s.lang for s in report.scores}
+    langs = {case_key(s.dataset, s.case_id): s.lang for s in report.scores}
     lines: list[str] = []
     for case, n in report.retried.items():
         measured = "not measured" if case in unmeasured else "measured"

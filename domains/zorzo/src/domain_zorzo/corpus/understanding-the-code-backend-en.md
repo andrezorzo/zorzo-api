@@ -40,7 +40,7 @@ manifest (ADRs 0013, 0010, 0020). `zorzo-api/apps/ingest/` is the one-shot comma
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:750` runs each case of the domain's datasets through the
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:751` runs each case of the domain's datasets through the
 same agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict
 per language. The metrics are plain Python, the judge is our own schema-bound call per case and judgment, and two
 pass-through wrappers inject faults into the model router and the tools. Each case's trace is built in memory, as

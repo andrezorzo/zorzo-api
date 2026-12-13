@@ -291,6 +291,11 @@ def fault_outcome(
     return FaultOutcome(fault, recovered=not misses, misses=tuple(misses))
 
 
+def case_key(dataset: str, case_id: str) -> str:
+    """How the report, the stored metrics and the logs name a case: `<dataset>/<id>`."""
+    return f"{dataset}/{case_id}"
+
+
 @dataclass(frozen=True)
 class CaseScore:
     """What one case measured, every layer it ran; None where a layer didn't run or doesn't apply."""
@@ -434,7 +439,7 @@ def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
     """Each case's tally over its runs' scores, in run order; never the question or the answer."""
     by_case: dict[str, list[CaseScore]] = {}
     for score in scores:
-        by_case.setdefault(f"{score.dataset}/{score.case_id}", []).append(score)
+        by_case.setdefault(case_key(score.dataset, score.case_id), []).append(score)
     tallies: list[CaseTally] = []
     for case, runs in by_case.items():
         counted = [s for s in runs if _language_counted(s)]
@@ -733,7 +738,7 @@ def aggregate(
     return {
         "languages": {lang: _language([s for s in scores if s.lang == lang], targets) for lang in languages},
         "judge_agreement": judge_agreement,
-        "failed_to_measure": [f"{s.dataset}/{s.case_id}" for s in scores if failed_to_measure(s)],
+        "failed_to_measure": [case_key(s.dataset, s.case_id) for s in scores if failed_to_measure(s)],
     }
 
 
