@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from structlog.testing import capture_logs
 
 from tests.api.test_ask import QUESTION, ask
 from tests.conftest import api_settings, build_app, short_reserve_limits
 from tests.contract.sse import Stream
+from tests.fakes.agent import language_retries, retry_line
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
@@ -376,6 +378,18 @@ def schema_title(body: dict[str, Any]) -> str | None:
     return title
 
 
+def assert_names_both_languages(line: str) -> None:
+    """F02-T46 AC1: the retry line names the language read and the answer language, in words and by code."""
+    assert "English (`en`)" in line
+    assert "Brazilian Portuguese (`pt`)" in line
+
+
+def first_answer_turn(message: dict[str, str]) -> list[str]:
+    """The claims of the first answer the retry shows the model in its own turn (F02-T46)."""
+    assert message["role"] == "assistant"
+    return [claim["text"] for claim in json.loads(message["content"])["claims"]]
+
+
 def test_the_questions_detected_language_overrides_routes(client: TestClient, fake: FakeOpenRouter) -> None:
     script(fake, route=routed(standalone=QUESTION_PT, language="en"), draft=answer(CLAIMS_PT))
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
@@ -399,7 +413,12 @@ def test_an_answer_in_another_domain_language_is_asked_again_once(
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     retry = [r for r in fake.requests if schema_title(r.body) == "AnswerContract"]
     assert len(retry) == 1
-    assert "pt" in retry[0].body["messages"][-1]["content"]  # the line naming the answer language
+    draft = next(r for r in fake.requests if r.model == ANSWER_A and schema_title(r.body) is None)
+    retry_messages = retry[0].body["messages"]
+    assert retry_messages[:-2] == draft.body["messages"]  # the answer's own messages, unchanged
+    assert first_answer_turn(retry_messages[-2]) == [t for t, _ in CLAIMS]  # then the first answer
+    assert retry_messages[-1]["role"] == "user"
+    assert_names_both_languages(retry_messages[-1]["content"])  # then the line
     assert [c["text"] for c in claims(stream)] == [CLAIMS_PT[0][0], CLAIMS_PT[1][0]]
     assert outcome(stream) == "answered"
 
@@ -420,9 +439,39 @@ def test_a_language_outside_the_domain_never_asks_again(client: TestClient, fake
         draft=answer(CLAIM_READ_AS_SPANISH),
         judge=verdicts((0, "supported")),
     )
-    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    with capture_logs() as logs:
+        stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     assert fake.models_called().count(ANSWER_A) == 1
+    assert language_retries(logs) == []  # F02-T46 AC2: a check that doesn't fire logs no retry line
     assert [c["text"] for c in claims(stream)] == [CLAIM_READ_AS_SPANISH[0][0]]
+
+
+def pt_retry(step: str, second: str, second_read: str | None, kept: str) -> dict[str, Any]:
+    """The retry line of a Portuguese answer whose claims read in English."""
+    return retry_line(step, "pt", "en", second, second_read, kept)
+
+
+@pytest.mark.parametrize(
+    ("second", "line"),
+    [
+        (answer(CLAIMS_PT), pt_retry("answer", "claims", "pt", "second")),
+        (answer(CLAIMS), pt_retry("answer", "claims", "en", "second")),  # still English: verified as is
+        (answer([], abstained=True), pt_retry("answer", "abstained", None, "first")),
+        (answer([]), pt_retry("answer", "no_claims", None, "first")),
+    ],
+    ids=["portuguese", "english", "abstained", "no-claim"],
+)
+def test_each_language_retry_logs_one_line_without_text(
+    client: TestClient, fake: FakeOpenRouter, second: Reply, line: dict[str, Any]
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS))
+    fake.script_schema("AnswerContract", second)
+    with capture_logs() as logs:
+        ask(client, {**QUESTION, "q": QUESTION_PT})
+    retries = language_retries(logs)
+    assert retries == [line]
+    texts = [QUESTION_PT, *(t for t, _ in CLAIMS), *(t for t, _ in CLAIMS_PT)]
+    assert not [text for text in texts for value in retries[0].values() if text in str(value)]
 
 
 @pytest.mark.parametrize("second", [answer([], abstained=True), answer([])], ids=["abstained", "no-claim"])
@@ -459,8 +508,9 @@ def test_a_repair_in_another_domain_language_is_asked_again_once(
     fake.script_schema("AnswerContract", answer(REPAIR_EN), answer(REPAIR_PT))
     stream = ask(client, {**QUESTION, "q": QUESTION_PT})
     repair, retry = repair_requests(fake)
-    assert retry["messages"][:-1] == repair["messages"]  # the repair's messages, then the language line
-    assert "pt" in retry["messages"][-1]["content"]
+    assert retry["messages"][:-2] == repair["messages"]  # the repair's messages, the first repair, the line
+    assert first_answer_turn(retry["messages"][-2]) == [t for t, _ in REPAIR_EN]
+    assert_names_both_languages(retry["messages"][-1]["content"])
     assert stages(stream)[-3:] == ["verify", "repair", "verify"]
     assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_PT]  # the second repair is verified
     assert outcome(stream) == "answered"
@@ -476,3 +526,14 @@ def test_a_second_repair_that_abstains_keeps_the_first(client: TestClient, fake:
     assert len(repair_requests(fake)) == 2
     assert [c["text"] for c in claims(stream)] == [t for t, _ in REPAIR_EN]
     assert outcome(stream) == "answered"
+
+
+def test_a_repairs_language_retry_logs_its_step(client: TestClient, fake: FakeOpenRouter) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    fake.script_schema(
+        "Verdicts", verdicts((0, "unsupported"), (1, "unsupported")), verdicts((0, "supported"))
+    )
+    fake.script_schema("AnswerContract", answer(REPAIR_EN), answer(REPAIR_PT))
+    with capture_logs() as logs:
+        ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert language_retries(logs) == [pt_retry("repair", "claims", "pt", "second")]  # the first answer: pt

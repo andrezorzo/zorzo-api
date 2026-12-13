@@ -20,14 +20,14 @@ zorzo-site. zorzo-api is one uv workspace, its members listed at `zorzo-api/pypr
 the services hold the rules and reach the outside only through ports, and only the adapters open connections.
 The core never imports the API, ingest or evals app, or a domain, the domain never imports an adapter, and the dashboard never imports
 the core: import contracts in `zorzo-api/pyproject.toml` hold this in CI. The `DOMAIN` setting picks the domain
-package, loaded at startup by `load_domain` at `zorzo-api/packages/core/src/rag_core/domain.py:65`, so another
+package, loaded at startup by `load_domain` at `zorzo-api/packages/core/src/rag_core/domain.py:84`, so another
 domain is another folder, not a change to the core (ADR 0011).
 
 # The API app
 
 The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:198`
 validates the settings, loads the domain and wires the adapters into the core's services, so a bad setting stops
-it before it serves. `POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:127`. It runs the gate
+it before it serves. `POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:128`. It runs the gate
 first, so a refusal is a plain HTTP error, and only then opens the stream: Server-Sent Events through
 sse-starlette, which brings the heartbeat, the disconnect and the framing (ADR 0005). Each step of a run is an
 event, one Pydantic model per kind. Those models are the source of the stream's JSON Schema in

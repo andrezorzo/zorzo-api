@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+import structlog
 from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
@@ -28,6 +29,7 @@ from rag_core.ports import ChunkSource, DocumentInfo, EvalResultRow, EvalRunRow,
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolScope, ToolSession
+from structlog.testing import capture_logs
 
 from tests.evals.conftest import timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
@@ -539,3 +541,35 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
         await run_eval(eval_set, 7, wiring)
     assert "en-good" not in str(stopped.value)
+
+
+async def test_a_cases_log_lines_carry_its_case() -> None:
+    """F02-T46 AC2: a line logged while a case runs (a `language_retry`, here a search's) carries its case,
+    and a line after the run doesn't."""
+    expect = Expect(outcomes=("answered",), sources=("faq-pt",))
+    selected = tuple(
+        Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ("a", "b")
+    )
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompts={}
+    )
+
+    class LoggingVectors(MirroredVectors):
+        async def search(self, *args: Any, **kwargs: Any) -> list[SearchHit]:
+            structlog.get_logger().info("searched")
+            return await super().search(*args, **kwargs)
+
+    unused: Any = None  # the retrieval layer runs no model
+    wiring = EvalWiring(
+        agent=unused, context=unused, embedder=OneVector(), vectors=LoggingVectors(), rerankers=[],
+        limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
+        redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
+        tools=ToolRegistry([opening_tool()]),
+    )  # fmt: skip
+    with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
+        await run_eval(eval_set, 7, wiring, layers=["retrieval"])
+        structlog.get_logger().info("after")
+    cases = [line.get("case") for line in logs if line["event"] in {"searched", "after"}]
+    assert cases[0] == "golden/a" and cases[-2] == "golden/b" and cases[-1] is None
+    assert set(cases[:-1]) == {"golden/a", "golden/b"}

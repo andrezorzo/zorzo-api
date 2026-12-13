@@ -65,6 +65,7 @@ def _agent_context(
         prompts=state.prompts,
         intents=state.intents,
         languages=tuple(state.domain.languages),
+        language_names=state.domain.language_names,
         classifier=state.classifier,
         defenses=state.defenses,
         suggestions=state.suggestions,

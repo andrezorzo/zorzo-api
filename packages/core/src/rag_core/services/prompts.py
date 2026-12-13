@@ -10,13 +10,21 @@ from string import Template
 from rag_core.limits import Limits
 from rag_core.ports import Passage
 from rag_core.services.gateway import estimate_tokens
+from rag_core.services.verification import AnswerContract
 
 # An opening or closing `passage` tag in a passage's text, spaces and case allowed: the `<` of each gets a
 # space, so the text can't close its own tag or open another one (LLD "6.4 Answer contract and verification").
 _PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage)", re.IGNORECASE)
+# The language retry's line: the language the claims were read in and the answer language, each by its name in
+# the domain's `language_names` and its code, and what to rewrite in it (LLD "6.4 Answer contract and
+# verification", "Language check").
 LANGUAGE_RETRY = (
-    "Your answer was not in `{language}`. Write it again only in `{language}`, with the same JSON."
+    "Your answer was in {read_name} (`{read}`), not in {name} (`{language}`). Write it again with the same "
+    "JSON, {rewrite} only in {name}, whatever language the passages use."
 )
+# The gap is named only when the first answer has one: asked for a gap it lacks, a model may invent one.
+RETRY_CLAIMS = "every claim"
+RETRY_CLAIMS_AND_GAP = "every claim and the gap"
 
 
 def _system(template: str, slots: Mapping[str, str]) -> str:
@@ -54,11 +62,27 @@ def repair_messages(
     return messages(template, user, answer_prompt=_system(answer_template, slots))
 
 
-def language_retry_messages(answer: Sequence[dict[str, str]], language: str) -> list[dict[str, str]]:
-    """The answer's messages with one more user line naming its language: the answer asked again when its
-    claims read in another of the domain's languages (LLD "6.4 Answer contract and verification", "Language
-    check")."""
-    return [*answer, {"role": "user", "content": LANGUAGE_RETRY.format(language=language)}]
+def language_retry_messages(
+    answer: Sequence[dict[str, str]],
+    first: AnswerContract,
+    language: str,
+    read: str,
+    names: Mapping[str, str],
+) -> list[dict[str, str]]:
+    """The answer asked again when its claims read in another of the domain's languages (LLD "6.4 Answer
+    contract and verification", "Language check"): the answer's messages, the first answer's contract as JSON
+    in the model's turn, then a user line naming the language `read` and the answer `language`, each by its
+    name in `names` and its code, and asking for the claims, and the gap when the first answer has one (a
+    blank gap is never sent, so it counts as none), in the answer language."""
+    rewrite = RETRY_CLAIMS_AND_GAP if first.gap and first.gap.strip() else RETRY_CLAIMS
+    line = LANGUAGE_RETRY.format(
+        read_name=names[read], read=read, name=names[language], language=language, rewrite=rewrite
+    )
+    return [
+        *answer,
+        {"role": "assistant", "content": first.model_dump_json()},
+        {"role": "user", "content": line},
+    ]
 
 
 def passages_text(passages: Sequence[Passage]) -> str:

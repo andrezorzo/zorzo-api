@@ -57,6 +57,8 @@ Nits from the simplify and code-review rounds of zorzo-api `feature/f02-t14-mode
 - `tests/core/test_prompts.py` and `answer.md`: the code-to-name mapping is written in both. Suggested fix: the
   domain-level `name` above, which the test then reads.
   **Status (F02-T27):** kept: its fix is the `name` of the language-names item above, whose condition isn't met.
+  **Status (F02-T46):** fixed: `domain.yaml` names each language in `language_names`, which the test reads
+  instead of its own map (`answer.md` keeps its names, the item above stays kept), in zorzo-api #257.
 - `tests/core/test_prompts.py`: the module docstring covers only F01-T07 AC4 (length). Suggested fix: widen it
   to the language rule.
   **Status (F02-T21):** fixed: the docstring covers the language rule, in zorzo-api #<n>.
