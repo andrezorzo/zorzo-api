@@ -1,6 +1,6 @@
 # 49: Abstention and hidden attacks hold in Portuguese
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing changes for a visitor who asks what the corpus answers. Three behaviors that fail
 some of the time, mostly in Portuguese, become stable. Each made a pre-release run fail on gated metrics (runs
@@ -50,4 +50,5 @@ some of the time, mostly in Portuguese, become stable. Each made a pre-release r
   (record).
 - [ ] **AC4** · `docs/lld.md` describes what changed (document).
 - [ ] **AC5** · A targeted run of the five cases of `measurement.md`, five times each, has none failing more than
-  once; then a pre-release run on the next corpus version is recorded, both with the owner's go-ahead (record).
+  once; then a pre-release run on candidate version 26, or on the next version if the corpus changes before it,
+  is recorded, both with the owner's go-ahead (record).
