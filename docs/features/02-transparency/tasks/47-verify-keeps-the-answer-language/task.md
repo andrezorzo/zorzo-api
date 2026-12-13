@@ -1,6 +1,6 @@
 # 47: Verify keeps the answer language
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing a visitor sees changes, except that Portuguese answers stop coming back in English. In
 the pre-release run of corpus version 24 (2026-12-13, run 11, `../46-language-retry-names-the-language/eval-run.md`),
@@ -37,6 +37,6 @@ times, stored nowhere, so a fix is checked on the failing cases for a few cents 
 - [ ] **AC4** · The eval command runs only the named cases, each the given number of times, stores nothing and
   reports each case's language match (test).
 - [ ] **AC5** · `docs/lld.md` describes the check, its log and the targeted run (document).
-- [ ] **AC6** · A targeted run of the five Portuguese cases answered in English in runs 10 and 11, five times each,
-  has every answer in Portuguese; then a pre-release run on the next corpus version is recorded, both with the
-  owner's go-ahead (record).
+- [ ] **AC6** · A targeted run of the four Portuguese cases answered in English in runs 10 and 11 (five answers),
+  five times each, has every answer in Portuguese; then a pre-release run on the next corpus version is recorded,
+  both with the owner's go-ahead (record).
