@@ -1,5 +1,5 @@
-"""The eval judge in the eval config: its call params (F02-T43) and its timeout (F02-T45), LLD 3
-"Configuration", "Eval config"."""
+"""The eval config: its judge's call params (F02-T43) and timeout (F02-T45), and the retries' wait and the
+unmeasured share (F02-T48), LLD 3 "Configuration", "Eval config"."""
 
 from types import SimpleNamespace
 from typing import Any
@@ -133,3 +133,25 @@ async def test_the_eval_judges_gateway_times_out_at_the_judges_timeout_the_runs_
     finally:
         await judge_gateway.close()
         await run_gateway.close()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"retry_wait_s": -1}, {"unmeasured_max": -0.01}, {"unmeasured_max": 1}, {"unmeasured_max": 1.5}],
+    ids=["negative-wait", "negative-share", "whole-run", "over-one"],
+)
+def test_the_eval_config_refuses_a_negative_retry_wait_and_an_unmeasured_share_outside_0_to_1(
+    changes: dict[str, float],
+) -> None:
+    """F02-T48: `EVAL_RETRY_WAIT` and `EVAL_UNMEASURED_MAX` (LLD "9. Values and configuration")."""
+    raw = {**yaml.safe_load(EVAL_CONFIG.read_text()), **changes}
+    with pytest.raises(ValidationError, match=next(iter(changes))):
+        EvalConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize("key", ["retry_wait_s", "unmeasured_max"])
+def test_the_eval_config_needs_a_retry_wait_and_an_unmeasured_share(key: str) -> None:
+    raw = yaml.safe_load(EVAL_CONFIG.read_text())
+    del raw[key]
+    with pytest.raises(ValidationError, match=key):
+        EvalConfig.model_validate(raw)

@@ -1,7 +1,7 @@
 """The eval config, `config/evals.yaml` (`EVALS_FILE`, LLD "Configuration", eval config): the eval judge, the
 gated targets, the run's spend cap, the nightly run's, `JUDGE_AGREEMENT_MIN`, whether a run calls the paid
-entries first (`EVAL_PAID_FIRST`) and the wait before a retry round (`EVAL_RETRY_WAIT`). It is not part of
-`model_config_version`."""
+entries first (`EVAL_PAID_FIRST`), the wait before a retry round (`EVAL_RETRY_WAIT`) and the share of cases
+that may stay unmeasured (`EVAL_UNMEASURED_MAX`). It is not part of `model_config_version`."""
 
 from pathlib import Path
 from typing import Self
@@ -127,6 +127,9 @@ class EvalConfig(BaseModel):
     # `EVAL_RETRY_WAIT`: seconds a run waits before each retry round of the cases that failed to measure,
     # times the round's number (LLD "6.12 Eval run", "Retry").
     retry_wait_s: float = Field(ge=0)
+    # `EVAL_UNMEASURED_MAX`: the share of a run's cases that may stay unmeasured after the retries, rounded
+    # down, with the run still passing (LLD "6.12 Eval run", "Pass").
+    unmeasured_max: float = Field(ge=0, lt=1)
 
     def budget(self, run_kind: RunKind) -> tuple[float, str]:
         """The paid spend cap a run of `run_kind` reserves against, and its value's name."""

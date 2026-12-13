@@ -54,5 +54,5 @@ accepted only when its agreement reached the minimum.
 # When the eval judge fails
 
 If the eval judge fails on a case, or its reply doesn't fit the expected format, the case is left unscored. It
-failed to measure: no metric counts it, and the run can't pass, since part of it was never measured. A case that
-failed to measure is read neither as a bad answer nor as a good one (part 6).
+failed to measure: no metric counts it, and the run asks it again, and passes only if few cases are left
+unmeasured (part 5). A case that failed to measure is read neither as a bad answer nor as a good one (part 6).

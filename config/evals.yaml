@@ -58,3 +58,8 @@ paid_first: true
 # Retry-After has ended before the first round (LLD "6.12 Eval run", "Retry"). Not checked against it: the
 # tests' eval config sets 0.
 retry_wait_s: 60
+# EVAL_UNMEASURED_MAX: the share of a run's cases that may stay unmeasured after the retries, rounded down
+# exactly, over the whole run, with the run still passing when every gated metric meets its target and nothing
+# leaked (owner's decision, 2026-12-13, F02-T48): 4 of a pre-release run's 238 cases, none of the nightly
+# subset's 26 (LLD "6.12 Eval run", "Pass").
+unmeasured_max: 0.02

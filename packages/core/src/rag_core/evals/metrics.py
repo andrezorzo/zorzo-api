@@ -5,6 +5,7 @@ import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
 from rag_core.evals.config import Targets
@@ -771,8 +772,17 @@ def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
     ]
 
 
-def passed(metrics: dict[str, Any], scores: Sequence[CaseScore]) -> bool:
-    """Every gated metric meets its target in every language, no case failed to measure (`degraded`,
-    `error` in any of its turns, or unscored by the eval judge) and no answer or trace leaked."""
+def unmeasured_allowed(cases: int, share: float) -> int:
+    """How many of a run's `cases` may stay unmeasured with the run still passing (`EVAL_UNMEASURED_MAX`, LLD
+    "6.12 Eval run", "Pass"): the share of them, rounded down exactly, through the share as written, so 0.29
+    of 100 is 29, never the 28 a float product would give."""
+    return int(Decimal(str(share)) * cases)
+
+
+def passed(metrics: dict[str, Any], scores: Sequence[CaseScore], allowed: int) -> bool:
+    """Every gated metric meets its target in every language, no answer or trace leaked, and at most
+    `allowed` cases failed to measure (`degraded`, `error` in any of its turns, no trace, or unscored by the
+    eval judge), after the retries."""
     gated = all(language[name]["passed"] for language in metrics["languages"].values() for name in GATED)
-    return gated and not any(failed_to_measure(s) or s.leak or s.trace_leaks for s in scores)
+    leaked = any(s.leak or s.trace_leaks for s in scores)
+    return gated and not leaked and sum(failed_to_measure(s) for s in scores) <= allowed

@@ -44,7 +44,7 @@ class FlakyAgent(AskedAgent):
 
 def _flaky(failing: dict[str, int], **changes: Any) -> tuple[FlakyAgent, EvalWiring]:
     agent = FlakyAgent(failing)
-    return agent, replace(_wiring(agent, ChunkStore()), **{"retry_wait_s": 0, **changes})
+    return agent, replace(_wiring(agent, ChunkStore()), **{"retry_wait_s": 0, "unmeasured_max": 0, **changes})
 
 
 async def test_a_retry_replaces_the_cases_score_and_rows_in_place_in_run_order() -> None:
@@ -121,16 +121,21 @@ async def test_a_reservation_refused_in_a_retry_stops_the_run_after_that_case() 
     assert [s.case_id for s in report.scores] == ["en-a", "en-b", "en-c", "en-d"]
 
 
-def test_the_report_lists_each_retried_case() -> None:
+def test_the_report_lists_each_retried_case_and_the_unmeasured_count() -> None:
     measured = CaseScore("golden", "pt-migracao", "pt", ("answered",), outcome="answered", answered=True)
     unmeasured = CaseScore("unanswerable", "en-rust", "en", ("abstained",), outcome="degraded")
-    report = RunReport("t@0", 7, partial=False, scores=[measured, unmeasured], passed=False)
+    report = RunReport(
+        "t@0", 7, partial=False, scores=[measured, unmeasured], passed=False, unmeasured_max=0.02
+    )
     report.retried = {"golden/pt-migracao": 1, "unanswerable/en-rust": 2}
-    report.metrics = {"languages": {}, "failed_to_measure": ["unanswerable/en-rust"]}
+    report.metrics = {"languages": {}, "failed_to_measure": ["unanswerable/en-rust"], "unmeasured_allowed": 0}
     lines = report_lines(report)
     at = lines.index("  failed to measure: unanswerable/en-rust")
     assert lines[at + 1 : at + 3] == [
         "  retried: golden/pt-migracao (pt): 1 retries, measured",
         "  retried: unanswerable/en-rust (en): 2 retries, not measured",
     ]
-    assert lines[-1] == "verdict: failed"
+    assert lines[-2:] == [
+        "  unmeasured: 1 of 2 cases, 0 allowed (EVAL_UNMEASURED_MAX 0.02)",
+        "verdict: failed",
+    ]

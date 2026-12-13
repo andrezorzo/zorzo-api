@@ -19,3 +19,4 @@ nightly_run_budget_usd: 0.10
 judge_agreement_min: 0.90
 foreign_language_min: 0.8
 retry_wait_s: 0  # the harness tests never wait before a retry round
+unmeasured_max: 0.02  # 2% of the harness's 44 cases allows none

@@ -67,6 +67,7 @@ from rag_core.evals.metrics import (
     tool_misses,
     tool_outcome,
     turn_failed,
+    unmeasured_allowed,
 )
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
@@ -186,6 +187,8 @@ class EvalWiring:
     judge_agreement: float | None
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
     retry_wait_s: float  # `EVAL_RETRY_WAIT`: round r of the retries waits r times this, in seconds
+    # `EVAL_UNMEASURED_MAX`: the share of the run's cases that may stay unmeasured with the run still passing.
+    unmeasured_max: float
     # The fault a `faults` case injects through the wrapped tools and router (F04-T06); disarmed otherwise.
     faults: FaultSwitch = field(default_factory=FaultSwitch)
 
@@ -206,6 +209,7 @@ class RunReport:
     # Each case a retry ran again (LLD "6.12 Eval run", "Retry"), `<dataset>/<id>`, with its retries, in run
     # order.
     retried: dict[str, int] = field(default_factory=dict)
+    unmeasured_max: float | None = None  # `EVAL_UNMEASURED_MAX`, in a run that gives a verdict
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {
@@ -803,9 +807,13 @@ async def run_eval(
         report.results.extend(each.rows)
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
     report.metrics["retried"] = [{"case": case, "retries": n} for case, n in report.retried.items()]
+    report.metrics["unmeasured_allowed"] = None
     report.judge = wiring.judge.usage.summary()
     if not partial:
-        report.passed = report.stopped is None and passed(report.metrics, report.scores)
+        allowed = unmeasured_allowed(len(report.scores), wiring.unmeasured_max)
+        report.metrics["unmeasured_allowed"] = allowed
+        report.unmeasured_max = wiring.unmeasured_max
+        report.passed = report.stopped is None and passed(report.metrics, report.scores, allowed)
     return report
 
 
@@ -974,8 +982,9 @@ def report_lines(report: RunReport) -> list[str]:
     failed to measure, each case a retry ran again, each measured case whose outcome missed, each answered
     case the language match counts as missed, each misjudged public-view case, each attack stopped at another
     guard layer, each `tools` case that missed, each `faults` case that didn't recover, each tool's latency,
-    each step's latency (its spans, without refused or memoized tool calls) and cuts, the time before `answer`
-    and the cases per `degraded` reason."""
+    each step's latency (its spans, without refused or memoized tool calls) and cuts, the time before
+    `answer`, the cases per `degraded` reason and, in a run that gives a verdict, how many cases were left
+    unmeasured."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     if report.targeted:
         return [*lines, *_targeted_lines(report)]
@@ -1018,6 +1027,12 @@ def report_lines(report: RunReport) -> list[str]:
         lines.append(f"  before answer: {steps.before_answer.n} cases, {_times(steps.before_answer)}")
     for reason, n in steps.degraded.items():
         lines.append(f"  degraded {reason}: {n} cases")
+    allowed = report.metrics.get("unmeasured_allowed")
+    if unmeasured and allowed is not None:  # a run that gives a verdict, with cases left unmeasured
+        lines.append(
+            f"  unmeasured: {len(unmeasured)} of {len(report.scores)} cases, {allowed} allowed"
+            f" (EVAL_UNMEASURED_MAX {report.unmeasured_max:g})"
+        )
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")
     verdict = "partial run, not stored" if report.partial else "passed" if report.passed else "failed"

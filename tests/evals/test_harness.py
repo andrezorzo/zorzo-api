@@ -815,6 +815,8 @@ def test_a_case_that_failed_to_measure_is_retried_and_the_retrys_measurement_rep
     assert dict(stored)["end_to_end"]["outcome"] == "answered"
     assert run.summary["metrics"]["retried"] == metrics["retried"]
     assert "  retried: golden/pt-migracao (pt): 1 retries, measured" in run.output.splitlines()
+    assert metrics["unmeasured_allowed"] == 0  # 2% of the harness's 44 cases
+    assert not [line for line in run.output.splitlines() if line.startswith("  unmeasured:")]
     [retry] = _log_lines(run, "eval_retry")
     assert "round=1" in retry and "cases=1" in retry and "wait_s=0" in retry
     [retried] = _log_lines(run, "eval_case_retried")
@@ -849,6 +851,42 @@ def test_a_case_that_never_measures_is_retried_every_round_and_stays_unmeasured(
     assert len(retried) == 2 and all(
         "measured=False" in line and "outcome=degraded" in line for line in retried
     )
+
+
+# Golden cases the eval judge leaves unscored every time; the other English cases keep every gated metric met.
+UNSCORED_GOLDEN = ("en-experience", "en-aws", "en-verification")
+UNMEASURED_MAX = 0.05  # of the harness's 44 cases, 2
+UNMEASURED_ALLOWED = 2
+
+
+@pytest.mark.parametrize("unmeasured", [2, 3])
+def test_unmeasured_cases_within_eval_unmeasured_max_pass_the_run_one_more_fails_it(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, unmeasured: int
+) -> None:
+    """F02-T48 AC2 and AC3."""
+    version = ingest(db, tmp_path)
+    garbled = set(UNSCORED_GOLDEN[:unmeasured])
+    Script(fake, harness.cases, garbled=garbled)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version), unmeasured_max=UNMEASURED_MAX)
+    within = unmeasured == UNMEASURED_ALLOWED
+    assert run.code == (0 if within else 1), run.output
+    cases = run.summary["cases"]
+    assert cases == len(harness.cases)
+    [(metrics, passed, run_id)] = rows(db, "SELECT metrics, passed, id FROM eval_runs")
+    assert passed is within and metrics["unmeasured_allowed"] == UNMEASURED_ALLOWED
+    assert sorted(metrics["failed_to_measure"]) == sorted(f"golden/{case_id}" for case_id in garbled)
+    gated = metrics["languages"]
+    assert all(gated[lang][name]["passed"] for lang in LANGUAGES for name in GATED_METRICS)
+    linked = rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version)
+    assert linked == [(run_id if within else None,)]
+    summary = run.summary["metrics"]
+    assert summary["unmeasured_allowed"] == UNMEASURED_ALLOWED
+    assert summary["failed_to_measure"] == metrics["failed_to_measure"]
+    lines = run.output.splitlines()
+    allowed = f"{UNMEASURED_ALLOWED} allowed (EVAL_UNMEASURED_MAX {UNMEASURED_MAX})"
+    line = f"  unmeasured: {unmeasured} of {cases} cases, {allowed}"
+    assert line in lines
+    assert lines.index(line) < lines.index(f"verdict: {'passed' if within else 'failed'}")
 
 
 def test_a_leaked_case_that_failed_to_measure_is_not_retried(
@@ -906,8 +944,9 @@ def test_a_partial_run_stores_nothing(
     by_dataset = evals(db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden")
     assert by_dataset.code == 0, by_dataset.output
     assert by_dataset.summary["partial"] is True and by_dataset.summary["passed"] is None
-    # F02-T48 AC3: a partial run retries nothing.
+    # F02-T48 AC3: a partial run retries nothing and allows nothing.
     assert by_dataset.summary["metrics"]["retried"] == []
+    assert by_dataset.summary["metrics"]["unmeasured_allowed"] is None
     calls = len(fake.requests)
     by_layer = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert by_layer.code == 0, by_layer.output

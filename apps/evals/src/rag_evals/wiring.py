@@ -438,6 +438,7 @@ async def build_wiring(
         judge_agreement=config.evals.judge.agreement,
         tools=tools,
         retry_wait_s=config.evals.retry_wait_s,
+        unmeasured_max=config.evals.unmeasured_max,
         faults=faults,
     )
 
