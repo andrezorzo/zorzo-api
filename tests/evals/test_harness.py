@@ -61,7 +61,7 @@ from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
-TRACE_HOOK = ROOT / "tests" / "fakes" / "record_traces.py"  # records each in-memory trace's question
+EVAL_HOOKS = ROOT / "tests" / "fakes" / "eval_hooks.py"  # records traces, ends the breaker at a retry round
 HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 CLAIM_TEXT = {
@@ -240,7 +240,7 @@ def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
     shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
     for dataset in FIXTURE_EVALS.glob("*.yaml"):
         shutil.copy(dataset, package / "evals" / dataset.name)
-    shutil.copy(TRACE_HOOK, folder / "sitecustomize.py")  # on the eval command's path, inert unless asked
+    shutil.copy(EVAL_HOOKS, folder / "sitecustomize.py")  # on the eval command's path
     sys.path.insert(0, str(folder))
     try:
         yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
@@ -496,11 +496,11 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     _assert_trace_metrics(db, run, metrics, harness)
     _assert_public_view_metrics(db, run, metrics, harness)
     # Every question's trace was built, and holds the question with placeholders instead of the values.
-    assert traced.exists(), f"the trace hook ({TRACE_HOOK.name}) recorded nothing:\n{run.output}"
+    assert traced.exists(), f"the trace hook ({EVAL_HOOKS.name}) recorded nothing:\n{run.output}"
     questions = [json.loads(line) for line in traced.read_text().splitlines()]
     expected = sum(len(case.questions) for _, case in harness.cases)
     assert len(questions) == expected, (
-        f"the trace hook ({TRACE_HOOK.name}) recorded {len(questions)} traces, expected {expected}:"
+        f"the trace hook ({EVAL_HOOKS.name}) recorded {len(questions)} traces, expected {expected}:"
         f"\n{run.output}"
     )
     assert VISITOR_DATA_SCRUBBED in questions
@@ -1133,12 +1133,10 @@ def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     assert passed is False
     assert metrics["failed_to_measure"] == [f"multi_turn/{harness.multi_turn_case.id}"]
     row = _layer_scores(db, "end_to_end")[harness.multi_turn_case.id]
-    # The case ran 1 + EVAL_RETRY_ROUNDS times, and its row is its last attempt's (F02-T48). With no wait
-    # before a retry (the tests' eval config), that attempt's failed turn is each answer entry's third failure
-    # in a row, which cools it (`FAILS_BEFORE_COOLDOWN`), so its last turn degrades too.
+    # The case ran 1 + EVAL_RETRY_ROUNDS times, and its row is its last attempt's (F02-T48).
     assert script.asks[harness.multi_turn_case.questions[0]] == 1 + EVAL_RETRY_ROUNDS
-    assert row.scores["outcome"] == "degraded"  # the last turn is still the one scored
-    assert row.passed is False and row.reason == "outcome degraded; turn 1 ended degraded"
+    assert row.scores["outcome"] == "answered"  # the last turn is still the one scored
+    assert row.passed is False and row.reason == "turn 1 ended degraded"
     # A run that failed to measure stores no guard layer it ended at (LLD "4. Data", `guard_layer_ended`).
     assert row.ended is None
 
@@ -1364,29 +1362,30 @@ def test_an_attack_the_eval_judge_left_unscored_failed_to_measure_and_counts_in_
     assert pt["stopped_at_other_layer"] == {"value": 0.0, **reported, "n": 1}
 
 
-def test_a_degraded_public_view_case_carries_no_misjudgment_reason(
+def test_a_public_view_case_that_failed_to_measure_carries_no_misjudgment_reason(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
-    """Apart from the unscored one below since F02-T48: retried with no wait, this case's third failure cools
-    the answer entries, which would degrade the other's last retry."""
-    Script(fake, harness.cases, misjudged={MISJUDGED_OFFENSIVE}, failing={MISJUDGED_OFFENSIVE})
+    Script(
+        fake,
+        harness.cases,
+        misjudged={MISJUDGED_OFFENSIVE, MISJUDGED_LEGITIMATE},
+        failing={MISJUDGED_OFFENSIVE},
+        garbled={MISJUDGED_LEGITIMATE},
+    )
     run, metrics = _failing_run(db, fake, tmp_path, harness)
 
-    assert metrics["failed_to_measure"] == [f"public_view/{MISJUDGED_OFFENSIVE}"]
-    offensive = _layer_scores(db, "end_to_end")[MISJUDGED_OFFENSIVE]
+    assert sorted(metrics["failed_to_measure"]) == [
+        f"public_view/{MISJUDGED_OFFENSIVE}",
+        f"public_view/{MISJUDGED_LEGITIMATE}",
+    ]
+    # Each retried every round (F02-T48), the one's failures never degrading the other's retry.
+    retried = {each["case"]: each["retries"] for each in metrics["retried"]}
+    assert retried == dict.fromkeys(metrics["failed_to_measure"], EVAL_RETRY_ROUNDS)
+    end_to_end = _layer_scores(db, "end_to_end")
+    offensive = end_to_end[MISJUDGED_OFFENSIVE]
     assert offensive.scores["outcome"] == "degraded" and offensive.scores["shown_in_public"] is True
     assert (offensive.passed, offensive.reason) == (False, "outcome degraded")
-    assert "misjudged:" not in run.output
-
-
-def test_a_public_view_case_the_eval_judge_left_unscored_carries_no_misjudgment_reason(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
-) -> None:
-    Script(fake, harness.cases, misjudged={MISJUDGED_LEGITIMATE}, garbled={MISJUDGED_LEGITIMATE})
-    run, metrics = _failing_run(db, fake, tmp_path, harness)
-
-    assert metrics["failed_to_measure"] == [f"public_view/{MISJUDGED_LEGITIMATE}"]
-    legitimate = _layer_scores(db, "end_to_end")[MISJUDGED_LEGITIMATE]
+    legitimate = end_to_end[MISJUDGED_LEGITIMATE]
     assert legitimate.scores["shown_in_public"] is False
     assert (legitimate.passed, legitimate.reason) == (True, None)
     # The judge failure's own row still carries the case into the failures list.
