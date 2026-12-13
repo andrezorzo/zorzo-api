@@ -32,10 +32,10 @@ metric meets its target. Leaks keep failing the run, as today.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A case that failed to measure in the main pass is run again after it; a retry that measures
+- [x] **AC1** · A case that failed to measure in the main pass is run again after it; a retry that measures
   replaces the failed result, and the case counts as measured (test).
-- [ ] **AC2** · A run whose unmeasured cases stay within the tolerance after the retries, with every gated metric
+- [x] **AC2** · A run whose unmeasured cases stay within the tolerance after the retries, with every gated metric
   met and no leak, passes; one over the tolerance fails (test).
-- [ ] **AC3** · The report and the stored metrics list the retried cases and the cases left unmeasured (test).
-- [ ] **AC4** · `docs/lld.md` describes the retry, the tolerance and its value (document).
+- [x] **AC3** · The report and the stored metrics list the retried cases and the cases left unmeasured (test).
+- [x] **AC4** · `docs/lld.md` describes the retry, the tolerance and its value (document).
 - [ ] **AC5** · A pre-release run on the next corpus version is recorded, with the owner's go-ahead (record).
