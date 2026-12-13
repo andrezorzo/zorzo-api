@@ -1,6 +1,6 @@
 # 48: Retry unmeasured cases before failing the run
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing a visitor sees changes. The pre-release run of corpus version 25 (2026-12-13, run 12,
 `../47-verify-keeps-the-answer-language/eval-run.md`) met every gated metric in both languages and still failed:

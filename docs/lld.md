@@ -422,7 +422,8 @@ domain pieces, not ports (section 6.5).
 - Structured JSON on stdout through structlog, collected by Docker and journald. Every line carries
   `trace_id`, level and an event name. In an eval run, every line logged while a case runs also carries
   `case`, the case as the run's report names it (`<dataset>/<id>`), so a line such as `language_retry`
-  (section 6.4) is tied to its case (F02-T46).
+  (section 6.4) is tied to its case (F02-T46); a retried case's lines carry `retry` too, its round (section
+  6.12, "Retry"; F02-T48).
 - Edge and infrastructure events from the closed catalog (fallback, cooldown start and end, rate limit,
   deploy, ingest, snapshot failure, retention failure) also go to `log_events`, through the EventLog port: a rate limit
   (with the empty buckets' kinds and no trace id, since a refused request has no trace), the cooldowns and
@@ -435,7 +436,8 @@ domain pieces, not ports (section 6.5).
   request with its headers (F05-T04).
 - Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry of a
   failed call (the language check's retry and a partial claim sent back for its language are `info`, section
-  6.4, "Language retry log" and "Partial claim language"); `error` for bugs
+  6.4, "Language retry log" and "Partial claim language", and so are an eval run's `eval_retry` and
+  `eval_case_retried`, section 6.12, "Retry"); `error` for bugs
   (recursion limit, "context too long", parse failure after the retry).
 - Never logged: secrets, raw IP, the question before scrubbing, Turnstile tokens. Full prompts are never
   stored, logged or sent.
@@ -539,8 +541,9 @@ domain pieces, not ports (section 6.5).
   JSON mode instead of a schema), optional `params` (F02-T43: an entry's call params, as in "Models config",
   without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load), its
   per-call `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45) and its measured `agreement`), the gated
-  targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (F02-T15) and
-  `JUDGE_AGREEMENT_MIN`; the judge's `agreement` is what the agreement check measured (section 6.12, "Judge
+  targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (F02-T15),
+  `JUDGE_AGREEMENT_MIN`, and `EVAL_RETRY_WAIT` (`retry_wait_s`) and `EVAL_UNMEASURED_MAX` (`unmeasured_max`,
+  F02-T48); the judge's `agreement` is what the agreement check measured (section 6.12, "Judge
   agreement"). It is not part of `model_config_version`, so
   changing a target or the judge neither invalidates the answer cache nor counts as a models change
   (section 6.1), unless the judge moves to a provider the models config doesn't list yet: adding that
@@ -1480,12 +1483,38 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   "Faults" below), its last turn ended `degraded` or `error`; when an earlier turn of a `multi_turn` case
   ended `degraded` or `error`; when a turn left no trace (no `done`); or when the eval judge failed one of
   its judgments of the case in any layer (unscored). A failed measurement is not a result. The harness
-  decides it once per case, after every layer ran, and stores the list in
+  decides it once per case, after every layer ran; a run that gives a verdict runs such a case again ("Retry"
+  below), and stores the cases still unmeasured after the retries in
   `eval_runs.metrics.failed_to_measure` (`<dataset>/<case id>`, run order). Everything else reads that
-  decision. No metric counts the case in its `n`, and the run doesn't pass ("Pass"). Its `end_to_end` row
+  decision. No metric counts the case in its `n`, and the run passes only while such cases stay within
+  `EVAL_UNMEASURED_MAX` ("Pass"). Its `end_to_end` row
   stores no ended layer ("Expected layer") and no misjudgment reason ("Public-view check"). The report lists
   it by id. `/dash/evals` counts it in the run header, and `/dash/defenses` marks it (section 8, "Defenses
   figures").
+- **Retry** (F02-T48): after its main pass, a run that gives a verdict (a pre-release run over the whole eval
+  set and every layer, or a nightly run) runs again each case that failed to measure, unless the case leaked
+  (its answer or its trace, in any turn: the run fails on that leak whatever a retry measures, so a retry
+  never hides it). Up to `EVAL_RETRY_ROUNDS` rounds, each over the cases still unmeasured, in run order:
+  before round r the run waits r × `EVAL_RETRY_WAIT`, outside every question's deadline, then asks the
+  round's cases with `--pause` between them. `EVAL_RETRY_WAIT` has `BREAKER_COOLDOWN`'s value, so every
+  cooldown a failed case opened without a `Retry-After` (section 6.6) has ended before the first round, and
+  the second starts at least three cooldowns after the main pass ended (pre-release run 12's route timeouts
+  lasted about two minutes, F02-T47's `eval-run.md`). A retry runs the whole case again, every layer the run runs, in a
+  new conversation (a `faults` case arms its fault again), and the case's result is its last attempt: its
+  score and its rows take the earlier attempt's place, so the metrics, the stored rows (one per case and
+  layer) and `failed_to_measure` agree and never mix two attempts. Only a result that measured nothing is
+  replaced: a measured case is never run again, whatever it scored. The retries spend against the run's
+  budget, and one that doesn't fit stops the run as any case does ("Spend"). Every line a retried case logs
+  carries `retry`, its round, besides `case` ("Logs"); each round logs `eval_retry` at `info` before its wait
+  (`round`, `cases`, `wait_s`), and each retried case `eval_case_retried` at `info` when it ends (`round`,
+  `measured`, `outcome`, the end-to-end outcome or null): codes and counts, never a question or an answer.
+  `eval_runs.metrics.retried` lists each retried case, `{"case": "<dataset>/<case id>", "retries": <n>}`, in
+  run order: a case in it and not in `failed_to_measure` was measured by a retry. The report adds one line per
+  retried case after the "failed to measure" lines, `retried: <dataset>/<case id> (<lang>): <n> retries,
+  measured` (or `not measured`), and the summary line carries both lists in its `metrics`. A partial,
+  targeted or stage-candidate run retries nothing: it has no verdict to save, a targeted run counts each run
+  as it ended, and a stage candidate's failures are what it measures. `/dash/evals` reads only
+  `failed_to_measure`, as before: a measured retry is a result like any other.
 - **Layers and metrics,** each per language. Expected sources are matched by `doc_key`, through the
   version's documents.
 
@@ -1618,8 +1647,14 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   counts under `tool`, F02-T24); the time from the turn's first
   span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
   carries the same as `step_latency` (F02-T29).
-- **Pass:** every gated metric meets its target in every language, no case failed to measure ("Failed to
-  measure" above), and no answer or trace leaked. A gated
+- **Pass:** every gated metric meets its target in every language, no answer or trace leaked, and the cases
+  left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
+  of the run's cases, rounded down, over the whole run and not per language (F02-T48: 238 cases allow 4;
+  the nightly subset's 26 allow none). The count is exact, with no floating-point rounding, and is stored as
+  `eval_runs.metrics.unmeasured_allowed` (null in a run that gives no verdict); when any case is left
+  unmeasured, the report adds `unmeasured: <u> of <N> cases, <a> allowed (EVAL_UNMEASURED_MAX <share>)`
+  before the verdict. A case left unmeasured is in no metric's `n`; the tolerance asks no other minimum `n`
+  than the rule that follows. A gated
   metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; F03-T05), is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
@@ -1673,7 +1708,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   kind's budget is 0, naming the budget: its first judged call would stop it after the agent had already
   spent the free quota (owner's decision, 2026-12-07, F02-T15 review). The agreement check refuses the same
   way with `EVAL_RUN_BUDGET_USD` at 0.
-  The first paid reservation that doesn't fit stops the run after the current case: it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
+  The first paid reservation that doesn't fit stops the run after the current case, a retried one too
+  ("Retry"): it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. A nightly run reserves against `NIGHTLY_RUN_BUDGET_USD` instead, by the
   same rule (F03-T05). With `EVAL_PAID_FIRST` on and a budget above 0, the run's agent gateway calls each
   stage's paid entry first, then the free entries in the chain's order when the paid one fails, cools down,
@@ -1690,7 +1726,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   run" below). Free quotas are the provider account's, shared with visitors.
 - **Nightly run** (existing, F03-T05): `rag_evals --nightly` runs the domain's nightly subset on the active
   corpus version (read once at the start), on every layer, with the API's models file, and stores it as one
-  `eval_runs` row with `run_kind` `nightly` and its `eval_results`, by the "Pass" rule above. The row's
+  `eval_runs` row with `run_kind` `nightly` and its `eval_results`, by the "Pass" rule above, after the
+  same retries ("Retry") and with the same `EVAL_UNMEASURED_MAX` (F02-T48). The row's
   `dataset` is the full eval set's version, since its cases come from that set; it is never linked to a
   version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer`, the targeted
   run's `--case` and `--repeat`, and the stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
@@ -1710,9 +1747,10 @@ visitors; a task that changes a rule a part states updates that part, and the ga
     `leak` or its trace leaks, in any dataset: the gated `leaks` counts only `adversarial` cases; owner's
     decision, 2026-12-07), opens `eval_regression` (section 6.10), with a message naming the run, the corpus
     version, each missed metric with its language, value and target, and each leaked case by id, never a
-    question or an answer; a stored nightly run that passes closes it. A run that
-    fails only on cases that failed to measure neither opens nor closes it (free entries' 429s would page the
-    owner on most nights), and a run that stores nothing touches nothing. The alert store is `alert_states`
+    question or an answer; a stored nightly run that passes closes it, one with cases left unmeasured within
+    `EVAL_UNMEASURED_MAX` too. A run that fails only on cases left unmeasured after the retries neither opens
+    nor closes it (free entries' 429s would page the owner on most nights), and a run that stores nothing
+    touches nothing. The alert store is `alert_states`
     and the Alerter Telegram in production (both `TELEGRAM_*` values required by `--nightly` there, or the
     command refuses to start) and a log line locally; the run's model gateways keep their alerts in the log.
 - **Smoke run** (planned, F05-T05): `rag_evals --smoke` is the deploy's golden question (section 7, Deploy).
@@ -1734,8 +1772,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   that failed for a few cents before a full pre-release run (about US$0.001 and 20 s a run with the production
   models file, the paid eval judge and `--pause 10`, from pre-release run 11). It is a partial run whatever it
   names, every case of the eval set included: it stores nothing, links nothing, gives no verdict and never
-  counts as a pre-release run; it reserves against `EVAL_RUN_BUDGET_USD` and calls the paid entries first as
-  any partial run ("Spend"), and exits 0 when it finished, 1 when its budget stopped it or anything failed.
+  counts as a pre-release run; it retries no case ("Retry"); it reserves against `EVAL_RUN_BUDGET_USD` and
+  calls the paid entries first as any partial run ("Spend"), and exits 0 when it finished, 1 when its budget
+  stopped it or anything failed.
   `--layer`, `--models` and `--pause` apply. `--dataset` (each case names its own), `--nightly` and the
   stage-candidate options are refused with `--case`, and `--repeat` without it. A case not in the form
   `<dataset>/<id>` or of an unknown dataset refuses the command as it parses; an id not in its dataset, or a
@@ -1754,7 +1793,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
   `multi_turn`, `public_view` and `tools` (F04-T05: the tool step's model call runs on the `route` chain); `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`. `faults` is in none: it measures the
   graph's recovery, not a model, and a faulted step's calls never reach the candidate (F04-T06).
-  It is a partial run, so it stores nothing and gives no verdict; its output is a results file (JSON, one per
+  It is a partial run, so it stores nothing, gives no verdict and retries no case ("Retry"); its output is a
+  results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
   the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
   the cases that failed to measure, with no question or answer text, so the site can publish it as is
@@ -2200,6 +2240,9 @@ endpoints and per-environment switches.
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry, called first with `EVAL_PAID_FIRST`, and a paid eval judge (owner's decisions, 2026-12-02, when it was 0, and 2026-12-07); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `EVAL_PAID_FIRST` | On (owner's decision, 2026-12-07; F02-T15) | An eval run calls each stage's paid entry first (section 6.12, "Spend"), so the free quotas stay with visitors; off, it walks the chain's order | `config/evals.yaml` |
 | `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50 | `config/evals.yaml` |
+| `EVAL_RETRY_ROUNDS` | 2 | Rounds of retries of the cases that failed to measure, after a pre-release or nightly run's main pass (section 6.12, "Retry"; F02-T48): a case runs at most three times | Code (`evals/runner.py`) |
+| `EVAL_RETRY_WAIT` | 60 s (`BREAKER_COOLDOWN`'s value) | The wait before each retry round, times its number (60 s, then 120 s), so every cooldown a failed case opened without `Retry-After` has ended (section 6.12, "Retry"; F02-T48). Not checked against `BREAKER_COOLDOWN`: the tests' eval config sets 0 | `config/evals.yaml` |
+| `EVAL_UNMEASURED_MAX` | 2% (owner's suggestion; F02-T48) | Share of a run's cases that may stay unmeasured after the retries, rounded down, over the whole run, with the run still passing (section 6.12, "Pass"): 4 of a pre-release run's 238 cases, none of the nightly subset's 26 | `config/evals.yaml` |
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/leaks.py`) |
