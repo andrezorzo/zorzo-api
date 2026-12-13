@@ -6,7 +6,8 @@ A bad file stops the harness before any model call, naming the file, the case an
 """
 
 import hashlib
-from collections.abc import Callable, Collection, Mapping
+from collections import Counter, defaultdict
+from collections.abc import Callable, Collection, Mapping, Sequence
 from importlib.resources import files
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -316,3 +317,19 @@ def cases(
         for c in chosen[n].cases
         if subset is None or c.id in subset.get(n, ())
     ]
+
+
+def named_cases(eval_set: EvalSet, refs: Sequence[tuple[str, str]]) -> NightlySubset:
+    """A targeted run's cases (LLD "6.12 Eval run", "Targeted run"), each `(dataset, id)`, as a mapping from
+    dataset to case ids. Raises `ValueError` naming every case not in its dataset and every case named
+    twice."""
+    known = {name: {case.id for case in dataset.cases} for name, dataset in eval_set.datasets.items()}
+    counts = Counter(refs)
+    problems = [f"no case {name}/{case_id}" for name, case_id in counts if case_id not in known.get(name, ())]
+    problems += [f"{name}/{case_id} named twice" for (name, case_id), n in counts.items() if n > 1]
+    if problems:
+        raise ValueError("; ".join(problems))
+    named: defaultdict[str, set[str]] = defaultdict(set)
+    for name, case_id in counts:
+        named[name].add(case_id)
+    return MappingProxyType({name: frozenset(ids) for name, ids in named.items()})

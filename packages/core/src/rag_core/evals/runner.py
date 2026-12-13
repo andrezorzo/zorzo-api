@@ -44,6 +44,7 @@ from rag_core.evals.metrics import (
     StepTime,
     ToolCall,
     aggregate,
+    case_tallies,
     citations_valid,
     failed_to_measure,
     fault_misses,
@@ -106,6 +107,7 @@ LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 ROW_ORDER: tuple[Layer, ...] = ("retrieval", "end_to_end", "generation")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 PRE_RELEASE: Final = "pre_release"
+TARGETED_VERDICT = "targeted run, not stored"  # the last line of a targeted run's report
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
 HIDDEN_BY_MISTAKE = "question hidden from public"
@@ -192,9 +194,10 @@ class RunReport:
     stopped: str | None = None  # why the run stopped before its last case
     judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
     run_kind: RunKind = PRE_RELEASE  # `nightly` for a run over the nightly subset
+    targeted: bool = False  # a run of named cases (LLD "6.12 Eval run", "Targeted run"): partial, per case
 
     def summary(self) -> dict[str, Any]:
-        return {
+        summary: dict[str, Any] = {
             "run_kind": self.run_kind,
             "version": self.version,
             "eval_set": self.eval_set,
@@ -206,6 +209,9 @@ class RunReport:
             "judge": self.judge,
             "step_latency": asdict(step_report(self.scores)),
         }
+        if self.targeted:
+            summary["targeted"] = [asdict(tally) for tally in case_tallies(self.scores)]
+        return summary
 
 
 @dataclass(frozen=True)
@@ -737,6 +743,8 @@ async def run_eval(
     subset: NightlySubset | None = None,
     run_kind: RunKind = PRE_RELEASE,
     langs: Mapping[str, str] | None = None,
+    named: NightlySubset | None = None,
+    repeat: int = 1,
 ) -> RunReport:
     """Runs the cases of the given datasets (all by default), or of the nightly `subset` (a `nightly` run, not
     a partial one), through the given layers, sleeping `pause_s` before every case after the first, whether
@@ -745,15 +753,27 @@ async def run_eval(
     case expects a source the version doesn't have, and `ToolExpectationError` when a `tools` case names a
     tool or argument the registry doesn't have for the version. `langs`: the expected
     sources' languages, when the caller already ran `check_sources` over these datasets or more (it then isn't
-    run again); None checks them here."""
-    selected = cases(eval_set, datasets, subset)
-    partial = (datasets is not None and set(datasets) != set(DATASETS)) or set(layers) != set(LAYERS)
+    run again); None checks them here. `named` (a targeted run, LLD "6.12 Eval run", "Targeted run") runs
+    only those cases, each `repeat` times in a row, as a partial run whatever it names; it goes with neither
+    `datasets` nor `subset`, and `repeat` only with it."""
+    if named is not None and (datasets is not None or subset is not None):
+        raise ValueError("named cases go with no datasets or subset")
+    if repeat < 1 or (named is None and repeat != 1):
+        raise ValueError("repeat is at least 1, and only with named cases")
+    chosen = named if named is not None else subset
+    selected = cases(eval_set, datasets, chosen)
+    partial = (
+        named is not None
+        or (datasets is not None and set(datasets) != set(DATASETS))
+        or set(layers) != set(LAYERS)
+    )
     if langs is None:
-        langs = await check_sources(eval_set, version, wiring.store, datasets, subset)
+        langs = await check_sources(eval_set, version, wiring.store, datasets, chosen)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
-    report = RunReport(eval_set.version, version, partial, run_kind=run_kind)
-    for n, (name, case) in enumerate(selected):
+    report = RunReport(eval_set.version, version, partial, run_kind=run_kind, targeted=named is not None)
+    runs = [(name, case) for name, case in selected for _ in range(repeat)]
+    for n, (name, case) in enumerate(runs):
         if n and pause_s:
             await asyncio.sleep(pause_s)
         # Every line the case logs (a `language_retry`, say) names it, as the report does (LLD "Logs").
@@ -762,7 +782,7 @@ async def run_eval(
         report.scores.append(score)
         report.results.extend(rows)
         reached = wiring.budget_reached()
-        if reached is not None:  # the first paid call that didn't fit ends the run after its case
+        if reached is not None:  # the first paid call that didn't fit ends the run after its case (or run)
             report.stopped = reached
             break
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
@@ -855,6 +875,25 @@ def _step_line(step: str, latency: StepLatency) -> str:
     return f"  step {step}: {', '.join(parts)}"
 
 
+def _targeted_lines(report: RunReport) -> list[str]:
+    """A targeted run's report after its first line (LLD "6.12 Eval run", "Targeted run"): no metric line,
+    as a gated metric of a few cases has no value in most languages; each case by id and language, never the
+    question or the answer, then the cases that failed to measure, why the budget stopped it and the
+    verdict."""
+    lines: list[str] = []
+    for t in case_tallies(report.scores):
+        outcomes = ", ".join(f"{outcome} {n}" for outcome, n in t.outcomes.items()) or "none"
+        lines.append(
+            f"  case {t.case} ({t.lang}): {t.runs} runs; language match {t.language_match},"
+            f" missed {t.language_missed}, not measured {t.language_unmeasured}; outcomes {outcomes}"
+        )
+    lines += [f"  failed to measure: {case}" for case in report.metrics.get("failed_to_measure", [])]
+    if report.stopped:
+        lines.append(f"stopped: {report.stopped}")
+    lines.append(f"verdict: {TARGETED_VERDICT}")
+    return lines
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each measured case whose outcome missed, each answered case the language match
@@ -863,6 +902,8 @@ def report_lines(report: RunReport) -> list[str]:
     (its spans, without refused or memoized tool calls) and cuts, the time before `answer` and the cases per
     `degraded` reason."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
+    if report.targeted:
+        return [*lines, *_targeted_lines(report)]
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
             value = "-" if m["value"] is None else f"{m['value']:.3g}"

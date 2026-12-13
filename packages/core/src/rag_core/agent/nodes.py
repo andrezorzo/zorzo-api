@@ -31,7 +31,7 @@ from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
 from rag_core.services.guard import CanaryScan, check_input
-from rag_core.services.language import answer_language, detected_language
+from rag_core.services.language import answer_language, detected_language, other_domain_language
 from rag_core.services.prompts import (
     answer_messages,
     language_retry_messages,
@@ -55,6 +55,7 @@ from rag_core.services.verification import (
     draft_text,
     enforce_links,
     judge_input,
+    keep_language,
     publishable,
     read_answer,
 )
@@ -385,14 +386,20 @@ def _other_language(answer: AnswerContract, language: str, ctx: AgentContext) ->
     above; None otherwise. A language outside the domain never counts (a short Portuguese claim reads as
     Spanish)."""
     read = _claims_language(answer, ctx)
-    return read if read != language and read in ctx.languages else None
+    return read if other_domain_language(read, language, ctx.languages) else None
 
 
 def _claims_language(answer: AnswerContract, ctx: AgentContext) -> str | None:
     """The language the answer's claims, joined, read in at `LANGUAGE_DETECT_MIN` or above, in any language;
     None below it, when the detector fails, or with no claim text."""
     text = claims_text(answer.claims)
-    return detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
+    return _text_language(text, ctx) if text else None
+
+
+def _text_language(text: str, ctx: AgentContext) -> str | None:
+    """The language one text reads in by the local detector at `LANGUAGE_DETECT_MIN` or above, in any
+    language; None below it or when the detector fails."""
+    return detected_language(ctx.detector, text, ctx.limits.language_detect_min)
 
 
 async def _answer_contract(
@@ -532,7 +539,7 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    update = _publish_claims(verdicted, cited, state.get("repairs", 0), ctx)
+    update = _publish_claims(verdicted, cited, state.get("repairs", 0), _language(state, ctx), ctx)
     if update.get("outcome") == "answered":  # the claims sent are remembered as the last turn's
         shown = remembered_text(update["claims"], ctx.redactor.text)
         update["conversation"] = with_claims(_conversation(state), shown).model_dump()
@@ -540,12 +547,25 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
 
 
 def _publish_claims(
-    verdicted: Sequence[CheckedClaim], cited: Sequence[CitedClaim], repairs: int, ctx: AgentContext
+    verdicted: Sequence[CheckedClaim],
+    cited: Sequence[CitedClaim],
+    repairs: int,
+    language: str,
+    ctx: AgentContext,
 ) -> dict[str, Any]:
-    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the canary check
-    (the texts joined as the draft's are, so a canary split across two claims is found), then sent; a canary
-    blocks the run (`L5`). Without a claim left to publish, a repair, or the abstention."""
-    checked = enforce_links(verdicted, cited, ctx.link_hosts)
+    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the answer
+    `language` (a `partial` claim's rewritten part read in another domain language goes back to the claim,
+    `unsupported`), then to the canary check (the texts joined as the draft's are, so a canary split across
+    two claims is found), then sent; a canary blocks the run (`L5`). Without a claim left to publish, a
+    repair, or the abstention."""
+    linked = enforce_links(verdicted, cited, ctx.link_hosts)
+    checked, sent_back = keep_language(
+        linked, cited, lambda text: _text_language(text, ctx), language, ctx.languages
+    )
+    after = "repair" if repairs else "answer"  # the step that wrote the claims verify checked
+    for claim in sent_back:
+        # Codes, a number and fixed words only: never the claim, its part, the gap or the question.
+        log.info("partial_language", language=language, read=claim.read, i=claim.i, after=after)
     if coherent(checked):
         # What goes out is checked last: the judge's `supported_text` and the gap are model text too.
         if ctx.canary.found(" ".join(c.text for c in checked if c.text)):

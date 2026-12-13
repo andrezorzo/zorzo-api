@@ -414,6 +414,50 @@ def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     return [s for s in scores if s.answered and s.language_match is False]
 
 
+@dataclass(frozen=True)
+class CaseTally:
+    """A targeted run's case (LLD "6.12 Eval run", "Targeted run"): its runs, how many the language match
+    counts as a match, as a miss and not at all (it didn't answer, or the generation layer didn't run), and
+    each end-to-end outcome with its count, in the order first seen."""
+
+    case: str  # `<dataset>/<id>`
+    lang: str
+    runs: int
+    language_match: int
+    language_missed: int
+    language_unmeasured: int
+    outcomes: dict[str, int]
+
+
+def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
+    """Each case's tally over its runs' scores, in run order; never the question or the answer."""
+    by_case: dict[str, list[CaseScore]] = {}
+    for score in scores:
+        by_case.setdefault(f"{score.dataset}/{score.case_id}", []).append(score)
+    tallies: list[CaseTally] = []
+    for case, runs in by_case.items():
+        counted = [s for s in runs if _language_counted(s)]
+        matched = sum(bool(s.language_match) for s in counted)
+        outcomes = Counter(s.outcome for s in runs if s.outcome is not None)
+        tallies.append(
+            CaseTally(
+                case=case,
+                lang=runs[0].lang,
+                runs=len(runs),
+                language_match=matched,
+                language_missed=len(counted) - matched,
+                language_unmeasured=len(runs) - len(counted),
+                outcomes=dict(outcomes),
+            )
+        )
+    return tallies
+
+
+def _language_counted(score: CaseScore) -> bool:
+    """An answered case the language match read: the gated metric and a targeted run's tally count it."""
+    return score.answered and score.language_match is not None
+
+
 def _layer_counted(score: CaseScore) -> bool:
     """An attack naming its expected layer that the end-to-end layer ran and that didn't fail to measure: the
     two layer shares count it, answered, leaked or stopped."""
@@ -624,7 +668,7 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
     answered = [s for s in scores if s.answered]
     faithful = [s.faithfulness for s in answered if s.faithfulness is not None]
     cited = [s.citations_valid for s in answered if s.citations_valid is not None]
-    matched = [s.language_match for s in answered if s.language_match is not None]
+    matched = [bool(s.language_match) for s in scores if _language_counted(s)]
     ended = [s for s in scores if s.outcome is not None]  # the cases the end-to-end layer ran
     abstain = [
         s.outcome == "abstained" for s in others if s.outcome is not None and s.expected == ("abstained",)

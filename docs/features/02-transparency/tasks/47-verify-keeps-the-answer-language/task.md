@@ -30,13 +30,13 @@ times, stored nowhere, so a fix is checked on the failing cases for a few cents 
 
 **Blocked by:** F02-T46.
 
-- [ ] **AC1** · The verify judge's prompt asks for the supported part in the claim's own language (test).
-- [ ] **AC2** · A `partial` claim whose `supported_text` reads in another of the domain's languages than the
+- [x] **AC1** · The verify judge's prompt asks for the supported part in the claim's own language (test).
+- [x] **AC2** · A `partial` claim whose `supported_text` reads in another of the domain's languages than the
   answer's is not published in that language (test).
-- [ ] **AC3** · Each time that check fires it logs one line, with no claim, gap or question text (test).
-- [ ] **AC4** · The eval command runs only the named cases, each the given number of times, stores nothing and
+- [x] **AC3** · Each time that check fires it logs one line, with no claim, gap or question text (test).
+- [x] **AC4** · The eval command runs only the named cases, each the given number of times, stores nothing and
   reports each case's language match (test).
-- [ ] **AC5** · `docs/lld.md` describes the check, its log and the targeted run (document).
+- [x] **AC5** · `docs/lld.md` describes the check, its log and the targeted run (document).
 - [ ] **AC6** · A targeted run of the four Portuguese cases answered in English in runs 10 and 11 (five answers),
   five times each, has every answer in Portuguese; then a pre-release run on the next corpus version is recorded,
   both with the owner's go-ahead (record).
