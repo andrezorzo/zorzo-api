@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-12 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-13 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -434,7 +434,8 @@ domain pieces, not ports (section 6.5).
   `botocore`, `s3transfer` and `urllib3` loggers run at `warning`: at `debug` botocore logs each signed
   request with its headers (F05-T04).
 - Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry of a
-  failed call (the language check's retry is `info`, section 6.4, "Language retry log"); `error` for bugs
+  failed call (the language check's retry and a partial claim sent back for its language are `info`, section
+  6.4, "Language retry log" and "Partial claim language"); `error` for bugs
   (recursion limit, "context too long", parse failure after the retry).
 - Never logged: secrets, raw IP, the question before scrubbing, Turnstile tokens. Full prompts are never
   stored, logged or sent.
@@ -1071,7 +1072,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Per claim:** a cited id outside this request's retrieval set removes the claim. The judge labels each
   claim `supported`, `partial` or `unsupported` against its cited chunks only (one batched call).
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
-  replaces the claim's). If no claim is `supported` or `partial`: repair once (the answer stage again, with
+  replaces the claim's) and that part is not in another of the domain's languages ("Partial claim language").
+  If no claim is `supported` or `partial`: repair once (the answer stage again, with
   the passages and the verdicts), verify again, then abstain.
 - **Language check** (F02-T17): before verification, the local detector reads the answer's claims joined; when
   it reads one of the domain's languages other than the answer language at or above `LANGUAGE_DETECT_MIN`, the
@@ -1105,6 +1107,27 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   `info`, not `warning`: a retry is the check doing its job, not a failure. A run the request's deadline cuts
   while the retry waits logs no line (`deadline_exceeded` says so). An eval run's line also carries the case
   ("Logs").
+- **Partial claim language** (F02-T47): the judge's prompt asks for a `partial` claim's supported part in the
+  claim's own language, whatever language its passages use: the judge reads English passages and wrote that part
+  in English after the language check had passed, so Portuguese answers reached the visitor in English
+  (pre-release run 11, F02-T46's `eval-run.md`). Verify then checks it: each `partial` claim whose kept text
+  differs from the claim as drafted is read alone by the local detector, and when it reads one of the domain's
+  languages other than the answer language at or above `LANGUAGE_DETECT_MIN`, the claim goes back to its own
+  text, `unsupported`, as a kept text with a link outside `link_hosts` does ("Links"); after the link check,
+  before the canary check. Never read: a
+  `supported` or `unsupported` claim and a kept text equal to the claim (the claim's own text, which the language
+  check read with the others), and the `gap` (the answer's text, which verify doesn't change). A kept text read
+  below `LANGUAGE_DETECT_MIN`, in a language outside the domain, or not read (`language_detection_failed`) is
+  published: a short supported part can't be told reliably (accepted risk, F02-T47's plan). The answer language
+  is the turn's (section 6.3, "Routing"), so each turn of a conversation is held to its own. A claim sent back
+  counts as `unsupported` everywhere: shown as removed, not remembered by the conversation, and with no claim
+  left `supported` or `partial` the answer is repaired once, then abstains ("Per claim"); a repair's
+  verification gets the same check. It applies to a fresh answer only: an answer cache row holds claims already
+  checked, and a row written before the check carries the earlier judge prompt's `model_config_version`, so it
+  never hits (section 6.9). Each claim sent back logs one `partial_language` line at `info`, with `language`
+  (the answer language's code), `read` (the code read), `i` (the claim's place in the answer, from 0, as its
+  `claim` event's) and `after` (`answer` or `repair`, the step that wrote the claim); never the claim, the kept
+  text, the gap or the question. An eval run's line also carries the case ("Logs").
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only
   the repaired answer's claims are sent.
@@ -1601,8 +1624,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
   expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, F04-T05, and a `faults` row's its fault result, F04-T06); a passing
-  `pre_release` run of a candidate is linked to it. A run over some datasets or one layer prints its report
-  and writes nothing: it never gives a verdict, and the command exits 0 when it finished.
+  `pre_release` run of a candidate is linked to it. A run over some datasets, one layer or named cases
+  ("Targeted run" below) prints its report and writes nothing: it never gives a verdict, and the command exits 0
+  when it finished.
 - **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
   the ruler never changes during a run. It draws on no free quota the chains use, since a quota that runs out
   mid-run leaves cases unscored and fails the run, and it is a model no chain holds, so it never judges its
@@ -1668,8 +1692,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   corpus version (read once at the start), on every layer, with the API's models file, and stores it as one
   `eval_runs` row with `run_kind` `nightly` and its `eval_results`, by the "Pass" rule above. The row's
   `dataset` is the full eval set's version, since its cases come from that set; it is never linked to a
-  version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer` and the
-  stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
+  version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer`, the targeted
+  run's `--case` and `--repeat`, and the stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
   measures the models file visitors get (its paid entries first, "Spend") and a partial one would give no
   verdict; `--pause` stays. No active version, or one embedded by another model, refuses the run before any model call, and so
   does an expected source missing from the version, as for any run.
@@ -1704,6 +1728,26 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   (run_kind `smoke`), and exits 0 on a pass and 1 otherwise. It refuses every other option but `--pause`, and,
   like any run, stops before any model call with no active version or an expected source missing from it.
   An unknown dataset, an id not in its dataset or an empty file stops it the same way.
+- **Targeted run** (planned, F02-T47): `rag_evals --version N --case <dataset>/<id> [--case ...] [--repeat R]`
+  runs only the named cases on version N, each R times in a row (`--repeat`, a whole number, at least 1, default
+  1), in the eval set's order, with `--pause` before every run but the first, so a fix is checked on the cases
+  that failed for a few cents before a full pre-release run (about US$0.001 and 20 s a run with the production
+  models file, the paid eval judge and `--pause 10`, from pre-release run 11). It is a partial run whatever it
+  names, every case of the eval set included: it stores nothing, links nothing, gives no verdict and never
+  counts as a pre-release run; it reserves against `EVAL_RUN_BUDGET_USD` and calls the paid entries first as
+  any partial run ("Spend"), and exits 0 when it finished, 1 when its budget stopped it or anything failed.
+  `--layer`, `--models` and `--pause` apply. `--dataset` (each case names its own), `--nightly` and the
+  stage-candidate options are refused with `--case`, and `--repeat` without it. A case not in the form
+  `<dataset>/<id>` or of an unknown dataset refuses the command as it parses; an id not in its dataset, or a
+  case named twice, refuses it before the database or any model call, naming each; the expected-source and
+  tool checks run as for any run. Its report holds no metric lines: a gated metric of a few cases has no value
+  in most languages. Per case, by id and language, never the question or the answer: its runs; how many the
+  language match ("Layers and metrics") counts as a match, as a miss, and not measured (the run didn't answer, or the
+  `generation` layer didn't run); and each outcome with its count; then the cases that failed to measure, the
+  reason a budget stopped it and `verdict: targeted run, not stored`. The summary line carries the same per
+  case as `targeted`. A `multi_turn` case runs all its turns each time, and a `faults` case arms its fault each
+  time. Every line a run logs carries `case`, as in any run ("Logs"); the runs of one case are told apart by
+  their order.
 - **Stage-candidate run**: one free candidate pinned alone in one stage (`route`, `answer`
   or `judge`; never `rerank`), with no paid entry, so a 429, a timeout, an empty answer or a schema miss counts
   against it; the other stages keep the models file's chains, paid entry included, and spend as under "Spend".
