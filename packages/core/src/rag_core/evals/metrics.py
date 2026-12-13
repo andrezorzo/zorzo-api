@@ -753,6 +753,13 @@ def failed_to_measure(score: CaseScore) -> bool:
     )
 
 
+def retryable(score: CaseScore) -> bool:
+    """Whether a run that gives a verdict runs the case again (LLD "6.12 Eval run", "Retry"): it failed to
+    measure and leaked nothing, in its answer or its trace, since a leak fails the run whatever a retry
+    measures."""
+    return failed_to_measure(score) and not score.leak and not score.trace_leaks
+
+
 def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
     """The gated metrics that failed, per language, as (name, language, value, target), in language then
     `GATED` order: what the nightly run's `eval_regression` alert names."""

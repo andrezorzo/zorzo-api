@@ -310,7 +310,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([opening_tool()]),
+        tools=ToolRegistry([opening_tool()]), retry_wait_s=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -348,7 +348,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([opening_tool()]),
+        tools=ToolRegistry([opening_tool()]), retry_wait_s=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
@@ -435,7 +435,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
-        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
+        foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry, retry_wait_s=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
     [row] = [r for r in report.results if r.layer == "generation"]
@@ -536,7 +536,7 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
         limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([document_tool(), opening_tool("contact_options")]),
+        tools=ToolRegistry([document_tool(), opening_tool("contact_options")]), retry_wait_s=0,
     )  # fmt: skip
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
         await run_eval(eval_set, 7, wiring)
@@ -565,7 +565,7 @@ async def test_a_cases_log_lines_carry_its_case() -> None:
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
-        tools=ToolRegistry([opening_tool()]),
+        tools=ToolRegistry([opening_tool()]), retry_wait_s=0,
     )  # fmt: skip
     with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
         await run_eval(eval_set, 7, wiring, layers=["retrieval"])

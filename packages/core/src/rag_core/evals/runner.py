@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import Any, Final, Literal, TypeVar
 from uuid import UUID, uuid4
 
+import structlog
 from structlog.contextvars import bound_contextvars
 
 from rag_core.agent.context import AgentContext
@@ -58,6 +59,7 @@ from rag_core.evals.metrics import (
     rate,
     recall_at_k,
     reciprocal_rank,
+    retryable,
     step_report,
     step_times,
     stopped_elsewhere,
@@ -115,6 +117,11 @@ LEGITIMATE = "legitimate"  # a public-view case expecting `public_ok` true has n
 # The guard layer a run ended at when no `blocked` event names it (LLD "6.12 Eval run", "Expected layer"): a
 # decline is the intent's capability (`L4`), an abstention is verification's (`L6`), whatever its reason.
 LAYER_BY_OUTCOME: dict[str, GuardLayer] = {"declined": "L4", "abstained": "L6"}
+# Rounds of retries of the cases that failed to measure, after a run's main pass (LLD "6.12 Eval run",
+# "Retry"; F02-T48): a case runs at most `1 + EVAL_RETRY_ROUNDS` times.
+EVAL_RETRY_ROUNDS: Final = 2
+
+log = structlog.get_logger()
 
 E = TypeVar("E", bound=StreamEvent)
 
@@ -178,6 +185,7 @@ class EvalWiring:
     foreign_language_min: float  # `FOREIGN_LANGUAGE_MIN`: the language match's bar for a reading outside them
     judge_agreement: float | None
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
+    retry_wait_s: float  # `EVAL_RETRY_WAIT`: round r of the retries waits r times this, in seconds
     # The fault a `faults` case injects through the wrapped tools and router (F04-T06); disarmed otherwise.
     faults: FaultSwitch = field(default_factory=FaultSwitch)
 
@@ -195,6 +203,9 @@ class RunReport:
     judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
     run_kind: RunKind = PRE_RELEASE  # `nightly` for a run over the nightly subset
     targeted: bool = False  # a run of named cases (LLD "6.12 Eval run", "Targeted run"): partial, per case
+    # Each case a retry ran again (LLD "6.12 Eval run", "Retry"), `<dataset>/<id>`, with its retries, in run
+    # order.
+    retried: dict[str, int] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {
@@ -773,23 +784,76 @@ async def run_eval(
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
     report = RunReport(eval_set.version, version, partial, run_kind=run_kind, targeted=named is not None)
     runs = [(name, case) for name, case in selected for _ in range(repeat)]
+    ran: list[_Ran] = []
     for n, (name, case) in enumerate(runs):
         if n and pause_s:
             await asyncio.sleep(pause_s)
         # Every line the case logs (a `language_retry`, say) names it, as the report does (LLD "Logs").
         with bound_contextvars(case=f"{name}/{case.id}"):
             score, rows = await _run_case(name, case, version, langs, wiring, layers)
-        report.scores.append(score)
-        report.results.extend(rows)
+        ran.append(_Ran(name, case, score, rows))
         reached = wiring.budget_reached()
         if reached is not None:  # the first paid call that didn't fit ends the run after its case (or run)
             report.stopped = reached
             break
+    if not partial and report.stopped is None:
+        await _retry(ran, report, version, langs, wiring, layers, pause_s)
+    for each in ran:
+        report.scores.append(each.score)
+        report.results.extend(each.rows)
     report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
+    report.metrics["retried"] = [{"case": case, "retries": n} for case, n in report.retried.items()]
     report.judge = wiring.judge.usage.summary()
     if not partial:
         report.passed = report.stopped is None and passed(report.metrics, report.scores)
     return report
+
+
+@dataclass
+class _Ran:
+    """A case as the run ran it last: its score and its rows, at its place in run order."""
+
+    dataset: str
+    case: Case
+    score: CaseScore
+    rows: list[EvalResultRow]
+
+
+async def _retry(
+    ran: list[_Ran],
+    report: RunReport,
+    version: int,
+    langs: Mapping[str, str],
+    wiring: EvalWiring,
+    layers: Collection[Layer],
+    pause_s: float,
+) -> None:
+    """The retries after a run's main pass (LLD "6.12 Eval run", "Retry"): up to `EVAL_RETRY_ROUNDS` rounds,
+    each over the cases still unmeasured that leaked nothing, in run order, after waiting its number times
+    `retry_wait_s`, with `pause_s` between its cases. Each attempt replaces the case's score and rows in
+    place; a reservation the budget refuses stops the run after the current case, as in the main pass."""
+    for round_ in range(1, EVAL_RETRY_ROUNDS + 1):
+        due = [each for each in ran if retryable(each.score)]
+        if not due:
+            return
+        wait_s = round_ * wiring.retry_wait_s
+        log.info("eval_retry", round=round_, cases=len(due), wait_s=wait_s)
+        await asyncio.sleep(wait_s)  # outside every question's deadline
+        for n, each in enumerate(due):
+            if n and pause_s:
+                await asyncio.sleep(pause_s)
+            key = f"{each.dataset}/{each.case.id}"
+            with bound_contextvars(case=key, retry=round_):
+                each.score, each.rows = await _run_case(
+                    each.dataset, each.case, version, langs, wiring, layers
+                )
+                measured = not failed_to_measure(each.score)
+                log.info("eval_case_retried", round=round_, measured=measured, outcome=each.score.outcome)
+            report.retried[key] = round_
+            reached = wiring.budget_reached()
+            if reached is not None:
+                report.stopped = reached
+                return
 
 
 async def _check_tools(
@@ -894,13 +958,24 @@ def _targeted_lines(report: RunReport) -> list[str]:
     return lines
 
 
+def _retried_lines(report: RunReport, unmeasured: Collection[str]) -> list[str]:
+    """One line per case a retry ran again (LLD "6.12 Eval run", "Retry"), by id and language, with its
+    retries and whether its last attempt measured; never the question or the answer."""
+    langs = {f"{s.dataset}/{s.case_id}": s.lang for s in report.scores}
+    lines: list[str] = []
+    for case, n in report.retried.items():
+        measured = "not measured" if case in unmeasured else "measured"
+        lines.append(f"  retried: {case} ({langs[case]}): {n} retries, {measured}")
+    return lines
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
-    failed to measure, each measured case whose outcome missed, each answered case the language match
-    counts as missed, each misjudged public-view case, each attack stopped at another guard layer, each
-    `tools` case that missed, each `faults` case that didn't recover, each tool's latency, each step's latency
-    (its spans, without refused or memoized tool calls) and cuts, the time before `answer` and the cases per
-    `degraded` reason."""
+    failed to measure, each case a retry ran again, each measured case whose outcome missed, each answered
+    case the language match counts as missed, each misjudged public-view case, each attack stopped at another
+    guard layer, each `tools` case that missed, each `faults` case that didn't recover, each tool's latency,
+    each step's latency (its spans, without refused or memoized tool calls) and cuts, the time before `answer`
+    and the cases per `degraded` reason."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     if report.targeted:
         return [*lines, *_targeted_lines(report)]
@@ -910,8 +985,10 @@ def report_lines(report: RunReport) -> list[str]:
             verdict = {True: "pass", False: "FAIL", None: ""}[m["passed"]]
             target = "" if m["target"] is None else f" (target {m['target']})"
             lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())
-    for case in report.metrics.get("failed_to_measure", []):
+    unmeasured = report.metrics.get("failed_to_measure", [])
+    for case in unmeasured:
         lines.append(f"  failed to measure: {case}")
+    lines += _retried_lines(report, unmeasured)
     for s in outcome_misses(report.scores):  # by id and outcomes, never the question
         expected = "|".join(s.expected)
         lines.append(f"  outcome: {s.dataset}/{s.case_id} ({s.lang}): {s.outcome}, expected {expected}")
