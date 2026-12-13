@@ -3,6 +3,8 @@
     python -m rag_evals --version N [--dataset NAME ...] [--layer LAYER] [--models FILE] [--pause SECONDS]
     python -m rag_evals --version N --stage STAGE --candidate PROVIDER/MODEL --results FILE [--models FILE]
         [--pause SECONDS]
+    python -m rag_evals --version N --case DATASET/ID [--case ...] [--repeat R] [--layer LAYER]
+        [--models FILE] [--pause SECONDS]
     python -m rag_evals --nightly [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
@@ -10,8 +12,9 @@ stores a full run and links it to its candidate when it passes. Exits 0 on a pas
 that finished) and 1 on a failing run or any failure. A stage-candidate run (F02-T14) pins the stage to the
 candidate alone, probes it, runs the stage's datasets and writes the results file; it stores nothing.
 `--nightly` runs the domain's nightly subset on the active version with the API's models file, stores it as a
-`nightly` run, links nothing and opens or closes the `eval_regression` alert (F03-T05). The contract is in
-apps/evals/AGENTS.md ("Commands").
+`nightly` run, links nothing and opens or closes the `eval_regression` alert (F03-T05). A targeted run
+(`--case`, F02-T47) runs only the named cases, each `--repeat` times, reports each one's language match and
+outcomes and stores nothing. The contract is in apps/evals/AGENTS.md ("Commands").
 """
 
 import argparse
@@ -31,7 +34,7 @@ import structlog
 from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
 from rag_core.domain import DomainError
-from rag_core.evals.datasets import DATASETS, NightlySubset
+from rag_core.evals.datasets import DATASETS, NightlySubset, named_cases
 from rag_core.evals.nightly import nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
@@ -72,6 +75,7 @@ from rag_evals.wiring import (
     finish,
     open_run,
     pause_seconds,
+    positive,
     refuse,
     spent_usd,
     start,
@@ -84,9 +88,10 @@ COMMIT_UNKNOWN = "unknown"  # the results file's commit when git can't tell
 GIT_TIMEOUT_S = 10
 STAGE_OPTIONS = ("stage", "candidate", "results")  # all three together, or none
 NIGHTLY = "--nightly"
-# What a nightly run decides itself (the active version, the API's models file, every dataset and layer, no
-# stage candidate), so none of them is accepted with it.
-NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", *STAGE_OPTIONS)
+# What a nightly run decides itself (the active version, the API's models file, every dataset and layer, its
+# subset's cases once each, no stage candidate), so none of them is accepted with it.
+NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", "case", "repeat", *STAGE_OPTIONS)
+CASE_SEPARATOR = "/"  # a targeted run's case: `<dataset>/<id>`, split at the first one
 
 
 @dataclass(frozen=True)
@@ -98,24 +103,30 @@ class RunOptions:
     pause_s: float
     subset: NightlySubset | None
     run_kind: RunKind
+    named: NightlySubset | None  # a targeted run's cases (`--case`)
+    repeat: int  # each named case's runs (`--repeat`)
 
 
 def _layers(args: argparse.Namespace) -> list[Layer]:
     return [args.layer] if args.layer else list(LAYERS)
 
 
-def _run_options(args: argparse.Namespace, config: RunConfig) -> RunOptions:
-    """`run_eval`'s keyword arguments for the command's options and config."""
+def _run_options(
+    args: argparse.Namespace, config: RunConfig, named: NightlySubset | None = None
+) -> RunOptions:
+    """`run_eval`'s keyword arguments for the command's options and config, and a targeted run's cases."""
     return RunOptions(
         datasets=args.dataset,
         layers=_layers(args),
         pause_s=args.pause,
         subset=config.nightly,
         run_kind=config.run_kind,
+        named=named,
+        repeat=args.repeat,
     )
 
 
-async def _main(args: argparse.Namespace, started: Started) -> int:
+async def _main(args: argparse.Namespace, started: Started, named: NightlySubset | None = None) -> int:
     settings, config = started.settings, started.config
     layers = _layers(args)
     try:
@@ -124,7 +135,7 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
         ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
-            options = _run_options(args, config)
+            options = _run_options(args, config, named)
             report = await run_eval(
                 config.eval_set,
                 run.version,
@@ -268,6 +279,17 @@ def _commit() -> str:
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else COMMIT_UNKNOWN
 
 
+def case_ref(text: str) -> tuple[str, str]:
+    """A targeted run's `--case`, `<dataset>/<id>` split at the first `/`, the dataset one of `DATASETS` and
+    the id not empty (an argparse type)."""
+    dataset, slash, case_id = text.partition(CASE_SEPARATOR)
+    if not slash or not case_id:
+        raise argparse.ArgumentTypeError(f"not <dataset>/<id>: {text!r}")
+    if dataset not in DATASETS:
+        raise argparse.ArgumentTypeError(f"unknown dataset {dataset!r} (one of {', '.join(DATASETS)})")
+    return dataset, case_id
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rag_evals", description=__doc__.splitlines()[0])
     parser.add_argument("--version", type=int, metavar="N", help="the corpus version to evaluate")
@@ -281,6 +303,16 @@ def _parser() -> argparse.ArgumentParser:
         "--dataset", action="append", choices=DATASETS, help="only this dataset (repeatable); not stored"
     )
     parser.add_argument("--layer", choices=LAYERS, help="only this layer; not stored")
+    parser.add_argument(
+        "--case",
+        action="append",
+        type=case_ref,
+        metavar="DATASET/ID",
+        help="targeted run: only this case (repeatable); not stored",
+    )
+    parser.add_argument(
+        "--repeat", type=positive, metavar="R", help="targeted run: each case's runs, in a row (default: 1)"
+    )
     parser.add_argument("--models", type=Path, help="models config (default: the API's)")
     parser.add_argument(
         "--pause",
@@ -304,6 +336,7 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
         for name in NOT_WITH_NIGHTLY:
             if getattr(args, name) is not None:
                 parser.error(f"argument --{name}: not allowed with argument {NIGHTLY}")
+        args.repeat = 1
         return args
     if args.version is None:
         parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
@@ -312,6 +345,14 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--stage, --candidate and --results go together")
     if given and (args.dataset or args.layer):
         parser.error("a stage-candidate run takes no --dataset or --layer: it runs the stage's datasets")
+    if args.case and args.dataset:
+        parser.error("argument --dataset: not allowed with argument --case: each case names its own")
+    if args.case and given:
+        parser.error("a stage-candidate run takes no --case: it runs the stage's datasets")
+    if args.repeat is not None and not args.case:
+        parser.error("argument --repeat: only with argument --case")
+    if args.repeat is None:
+        args.repeat = 1
     return args
 
 
@@ -337,7 +378,13 @@ def main() -> None:
             _check_results_path(args.results)
         except OSError as exc:
             refuse(PROG, "start", ValueError(f"results file {args.results}: {exc.strerror or exc}"))
-    finish(PROG, _main(args, started))
+    named: NightlySubset | None = None
+    if args.case:  # a targeted run: its cases are the eval set's, before the database or any model call
+        try:
+            named = named_cases(started.config.eval_set, args.case)
+        except ValueError as exc:
+            refuse(PROG, "start", exc)
+    finish(PROG, _main(args, started, named))
 
 
 if __name__ == "__main__":

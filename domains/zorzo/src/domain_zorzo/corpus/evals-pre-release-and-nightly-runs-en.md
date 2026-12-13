@@ -14,8 +14,8 @@ part: 5
 
 A pre-release run (`pre_release`) asks the whole eval set, on every layer, against a candidate corpus version. It
 is the run activation needs (part 4). It is stored, one row for the run and one per case and layer, and a passing
-run is linked to its candidate. A run over only some datasets or one layer, which André uses while working,
-prints its report and stores nothing: it never gives a verdict.
+run is linked to its candidate. A run over only some datasets, one layer or a few named cases (each asked a
+number of times), which André uses while working, prints its report and stores nothing: it never gives a verdict.
 
 # Pass
 

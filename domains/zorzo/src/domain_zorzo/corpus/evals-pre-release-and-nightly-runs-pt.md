@@ -15,7 +15,8 @@ part: 5
 Uma rodada de pré-lançamento (`pre_release`) faz todas as perguntas do eval set, em todas as camadas, contra uma
 versão candidata do corpus. É a rodada de que a ativação precisa (parte 4). Ela é guardada, uma linha para a
 rodada e uma por caso e camada, e uma rodada aprovada fica ligada à sua candidata. Uma rodada sobre só alguns
-datasets ou uma camada, que André usa enquanto trabalha, imprime o relatório e não guarda nada: nunca dá veredicto.
+datasets, uma camada ou alguns casos nomeados (cada um perguntado algumas vezes), que André usa enquanto
+trabalha, imprime o relatório e não guarda nada: nunca dá veredicto.
 
 # Aprovação
 

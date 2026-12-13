@@ -13,6 +13,7 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | --- | --- |
 | Run the eval set on a version (local profile: Ollama for every stage; the default `config/evals.yaml` judge is a paid OpenRouter model that `config/models.local.yaml` lacks, so add `EVALS_FILE=<local judge config>`) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python -m rag_evals --version <N>` |
 | Only some datasets (repeatable), or one layer; prints the report, stores nothing | add `--dataset golden`, `--layer retrieval` |
+| A targeted run (LLD "6.12 Eval run", "Targeted run"): only the named cases, each run R times in a row, in the eval set's order; prints, per case, its runs, its language match (matches, misses, not measured) and its outcomes, then `verdict: targeted run, not stored`; stores nothing and never counts as a pre-release run. `--dataset`, `--nightly` and the stage options are refused with `--case`, and `--repeat` without it; an id not in its dataset or a case named twice refuses it before the database or any model call | add `--case <dataset>/<id>` (repeatable) and `--repeat <R>` (at least 1, default 1); `--layer`, `--models` and `--pause` apply |
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
 | A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
@@ -25,7 +26,8 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
 `{"summary": {...}}` (run_kind, `pre_release` or `nightly`; version, eval set, cases, partial, passed,
 stopped, metrics, judge, `paid_first`, the order the run used, `spent_usd`, its settled paid spend, agent and
-eval judge, then stored, run_id, linked). With `paid_first` in the eval config (`EVAL_PAID_FIRST`) and a budget
+eval judge, then stored, run_id, linked; a targeted run adds `targeted`, one object per case with `case`, `lang`,
+`runs`, `language_match`, `language_missed`, `language_unmeasured` and `outcomes`). With `paid_first` in the eval config (`EVAL_PAID_FIRST`) and a budget
 above 0, a pre-release, partial or nightly run calls each stage's paid entry first, then the free ones in the
 chain's order; a stage-candidate run and the probe keep the chain's order. It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
 stopped, an expected source missing from the version (before any model call) or any other failure.
@@ -76,6 +78,10 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   up to `run_budget_usd` per run on theirs, and its judged cases call the eval judge, so with the paid eval
   judge a stage-candidate run is never free: it spends from `run_budget_usd`. The probe never calls the eval
   judge. Any other run with production keys needs his go-ahead.
+- A targeted run reserves against `run_budget_usd` and calls the paid entries first, like any partial run: about
+  US$0.001 and 20 s a run with the production models file, the paid eval judge and `--pause 10` (from
+  pre-release run 11), so five runs of four cases cost a few cents; with the production keys it needs the owner's
+  go-ahead, like any run.
 - With the paid eval judge, a run whose budget is 0 refuses to start (LLD "6.12 Eval run", "Spend").
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`); `--layer retrieval` on the local profile calls only the embedder, the local reranker

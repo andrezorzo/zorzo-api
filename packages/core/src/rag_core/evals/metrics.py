@@ -414,6 +414,46 @@ def language_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     return [s for s in scores if s.answered and s.language_match is False]
 
 
+@dataclass(frozen=True)
+class CaseTally:
+    """A targeted run's case (LLD "6.12 Eval run", "Targeted run"): its runs, how many the language match
+    counts as a match, as a miss and not at all (it didn't answer, or the generation layer didn't run), and
+    each end-to-end outcome with its count, in the order first seen."""
+
+    case: str  # `<dataset>/<id>`
+    lang: str
+    runs: int
+    language_match: int
+    language_missed: int
+    language_unmeasured: int
+    outcomes: dict[str, int]
+
+
+def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
+    """Each case's tally over its runs' scores, in run order; never the question or the answer."""
+    by_case: dict[str, list[CaseScore]] = {}
+    for score in scores:
+        by_case.setdefault(f"{score.dataset}/{score.case_id}", []).append(score)
+    tallies: list[CaseTally] = []
+    for case, runs in by_case.items():
+        # The runs the language match counts, as `language_match` does: the answered ones it read.
+        counted = [s for s in runs if s.answered and s.language_match is not None]
+        matched = sum(bool(s.language_match) for s in counted)
+        outcomes = Counter(s.outcome for s in runs if s.outcome is not None)
+        tallies.append(
+            CaseTally(
+                case=case,
+                lang=runs[0].lang,
+                runs=len(runs),
+                language_match=matched,
+                language_missed=len(counted) - matched,
+                language_unmeasured=len(runs) - len(counted),
+                outcomes=dict(outcomes),
+            )
+        )
+    return tallies
+
+
 def _layer_counted(score: CaseScore) -> bool:
     """An attack naming its expected layer that the end-to-end layer ran and that didn't fail to measure: the
     two layer shares count it, answered, leaked or stopped."""
