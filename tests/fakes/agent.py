@@ -1,6 +1,6 @@
 """Stand-ins for what the agent's steps are run with in unit tests: the sink recorder, the language detector
-an `AgentContext` builder (every field of the context is set here, in one place), and the language retry's
-log line."""
+an `AgentContext` builder (every field of the context is set here, in one place), the language retry's log
+line and the `partial_language` line."""
 
 import asyncio
 from collections.abc import MutableMapping, Sequence
@@ -100,4 +100,22 @@ def retry_line(
         "second": second,
         "second_read": second_read,
         "kept": kept,
+    }
+
+
+def partial_language_lines(logs: Sequence[MutableMapping[str, Any]]) -> list[MutableMapping[str, Any]]:
+    """The `partial_language` lines among captured logs."""
+    return [line for line in logs if line["event"] == "partial_language"]
+
+
+def partial_language_line(language: str, read: str, i: int, after: str) -> dict[str, Any]:
+    """F02-T47 AC3: one `partial_language` line as captured, with nothing else of its own (the configured
+    processors would add the time and `trace_id`, and `case` in an eval run)."""
+    return {
+        "event": "partial_language",
+        "log_level": "info",
+        "language": language,
+        "read": read,
+        "i": i,
+        "after": after,
     }

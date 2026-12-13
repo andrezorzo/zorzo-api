@@ -16,7 +16,12 @@ from structlog.testing import capture_logs
 from tests.api.test_ask import QUESTION, ask
 from tests.conftest import api_settings, build_app, short_reserve_limits
 from tests.contract.sse import Stream
-from tests.fakes.agent import language_retries, retry_line
+from tests.fakes.agent import (
+    language_retries,
+    partial_language_line,
+    partial_language_lines,
+    retry_line,
+)
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
@@ -537,3 +542,119 @@ def test_a_repairs_language_retry_logs_its_step(client: TestClient, fake: FakeOp
     with capture_logs() as logs:
         ask(client, {**QUESTION, "q": QUESTION_PT})
     assert language_retries(logs) == [pt_retry("repair", "claims", "pt", "second")]  # the first answer: pt
+
+
+# -- F02-T47 AC2, AC3: a partial claim's supported part is held to the answer language ----------------------
+
+PART_EN = "André used Lambda on AWS."  # reads as English at or above `LANGUAGE_DETECT_MIN`
+PART_EN_OTHER = "André used Kinesis on AWS."  # English too, for a second claim
+PART_PT = "Ele construiu pipelines serverless."  # reads as Portuguese at or above it
+PART_EN_SHORT = "André used Lambda."  # English the detector reads below it
+PART_ES = "André usó Lambda y Kinesis en AWS."  # reads as Spanish, a language outside the domain
+
+
+@pytest.mark.parametrize(
+    ("route", "q", "draft", "part", "sent_back", "line"),
+    [
+        (routed(standalone=QUESTION_PT, language="pt"), QUESTION_PT, CLAIMS_PT, PART_EN, CLAIMS_PT[0][0],
+         partial_language_line("pt", "en", 0, "answer")),
+        (routed(), QUESTION["q"], CLAIMS, PART_PT, CLAIMS[0][0],
+         partial_language_line("en", "pt", 0, "answer")),
+    ],
+    ids=["portuguese-answer-english-part", "english-answer-portuguese-part"],
+)  # fmt: skip
+def test_a_partial_claim_whose_part_reads_in_another_domain_language_is_sent_back_as_its_own_text(
+    client: TestClient,
+    fake: FakeOpenRouter,
+    route: Reply,
+    q: str,
+    draft: list[tuple[str, list[int]]],
+    part: str,
+    sent_back: str,
+    line: dict[str, Any],
+) -> None:
+    script(fake, route=route, draft=answer(draft), judge=verdicts((0, "partial", part), (1, "supported")))
+    with capture_logs() as logs:
+        stream = ask(client, {**QUESTION, "q": q})
+    assert [(c["text"], c["verdict"]) for c in claims(stream)] == [
+        (sent_back, "unsupported"),  # the claim's own text, shown as removed (decision 1, option A)
+        (draft[1][0], "supported"),  # the other claims as judged
+    ]
+    assert outcome(stream) == "answered"
+    assert partial_language_lines(logs) == [line]  # AC3: one line, with nothing else of its own
+
+
+@pytest.mark.parametrize(
+    "part",
+    [PART_PT, PART_EN_SHORT, PART_ES, CLAIMS_PT[0][0]],
+    ids=["answer-language", "below-threshold", "outside-the-domain", "equal-to-the-claim"],
+)
+def test_a_supported_part_the_check_leaves_alone_is_published_partial(
+    client: TestClient, fake: FakeOpenRouter, part: str
+) -> None:
+    script(
+        fake,
+        route=routed(standalone=QUESTION_PT, language="pt"),
+        draft=answer(CLAIMS_PT),
+        judge=verdicts((0, "partial", part), (1, "supported")),
+    )
+    with capture_logs() as logs:
+        stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert [(c["text"], c["verdict"]) for c in claims(stream)] == [
+        (part, "partial"),
+        (CLAIMS_PT[1][0], "supported"),
+    ]
+    assert partial_language_lines(logs) == []  # AC3: a check that sends nothing back logs no line
+
+
+def test_an_answer_whose_only_partial_claim_is_sent_back_is_repaired(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT[:1]))
+    fake.script_schema("Verdicts", verdicts((0, "partial", PART_EN)), verdicts((0, "supported")))
+    fake.script_schema("AnswerContract", answer(CLAIMS_PT[1:]))
+    stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert stages(stream)[-3:] == ["verify", "repair", "verify"]
+    assert [(c["text"], c["verdict"]) for c in claims(stream)] == [(CLAIMS_PT[1][0], "supported")]
+    assert outcome(stream) == "answered"
+
+
+def test_each_partial_claim_sent_back_for_its_language_logs_one_line_without_text(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    gap = "As fontes não dizem quando."
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT, gap=gap))
+    fake.script_schema(
+        "Verdicts",
+        verdicts((0, "partial", PART_EN), (1, "partial", PART_EN_OTHER)),
+        verdicts((0, "supported")),
+    )
+    fake.script_schema("AnswerContract", answer(CLAIMS_PT[:1]))
+    with capture_logs() as logs:
+        ask(client, {**QUESTION, "q": QUESTION_PT})
+    lines = partial_language_lines(logs)
+    assert lines == [
+        partial_language_line("pt", "en", 0, "answer"),
+        partial_language_line("pt", "en", 1, "answer"),
+    ]
+    texts = [QUESTION_PT, gap, PART_EN, PART_EN_OTHER, *(t for t, _ in CLAIMS_PT)]
+    assert not [text for text in texts for line in lines for value in line.values() if text in str(value)]
+
+
+def test_a_repaired_answers_sent_back_claim_logs_after_repair(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, route=routed(standalone=QUESTION_PT, language="pt"), draft=answer(CLAIMS_PT))
+    fake.script_schema(
+        "Verdicts",
+        verdicts((0, "unsupported"), (1, "unsupported")),
+        verdicts((0, "partial", PART_EN), (1, "supported")),
+    )
+    fake.script_schema("AnswerContract", answer(CLAIMS_PT))
+    with capture_logs() as logs:
+        stream = ask(client, {**QUESTION, "q": QUESTION_PT})
+    assert partial_language_lines(logs) == [partial_language_line("pt", "en", 0, "repair")]
+    assert [(c["text"], c["verdict"]) for c in claims(stream)][-2:] == [
+        (CLAIMS_PT[0][0], "unsupported"),
+        (CLAIMS_PT[1][0], "supported"),
+    ]

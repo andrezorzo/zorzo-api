@@ -1,5 +1,6 @@
 """F01-T06 AC3, AC4: reading the answer's JSON, whole and as it streams (only the answer's object becomes the
-draft), and claims reaching the judge as JSON strings."""
+draft), and claims reaching the judge as JSON strings. F02-T47 AC2: a partial claim's supported part held to
+the answer language."""
 
 import json
 
@@ -12,6 +13,7 @@ from rag_core.services.verification import (
     CheckedClaim,
     CitedClaim,
     JudgeVerdict,
+    SentBack,
     Verdict,
     Verdicts,
     apply_verdicts,
@@ -19,6 +21,7 @@ from rag_core.services.verification import (
     draft_text,
     enforce_links,
     judge_input,
+    keep_language,
     read_answer,
 )
 
@@ -175,3 +178,57 @@ def test_without_the_control_character_the_same_links_publish() -> None:
     assert _publish("His code is on GitHub.", "supported", None, f"Not covered: {LINK}")[-1] == CheckedClaim(
         f"Not covered: {LINK}", (), "gap"
     )
+
+
+# -- F02-T47 AC2: a partial claim's supported part in another domain language goes back to the claim --------
+
+DOMAIN_LANGUAGES = ("pt", "en")
+# What the fake reader reads each text as: None is a reading below `LANGUAGE_DETECT_MIN` (or a failed one).
+READINGS: dict[str, str | None] = {
+    "Ele usou Lambda.": "pt",
+    "He used Lambda.": "en",
+    "Usó Lambda.": "es",
+    "Lambda.": None,
+}
+
+
+def test_keep_language_sends_back_only_rewritten_partial_parts_read_in_another_domain_language() -> None:
+    cited = [
+        CitedClaim("Ele usou Lambda e Kinesis.", (PASSAGE,)),  # supported
+        CitedClaim("Ele usou EC2.", (PASSAGE,)),  # unsupported
+        CitedClaim("Ele usou Lambda e S3.", (PASSAGE,)),  # partial, its part in English
+        CitedClaim("Ele usou Lambda e SQS.", (PASSAGE,)),  # partial, its part in Portuguese
+        CitedClaim("Ele usou Lambda e SNS.", (PASSAGE,)),  # partial, its part read as Spanish
+        CitedClaim("Ele usou Lambda e RDS.", (PASSAGE,)),  # partial, its part below the threshold
+        CitedClaim("He used Lambda and Glue.", (PASSAGE,)),  # partial, its part equal to the claim
+    ]
+    checked = [
+        CheckedClaim("Ele usou Lambda e Kinesis.", (1,), "supported"),
+        CheckedClaim("Ele usou EC2.", (1,), "unsupported"),
+        CheckedClaim("He used Lambda.", (1,), "partial"),
+        CheckedClaim("Ele usou Lambda.", (1,), "partial"),
+        CheckedClaim("Usó Lambda.", (1,), "partial"),
+        CheckedClaim("Lambda.", (1,), "partial"),
+        CheckedClaim("He used Lambda and Glue.", (1,), "partial"),
+        CheckedClaim("The sources don't say.", (), "gap"),
+    ]
+    read: list[str] = []
+
+    def reader(text: str) -> str | None:
+        read.append(text)
+        return READINGS[text]
+
+    kept, sent_back = keep_language(checked, cited, reader, "pt", DOMAIN_LANGUAGES)
+    sent_back_claim = CheckedClaim("Ele usou Lambda e S3.", (1,), "unsupported")  # the claim's own text
+    assert kept == [*checked[:2], sent_back_claim, *checked[3:]]
+    assert sent_back == [SentBack(i=2, read="en")]
+    # Never a `supported`, `unsupported` or gap text, nor a part equal to its claim as drafted.
+    assert read == ["He used Lambda.", "Ele usou Lambda.", "Usó Lambda.", "Lambda."]
+
+
+def test_an_english_answers_part_read_as_portuguese_is_sent_back() -> None:
+    cited = [CitedClaim("He used Lambda and S3.", (PASSAGE,))]
+    checked = [CheckedClaim("Ele usou Lambda.", (1,), "partial")]
+    kept, sent_back = keep_language(checked, cited, READINGS.__getitem__, "en", DOMAIN_LANGUAGES)
+    assert kept == [CheckedClaim("He used Lambda and S3.", (1,), "unsupported")]
+    assert sent_back == [SentBack(i=0, read="pt")]

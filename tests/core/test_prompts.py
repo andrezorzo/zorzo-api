@@ -105,3 +105,18 @@ def test_the_language_retry_line_names_both_languages(
     retry = language_retry_messages(asked, first, language, read, names)
     turn = {"role": "assistant", "content": first.model_dump_json()}
     assert retry == [*asked, turn, {"role": "user", "content": line}]
+
+
+# The `partial` rule of zorzo's judge prompt (F02-T47's plan, "The judge prompt's wording").
+JUDGE_PARTIAL_RULE = (
+    "`partial`: the passages state part of it; put the supported part in `supported_text`, rewritten as one "
+    "sentence in the claim's own language, whatever language the passages use (a claim in Portuguese keeps a "
+    "Portuguese supported part, even when its passages are in English);"
+)
+
+
+def test_the_judge_prompt_asks_for_the_supported_part_in_the_claims_language() -> None:
+    # F02-T47 AC1: the judge read English passages and wrote a Portuguese claim's supported part in English,
+    # after the language check had passed (pre-release run 11).
+    judge = " ".join(load_prompts("zorzo", INTENTS).judge.split())  # the prompt's line breaks as spaces
+    assert JUDGE_PARTIAL_RULE in judge

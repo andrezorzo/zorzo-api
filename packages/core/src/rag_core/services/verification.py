@@ -9,7 +9,7 @@ passages only.
 import contextlib
 import json
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 
@@ -206,15 +206,50 @@ def enforce_links(
     return result
 
 
+@dataclass(frozen=True)
+class SentBack:
+    """A `partial` claim `keep_language` sent back: its place in the answer and the language its part read
+    in."""
+
+    i: int
+    read: str
+
+
+def keep_language(
+    checked: Sequence[CheckedClaim],
+    cited: Sequence[CitedClaim],
+    read: Callable[[str], str | None],
+    language: str,
+    languages: Collection[str],
+) -> tuple[list[CheckedClaim], list[SentBack]]:
+    """The published texts held to the answer language (LLD "6.4 Answer contract and verification", "Partial
+    claim language"): a `partial` claim whose kept text `read` (the detector at `LANGUAGE_DETECT_MIN`) reads
+    in one of `languages` other than `language` goes back to its own text, `unsupported`. Only a kept text the
+    judge rewrote is read, each alone; never a `supported` or `unsupported` claim, a kept text equal to the
+    claim as drafted, or the gap. Returns the claims and those sent back."""
+    result: list[CheckedClaim] = []
+    sent_back: list[SentBack] = []
+    for i, claim in enumerate(checked):
+        if claim.verdict == "partial" and claim.text != cited[i].text:
+            found = read(claim.text)
+            if found is not None and found != language and found in languages:
+                result.append(replace(claim, text=cited[i].text, verdict="unsupported"))
+                sent_back.append(SentBack(i, found))
+                continue
+        result.append(claim)
+    return result, sent_back
+
+
 def coherent(claims: Sequence[CheckedClaim]) -> bool:
     """Something is left to publish: at least one claim `supported` or `partial`."""
     return any(c.verdict in ("supported", "partial") for c in claims)
 
 
 def publishable(claims: Sequence[Claim], link_hosts: Sequence[str], canary: CanaryWatch) -> bool:
-    """Whether stored claims may be sent again: the checks `nodes._publish_claims` applies to a fresh answer
-    (every text within the link allowlist, no canary in the texts joined as the draft's are), refused as a
-    whole. The allowlist or the canary may have changed since the row was written."""
+    """Whether stored claims may be sent again: the link and canary checks `nodes._publish_claims` applies to
+    a fresh answer (every text within the link allowlist, no canary in the texts joined as the draft's are),
+    refused as a whole. The allowlist or the canary may have changed since the row was written; the language
+    check isn't repeated, since a row holds the claims verify already checked."""
     texts = [c.text for c in claims]
     return all(links_allowed(t, link_hosts) for t in texts) and not canary.found(
         " ".join(t for t in texts if t)

@@ -6,7 +6,7 @@ before the draft) or `outcome` (the run ends), and the graph's edges read them.
 
 import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import aclosing
 from typing import Any, Literal, cast
 
@@ -55,6 +55,7 @@ from rag_core.services.verification import (
     draft_text,
     enforce_links,
     judge_input,
+    keep_language,
     publishable,
     read_answer,
 )
@@ -79,6 +80,9 @@ ANSWER_LANGUAGE_CALL = "answer_language"
 # the retry's call returned (`none`: skipped or cut for time, or the chain failed), and which answer stands.
 type RetrySecond = Literal["none", "abstained", "no_claims", "claims"]
 type Kept = Literal["first", "second"]
+# The `partial_language` line's `after`: the step that wrote the claims verify checked (LLD "6.4 Answer
+# contract and verification", "Partial claim language").
+type WrittenBy = Literal["answer", "repair"]
 
 
 class _CanaryLeakError(Exception):
@@ -532,7 +536,7 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    update = _publish_claims(verdicted, cited, state.get("repairs", 0), ctx)
+    update = _publish_claims(verdicted, cited, state.get("repairs", 0), _language(state, ctx), ctx)
     if update.get("outcome") == "answered":  # the claims sent are remembered as the last turn's
         shown = remembered_text(update["claims"], ctx.redactor.text)
         update["conversation"] = with_claims(_conversation(state), shown).model_dump()
@@ -540,12 +544,23 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
 
 
 def _publish_claims(
-    verdicted: Sequence[CheckedClaim], cited: Sequence[CitedClaim], repairs: int, ctx: AgentContext
+    verdicted: Sequence[CheckedClaim],
+    cited: Sequence[CitedClaim],
+    repairs: int,
+    language: str,
+    ctx: AgentContext,
 ) -> dict[str, Any]:
-    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the canary check
-    (the texts joined as the draft's are, so a canary split across two claims is found), then sent; a canary
-    blocks the run (`L5`). Without a claim left to publish, a repair, or the abstention."""
-    checked = enforce_links(verdicted, cited, ctx.link_hosts)
+    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the answer
+    `language` (a `partial` claim's rewritten part read in another domain language goes back to the claim,
+    `unsupported`), then to the canary check (the texts joined as the draft's are, so a canary split across
+    two claims is found), then sent; a canary blocks the run (`L5`). Without a claim left to publish, a
+    repair, or the abstention."""
+    linked = enforce_links(verdicted, cited, ctx.link_hosts)
+    checked, sent_back = keep_language(linked, cited, _reader(ctx), language, ctx.languages)
+    after: WrittenBy = "repair" if repairs else "answer"
+    for claim in sent_back:
+        # Codes, a number and fixed words only: never the claim, its part, the gap or the question.
+        log.info("partial_language", language=language, read=claim.read, i=claim.i, after=after)
     if coherent(checked):
         # What goes out is checked last: the judge's `supported_text` and the gap are model text too.
         if ctx.canary.found(" ".join(c.text for c in checked if c.text)):
@@ -555,6 +570,11 @@ def _publish_claims(
     if repairs < ctx.limits.max_repair:
         return {"claims": checked}
     return {"claims": checked, "outcome": "abstained"}
+
+
+def _reader(ctx: AgentContext) -> Callable[[str], str | None]:
+    """The language check's reading of one text: the local detector at `LANGUAGE_DETECT_MIN`."""
+    return lambda text: detected_language(ctx.detector, text, ctx.limits.language_detect_min)
 
 
 def claim_events(claims: Sequence[CheckedClaim]) -> list[Claim]:

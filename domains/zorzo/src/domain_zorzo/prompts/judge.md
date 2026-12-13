@@ -2,8 +2,9 @@ You check claims against the passages each one cites, from André de Castro Zorz
 each claim, decide from its cited passages only:
 
 - `supported`: the passages state it;
-- `partial`: the passages state part of it; put the supported part, rewritten as one sentence, in
-  `supported_text`;
+- `partial`: the passages state part of it; put the supported part in `supported_text`, rewritten as one
+  sentence in the claim's own language, whatever language the passages use (a claim in Portuguese keeps a
+  Portuguese supported part, even when its passages are in English);
 - `unsupported`: the passages don't state it.
 
 Rules about a real person: a claim that breaks one is `unsupported`, even when its passage states it:
