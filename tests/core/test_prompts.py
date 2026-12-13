@@ -2,6 +2,7 @@
 detail; the answer prompt carries both, and a prompt without their slots stops the app. F02-T13: the answer
 prompt names each of the domain's languages and rules out any other."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ import yaml
 from rag_core.domain import DomainConfig, DomainError, Intent, load_domain, load_prompts
 from rag_core.limits import load_limits
 from rag_core.services.prompts import answer_messages, language_retry_messages, repair_messages
+from rag_core.services.verification import AnswerContract
 
 from tests.conftest import DomainFactory
 from tests.core.test_intents import prompt_files
@@ -16,6 +18,7 @@ from tests.core.test_intents import prompt_files
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
 INTENTS = {"any": Intent(description="Any question.")}
+ZORZO = load_domain("zorzo")
 SAMPLE = DomainConfig.model_validate(
     yaml.safe_load((ROOT / "tests/fixtures/domains/domain_sample/domain.yaml").read_text())
 )
@@ -64,32 +67,41 @@ def test_zorzos_answer_prompt_names_its_languages_and_allows_no_other() -> None:
         assert f"`{code}` is {names[code]}" in content
 
 
+ZORZO_RETRY = (
+    "Your answer was in English (`en`), not in Brazilian Portuguese (`pt`). Write it again with the same "
+    "JSON, every claim{gap} only in Brazilian Portuguese, whatever language the passages use."
+)
+SAMPLE_RETRY = (
+    "Your answer was in Spanish (`es`), not in English (`en`). Write it again with the same JSON, every "
+    "claim{gap} only in English, whatever language the passages use."
+)
+
+
 @pytest.mark.parametrize(
-    ("names", "read", "language", "line"),
+    ("names", "read", "language", "gap", "line"),
     [
-        (
-            load_domain("zorzo").language_names,
-            "en",
-            "pt",
-            "Your answer was in English (`en`), not in Brazilian Portuguese (`pt`). Write it again with the "
-            "same JSON, every claim and the gap only in Brazilian Portuguese, whatever language the passages "
-            "use.",
-        ),
+        (ZORZO.language_names, "en", "pt", "The sources don't say.", ZORZO_RETRY.format(gap=" and the gap")),
+        (ZORZO.language_names, "en", "pt", None, ZORZO_RETRY.format(gap="")),
+        (ZORZO.language_names, "en", "pt", "  ", ZORZO_RETRY.format(gap="")),  # a blank gap is never sent
         (
             SAMPLE.language_names,
             "es",
             "en",
-            "Your answer was in Spanish (`es`), not in English (`en`). Write it again with the same JSON, "
-            "every claim and the gap only in English, whatever language the passages use.",
+            "Las fuentes no lo dicen.",
+            SAMPLE_RETRY.format(gap=" and the gap"),
         ),
+        (SAMPLE.language_names, "es", "en", None, SAMPLE_RETRY.format(gap="")),
     ],
-    ids=["zorzo", "sample"],
+    ids=["zorzo-gap", "zorzo-no-gap", "zorzo-blank-gap", "sample-gap", "sample-no-gap"],
 )
 def test_the_language_retry_line_names_both_languages(
-    names: dict[str, str], read: str, language: str, line: str
+    names: Mapping[str, str], read: str, language: str, gap: str | None, line: str
 ) -> None:
-    # F02-T46 AC1: the line names both languages in words and codes, after the first answer as the model's.
+    # F02-T46 AC1: the line names both languages in words and codes, after the first answer as the model's; it
+    # names the gap only when the first answer has one, so the model is never asked for a gap it would invent
+    # (owner's decision, 2026-12-12).
     asked = [{"role": "system", "content": "Answer."}, {"role": "user", "content": "Who is he?"}]
-    first = '{"claims": [], "gap": null, "abstained": false}'
+    first = AnswerContract(answer_lang=read, claims=[], gap=gap, abstained=False)
     retry = language_retry_messages(asked, first, language, read, names)
-    assert retry == [*asked, {"role": "assistant", "content": first}, {"role": "user", "content": line}]
+    turn = {"role": "assistant", "content": first.model_dump_json()}
+    assert retry == [*asked, turn, {"role": "user", "content": line}]

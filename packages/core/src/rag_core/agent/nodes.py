@@ -427,7 +427,7 @@ async def _asked_in_language(
         await ctx.call(
             step,
             "answer",
-            language_retry_messages(prompt, first.model_dump_json(), language, read, ctx.language_names),
+            language_retry_messages(prompt, first, language, read, ctx.language_names),
             AnswerContract,
             deadline_at=ctx.after_answer,
             call=ANSWER_LANGUAGE_CALL,

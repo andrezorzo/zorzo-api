@@ -1083,13 +1083,16 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   pre-release run's `language_retry` lines). The model's turn (F02-T46, owner's decision of 2026-12-12) gives
   it a concrete answer to translate: without it, the line spoke of an answer the model couldn't see. The line
   (F02-T46) names the language the claims were read in and the answer language, each by its name in the
-  domain's `language_names` and its code ("Configuration", domain values), and asks for every claim and the
-  gap in the answer language whatever language the passages use: a code alone ("not in `pt`") left a model
-  writing English again (F02-T27's pre-release run 10). The gap is named too (owner's decision of 2026-12-12):
-  the model's turn shows the first answer's gap, which the check never reads, so a line asking only for the
-  claims would let an English gap reach the visitor as the last `claim`. The retry has its own call name in the call record
-  (`answer_language`), since its deadline is the core's. A language outside the domain never triggers it (a
-  short Portuguese claim reads as Spanish). The draft already sent is replaced by the checked claims, as after
+  domain's `language_names` and its code ("Configuration", domain values), and asks for every claim in the
+  answer language whatever language the passages use: a code alone ("not in `pt`") left a model writing
+  English again (F02-T27's pre-release run 10). When the first answer has a gap (not blank), the line asks for
+  every claim and the gap; with none, it never mentions a gap (owner's decisions of 2026-12-12): the model's
+  turn shows the first answer's gap, which the check never reads, so a line asking only for the claims would
+  let an English gap reach the visitor as the last `claim`, and a line asking for a gap the first answer
+  doesn't have could make the model invent one, a "not in the sources" sentence no judge checks. The retry
+  has its own call name in the call record (`answer_language`), since its deadline is the core's. A language
+  outside the domain never triggers it (a short Portuguese claim reads as Spanish). The draft already sent is
+  replaced by the checked claims, as after
   an extra object. A `repair`'s answer gets the same check and the same single retry, with the repair's
   messages and the first repair in the model's turn, within the same time (F02-T27, owner's decision of
   2026-12-09: one more model call accepted).
