@@ -29,8 +29,8 @@ Run from the repository root, with Postgres up (`docker compose -f infra/compose
 
 ## Full verification
 
-From the repository root: `tools/verify.sh`: ruff check and format, mypy, `pytest -n 4` (`VERIFY_WORKERS`, one thread
-per worker) and `pytest -m network`
+From the repository root: `tools/verify.sh`: ruff check and format, mypy, `pytest -n 4` (`VERIFY_WORKERS`; OpenMP, MKL
+and OpenBLAS at one thread per worker) and `pytest -m network`
 (the `network` tests call Cloudflare's real `siteverify` with its test secrets; the import contracts run inside
 pytest), with CI's `APP_ENV` and `DATABASE_URL` when they are unset, which mypy's Django plugin needs. A second run
 on the same machine waits for the first.
