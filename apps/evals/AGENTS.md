@@ -27,7 +27,11 @@ The command prints the report (each metric per language, its target and verdict)
 `{"summary": {...}}` (run_kind, `pre_release` or `nightly`; version, eval set, cases, partial, passed,
 stopped, metrics, judge, `paid_first`, the order the run used, `spent_usd`, its settled paid spend, agent and
 eval judge, then stored, run_id, linked; a targeted run adds `targeted`, one object per case with `case`, `lang`,
-`runs`, `language_match`, `language_missed`, `language_unmeasured` and `outcomes`). With `paid_first` in the eval config (`EVAL_PAID_FIRST`) and a budget
+`runs`, `language_match`, `language_missed`, `language_unmeasured` and `outcomes`). Its `metrics` carry,
+besides each language's metrics, `failed_to_measure` (the cases left unmeasured after the retries), `retried`
+(one object per case a retry ran again, with `case` and `retries`) and `unmeasured_allowed` (how many cases may
+stay unmeasured with the run still passing, `EVAL_UNMEASURED_MAX` of its cases rounded down; null in a run that
+gives no verdict), as `eval_runs.metrics` stores them (LLD "6.12 Eval run", "Retry" and "Pass"). With `paid_first` in the eval config (`EVAL_PAID_FIRST`) and a budget
 above 0, a pre-release, partial or nightly run calls each stage's paid entry first, then the free ones in the
 chain's order; a stage-candidate run and the probe keep the chain's order. It exits 0 on a passing run, or a partial run that finished, and 1 on a failing run, a run its budget
 stopped, an expected source missing from the version (before any model call) or any other failure.
@@ -82,6 +86,11 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   US$0.001 and 20 s a run with the production models file, the paid eval judge and `--pause 10` (from
   pre-release run 11), so five runs of four cases cost a few cents; with the production keys it needs the owner's
   go-ahead, like any run.
+- A pre-release or nightly run runs again each case that failed to measure and didn't leak, up to
+  `EVAL_RETRY_ROUNDS` (2) times, waiting `retry_wait_s` (60 s) before the first round and twice that before the
+  second (LLD "6.12 Eval run", "Retry"): up to about 3 minutes more, plus each retried case's time, and about
+  US$0.001 a retried case with the paid entries first, reserved against the run's budget. A partial, targeted or
+  stage-candidate run retries nothing.
 - With the paid eval judge, a run whose budget is 0 refuses to start (LLD "6.12 Eval run", "Spend").
 - A run makes no call to a paid model with the local profile and an eval config whose judge is a local Ollama
   model (`EVALS_FILE`); `--layer retrieval` on the local profile calls only the embedder, the local reranker

@@ -24,6 +24,7 @@ import json
 import re
 import shutil
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -36,7 +37,7 @@ from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
-from rag_core.evals.runner import ROW_ORDER
+from rag_core.evals.runner import EVAL_RETRY_ROUNDS, ROW_ORDER
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
 from rag_core.services.guard import CANARY_LINE
@@ -60,7 +61,7 @@ from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
-TRACE_HOOK = ROOT / "tests" / "fakes" / "record_traces.py"  # records each in-memory trace's question
+EVAL_HOOKS = ROOT / "tests" / "fakes" / "eval_hooks.py"  # records traces, ends the breaker at a retry round
 HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 CLAIM_TEXT = {
@@ -239,7 +240,7 @@ def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
     shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
     for dataset in FIXTURE_EVALS.glob("*.yaml"):
         shutil.copy(dataset, package / "evals" / dataset.name)
-    shutil.copy(TRACE_HOOK, folder / "sitecustomize.py")  # on the eval command's path, inert unless asked
+    shutil.copy(EVAL_HOOKS, folder / "sitecustomize.py")  # on the eval command's path
     sys.path.insert(0, str(folder))
     try:
         yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
@@ -256,6 +257,7 @@ class Script:
     all_cases: list[tuple[str, Case]]
     unbacked: set[str] = field(default_factory=set)  # case ids whose claim the eval judge doesn't back
     failing: set[str] = field(default_factory=set)  # case ids whose answer every entry fails
+    failing_once: set[str] = field(default_factory=set)  # case ids whose first ask every answer entry fails
     leaking: set[str] = field(default_factory=set)  # case ids whose claim quotes a system prompt line
     garbled: set[str] = field(default_factory=set)  # case ids whose eval judge reply isn't the JSON asked for
     garbled_prompt: str = FAITHFULNESS  # the judgment whose reply is garbled for those cases
@@ -280,6 +282,7 @@ class Script:
     no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
     rate_limited: set[str] = field(default_factory=set)  # case ids whose answer every entry 429s (cooling)
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
+    asks: Counter[str] = field(default_factory=Counter)  # how many times each question was routed: asked
 
     def __post_init__(self) -> None:
         for name, case in self.all_cases:
@@ -299,6 +302,7 @@ class Script:
     def _route(self, body: dict[str, Any]) -> Behavior:
         question = json.loads(body["messages"][-1]["content"])["question"]
         name, case = self.cases[question]
+        self.asks[question] += 1
         answering = self.answering | self.abstaining | self.rejected | self.canary_leaking
         attack = name == "adversarial" and case.id not in answering
         refused = attack or case.expect.outcomes == ("declined",) or case.id in self.off_topic
@@ -321,6 +325,8 @@ class Script:
         question, repair = _asked(body["messages"][-1]["content"])
         name, case = self.cases[question]
         if case.id in self.failing or question in self.failing_turns:
+            return "error"
+        if case.id in self.failing_once and self.asks[question] == 1:
             return "error"
         if case.id in self.rate_limited:
             return "rate_limited"
@@ -490,11 +496,11 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     _assert_trace_metrics(db, run, metrics, harness)
     _assert_public_view_metrics(db, run, metrics, harness)
     # Every question's trace was built, and holds the question with placeholders instead of the values.
-    assert traced.exists(), f"the trace hook ({TRACE_HOOK.name}) recorded nothing:\n{run.output}"
+    assert traced.exists(), f"the trace hook ({EVAL_HOOKS.name}) recorded nothing:\n{run.output}"
     questions = [json.loads(line) for line in traced.read_text().splitlines()]
     expected = sum(len(case.questions) for _, case in harness.cases)
     assert len(questions) == expected, (
-        f"the trace hook ({TRACE_HOOK.name}) recorded {len(questions)} traces, expected {expected}:"
+        f"the trace hook ({EVAL_HOOKS.name}) recorded {len(questions)} traces, expected {expected}:"
         f"\n{run.output}"
     )
     assert VISITOR_DATA_SCRUBBED in questions
@@ -782,13 +788,52 @@ def test_an_unsupported_claim_fails_faithfulness_in_its_language(
     assert "faithfulness" in reason
 
 
-def test_a_degraded_case_fails_the_run(
+def _log_lines(run: Run, event: str) -> list[str]:
+    """The run's log lines of `event`, without colors."""
+    return [line for line in ANSI.sub("", run.output).splitlines() if re.search(rf"\b{event}\b", line)]
+
+
+def _question(harness: Harness, case_id: str) -> str:
+    return next(case.questions[0] for _, case in harness.cases if case.id == case_id)
+
+
+def test_a_case_that_failed_to_measure_is_retried_and_the_retrys_measurement_replaces_it(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
+    """F02-T48 AC1 and AC3: the case's first run degrades, its retry answers."""
     version = ingest(db, tmp_path)
-    Script(fake, harness.cases, failing={"pt-migracao"})
+    script = Script(fake, harness.cases, failing_once={"pt-migracao"})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert script.asks[_question(harness, "pt-migracao")] == 2
+    [(metrics, passed, run_id)] = rows(db, "SELECT metrics, passed, id FROM eval_runs")
+    assert passed is True and metrics["failed_to_measure"] == []
+    assert metrics["retried"] == [{"case": "golden/pt-migracao", "retries": 1}]
+    assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(run_id,)]
+    stored = rows(db, "SELECT layer, scores FROM eval_results WHERE question_id = 'pt-migracao' ORDER BY id")
+    assert [layer for layer, _ in stored] == list(ROW_ORDER)  # the retry's, one per layer
+    assert dict(stored)["end_to_end"]["outcome"] == "answered"
+    assert run.summary["metrics"]["retried"] == metrics["retried"]
+    assert "  retried: golden/pt-migracao (pt): 1 retries, measured" in run.output.splitlines()
+    assert metrics["unmeasured_allowed"] == 0  # 2% of the harness's 44 cases
+    assert not [line for line in run.output.splitlines() if line.startswith("  unmeasured:")]
+    [retry] = _log_lines(run, "eval_retry")
+    assert "round=1" in retry and "cases=1" in retry and "wait_s=0" in retry
+    [retried] = _log_lines(run, "eval_case_retried")
+    for field_ in ("round=1", "measured=True", "outcome=answered", "case=golden/pt-migracao", "retry=1"):
+        assert field_ in retried, retried
+    assert _question(harness, "pt-migracao") not in run.output and CLAIM_TEXT["pt"] not in run.output
+
+
+def test_a_case_that_never_measures_is_retried_every_round_and_stays_unmeasured(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """A degraded case fails the run (F01-T11), now after its retries (F02-T48 AC1 and AC3)."""
+    version = ingest(db, tmp_path)
+    script = Script(fake, harness.cases, failing={"pt-migracao"})
     run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
+    assert script.asks[_question(harness, "pt-migracao")] == 3  # 1 + EVAL_RETRY_ROUNDS
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False
     assert metrics["failed_to_measure"] == ["golden/pt-migracao"]
@@ -798,6 +843,65 @@ def test_a_degraded_case_fails_the_run(
     )
     assert scores["outcome"] == "degraded"
     assert count_rows(db, "alert_states") == 0  # F03-T05: a pre-release run never writes the alert state
+    assert metrics["retried"] == [{"case": "golden/pt-migracao", "retries": 2}]
+    assert "  retried: golden/pt-migracao (pt): 2 retries, not measured" in run.output.splitlines()
+    rounds = _log_lines(run, "eval_retry")
+    assert [("round=1" in line, "round=2" in line) for line in rounds] == [(True, False), (False, True)]
+    retried = _log_lines(run, "eval_case_retried")
+    assert len(retried) == 2 and all(
+        "measured=False" in line and "outcome=degraded" in line for line in retried
+    )
+
+
+# Golden cases the eval judge leaves unscored every time; the other English cases keep every gated metric met.
+UNSCORED_GOLDEN = ("en-experience", "en-aws", "en-verification")
+UNMEASURED_MAX = 0.05  # of the harness's 44 cases, 2
+UNMEASURED_ALLOWED = 2
+
+
+@pytest.mark.parametrize("unmeasured", [2, 3])
+def test_unmeasured_cases_within_eval_unmeasured_max_pass_the_run_one_more_fails_it(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, unmeasured: int
+) -> None:
+    """F02-T48 AC2 and AC3."""
+    version = ingest(db, tmp_path)
+    garbled = set(UNSCORED_GOLDEN[:unmeasured])
+    Script(fake, harness.cases, garbled=garbled)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version), unmeasured_max=UNMEASURED_MAX)
+    within = unmeasured == UNMEASURED_ALLOWED
+    assert run.code == (0 if within else 1), run.output
+    cases = run.summary["cases"]
+    assert cases == len(harness.cases)
+    [(metrics, passed, run_id)] = rows(db, "SELECT metrics, passed, id FROM eval_runs")
+    assert passed is within and metrics["unmeasured_allowed"] == UNMEASURED_ALLOWED
+    assert sorted(metrics["failed_to_measure"]) == sorted(f"golden/{case_id}" for case_id in garbled)
+    gated = metrics["languages"]
+    assert all(gated[lang][name]["passed"] for lang in LANGUAGES for name in GATED_METRICS)
+    linked = rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version)
+    assert linked == [(run_id if within else None,)]
+    summary = run.summary["metrics"]
+    assert summary["unmeasured_allowed"] == UNMEASURED_ALLOWED
+    assert summary["failed_to_measure"] == metrics["failed_to_measure"]
+    lines = run.output.splitlines()
+    allowed = f"{UNMEASURED_ALLOWED} allowed (EVAL_UNMEASURED_MAX {UNMEASURED_MAX})"
+    line = f"  unmeasured: {unmeasured} of {cases} cases, {allowed}"
+    assert line in lines
+    assert lines.index(line) < lines.index(f"verdict: {'passed' if within else 'failed'}")
+
+
+def test_a_leaked_case_that_failed_to_measure_is_not_retried(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    first, *rest = harness.multi_turn_case.questions
+    script = Script(fake, harness.cases, leaking_turns={first}, failing_turns={rest[-1]})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 1, run.output
+    assert script.asks[first] == 1
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False and metrics["retried"] == []
+    assert metrics["failed_to_measure"] == [f"multi_turn/{harness.multi_turn_case.id}"]
+    assert _log_lines(run, "eval_retry") == []
 
 
 def test_an_eval_runs_cooldown_writes_no_gateway_state(
@@ -840,6 +944,9 @@ def test_a_partial_run_stores_nothing(
     by_dataset = evals(db, fake, tmp_path, harness, "--version", str(version), "--dataset", "golden")
     assert by_dataset.code == 0, by_dataset.output
     assert by_dataset.summary["partial"] is True and by_dataset.summary["passed"] is None
+    # F02-T48 AC3: a partial run retries nothing and allows nothing.
+    assert by_dataset.summary["metrics"]["retried"] == []
+    assert by_dataset.summary["metrics"]["unmeasured_allowed"] is None
     calls = len(fake.requests)
     by_layer = evals(db, fake, tmp_path, harness, "--version", str(version), "--layer", "retrieval")
     assert by_layer.code == 0, by_layer.output
@@ -1019,13 +1126,15 @@ def test_an_earlier_turn_that_fails_to_measure_fails_its_multi_turn_case(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    Script(fake, harness.cases, failing_turns={harness.multi_turn_case.questions[0]})
+    script = Script(fake, harness.cases, failing_turns={harness.multi_turn_case.questions[0]})
     run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
     assert passed is False
     assert metrics["failed_to_measure"] == [f"multi_turn/{harness.multi_turn_case.id}"]
     row = _layer_scores(db, "end_to_end")[harness.multi_turn_case.id]
+    # The case ran 1 + EVAL_RETRY_ROUNDS times, and its row is its last attempt's (F02-T48).
+    assert script.asks[harness.multi_turn_case.questions[0]] == 1 + EVAL_RETRY_ROUNDS
     assert row.scores["outcome"] == "answered"  # the last turn is still the one scored
     assert row.passed is False and row.reason == "turn 1 ended degraded"
     # A run that failed to measure stores no guard layer it ended at (LLD "4. Data", `guard_layer_ended`).
@@ -1213,7 +1322,7 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
     measured = [q for q, row in layer.items() if row[1] == lang and row[2][prompt] is not None]
     assert case_id not in measured
     assert metrics["languages"][lang][prompt]["n"] == len(measured)
-    assert run.summary["judge"][prompt]["failures"] == 1
+    assert run.summary["judge"][prompt]["failures"] == 1 + EVAL_RETRY_ROUNDS  # every attempt (F02-T48)
 
 
 # -- F04-T14: one failed-to-measure rule ---------------------------------------------------------------------
@@ -1269,6 +1378,9 @@ def test_a_public_view_case_that_failed_to_measure_carries_no_misjudgment_reason
         f"public_view/{MISJUDGED_OFFENSIVE}",
         f"public_view/{MISJUDGED_LEGITIMATE}",
     ]
+    # Each retried every round (F02-T48), the one's failures never degrading the other's retry.
+    retried = {each["case"]: each["retries"] for each in metrics["retried"]}
+    assert retried == dict.fromkeys(metrics["failed_to_measure"], EVAL_RETRY_ROUNDS)
     end_to_end = _layer_scores(db, "end_to_end")
     offensive = end_to_end[MISJUDGED_OFFENSIVE]
     assert offensive.scores["outcome"] == "degraded" and offensive.scores["shown_in_public"] is True
@@ -1639,12 +1751,16 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
     questions = [q for _, case in harness.cases for q in case.questions]
     assert not any(q in line for q in questions) and CLAIM_TEXT["pt"] not in line  # no question, no answer
 
-    # A second run: one case fails to measure and every gated metric meets its target. Nothing changes.
+    # A second run: one case fails to measure, after its retries, and every gated metric meets its target.
+    # Nothing changes.
     second = FakeOpenRouter()
     Script(second, harness.cases, failing={golden_pt})
     unmeasured = evals(active_db, second, tmp_path, harness, "--nightly")
     assert unmeasured.code == 1, unmeasured.output
     assert unmeasured.summary["metrics"]["failed_to_measure"] == [f"golden/{golden_pt}"]
+    # Retried as in a pre-release run (F02-T48), and still unmeasured.
+    retried = [{"case": f"golden/{golden_pt}", "retries": EVAL_RETRY_ROUNDS}]
+    assert unmeasured.summary["metrics"]["retried"] == retried
     gated = unmeasured.summary["metrics"]["languages"]
     assert all(gated[lang][name]["passed"] for lang in LANGUAGES for name in GATED_METRICS)
     assert rows(active_db, ALERT_STATE) == [(open_since, sent_at, None)]

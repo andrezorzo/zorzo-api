@@ -102,6 +102,7 @@ def _wiring(agent: AskedAgent, store: RecordingStore) -> EvalWiring:
         limits=LIMITS, store=store, judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
+        retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
 
 

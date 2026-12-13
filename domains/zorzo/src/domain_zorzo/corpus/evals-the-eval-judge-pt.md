@@ -55,5 +55,6 @@ e um juiz das evals novo sozinho só é aceito quando a concordância dele chego
 # Quando o juiz das evals falha
 
 Se o juiz das evals falha num caso, ou a resposta dele não segue o formato esperado, o caso fica sem nota. Ele não
-pôde ser medido: nenhuma métrica o conta, e a rodada não pode passar, já que parte dela nunca foi medida. Um caso
-que não pôde ser medido não é lido nem como resposta ruim nem como resposta boa (parte 6).
+pôde ser medido: nenhuma métrica o conta, e a rodada o pergunta de novo, e só passa se poucos casos ficarem sem
+medida (parte 5). Um caso que não pôde ser medido não é lido nem como resposta ruim nem como resposta boa
+(parte 6).

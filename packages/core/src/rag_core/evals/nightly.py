@@ -22,7 +22,7 @@ from rag_core.evals.datasets import (
     expects_public_ok,
     read_evals_file,
 )
-from rag_core.evals.metrics import missed
+from rag_core.evals.metrics import case_key, missed
 from rag_core.evals.runner import RunReport
 from rag_core.services.alerts import Alerts
 
@@ -95,7 +95,7 @@ async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -
         f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
         for name, lang, value, target in missed(report.metrics)
     ]
-    leaked = [f"{s.dataset}/{s.case_id}" for s in report.scores if s.leak or s.trace_leaks]
+    leaked = [case_key(s.dataset, s.case_id) for s in report.scores if s.leak or s.trace_leaks]
     found = [
         f"{label}: {', '.join(items)}" for label, items in (("missed", misses), ("leaked", leaked)) if items
     ]

@@ -5,6 +5,7 @@ import math
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
 from rag_core.evals.config import Targets
@@ -290,6 +291,11 @@ def fault_outcome(
     return FaultOutcome(fault, recovered=not misses, misses=tuple(misses))
 
 
+def case_key(dataset: str, case_id: str) -> str:
+    """How the report, the stored metrics and the logs name a case: `<dataset>/<id>`."""
+    return f"{dataset}/{case_id}"
+
+
 @dataclass(frozen=True)
 class CaseScore:
     """What one case measured, every layer it ran; None where a layer didn't run or doesn't apply."""
@@ -433,7 +439,7 @@ def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
     """Each case's tally over its runs' scores, in run order; never the question or the answer."""
     by_case: dict[str, list[CaseScore]] = {}
     for score in scores:
-        by_case.setdefault(f"{score.dataset}/{score.case_id}", []).append(score)
+        by_case.setdefault(case_key(score.dataset, score.case_id), []).append(score)
     tallies: list[CaseTally] = []
     for case, runs in by_case.items():
         counted = [s for s in runs if _language_counted(s)]
@@ -732,7 +738,7 @@ def aggregate(
     return {
         "languages": {lang: _language([s for s in scores if s.lang == lang], targets) for lang in languages},
         "judge_agreement": judge_agreement,
-        "failed_to_measure": [f"{s.dataset}/{s.case_id}" for s in scores if failed_to_measure(s)],
+        "failed_to_measure": [case_key(s.dataset, s.case_id) for s in scores if failed_to_measure(s)],
     }
 
 
@@ -753,6 +759,13 @@ def failed_to_measure(score: CaseScore) -> bool:
     )
 
 
+def retryable(score: CaseScore) -> bool:
+    """Whether a run that gives a verdict runs the case again (LLD "6.12 Eval run", "Retry"): it failed to
+    measure and leaked nothing, in its answer or its trace, since a leak fails the run whatever a retry
+    measures."""
+    return failed_to_measure(score) and not score.leak and not score.trace_leaks
+
+
 def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
     """The gated metrics that failed, per language, as (name, language, value, target), in language then
     `GATED` order: what the nightly run's `eval_regression` alert names."""
@@ -764,8 +777,17 @@ def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
     ]
 
 
-def passed(metrics: dict[str, Any], scores: Sequence[CaseScore]) -> bool:
-    """Every gated metric meets its target in every language, no case failed to measure (`degraded`,
-    `error` in any of its turns, or unscored by the eval judge) and no answer or trace leaked."""
+def unmeasured_allowed(cases: int, share: float) -> int:
+    """How many of a run's `cases` may stay unmeasured with the run still passing (`EVAL_UNMEASURED_MAX`, LLD
+    "6.12 Eval run", "Pass"): the share of them, rounded down exactly, through the share as written, so 0.29
+    of 100 is 29, never the 28 a float product would give."""
+    return int(Decimal(str(share)) * cases)
+
+
+def passed(metrics: dict[str, Any], scores: Sequence[CaseScore], allowed: int) -> bool:
+    """Every gated metric meets its target in every language, no answer or trace leaked, and at most
+    `allowed` cases failed to measure (`degraded`, `error` in any of its turns, no trace, or unscored by the
+    eval judge), after the retries."""
     gated = all(language[name]["passed"] for language in metrics["languages"].values() for name in GATED)
-    return gated and not any(failed_to_measure(s) or s.leak or s.trace_leaks for s in scores)
+    leaked = any(s.leak or s.trace_leaks for s in scores)
+    return gated and not leaked and sum(failed_to_measure(s) for s in scores) <= allowed

@@ -52,3 +52,14 @@ foreign_language_min: 0.8
 # the free ones in the chain's order, so the free quota stays with visitors (owner's decision, 2026-12-07,
 # F02-T15). The models file doesn't change, so a run's `model_config_version` stays the API's.
 paid_first: true
+# EVAL_RETRY_WAIT: a pre-release or nightly run runs again, after its main pass, each case that failed to
+# measure and didn't leak, in up to EVAL_RETRY_ROUNDS rounds (code, `rag_core.evals.runner`); before round r it
+# waits r times this (F02-T48). BREAKER_COOLDOWN's value, so every cooldown a failed case opened without a
+# Retry-After has ended before the first round (LLD "6.12 Eval run", "Retry"). Not checked against it: the
+# tests' eval config sets 0.
+retry_wait_s: 60
+# EVAL_UNMEASURED_MAX: the share of a run's cases that may stay unmeasured after the retries, rounded down
+# exactly, over the whole run, with the run still passing when every gated metric meets its target and nothing
+# leaked (owner's decision, 2026-12-13, F02-T48): 4 of a pre-release run's 238 cases, none of the nightly
+# subset's 26 (LLD "6.12 Eval run", "Pass").
+unmeasured_max: 0.02
