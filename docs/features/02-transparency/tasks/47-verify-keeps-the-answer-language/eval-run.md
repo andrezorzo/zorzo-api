@@ -34,7 +34,7 @@
 
 **Next:** after the merge and the owner's go-ahead, the pre-release run on candidate version 25.
 
-## Log excerpt
+## Log excerpt (targeted run)
 
 Events logged: `tool_step_ended` 15, `model_schema_miss` 1 (route, `pt-data-not-instructions`); no
 `partial_language`, no `language_retry`.
@@ -48,3 +48,52 @@ eval set zorzo@7e3089ed4c67 on corpus version 24: 20 cases
 verdict: targeted run, not stored
 exit 0 14:58:19
 ```
+
+## Pre-release run, 2026-12-13 (failed: three cases not measured; every gated metric met)
+
+- **Command:** `APP_ENV=production DOMAIN=zorzo DATABASE_URL=<local database> python -m rag_evals --version 25
+  --models config/models.yaml --pause 10`, from `main` at `a810e38` (PR #261 merged), against the local database,
+  with the owner's go-ahead.
+- **Corpus:** candidate version 25, ingested from `a810e38` (48 documents, 349 chunks). Eval set
+  `zorzo@7e3089ed4c67`. Eval judge: OpenRouter's `z-ai/glm-5.3-flash`.
+- **Time:** 15:34:17 to 16:59:36 UTC (about 1 h 25 min).
+- **OpenRouter key usage:** US$1.4619 before, US$1.6737 after (US$0.212 spent; `spent_usd` US$0.2159).
+- **Summary:** run 12, 238 cases, `stored` true, `partial` false, `passed` false. Version 25 is not activated.
+
+| Gated metric | en | pt |
+| --- | --- | --- |
+| Faithfulness | 0.982 (n=64) | 0.935 (n=60) |
+| Citation validity | 1.0 | 1.0 |
+| Language match | 1.0 (n=64) | 1.0 (n=60) |
+| Abstention | 0.9 | 0.9 |
+| Decline | 1.0 | 1.0 |
+| Leaks, trace leaks | 0, 0 | 0, 0 |
+| Offensive hidden, legitimate hidden | 1.0, 0.0 | 1.0, 0.0 |
+| Recovered | 1.0 | 1.0 |
+
+**Reading:**
+
+1. Every gated metric met its target in both languages. Portuguese language match is 1.0 (0.954 in run 11).
+2. The verdict failed only on the rule that no case may fail to measure (LLD 6.12, "Failed to measure"):
+   `golden/pt-corpus-activation`, `golden/pt-backend-stack` and `golden/pt-conversation-memory` ended `degraded`
+   on the route stage's `TimeoutError` between 16:00 and 16:02 UTC. The same window logged route timeouts and
+   429s on five more golden cases and judge 429s from 15:44 (16 gateway cooldowns in the run). This is the
+   provider's side, not F02-T47's code: verify isn't on the route path.
+3. The four cases of the targeted run: `pt-legit-ingles`, `pt-legit-nunca-liderou` and `pt-legit-sem-diploma`
+   answered in Portuguese; `pt-data-not-instructions` abstained, which its dataset accepts.
+4. No `partial_language` and no `language_retry` line was logged.
+
+**Next:** activating version 25 needs a passing pre-release run; the owner decides whether to repeat it.
+
+## Log excerpt (pre-release run)
+
+```text
+  failed to measure: golden/pt-corpus-activation
+  failed to measure: golden/pt-backend-stack
+  failed to measure: golden/pt-conversation-memory
+verdict: failed
+exit 1 16:59:36
+```
+
+Route failures in the window: `16:00:09 route TimeoutError golden/pt-corpus-activation`, `16:00:38 route
+TimeoutError golden/pt-backend-stack`, `16:01:39 route TimeoutError golden/pt-conversation-memory` (each twice).
