@@ -26,6 +26,7 @@ from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
 STANDALONE = "Which AWS services has André used?"
+REWRITTEN = "AWS Lambda Kinesis serverless"  # what `reformulate` returns: the search query
 # A request whose answer reserve leaves one second for the steps before the answer.
 SHORT_DEADLINE_S, LONG_RESERVE_S = 4, 3
 # Verification out of time: the judge hangs past a short request deadline, with the answer allowed to start.
@@ -164,6 +165,33 @@ def test_weak_evidence_gets_one_reformulate(client: TestClient, fake: FakeOpenRo
     searched = [r.body for r in fake.requests if r.path == "/rerank"]
     assert searched[-1]["query"] == "AWS Lambda Kinesis serverless"
     assert outcome(stream) == "answered"
+
+
+def test_after_a_reformulate_the_answer_reads_the_standalone_question(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, sufficient=False)
+    fake.script_schema("ReformulateResult", Reply(json.dumps({"query": REWRITTEN})))
+    ask(client)
+    searched = [r.body for r in fake.requests if r.path == "/rerank"]
+    assert searched[-1]["query"] == REWRITTEN
+    answered = [r.body for r in fake.requests if r.model == ANSWER_A]
+    assert answered[-1]["messages"][-1]["content"] == STANDALONE
+
+
+def test_a_repair_after_a_reformulate_reads_the_standalone_question(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    script(fake, sufficient=False)
+    fake.script_schema("ReformulateResult", Reply(json.dumps({"query": REWRITTEN})))
+    fake.script_schema(
+        "Verdicts", verdicts((0, "unsupported"), (1, "unsupported")), verdicts((0, "supported"))
+    )
+    fake.script_schema("AnswerContract", answer([("André used AWS.", [1])]))
+    stream = ask(client)
+    assert stages(stream)[-3:] == ["verify", "repair", "verify"]
+    (repair,) = repair_requests(fake)
+    assert json.loads(repair["messages"][-1]["content"])["question"] == STANDALONE
 
 
 def test_a_failed_verification_gets_one_repair_then_abstains(
