@@ -1728,7 +1728,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   (run_kind `smoke`), and exits 0 on a pass and 1 otherwise. It refuses every other option but `--pause`, and,
   like any run, stops before any model call with no active version or an expected source missing from it.
   An unknown dataset, an id not in its dataset or an empty file stops it the same way.
-- **Targeted run** (planned, F02-T47): `rag_evals --version N --case <dataset>/<id> [--case ...] [--repeat R]`
+- **Targeted run** (F02-T47): `rag_evals --version N --case <dataset>/<id> [--case ...] [--repeat R]`
   runs only the named cases on version N, each R times in a row (`--repeat`, a whole number, at least 1, default
   1), in the eval set's order, with `--pause` before every run but the first, so a fix is checked on the cases
   that failed for a few cents before a full pre-release run (about US$0.001 and 20 s a run with the production
