@@ -30,10 +30,10 @@ record. Owner's decision, 2026-12-12: a new task, then a new pre-release run.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The language retry line names the answer language in words a model reads unambiguously, not only by
+- [x] **AC1** · The language retry line names the answer language in words a model reads unambiguously, not only by
   its ISO code (test).
-- [ ] **AC2** · Each language retry logs one line with the step, the answer language, the languages the detector
+- [x] **AC2** · Each language retry logs one line with the step, the answer language, the languages the detector
   read in the first and the second answer and which answer was kept, with no question or answer text (test).
-- [ ] **AC3** · `docs/lld.md` "Language check" describes the retry line and its log (document).
+- [x] **AC3** · `docs/lld.md` "Language check" describes the retry line and its log (document).
 - [ ] **AC4** · A pre-release run on the next corpus version is recorded with its Portuguese and English language
   match, run with the owner's go-ahead (record).
