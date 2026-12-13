@@ -72,14 +72,15 @@ def test_zorzos_answer_prompt_names_its_languages_and_allows_no_other() -> None:
             "en",
             "pt",
             "Your answer was in English (`en`), not in Brazilian Portuguese (`pt`). Write it again with the "
-            "same JSON, every claim only in Brazilian Portuguese, whatever language the passages use.",
+            "same JSON, every claim and the gap only in Brazilian Portuguese, whatever language the passages "
+            "use.",
         ),
         (
             SAMPLE.language_names,
             "es",
             "en",
             "Your answer was in Spanish (`es`), not in English (`en`). Write it again with the same JSON, "
-            "every claim only in English, whatever language the passages use.",
+            "every claim and the gap only in English, whatever language the passages use.",
         ),
     ],
     ids=["zorzo", "sample"],

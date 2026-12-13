@@ -18,7 +18,7 @@ _PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage)", re.IGNORECASE)
 # the domain's `language_names` and its code (LLD "6.4 Answer contract and verification", "Language check").
 LANGUAGE_RETRY = (
     "Your answer was in {read_name} (`{read}`), not in {name} (`{language}`). Write it again with the same "
-    "JSON, every claim only in {name}, whatever language the passages use."
+    "JSON, every claim and the gap only in {name}, whatever language the passages use."
 )
 
 
