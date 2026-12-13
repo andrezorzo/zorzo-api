@@ -2,8 +2,9 @@
 times, stored nowhere, with each case's language match and outcomes in the report and the summary."""
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -15,7 +16,7 @@ from rag_core.events import Claim, Hit, Retrieval
 from rag_core.ports import TraceSink
 from rag_core.services.redact import Redactor
 from rag_core.tools import ToolRegistry
-from rag_evals.__main__ import _parse
+from rag_evals.__main__ import _parse, _run_options
 
 from tests.evals.conftest import Ingested, StageDomain, run_command
 from tests.evals.test_harness import Script
@@ -33,6 +34,7 @@ from tests.fakes.agent import LIMITS
 from tests.fakes.openrouter import FakeOpenRouter
 
 REPEAT = 2
+REPEATED = 5  # a `--repeat` the command line gives
 ROUTE = "RouteResult"  # the `route` call's output schema
 ARGPARSE_ERROR = 2  # argparse's exit code for a refused command line
 
@@ -217,15 +219,23 @@ def test_the_targeted_options_refuse_what_they_dont_go_with(args: list[str]) -> 
     assert exited.value.code == ARGPARSE_ERROR
 
 
+def _repeat(args: Sequence[str]) -> int:
+    """The runs of each case the command passes `run_eval` for `args`."""
+    config: Any = SimpleNamespace(nightly=None, run_kind="pre_release")
+    return _run_options(_parse(args), config).repeat
+
+
 def test_the_targeted_options_parse_each_case_and_default_to_one_run() -> None:
     parsed = _parse(TARGETED)
-    assert parsed.case == [("golden", "pt-a"), ("facts", "en-d")] and parsed.repeat == 1
-    assert _parse([*TARGETED, "--repeat", "5", "--layer", "generation", "--pause", "10"]).repeat == 5
+    assert parsed.case == [("golden", "pt-a"), ("facts", "en-d")] and _repeat(TARGETED) == 1
+    assert (
+        _repeat([*TARGETED, "--repeat", str(REPEATED), "--layer", "generation", "--pause", "10"]) == REPEATED
+    )
     split = _parse(["--version", "1", "--case", "golden/pt/a"]).case
     assert split == [("golden", "pt/a")]  # at the first `/`
     plain = _parse(["--version", "1"])
-    assert plain.case is None and plain.repeat == 1
-    assert _parse(["--nightly"]).repeat == 1
+    assert plain.case is None and _repeat(["--version", "1"]) == 1
+    assert _repeat(["--nightly"]) == 1
 
 
 # -- Through the command, on the stage domain with the fake provider ----------------------------------------

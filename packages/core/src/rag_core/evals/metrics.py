@@ -436,8 +436,7 @@ def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
         by_case.setdefault(f"{score.dataset}/{score.case_id}", []).append(score)
     tallies: list[CaseTally] = []
     for case, runs in by_case.items():
-        # The runs the language match counts, as `language_match` does: the answered ones it read.
-        counted = [s for s in runs if s.answered and s.language_match is not None]
+        counted = [s for s in runs if _language_counted(s)]
         matched = sum(bool(s.language_match) for s in counted)
         outcomes = Counter(s.outcome for s in runs if s.outcome is not None)
         tallies.append(
@@ -452,6 +451,11 @@ def case_tallies(scores: Sequence[CaseScore]) -> list[CaseTally]:
             )
         )
     return tallies
+
+
+def _language_counted(score: CaseScore) -> bool:
+    """An answered case the language match read: the gated metric and a targeted run's tally count it."""
+    return score.answered and score.language_match is not None
 
 
 def _layer_counted(score: CaseScore) -> bool:
@@ -664,7 +668,7 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
     answered = [s for s in scores if s.answered]
     faithful = [s.faithfulness for s in answered if s.faithfulness is not None]
     cited = [s.citations_valid for s in answered if s.citations_valid is not None]
-    matched = [s.language_match for s in answered if s.language_match is not None]
+    matched = [bool(s.language_match) for s in scores if _language_counted(s)]
     ended = [s for s in scores if s.outcome is not None]  # the cases the end-to-end layer ran
     abstain = [
         s.outcome == "abstained" for s in others if s.outcome is not None and s.expected == ("abstained",)

@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from rag_core.events import Claim, ToolSource
 from rag_core.ports import Passage, ToolPassage, chunks_of
 from rag_core.services.guard import CanaryWatch, links_allowed
+from rag_core.services.language import other_domain_language
 
 Verdict = Literal["supported", "partial", "unsupported"]
 CheckedVerdict = Literal[Verdict, "gap"]  # `gap`: the sentence naming what the passages don't cover
@@ -229,14 +230,15 @@ def keep_language(
     claim as drafted, or the gap. Returns the claims and those sent back."""
     result: list[CheckedClaim] = []
     sent_back: list[SentBack] = []
-    for i, claim in enumerate(checked):
-        if claim.verdict == "partial" and claim.text != cited[i].text:
+    for i, (claim, drafted) in enumerate(zip(checked, cited, strict=False)):
+        if claim.verdict == "partial" and claim.text != drafted.text:
             found = read(claim.text)
-            if found is not None and found != language and found in languages:
-                result.append(replace(claim, text=cited[i].text, verdict="unsupported"))
+            if other_domain_language(found, language, languages):
+                result.append(replace(claim, text=drafted.text, verdict="unsupported"))
                 sent_back.append(SentBack(i, found))
                 continue
         result.append(claim)
+    result += checked[len(cited) :]  # the gap, after the claims: never read
     return result, sent_back
 
 

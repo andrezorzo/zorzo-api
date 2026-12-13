@@ -6,7 +6,7 @@ before the draft) or `outcome` (the run ends), and the graph's edges read them.
 
 import asyncio
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from contextlib import aclosing
 from typing import Any, Literal, cast
 
@@ -31,7 +31,7 @@ from rag_core.services import retrieval
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.gateway import Completion, ModelsUnavailableError
 from rag_core.services.guard import CanaryScan, check_input
-from rag_core.services.language import answer_language, detected_language
+from rag_core.services.language import answer_language, detected_language, other_domain_language
 from rag_core.services.prompts import (
     answer_messages,
     language_retry_messages,
@@ -80,9 +80,6 @@ ANSWER_LANGUAGE_CALL = "answer_language"
 # the retry's call returned (`none`: skipped or cut for time, or the chain failed), and which answer stands.
 type RetrySecond = Literal["none", "abstained", "no_claims", "claims"]
 type Kept = Literal["first", "second"]
-# The `partial_language` line's `after`: the step that wrote the claims verify checked (LLD "6.4 Answer
-# contract and verification", "Partial claim language").
-type WrittenBy = Literal["answer", "repair"]
 
 
 class _CanaryLeakError(Exception):
@@ -389,14 +386,20 @@ def _other_language(answer: AnswerContract, language: str, ctx: AgentContext) ->
     above; None otherwise. A language outside the domain never counts (a short Portuguese claim reads as
     Spanish)."""
     read = _claims_language(answer, ctx)
-    return read if read != language and read in ctx.languages else None
+    return read if other_domain_language(read, language, ctx.languages) else None
 
 
 def _claims_language(answer: AnswerContract, ctx: AgentContext) -> str | None:
     """The language the answer's claims, joined, read in at `LANGUAGE_DETECT_MIN` or above, in any language;
     None below it, when the detector fails, or with no claim text."""
     text = claims_text(answer.claims)
-    return detected_language(ctx.detector, text, ctx.limits.language_detect_min) if text else None
+    return _text_language(text, ctx) if text else None
+
+
+def _text_language(text: str, ctx: AgentContext) -> str | None:
+    """The language one text reads in by the local detector at `LANGUAGE_DETECT_MIN` or above, in any
+    language; None below it or when the detector fails."""
+    return detected_language(ctx.detector, text, ctx.limits.language_detect_min)
 
 
 async def _answer_contract(
@@ -556,8 +559,10 @@ def _publish_claims(
     two claims is found), then sent; a canary blocks the run (`L5`). Without a claim left to publish, a
     repair, or the abstention."""
     linked = enforce_links(verdicted, cited, ctx.link_hosts)
-    checked, sent_back = keep_language(linked, cited, _reader(ctx), language, ctx.languages)
-    after: WrittenBy = "repair" if repairs else "answer"
+    checked, sent_back = keep_language(
+        linked, cited, lambda text: _text_language(text, ctx), language, ctx.languages
+    )
+    after = "repair" if repairs else "answer"  # the step that wrote the claims verify checked
     for claim in sent_back:
         # Codes, a number and fixed words only: never the claim, its part, the gap or the question.
         log.info("partial_language", language=language, read=claim.read, i=claim.i, after=after)
@@ -570,11 +575,6 @@ def _publish_claims(
     if repairs < ctx.limits.max_repair:
         return {"claims": checked}
     return {"claims": checked, "outcome": "abstained"}
-
-
-def _reader(ctx: AgentContext) -> Callable[[str], str | None]:
-    """The language check's reading of one text: the local detector at `LANGUAGE_DETECT_MIN`."""
-    return lambda text: detected_language(ctx.detector, text, ctx.limits.language_detect_min)
 
 
 def claim_events(claims: Sequence[CheckedClaim]) -> list[Claim]:

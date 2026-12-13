@@ -122,7 +122,7 @@ def _run_options(
         subset=config.nightly,
         run_kind=config.run_kind,
         named=named,
-        repeat=args.repeat,
+        repeat=args.repeat or 1,  # `--repeat` is None unless given with `--case`
     )
 
 
@@ -336,7 +336,6 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
         for name in NOT_WITH_NIGHTLY:
             if getattr(args, name) is not None:
                 parser.error(f"argument --{name}: not allowed with argument {NIGHTLY}")
-        args.repeat = 1
         return args
     if args.version is None:
         parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
@@ -351,8 +350,6 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("a stage-candidate run takes no --case: it runs the stage's datasets")
     if args.repeat is not None and not args.case:
         parser.error("argument --repeat: only with argument --case")
-    if args.repeat is None:
-        args.repeat = 1
     return args
 
 

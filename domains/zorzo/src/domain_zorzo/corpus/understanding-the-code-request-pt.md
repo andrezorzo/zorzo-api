@@ -74,7 +74,7 @@ provedores podem servir produção depende dos termos de cada um (ADR 0017, que 
 # Verification e o answer cache
 
 O modelo de resposta escreve um contrato: afirmações, cada uma citando trechos por número. `cite` em
-`zorzo-api/packages/core/src/rag_core/services/verification.py:134` mapeia os números para ids de chunk, ou para a
+`zorzo-api/packages/core/src/rag_core/services/verification.py:135` mapeia os números para ids de chunk, ou para a
 fonte de uma ferramenta, e descarta a afirmação que não cita nada ou cita um trecho que a requisição nunca teve.
 Um modelo juiz então rotula cada afirmação contra os trechos que ela cita, e só esses. Uma afirmação sem apoio é
 removida, assim como uma com link fora dos hosts permitidos, e um canary escondido no prompt bloqueia a resposta

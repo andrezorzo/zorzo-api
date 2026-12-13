@@ -197,7 +197,7 @@ class RunReport:
     targeted: bool = False  # a run of named cases (LLD "6.12 Eval run", "Targeted run"): partial, per case
 
     def summary(self) -> dict[str, Any]:
-        return {
+        summary: dict[str, Any] = {
             "run_kind": self.run_kind,
             "version": self.version,
             "eval_set": self.eval_set,
@@ -208,8 +208,10 @@ class RunReport:
             "metrics": self.metrics,
             "judge": self.judge,
             "step_latency": asdict(step_report(self.scores)),
-            **({"targeted": [asdict(tally) for tally in case_tallies(self.scores)]} if self.targeted else {}),
         }
+        if self.targeted:
+            summary["targeted"] = [asdict(tally) for tally in case_tallies(self.scores)]
+        return summary
 
 
 @dataclass(frozen=True)
