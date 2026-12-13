@@ -1,6 +1,6 @@
 # 46: Language retry names the language
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes, except that fewer Portuguese answers come back in English. When
 an answer's claims read in another of the domain's languages, the answer stage is asked once more (LLD "6.4 Answer
@@ -35,5 +35,5 @@ record. Owner's decision, 2026-12-12: a new task, then a new pre-release run.
 - [x] **AC2** · Each language retry logs one line with the step, the answer language, the languages the detector
   read in the first and the second answer and which answer was kept, with no question or answer text (test).
 - [x] **AC3** · `docs/lld.md` "Language check" describes the retry line and its log (document).
-- [ ] **AC4** · A pre-release run on the next corpus version is recorded with its Portuguese and English language
+- [x] **AC4** · A pre-release run on the next corpus version is recorded with its Portuguese and English language
   match, run with the owner's go-ahead (record).
