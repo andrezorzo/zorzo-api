@@ -1,6 +1,6 @@
 # 48: Retry unmeasured cases before failing the run
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes. The pre-release run of corpus version 25 (2026-12-13, run 12,
 `../47-verify-keeps-the-answer-language/eval-run.md`) met every gated metric in both languages and still failed:
@@ -38,4 +38,4 @@ metric meets its target. Leaks keep failing the run, as today.
   met and no leak, passes; one over the tolerance fails (test).
 - [x] **AC3** · The report and the stored metrics list the retried cases and the cases left unmeasured (test).
 - [x] **AC4** · `docs/lld.md` describes the retry, the tolerance and its value (document).
-- [ ] **AC5** · A pre-release run on the next corpus version is recorded, with the owner's go-ahead (record).
+- [x] **AC5** · A pre-release run on the next corpus version is recorded, with the owner's go-ahead (record).
