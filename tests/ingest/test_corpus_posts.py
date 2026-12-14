@@ -103,7 +103,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158", "async def search"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/gateway.py:204", "class ModelGateway"),
     Ref(REQUEST, "zorzo-api/config/models.yaml"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:73", "class LiteLLMModels"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77", "class LiteLLMModels"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/verification.py:135", "def cite"),
     Ref(
         REQUEST,
@@ -136,7 +136,7 @@ REFS = [
     Ref(BACKEND, "zorzo-api/docs/"),
     Ref(BACKEND, "zorzo-api/tests/"),
     Ref(BACKEND, "zorzo-api/tests/fakes/"),
-    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:75", "class FakeOpenRouter"),
+    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:83", "class FakeOpenRouter"),
     # Part 3: zorzo-site, the front.
     Ref(SITE, "zorzo-site/astro.config.mjs"),
     Ref(SITE, "zorzo-site/src/pages/"),

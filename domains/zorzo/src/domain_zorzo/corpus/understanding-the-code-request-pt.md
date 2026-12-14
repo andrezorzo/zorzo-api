@@ -67,7 +67,7 @@ percorre: cada entrada gratuita fora de cooldown, depois a entrada paga se a est
 orçamento do dia e da requisição, reservada no Postgres antes da chamada e acertada depois. Toda chamada roda
 dentro do prazo da requisição, e uma cadeia esgotada levanta exceção, que o grafo transforma em resposta só de
 busca. As chamadas passam por um LiteLLM Router, em `LiteLLMModels` em
-`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:73`: um grupo de modelo por entrada, timeouts e
+`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77`: um grupo de modelo por entrada, timeouts e
 cooldowns do LiteLLM, e nenhum retry ou fallback dele, porque o gateway percorre a cadeia (ADR 0016). Quais
 provedores podem servir produção depende dos termos de cada um (ADR 0017, que substitui o ADR 0007).
 

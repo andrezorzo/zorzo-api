@@ -88,7 +88,7 @@ The project documents live in `zorzo-api/docs/`; the series "How this was built"
 
 `zorzo-api/tests/` holds the suite, run with pytest against a real Postgres and never a paid model. The fakes in
 `zorzo-api/tests/fakes/` stand in for OpenRouter, Turnstile, the alerter, LangSmith and UptimeRobot:
-`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:75` is a local server the LiteLLM Router calls as if it
+`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:83` is a local server the LiteLLM Router calls as if it
 were the provider, scripted per model. The tests cross the real seams: the ask route over the fake provider, the
 ingest and eval commands as subprocesses, the dashboard through Django's test client, and every stream event
 against the committed schema. An architecture test runs the import contracts. Real model calls happen only in
