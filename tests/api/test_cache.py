@@ -194,6 +194,39 @@ def test_a_question_with_personal_data_skips_the_cache(client: TestClient, fake:
         assert stream.only("done")[0].data["cached"] is False
 
 
+ENCODED_EMAIL = "joao&amp;#64;gmail.com"  # two entity layers: personal data only after decoding (F02-T50)
+ENCODED_ALLOWED = (
+    "andre_zorzo&amp;#64;yahoo.com"  # the zorzo domain's allowlisted address, encoded the same way
+)
+
+
+def test_a_question_whose_personal_data_shows_only_after_decoding_skips_the_cache(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    """F02-T50 AC3: the skip reads the standalone question as the trace redactor does."""
+    streams = []
+    for _ in range(2):
+        script(fake, route=with_standalone(f"Which AWS services has {ENCODED_EMAIL} used?"))
+        streams.append(ask_and_wait(client))
+    for stream in streams:
+        assert "cache" not in stages(stream) and stream.only("token")
+        assert stream.only("done")[0].data["cached"] is False
+    assert rows(corpus_database) == []
+
+
+def test_a_question_with_only_an_allowlisted_address_is_cached(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    """F02-T50 AC3: the owner's allowlisted address, entity-encoded, keeps the cache."""
+    standalone = f"Which AWS services has {ENCODED_ALLOWED} used?"
+    first = stored_run(client, fake, route=with_standalone(standalone))
+    assert first.only("done")[0].data["cached"] is False
+    assert [r["question_scrubbed"] for r in rows(corpus_database)] == [standalone]
+    script(fake, route=with_standalone(standalone))
+    second = ask_and_wait(client)
+    assert second.only("done")[0].data["cached"] is True
+
+
 def test_a_failing_cache_store_is_a_miss(
     client: TestClient, fake: FakeOpenRouter, corpus_database: str
 ) -> None:
@@ -335,6 +368,16 @@ def test_degraded_mode_without_a_match_is_search_only(
     assert stream.only("done")[0].data["cached"] is False
     assert stages(stream)[0] == first_stage
     assert len(fake.requests) == before
+
+
+def test_degraded_mode_skips_a_question_whose_personal_data_shows_only_after_decoding(
+    client: TestClient, corpus_database: str, at_the_cap: None
+) -> None:
+    """F02-T50 AC3: a conversation's first question, read as the redactor reads it: no lookup, search-only."""
+    stream = degraded_ask(client, corpus_database, f"Which AWS services has {ENCODED_EMAIL} used so far?")
+    assert "cache" not in stages(stream) and stream.only("degraded")
+    assert stream.names()[-3:] == ["degraded", "retrieval", "done"]
+    assert stream.only("done")[0].data["cached"] is False
 
 
 def test_degraded_mode_skips_a_language_the_domain_doesnt_declare(
