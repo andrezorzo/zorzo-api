@@ -44,6 +44,7 @@ Nits found in review, recorded for a later cleanup task (AGENTS.md, "Review find
 - `packages/core/src/rag_core/evals/datasets.py` `load_nightly`: a non-string entry (`- {id: …}`) raises TypeError
   (unhashable) instead of DomainError; check each id is a `str`.
   **Status (F02-T25):** sent to F02-T32: a mapping entry would be refused with `DomainError` instead of raising `TypeError`. The command's message and its exit path would change.
+  **Status (F02-T32):** dropped: an owner-written file, and the run fails loudly either way
 - PEP 8 order: `NIGHTLY_COVERAGE` (metrics.py) sits after `_only`/`_public`, and `NightlySubset` (datasets.py) after
   `load_eval_set`; move them to the constants after the imports.
   **Status (F02-T25):** fixed: with F03-T05.2: `NIGHTLY_COVERAGE` sits right after `nightly.py`'s imports, `_only` and `_public` are now `expects_only` and `expects_public_ok` in `datasets.py`, and `NightlySubset` is among its constants.

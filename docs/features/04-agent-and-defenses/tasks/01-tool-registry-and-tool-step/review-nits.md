@@ -20,12 +20,15 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   by whichever step goes on to `assess`, would remove the branching. `_after_retrieve` and `_after_tools`
   repeat the `skip_assess` choice.
   **Status (F02-T27):** sent to F02-T32: one judgment on the merged set would make the evidence rules read tool passages, which have no rank score.
+  **Status (F02-T32):** dropped: a refactor whose behavior change the item itself calls a problem
 - `services/tool_loop.py`: `merge_passages` (a token count) runs per turn and again per call to detect a new
   passage; an id-set check on `found` would be cheaper (it would count a passage already retrieved as new).
   **Status (F02-T27):** sent to F02-T32: an id-set check would count a passage already retrieved as new.
+  **Status (F02-T32):** dropped: the fix would count a passage already retrieved as new
 - `tool_loop.py`: a turn's tool calls run one after another; `asyncio.gather` would cut latency, at the cost of
   reworking the early exits (`no_new_passage`, `refused`) and the call numbering.
   **Status (F02-T27):** sent to F02-T32: running them at once would change call order, numbering and early exits.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `tools.py`, `menu()` / `warm()`: tools are read sequentially and two cold misses read the same values twice;
   a per-key in-flight future and `asyncio.gather` across tools would avoid it. One tool today.
   **Status (F02-T28):** fixed in zorzo-api #208 (a per-tool lock and `asyncio.gather` across tools).

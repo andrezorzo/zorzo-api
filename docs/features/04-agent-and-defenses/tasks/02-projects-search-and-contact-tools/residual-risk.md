@@ -20,3 +20,13 @@ Accepted risks the reviews found and this task doesn't close.
   version and filters `status` in Python; a kept read per version would also let it answer when the store fails.
   Accepted: one query per call, with no latency measured (F04-T15's nit: "if it shows in latency"). What would
   show it: `list_projects` showing in a tool call's latency. (F02-T32)
+
+- **The mirrored-pair rule has two tie-breaks (T32-126).** It lives in `list_projects` (Python) and in the
+  pgvector search SQL, which break a tie differently. Accepted: both apply the same `<base>-<lang>` rule, and no
+  wrong twin has been seen. What would show it: an answer or trace showing the other language's twin of a
+  project. (F02-T32)
+
+- **The eval's citation reason names only chunks (T32-96).** It says "a cited chunk was not retrieved" when a
+  cited tool source had no `ok` call. Accepted: such a row fails citation validity (gated at 1.0), so its run
+  fails and isn't the page's current run, and the `end_to_end` row names the tool source. What would show it:
+  a `/dash/evals` failure row with that reason on a claim that cites a tool source. (F02-T32)

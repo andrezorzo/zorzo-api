@@ -24,6 +24,7 @@ Nits from the task's reviews, left for a later cleanup task (AGENTS.md, "Review 
   outcomes that still pass the case. Add `score.outcome in score.expected`. Latent: every zorzo attack accepts
   all three refusals.
   **Status (F02-T25):** sent to F02-T32: an attack stopped at another layer by an outcome it doesn't accept would leave `stopped_at_other_layer`. No zorzo case today, but the code and LLD 6.12 "Layers and metrics" disagree.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `tests/schema/test_migrations.py`, `test_a_guard_layer_outside_l0_to_l6_is_refused`: the loop re-inserts an
   `eval_runs` row after the last rollback, and the connection commits it on exit, leaving one stray row per
   parameter in the session database. Insert the run at the top of each iteration, or roll back before leaving.

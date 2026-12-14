@@ -14,3 +14,12 @@ Accepted risks the reviews found and this task doesn't close (AGENTS.md, "Review
   `packages/core/src/rag_core/evals/runner.py`, `BUDGET_REACHED`), though nothing was spent. Accepted
   (owner's decision, 2026-12-07): the next real paid call would stop the run the same way, and the plan asks
   for the paid entry "reserved and settled at 0", as a real outage walks the chain.
+
+- **A failed step stays on the open-stage stack (T32-98).** A step that fails leaves its stage on
+  `CollectingSink`'s stack, so an armed `model_error` can fail a call made outside any stage. Accepted:
+  `recovered` (gated, 1.0) passes, so no such call met a stale fault. What would show it: a `faults` case
+  missing `recovered` with `fault_fired` above its step's calls. (F02-T32)
+
+- **`fired` and `reached` add up every turn (T32-100).** Only a `faults` case's last turn is scored.
+  Accepted: every `faults` case has one question. What would show it: a multi-question `faults` case.
+  (F02-T32)
