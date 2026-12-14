@@ -34,6 +34,12 @@
    the visitor to production, where the post may not exist yet. The same page is served locally
    (`http://127.0.0.1:4173/blog/<base>/`).
 
+6. **The tool step falls back most of the time.** In the owner's test (15 questions, 2026-12-14), the `tools`
+   step fell back in 6 of its 9 spans, against 1 in 15 for `route` and 1 in 10 for `answer`: the API logged five
+   `http 400` on the `route` stage, whose chain also serves the tool step's call, and its first entry is Groq's
+   gpt-oss-20b. The log keeps only the status, so the reason of the 400 isn't known. Each fallback costs the
+   visitor a second call's time and spends the next entry's free quota.
+
 More items join this list while the owner tests, before the plan commit.
 
 **Decisions owned:**
@@ -50,6 +56,10 @@ More items join this list while the owner tests, before the plan commit.
 
 - How a link to the site's own domain opens on the origin that serves the page (the path alone, kept on the
   current origin), in the sources list and on `/dash/sources`, while links to other hosts stay as written.
+
+- Why the tool step's first call gets a 400 (the provider's error body, read locally without logging the
+  question), and the fix: the call's shape, or the tool step's chain order (a models-config change, in the
+  record of F02-T14's rounds).
 
 **Decisions consumed from other tasks:**
 - The answer panel's layout and the sources list (F01 and F02's site tasks, the last F02-T37).
@@ -69,3 +79,6 @@ More items join this list while the owner tests, before the plan commit.
 - [ ] **AC5** · On a local site, a source whose link is a page of zorzo.dev.br opens that page on the local
   origin, in the sources list and on `/dash/sources`; a link to another host is unchanged (browser test; page
   test).
+- [ ] **AC6** · The tool step's first call no longer fails with a 400 for the cause found, shown by a test of the
+  call's shape or by the chain order with its reason recorded (unit test; a local run over the owner's questions,
+  recorded in this task folder).
