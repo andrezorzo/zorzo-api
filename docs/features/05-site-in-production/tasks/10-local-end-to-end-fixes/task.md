@@ -11,6 +11,12 @@
    `.ans-sources` scrolls: `.ans-text` keeps its content's height (`min-height: auto`), so it overflows. The
    browser tests didn't catch it, since their recorded streams hold short answers.
 
+2. **The sources list vanishes, so the citation marks look broken.** An answer whose text nearly fills the panel
+   shows `[1]` to `[4]` but no sources list: clicking a mark lights the brain and does nothing else. Same root:
+   `.ans-sources` scrolls (`overflow-y: auto`), so its minimum height is 0 and the flex column shrinks it to
+   nothing under the text, with the contact links still below it; the opened source scrolls into a list with
+   no height.
+
 More items join this list while the owner tests, before the plan commit.
 
 **Decisions owned:**
@@ -25,3 +31,5 @@ More items join this list while the owner tests, before the plan commit.
 - [ ] **AC1** · An answer longer than the panel stays inside it: the header stays in view, the text and the sources
   scroll, and nothing covers the question box, on desktop and on a phone (browser test with a long recorded
   answer).
+- [ ] **AC2** · With a long answer, the sources list keeps a visible height, and clicking a citation mark shows
+  its source in view (browser test).
