@@ -5,7 +5,9 @@
 # step may call (none when absent; LLD "6.3 Agent run", "Tool step"); for `contact`, the one tool, with no
 # argument, that returns the options.
 career_fact:
-  description: salary or rates, availability, visa or work authorization, time zone or working hours
+  description: >-
+    salary or rates, availability or when he could start, visa or work authorization, time zone or working
+    hours
   kinds: [faq]
 about_andre:
   description: his career, experience, skills, employers, education
@@ -14,7 +16,9 @@ about_system:
   description: how this site or its AI agent works, its design, code or decisions, its traffic or numbers
   tools: [get_document, search_corpus]
 projects_live:
-  description: what he is working on now, or a specific project of his, its users, numbers or plans
+  description: >-
+    what he is working on now, or a project of his (Battle of the Bits, his robot combat game in the browser;
+    prosa, his semantic search over technical PDFs): its features, users, numbers, plans or release dates
   tools: [list_projects, get_document, search_corpus]
 contact:
   description: how to reach or hire him

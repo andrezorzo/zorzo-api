@@ -19,10 +19,11 @@ from rag_core.domain import (
     load_tools,
     tool_ports,
 )
+from rag_core.ingest.frontmatter import parse
 from rag_core.limits import load_limits
 from rag_core.services.route import route_schema
 
-from tests.conftest import ROOT, DomainFactory, named_in_core
+from tests.conftest import CORPUS, ROOT, DomainFactory, named_in_core
 
 ROUTED = {"standalone_question": "q", "language": "en", "follow_up": False, "public_ok": True}
 ZORZO = load_domain("zorzo")
@@ -31,6 +32,8 @@ CONTACT = ZORZO.contact
 STAGES = ("route", "assess", "reformulate", "answer", "judge", "repair")
 ANSWER = "Answer in $language, in $words_default words (up to $words_max).\n$passages\n"  # its four slots
 TOOLS = "Pick tools.\n$tools\n$passages\n"  # its two slots
+# A project document's title: the project's name, then this separator, then what it is.
+TITLE_SEPARATOR = " — "
 
 
 def prompt_files(route: str) -> dict[str, str]:
@@ -202,3 +205,20 @@ def test_a_tools_prompt_without_exactly_its_slots_stops_the_app(
     make_domain(name, {**prompt_files("Classify.\n$intents\n"), "prompts__tools.md": tools})
     with pytest.raises(DomainError, match=r"tools\.md"):
         load_prompts(name, {"a": Intent(description="A.")})
+
+
+# -- F02-T49: route knows his projects and his start date -------------------------------------------------
+
+
+def test_zorzos_projects_intent_names_every_project_of_the_corpus() -> None:
+    # F02-T49 AC3: route declined Battle of the Bits questions as someone else's project.
+    metas = [parse(path.read_text())[0] for path in sorted(CORPUS.glob("*.md"))]
+    names = {meta.title.split(TITLE_SEPARATOR)[0] for meta in metas if meta.status is not None}
+    assert names  # the corpus has projects
+    description = load_intents("zorzo", ZORZO_KINDS)["projects_live"].description
+    assert [name for name in sorted(names) if name not in description] == []
+
+
+def test_zorzos_career_intent_names_a_start_date() -> None:
+    # F02-T49 AC3: "when could he start" routed elsewhere and declined.
+    assert "when he could start" in load_intents("zorzo", ZORZO_KINDS)["career_fact"].description

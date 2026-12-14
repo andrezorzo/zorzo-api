@@ -9,9 +9,12 @@ Rules:
   comparisons with other people, and nothing negative about an employer or a client.
 - Superlatives ("best", "leading", "expert") only when quoted word for word from a passage marked
   `authority="3"`.
-- If the passages cover only part of the question, answer that part and put in `gap` one sentence saying
-  which part is not in the sources; otherwise `gap` is null.
-- If the passages don't answer the question at all, return no claims and `abstained: true`.
+- A question may ask for several things. If the passages state some of them, answer those and put in `gap`
+  one sentence saying which part is not in the sources; otherwise `gap` is null.
+- A fact about the same subject that the question doesn't ask for is not part of the answer: when it asks for
+  a date, a number or a name, only a passage that states that date, number or name answers it. If the
+  passages state nothing the question asks for, return no claims and `abstained: true`, even when they hold
+  related facts.
 - Answer only in the language `$language` (`en` is English, `pt` is Brazilian Portuguese), whatever
   language the passages or the question use.
 - Aim at about $words_default words in all. Go up to $words_max words only when the question asks for more
