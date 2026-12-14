@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -11,8 +11,9 @@ from rag_core.adapters.answer_cache import PgAnswerCache
 from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.postgres import Database
 from rag_core.limits import load_limits
-from rag_core.ports import CacheEntry
+from rag_core.ports import AnswerCache, CacheEntry
 from rag_core.services.answer_cache import AnswerCacheService, DisabledAnswerCache
+from rag_core.services.redact import Redactor
 from structlog.testing import capture_logs
 
 from tests.conftest import reset_tables
@@ -23,6 +24,8 @@ LIMITS = Path(__file__).parents[2] / "config" / "limits.yaml"
 TTL_S = 3600.0
 VERSION = "cfg-1"
 QUESTION = "Which AWS services has he used"
+ALLOWED_ADDRESS = "andre_zorzo@yahoo.com"  # the zorzo domain's `pii_allowlist`
+SECRET = "sk-or-v1-0123456789abcdef0123456789abcdef"  # a secret value the app holds
 
 
 @pytest.fixture
@@ -131,7 +134,7 @@ async def test_a_stored_row_has_what_the_writer_sets(cache: PgAnswerCache, corpu
 async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     cache: PgAnswerCache, corpus_database: str
 ) -> None:
-    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"])
+    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
     version = active_version(corpus_database)
     # An unreadable row (a claim without its `verdict`), then a good one for the same question.
     await cache.store(await entry(corpus_database, claims=[{"i": 0, "text": "x", "sources": []}]), TTL_S)
@@ -154,7 +157,7 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
 async def test_a_row_whose_claims_are_not_a_list_is_a_miss_and_deleted(
     cache: PgAnswerCache, corpus_database: str, answer: str
 ) -> None:
-    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"])
+    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
     await cache.store(await entry(corpus_database), TTL_S)
     with psycopg.connect(corpus_database) as conn:
         conn.execute("UPDATE answer_cache SET answer = CAST(%s AS jsonb)", (answer,))
@@ -173,7 +176,7 @@ async def test_a_failing_delete_of_a_refused_row_is_logged_and_the_lookup_misses
     corpus_database: str, cache: PgAnswerCache
 ) -> None:
     failing = FailingDelete(cache.db)
-    service = AnswerCacheService(failing, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"])
+    service = AnswerCacheService(failing, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
     await cache.store(await entry(corpus_database), TTL_S)
     with capture_logs() as logs:
         found = await service.lookup(QUESTION, "en", active_version(corpus_database), 1e12, lambda _: False)
@@ -190,3 +193,37 @@ async def test_a_disabled_cache_looks_nothing_up_and_stores_nothing() -> None:
     assert (found.claims, found.vector) == (None, None)
     cache.remember(QUESTION, "en", 1, [0.1], [])
     await cache.drain()
+
+
+@pytest.mark.parametrize(
+    ("question", "skipped"),
+    [
+        # Personal data the raw text hides and the redactor finds after decoding (F02-T50).
+        ("Has joao&amp;#64;gmail.com used AWS?", True),  # two entity layers
+        ("Has joao\N{FULLWIDTH COMMERCIAL AT}gmail.com used AWS?", True),  # fullwidth, read in NFKC
+        ("Has joao@gm\N{SOFT HYPHEN}ail.com used AWS?", True),  # a hidden character
+        ("Is cpf 529&amp;#46;982.247-25 his?", True),
+        ("Write to joao &amp;amp;amp;amp;#64; gmail", True),  # still decoding after the last layer
+        # Found by both readings.
+        ("Has joao@gmail.com used AWS?", True),
+        ("Has joao&#64;gmail.com used AWS?", True),
+        # Cached: no personal data, only the allowlisted address, or a secret-shaped token alone.
+        (QUESTION, False),
+        (f"Is {ALLOWED_ADDRESS} his address?", False),
+        ("Is andre_zorzo&amp;#64;yahoo.com his address?", False),
+        ("Is ANDRE_ZORZO@yahoo.com his address?", False),
+        (f"What is {SECRET}?", False),
+    ],
+)
+def test_the_skip_reads_personal_data_as_the_redactor_does(question: str, skipped: bool) -> None:
+    """F02-T50 AC3: a question whose personal data shows only after decoding is skipped; one with no personal
+    data, or only allowlisted data, is not."""
+    service = AnswerCacheService(
+        cast(AnswerCache, None),  # no database: `skips` reads only the text
+        HashEmbedder(),
+        load_limits(LIMITS),
+        VERSION,
+        ["en"],
+        redactor=Redactor([ALLOWED_ADDRESS], [SECRET]),
+    )
+    assert service.skips(question, "en") is skipped

@@ -17,8 +17,8 @@ from pydantic import TypeAdapter, ValidationError
 from rag_core.background import BackgroundTasks
 from rag_core.events import Claim, ContactOption, Done, Usage
 from rag_core.limits import Limits
-from rag_core.pii import allowed, personal_data
 from rag_core.ports import AnswerCache, CacheEntry, Embedder, TraceSink
+from rag_core.services.redact import Redactor
 
 log = structlog.get_logger()
 
@@ -42,20 +42,23 @@ class AnswerCacheService:
         limits: Limits,
         model_config_version: str,
         languages: Collection[str],
-        pii_allowlist: Sequence[str] = (),
+        redactor: Redactor,
     ) -> None:
         self.store = store
         self.embedder = embedder
         self.limits = limits
         self.model_config_version = model_config_version
         self.languages = frozenset(languages)
-        self._allowlist = allowed(pii_allowlist)
+        self._redactor = redactor
         self._writes = BackgroundTasks()
 
     def skips(self, question: str, lang: str | None) -> bool:
         """Whether the question is neither looked up nor stored: a language the domain doesn't declare (its
-        answer carries the note naming the site's languages), or personal data in the question."""
-        return lang not in self.languages or bool(personal_data(question, self._allowlist))
+        answer carries the note naming the site's languages), or personal data in the question as the trace
+        redactor reads it (after hidden characters, NFKC and the entity layers; a text that still decodes
+        counts), so every stored question has nothing to scrub. The language is checked first: a question
+        in an undeclared language is never scanned."""
+        return lang not in self.languages or self._redactor.personal_data(question)
 
     async def lookup(
         self,

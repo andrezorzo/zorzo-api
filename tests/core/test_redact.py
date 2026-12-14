@@ -495,3 +495,23 @@ def test_one_scan_gives_the_text_and_whether_it_holds_personal_data(text: str, p
     assert scanned.personal_data is personal
     assert scanned.personal_data is REDACTOR.personal_data(text)
     assert scanned.text == REDACTOR.text(text)
+
+
+def test_personal_data_merged_into_a_secret_is_still_personal_data() -> None:
+    text = "Has ghp_abcdefgh12@gmail.com used AWS?"  # a key shape inside the address: one `[secret]` span
+    assert REDACTOR.personal_data(text) is True
+    assert REDACTOR.scan(text).personal_data is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Is 2125551234:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0 valid?",  # a phone-like bot id inside a key
+        "key sk-abc-52998224725-xyz12345",  # a valid CPF inside a key
+        "Call +55-11-98765-4321-joao-silva-contato please",  # a phone inside a long token
+        "my card sk-4111111111111111",  # a card behind a key prefix
+    ],
+)
+def test_personal_data_inside_a_secrets_span_still_counts(text: str) -> None:
+    assert REDACTOR.personal_data(text) is True
+    assert REDACTOR.scan(text).personal_data is True

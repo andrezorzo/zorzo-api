@@ -1322,11 +1322,14 @@ gateway walks the chain.
   looked up nor stored, so its answer keeps the note of section 6.3 "Edge questions". Nor is a standalone
   question in which the trace redactor finds personal data (section 3 "Security", trace redaction: the
   detectors of the ingest PII pass, section 6.1, on the canonical text, after hidden characters, NFKC and the
-  entity layers, outside the domain's `pii_allowlist`; secrets and key shapes aside), nor one that still
-  decodes after three entity layers, which the redactor would replace whole: every stored question then has
-  no personal data to scrub, not even one an entity or a hidden character hides from the raw text (F02-T50;
-  before it, the skip read the raw text). The skip reads the text it looks up: the standalone question here,
-  the raw question in degraded mode (below), which looks up and never stores.
+  entity layers, outside the domain's `pii_allowlist`), nor one that still decodes after three entity layers,
+  which the redactor would replace whole: every stored question then has no personal data to scrub, not even
+  one an entity or a hidden character hides from the raw text (F02-T50; before it, the skip read the raw text).
+  A secret or a key shape alone is no personal data, so a question holding only a key is looked up and stored.
+  A secret's span doesn't clear the personal data it touches or holds: an address running past a key, or a
+  phone, CPF or card inside a token, still skips the cache (owner, 2026-12-14). The skip reads the text it
+  looks up: the standalone question here, the raw question in degraded mode (below), which looks up and never
+  stores.
 - **Hit:** similarity ≥ `CACHE_SIMILARITY` (cosine), same language, same `corpus_version` and
   `model_config_version`, not expired; the nearest such entry is served, and its `hits` count goes up by one.
 - **A hit passes the publish checks:** before anything is sent, the stored claims are held to the link

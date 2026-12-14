@@ -105,7 +105,7 @@ class Redactor:
         found = self._canonical_spans(value)
         if found is None:  # still decoding after `MAX_ENTITY_LAYERS`: no telling what it holds
             return Scanned(REDACTED_MARK, personal_data=True)
-        return Scanned(_replace(*found), personal_data=_holds_personal_data(_labels(found[1])))
+        return Scanned(_replace(*found), personal_data=_holds_personal_data(found[1]))
 
     def findings(self, value: str) -> list[str]:
         """The labels of what `text` would replace in `value`, one per merged span, in order (`[redacted]`
@@ -116,7 +116,8 @@ class Redactor:
     def personal_data(self, value: str) -> bool:
         """Whether `text` would cut personal data out of `value` outside the allowlist (secrets aside), or
         replace it whole."""
-        return _holds_personal_data(self.findings(value))
+        found = self._canonical_spans(value)
+        return found is None or _holds_personal_data(found[1])
 
     def _canonical_spans(self, value: str) -> tuple[str, list[Span]] | None:
         """The canonical text and the spans `text` replaces in it, after the allowlist; None when the text
@@ -210,9 +211,11 @@ def _labels(spans: list[Span]) -> list[str]:
     return [label for _, _, label in _merged(spans)]
 
 
-def _holds_personal_data(labels: list[str]) -> bool:
-    """Whether a text with these labels holds personal data: anything replaced but a secret."""
-    return any(label != SECRET_MARK for label in labels)
+def _holds_personal_data(spans: list[Span]) -> bool:
+    """Whether a text with these spans holds personal data: any span but a secret's, read before the merge.
+    A secret's span doesn't clear the personal data it touches or holds: an address running past a key, or a
+    phone inside a token, still counts (owner, 2026-12-14)."""
+    return any(label != SECRET_MARK for _, _, label in spans)
 
 
 def _merged(spans: list[Span]) -> list[Span]:

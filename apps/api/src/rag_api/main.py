@@ -276,13 +276,16 @@ def create_app(settings: ApiSettings) -> FastAPI:
         app.state.defenses,
     )
     app.state.language_detector = FastTextLanguageDetector()
+    # Everything the stored trace gets passes this first (LLD "Security", trace redaction); the answer cache's
+    # skip reads personal data the same way (LLD "6.9 Answer cache").
+    app.state.redactor = Redactor(domain.pii_allowlist, settings.secret_values())
     app.state.answer_cache = AnswerCacheService(
         PgAnswerCache(db),
         app.state.embedder,
         limits,
         app.state.model_config_version,
         domain.languages,
-        domain.pii_allowlist,
+        app.state.redactor,
     )
     app.state.trace_sinks = []  # extra sinks next to the stream and the recorder, for the tests
     # LangChain's own tracing would send the graph's state unredacted: off, key or not (LLD "Tracing").
@@ -293,8 +296,6 @@ def create_app(settings: ApiSettings) -> FastAPI:
     )
     app.state.trace_store = PostgresTraceStore(db)
     app.state.trace_writes = BackgroundTasks()  # the end-of-request writes, drained at shutdown
-    # Everything the stored trace gets passes this first (LLD "Security", trace redaction).
-    app.state.redactor = Redactor(domain.pii_allowlist, settings.secret_values())
     # Added before the error middleware, so it runs inside it and its refusal carries the trace id.
     app.add_middleware(BodyLimit, limit=lambda: app.state.limits.max_body_bytes)
     errors.install(app)

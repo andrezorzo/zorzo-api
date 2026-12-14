@@ -163,7 +163,8 @@ class TraceRecorder:
 
 
 def _span(step: str, opened: _OpenStep, ms: int) -> SpanRow:
-    """A step's span: its model calls summed, the last one naming the model and its fallback reason."""
+    """A step's span: its model calls summed, the last one naming the model and provider, and the first
+    non-null fallback reason among them, so a step counts as fallen back whatever its later calls did."""
     if not opened.models:
         return SpanRow(step, opened.started_at, ms, None, None, None, None, None, 0.0)
     last = opened.models[-1]
@@ -173,7 +174,9 @@ def _span(step: str, opened: _OpenStep, ms: int) -> SpanRow:
         latency_ms=ms,
         model=last.model,
         provider=last.provider,
-        fallback_reason=last.fallback_reason,
+        fallback_reason=next(
+            (m.fallback_reason for m in opened.models if m.fallback_reason is not None), None
+        ),
         tokens_in=sum(m.tokens_in for m in opened.models),
         tokens_out=sum(m.tokens_out for m in opened.models),
         cost_usd=sum(m.cost_usd for m in opened.models),

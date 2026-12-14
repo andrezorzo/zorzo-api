@@ -365,6 +365,38 @@ def test_a_fallback_shows_its_reason(
     assert f"route fallback {route_time} {ROUTE_B} · openrouter fallback: {reason}" in text
 
 
+def test_a_step_whose_first_call_fell_back_shows_its_fallback_and_counts_in_the_activity_figures(
+    make_api: ApiFactory, corpus_database: str, fake: FakeOpenRouter, pages: Any
+) -> None:
+    """F02-T50 AC2: the tool step's first call fails on the first route entry (a 500, which doesn't cool it)
+    and the second answers; its next call is answered by the first entry. The step still fell back."""
+    client = make_api(adjust=lambda app: with_two_route_entries(app, fake))
+    script(fake, route=routed("projects_live", PROJECTS_QUESTION))
+    fake.script_schema("ToolCalls", "error", tool_calls(("list_projects", None)), tool_calls())
+    stream = ask(client)
+    first_entry = next(e.data["model"] for e in stream.only("model") if e.data["stage"] == "route")
+    calls = [
+        (e.data["model"], e.data["fallback_reason"])
+        for e in stream.only("model")
+        if e.data["stage"] == "tools"
+    ]
+    assert calls == [(ROUTE_B, "failed"), (first_entry, None)]  # the scenario: the last call didn't fall back
+
+    trace = stored(corpus_database, stream)
+    tools = next(s for s in trace["spans"] if s["step"] == "tools")
+    assert (tools["model"], tools["fallback_reason"]) == (first_entry, "failed")
+
+    text = visible_text(open_trace(pages, trace["id"]).content.decode())
+    assert "· 1 fallback" in text  # the timeline's summary: the tools step, the only one that fell back
+    tools_time = f"{en_number(tools['latency_ms'])} ms"
+    assert (
+        f"tools fallback {tools_time} {first_entry} · openrouter fallback: the earlier entry failed" in text
+    )
+
+    activity = visible_text(pages.get("/dash/").content.decode())
+    assert "Fallback 100 %" in activity  # the one trace in the window fell back
+
+
 # -- AC2: cut steps; costs of zero are checked on the answered and cached outcomes above ---------------------
 
 

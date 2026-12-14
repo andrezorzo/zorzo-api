@@ -3,7 +3,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from rag_core.events import Done, Stage, Tool
+import pytest
+from rag_core.events import Done, Model, Stage, Tool
 from rag_core.ports import SpanRow, TraceFacts
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import TraceRecorder
@@ -60,3 +61,48 @@ def test_ended_tool_calls_leave_cut_empty() -> None:
     trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
     assert trace is not None
     assert trace.payload["cut"] == []
+
+
+@pytest.mark.parametrize(
+    ("reasons", "reason", "last_model", "tokens_in", "tokens_out", "cost"),
+    [
+        (["rate_limited", None, None], "rate_limited", "m2", 6, 60, 0.75),
+        (["timeout", "failed"], "timeout", "m1", 3, 30, 0.5),
+        ([None, "cooling_down"], "cooling_down", "m1", 3, 30, 0.5),
+        ([None, None], None, "m1", 3, 30, 0.5),
+        (["failed"], "failed", "m0", 1, 10, 0.25),
+    ],
+)
+def test_a_steps_span_keeps_its_first_fallback_reason_and_its_last_model(
+    reasons: list[str | None],
+    reason: str | None,
+    last_model: str,
+    tokens_in: int,
+    tokens_out: int,
+    cost: float,
+) -> None:
+    """F02-T50 AC1: the first non-null reason among the step's calls, whatever its later calls did; the model
+    and provider of the call that answered last; the calls' tokens and cost summed."""
+    started = datetime.now(UTC)
+    recorder = TraceRecorder(started, clock=lambda: started)
+    recorder.record(Stage(name="tools", status="start", ms=None))
+    for i, fallback in enumerate(reasons):
+        recorder.record(
+            Model(
+                stage="tools",
+                model=f"m{i}",
+                provider=f"p{i}",
+                tokens_in=i + 1,
+                tokens_out=10 * (i + 1),
+                cost_usd=0.25,
+                fallback_reason=fallback,
+            )
+        )
+    recorder.record(Stage(name="tools", status="end", ms=40))
+    recorder.record(Done(trace_id=uuid4(), outcome="abstained", cached=False, suggestion=None))
+    trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
+    assert trace is not None
+    provider = last_model.replace("m", "p")
+    assert trace.spans == [
+        SpanRow("tools", started, 40, last_model, provider, reason, tokens_in, tokens_out, cost)
+    ]
