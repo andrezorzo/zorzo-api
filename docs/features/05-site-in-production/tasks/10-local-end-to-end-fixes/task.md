@@ -23,6 +23,11 @@
    neighbors, two or three steps out). Tapping a chunk's point only replays the wave: a tap opens a card for a
    hub alone (`src/scripts/ui/hubs.js`). A visitor sees many bright points, taps one and gets nothing.
 
+4. **The site and the dashboard don't link to each other.** The home page has no link to the dashboard: a
+   visitor reaches `/dash/` only by typing it. On the dashboard, the "zorzo.dev.br" brand in the top bar is plain
+   text (`apps/dashboard/pages/templates/pages/base.html`, `.brand`), and no link goes back to the home page;
+   only the notice page has one (`notice.html`).
+
 More items join this list while the owner tests, before the plan commit.
 
 **Decisions owned:**
@@ -32,6 +37,10 @@ More items join this list while the owner tests, before the plan commit.
 - What the brain lights after an answer (the cited chunks, the retrieved but uncited ones, the wave's
   neighbors) and how each looks; what tapping a chunk's point shows (its heading and excerpt, and whether it is
   cited, retrieved but not cited, or not part of the answer).
+
+- Where the home page links to the dashboard (the hub list, the top or the bottom of the stage), and how the
+  dashboard links back (the brand, an extra link in the top bar), keeping the language: the dashboard's
+  `?lang=pt` returns to `/pt/`, and the Portuguese home page opens `/dash/?lang=pt`.
 
 **Decisions consumed from other tasks:**
 - The answer panel's layout and the sources list (F01 and F02's site tasks, the last F02-T37).
@@ -46,3 +55,5 @@ More items join this list while the owner tests, before the plan commit.
 - [ ] **AC3** · After an answer, a lit point is a chunk of that answer, and its look tells a cited chunk from a
   retrieved but uncited one; tapping any chunk's point shows what it is and how it relates to the answer, or
   that it isn't part of it (browser test).
+- [ ] **AC4** · The home page links to the dashboard and every dashboard page links back to the home page, each
+  in the visitor's language (browser test on the site; page test on the dashboard).
