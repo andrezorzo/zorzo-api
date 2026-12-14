@@ -605,7 +605,7 @@ class SpanRow:
     latency_ms: int
     model: str | None  # the model that answered last; None for a step with no model call
     provider: str | None
-    fallback_reason: str | None
+    fallback_reason: str | None  # the first non-null reason among the step's model calls
     tokens_in: int | None
     tokens_out: int | None
     cost_usd: float
