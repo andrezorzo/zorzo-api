@@ -1,6 +1,6 @@
 # 50: A step's fallback always counts, and the cache skip reads hidden personal data
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading the dashboard sees a step marked as having fallen back whenever one of its
 model calls fell back, not only when its last call did. Today a step's span keeps its last call's fallback
