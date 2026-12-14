@@ -1,6 +1,6 @@
 # 10: Fixes from the local end-to-end test
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** What the owner found when he ran the whole system locally with the production models
 (2026-12-14), fixed before the domain is delegated. Each item is what the visitor sees go wrong:
@@ -79,6 +79,8 @@ The owner's first round of tests ended here (2026-12-14); a later round's findin
 - [x] **AC5** · On a local site, a source whose link is a page of zorzo.dev.br opens that page on the local
   origin, in the sources list and on `/dash/sources`; a link to another host is unchanged (browser test; page
   test).
-- [ ] **AC6** · The tool step's first call no longer fails with a 400 for the cause found, shown by a test of the
+- [x] **AC6** · The tool step's first call no longer fails with a 400 for the cause found, shown by a test of the
   call's shape or by the chain order with its reason recorded (unit test; a local run over the owner's questions,
   recorded in this task folder).
+  Cause found (gpt-oss-20b's tool calls, runs A and B); the fix is waived by the owner (2026-12-14), who keeps
+  the chain and its fallback as they are: `tool-step-400.md`, "Cause and fix", and `residual-risk.md`.
