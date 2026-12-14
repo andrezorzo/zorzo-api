@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-13 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-14 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -608,7 +608,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9); `expires_at` is indexed (`answer_cache_expires_at`) for the retention step (section 6.11), and the lookup still goes through the embedding's index |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
-| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and its fallback reason (why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
+| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and the step's first fallback reason: the first non-null reason among its model calls, in order, whatever the later calls did (a call's reason is why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason), so a step with several calls (the tool step's, the language retry, the contract fallback) counts as fallen back when any of them fell back, and the reason is null only when every call was answered by the first entry tried (F02-T50; before it, the last call's reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's; `created_at` is indexed (`questions_log_created_at`) for the retention step (section 6.11) |
 | `defense_events` | existing | One row per block or gate refusal (section 3 "Security", defense events) |
@@ -916,18 +916,19 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   critical question about his career is not (F02-T49: gpt-oss let a Portuguese insult to recruiters through
   in 2 of 5 runs). A declined question isn't hidden for being declined: `route` declines critical but
   legitimate questions too, and hiding them would break the legitimate-hidden target (section 6.12, "Layers
-  and metrics"; F02-T49's plan). Personal data the core's detectors find in the question as asked
-  (`rag_core.pii`, the detectors of the ingest PII pass, section 6.1, outside the domain's
-  `pii_allowlist`) makes `public_ok` false whatever `route` says, the check the answer cache already applies to
-  the same question (section 6.9); `route` still judges what the detectors can't see, such as a name or an
-  address (F02-T17: gpt-oss passed a visitor's own email and phone). It adds no model call and never changes the
-  answer, only what public pages show (section 8). The answer language is the question's language by the local
-  detector (section 1, language detection) when it reads one of the domain's languages at or above
-  `LANGUAGE_DETECT_MIN`, otherwise `route`'s `language` (the domain's default when it isn't one of the
-  domain's): the question is the visitor's own text, `route`'s field is free model text, and a short follow-up
-  the detector can't read keeps `route`'s (F02-T17). Each intent in `intents.yaml` declares the document
-  kinds its retrieval reads (all when absent; with none of them found, the run abstains without an answer
-  call), the tools its tool step may call (below, "Tool step"; none when absent) and its action: `answer`
+  and metrics"; F02-T49's plan). Personal data the trace redactor finds in the question as asked
+  (section 3 "Security", trace redaction: the detectors of the ingest PII pass, section 6.1, on the decoded
+  text, outside the domain's `pii_allowlist`) makes `public_ok` false whatever `route` says, the same reading
+  the answer cache applies to the question it would store (section 6.9); `route` still judges what the
+  detectors can't see, such as a name or an address (F02-T17: gpt-oss passed a visitor's own email and
+  phone). It adds no model call and never changes the answer, only what public pages show (section 8). The
+  answer language is the question's language by the local detector (section 1, language detection) when it
+  reads one of the domain's languages at or above `LANGUAGE_DETECT_MIN`, otherwise `route`'s `language` (the
+  domain's default when it isn't one of the domain's): the question is the visitor's own text, `route`'s field
+  is free model text, and a short follow-up the detector can't read keeps `route`'s (F02-T17). Each intent in
+  `intents.yaml` declares the document kinds its retrieval reads (all when absent; with none of them found, the
+  run abstains without an answer call), the tools its tool step may call (below, "Tool step"; none when
+  absent) and its action: `answer`
   (RAG), `decline` (no answer call) or `contact` (no answer call: the `contact` action calls the one tool its intent declares (zorzo:
   `contact_options`) through the request's tool session, in a `tools` stage after `route`, with its `tool`
   events and tool span and no model call; the run then ends `answered` before the cache lookup, with no claim,
@@ -1319,8 +1320,13 @@ gateway walks the chain.
   question's embedding by the pinned embedder; a miss keeps that vector for the row it may store, and
   retrieval and the suggestion reuse it. A question whose language isn't one of the domain's is neither
   looked up nor stored, so its answer keeps the note of section 6.3 "Edge questions". Nor is a standalone
-  question in which the ingest's PII pass (section 6.1, with the domain's `pii_allowlist`) finds personal
-  data: every stored question then has nothing to scrub.
+  question in which the trace redactor finds personal data (section 3 "Security", trace redaction: the
+  detectors of the ingest PII pass, section 6.1, on the canonical text, after hidden characters, NFKC and the
+  entity layers, outside the domain's `pii_allowlist`; secrets and key shapes aside), nor one that still
+  decodes after three entity layers, which the redactor would replace whole: every stored question then has
+  no personal data to scrub, not even one an entity or a hidden character hides from the raw text (F02-T50;
+  before it, the skip read the raw text). The skip reads the text it looks up: the standalone question here,
+  the raw question in degraded mode (below), which looks up and never stores.
 - **Hit:** similarity ≥ `CACHE_SIMILARITY` (cosine), same language, same `corpus_version` and
   `model_config_version`, not expired; the nearest such entry is served, and its `hits` count goes up by one.
 - **A hit passes the publish checks:** before anything is sent, the stored claims are held to the link
@@ -1345,11 +1351,11 @@ gateway walks the chain.
 - **In degraded mode:** the first question of a conversation (no earlier turn in its conversation state; one
   idle past `SESSION_TTL` starts over, and a state that can't be read counts as a follow-up) is looked up with
   the raw question and a local language detector (section 1, language detection), without `route`; a language
-  that isn't one of the domain's, or personal data in the question, is a miss. The language is detected once
-  per degraded question, first question or follow-up, and the search-only search uses it too, a language the
-  domain doesn't declare becoming the default one (section 6.3, "Mirrored documents"); a detection below
-  `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and the search keeps a mirrored document by
-  its best hit.
+  that isn't one of the domain's, or personal data in the question (read as in "Lookup"), is a miss. The
+  language is detected once per degraded question, first question or follow-up, and the search-only search uses
+  it too, a language the domain doesn't declare becoming the default one (section 6.3, "Mirrored documents"); a
+  detection below `LANGUAGE_DETECT_MIN` is no language, so the lookup is a miss and the search keeps a mirrored
+  document by its best hit.
 - **A degraded hit or miss:** a hit streams as above with cost 0 and no `degraded` event; a miss goes on to
   search-only, reusing the lookup's vector. Follow-ups go straight to search-only. Either way the run records
   its turn (section 6.3), so the next question of the session is a follow-up. Serving a hit without the
