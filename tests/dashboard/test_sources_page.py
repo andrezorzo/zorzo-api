@@ -58,6 +58,11 @@ SECTION_LINKS = {
 }
 
 
+def on_this_origin(source_url: str | None) -> str | None:
+    """How the page links a stored `source_url` with no edge case: a page of the site by its path."""
+    return "/" + source_url.removeprefix(SITE) if source_url and source_url.startswith(SITE) else source_url
+
+
 class _Rows(HTMLParser):
     """The table rows that are link targets: each row's id, its first link (or None) and its text."""
 
@@ -237,8 +242,8 @@ def test_the_faq_and_the_narrative_link_to_their_sections_on_the_site(
     rows = {row["id"]: row for row in source_rows(open_sources(client, domain_database).content.decode())}
 
     assert set(rows) == set(stored)  # each row is the target of `#<doc_key>`
-    for key, source_url in stored.items():
-        assert rows[key]["href"] == source_url, key
+    for key, source_url in stored.items():  # the site's own pages by their path (F05-T10)
+        assert rows[key]["href"] == on_this_origin(source_url), key
 
 
 def test_a_source_without_a_web_link_shows_no_link(client: Any, fresh_database: str, tmp_path: Path) -> None:
@@ -249,9 +254,40 @@ def test_a_source_without_a_web_link_shows_no_link(client: Any, fresh_database: 
     html = open_sources(client, fresh_database).content.decode()
 
     links = {row["id"]: row["href"] for row in source_rows(html)}
-    # faq-en links; narrativa-pt has no link, and site-design's is no longer a web link
-    assert links == {**{key: url for key, *_, url in FIXTURE_SOURCES}, "site-design": None}
+    # faq-en links, by its path; narrativa-pt has no link, and site-design's is no longer a web link
+    assert links == {"faq-en": "/dash/sources#faq-en", "narrativa-pt": None, "site-design": None}
     assert "javascript:" not in html
+
+
+# F05-T10 AC5: a stored `source_url`, and the link `/dash/sources` draws for it.
+OWN_SITE_LINKS = [
+    ("https://zorzo.dev.br/blog/x/", "/blog/x/"),
+    ("HTTP://ZORZO.DEV.BR/?lang=pt#faq", "/?lang=pt#faq"),
+    ("https://zorzo.dev.br", "/"),  # an empty path is the root
+    ("https://zorzo.dev.br:443/x?a=1", "/x?a=1"),  # the scheme's default port
+    ("https://zorzo.dev.br:8443/x", "https://zorzo.dev.br:8443/x"),  # another port is another site
+    ("https://zorzo.dev.br:port/x", "https://zorzo.dev.br:port/x"),  # a port that can't be read
+    ("https://zorzo.dev.br/\\evil.example", "https://zorzo.dev.br/\\evil.example"),  # `/\` reads as `//`
+    ("https://zorzo.dev.br//evil.example/x", "https://zorzo.dev.br//evil.example/x"),
+    ("https://www.zorzo.dev.br/x", "https://www.zorzo.dev.br/x"),  # no subdomain
+    ("https://zorzo.dev.br.evil.example/x", "https://zorzo.dev.br.evil.example/x"),
+    ("https://github.com/andrezorzo", "https://github.com/andrezorzo"),
+    ("javascript:alert(1)", None),
+]
+
+
+def test_a_link_to_the_sites_own_pages_keeps_only_its_path(
+    client: Any, fresh_database: str, tmp_path: Path
+) -> None:
+    """So a local or preview dashboard opens its own copy of the page (LLD "Published data")."""
+    ingest_fixture_corpus(fresh_database, tmp_path / "data")
+    for stored, link in OWN_SITE_LINKS:
+        with psycopg.connect(fresh_database) as conn:
+            conn.execute("UPDATE documents SET source_url = %s WHERE doc_key = %s", (stored, REMOVED_KEY))
+
+        html = open_sources(client, fresh_database).content.decode()
+
+        assert {row["id"]: row["href"] for row in source_rows(html)}[REMOVED_KEY] == link, stored
 
 
 # -- AC3: the interface follows `lang` --------------------------------------------------------------------

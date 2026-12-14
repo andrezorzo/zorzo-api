@@ -5,6 +5,9 @@ from django.http import HttpRequest
 
 PAGE_LANGUAGES = ("en", "pt")
 DEFAULT_LANGUAGE = "en"
+# The site's home page in each language (F05-T10): `/?lang=en`, not `/`, since the root's script would send a
+# reader with a saved Portuguese choice to `/pt/`; `/pt/` with no redirect hop (LLD "Dashboard pages").
+HOME_URLS = {"en": "/?lang=en", "pt": "/pt/"}
 
 
 def page_language(request: HttpRequest) -> str:

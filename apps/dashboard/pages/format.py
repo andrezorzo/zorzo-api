@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from django.utils.formats import number_format
 
@@ -25,6 +25,10 @@ GROUPED_TOKENS_BELOW = 10_000  # fewer tokens show grouped (`9,876`), more in th
 EXCERPT_CHARS = 160
 EXCERPT_MARK = "..."
 WEB_SCHEMES = ("http", "https")
+# The site's own host (LLD "Published data", "Links to the site's own pages", F05-T10): a link to it keeps
+# only its path, so it opens on whatever origin serves the page.
+SITE_HOST = "zorzo.dev.br"
+DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 @dataclass(frozen=True)
@@ -140,7 +144,29 @@ def excerpt(text: str, cut: bool = False) -> str:
 
 
 def web_link(url: str | None) -> str | None:
-    """The stored URL when it is a web link; any other scheme (`javascript:`, `data:`) gets no link."""
+    """The stored URL when it is a web link, a page of the site's own as its path (`_own_page`); any other
+    scheme (`javascript:`, `data:`) gets no link."""
     if url is None:
         return None
-    return url if urlsplit(url).scheme in WEB_SCHEMES else None
+    parts = urlsplit(url)
+    if parts.scheme not in WEB_SCHEMES:
+        return None
+    return _own_page(parts) or url
+
+
+def _own_page(parts: SplitResult) -> str | None:
+    """The path, `?query` and `#fragment` of a link to `SITE_HOST` on the scheme's default port, else None. A
+    path that a browser reads as starting with `//` (`/\\` too) stays None: as a bare path it names another
+    host."""
+    try:
+        port = parts.port
+    except ValueError:  # a port that can't be read
+        return None
+    if parts.hostname != SITE_HOST or port not in (None, DEFAULT_PORTS[parts.scheme]):
+        return None
+    path = parts.path or "/"
+    if not path.startswith("/") or path[1:2] in ("/", "\\"):
+        return None
+    query = f"?{parts.query}" if parts.query else ""
+    fragment = f"#{parts.fragment}" if parts.fragment else ""
+    return path + query + fragment

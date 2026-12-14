@@ -10,7 +10,7 @@ from django.shortcuts import render
 from django.utils import translation
 from django.utils.cache import patch_cache_control
 
-from pages.language import page_language
+from pages.language import HOME_URLS, page_language
 
 HTTP_OK = 200
 
@@ -31,8 +31,9 @@ def render_public(
     max_age: int | None = None,
 ) -> HttpResponse:
     """`template` rendered in the page's language (`page_language`), as a public page. `context` builds the
-    template's context; it is called in that language, since it formats and translates text."""
+    template's context; it is called in that language, since it formats and translates text. The template also
+    gets `home_url`, the site's home page in that language (the brand's and the notice page's link)."""
     lang = page_language(request)
     with translation.override(lang):
-        response = render(request, template, context(), status=status)
+        response = render(request, template, {**context(), "home_url": HOME_URLS[lang]}, status=status)
     return public_page(response, lang, max_age)
