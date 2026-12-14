@@ -17,11 +17,21 @@
    nothing under the text, with the contact links still below it; the opened source scrolls into a list with
    no height.
 
+3. **The brain lights points that have nothing to do with the answer, and a lit point opens nothing.** After an
+   answer, the brain holds every retrieved chunk lit (`src/scripts/ui/ask.js`, `scene.hold(ks)`), cited or not,
+   and the impulse wave keeps every chunk it reaches lit (`src/scripts/scene/scene.js`, `impulse`: the graph's
+   neighbors, two or three steps out). Tapping a chunk's point only replays the wave: a tap opens a card for a
+   hub alone (`src/scripts/ui/hubs.js`). A visitor sees many bright points, taps one and gets nothing.
+
 More items join this list while the owner tests, before the plan commit.
 
 **Decisions owned:**
 - How the answer panel scrolls (one scroll area for the text and the sources below a fixed header, or another
   layout), on desktop and on a phone.
+
+- What the brain lights after an answer (the cited chunks, the retrieved but uncited ones, the wave's
+  neighbors) and how each looks; what tapping a chunk's point shows (its heading and excerpt, and whether it is
+  cited, retrieved but not cited, or not part of the answer).
 
 **Decisions consumed from other tasks:**
 - The answer panel's layout and the sources list (F01 and F02's site tasks, the last F02-T37).
@@ -33,3 +43,6 @@ More items join this list while the owner tests, before the plan commit.
   answer).
 - [ ] **AC2** · With a long answer, the sources list keeps a visible height, and clicking a citation mark shows
   its source in view (browser test).
+- [ ] **AC3** · After an answer, a lit point is a chunk of that answer, and its look tells a cited chunk from a
+  retrieved but uncited one; tapping any chunk's point shows what it is and how it relates to the answer, or
+  that it isn't part of it (browser test).
