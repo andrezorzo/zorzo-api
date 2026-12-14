@@ -48,7 +48,7 @@ some of the time, mostly in Portuguese, become stable. Each made a pre-release r
   fact (test where deterministic; otherwise record).
 - [ ] **AC3** · A question about a project's plans or release date is routed to `projects_live`, not declined
   (record).
-- [ ] **AC4** · `docs/lld.md` describes what changed (document).
+- [x] **AC4** · `docs/lld.md` describes what changed (document).
 - [ ] **AC5** · A targeted run of the five cases of `measurement.md`, five times each, has none failing more than
   once; then a pre-release run on candidate version 26, or on the next version if the corpus changes before it,
   is recorded, both with the owner's go-ahead (record).
