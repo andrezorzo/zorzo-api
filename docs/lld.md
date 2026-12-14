@@ -431,7 +431,13 @@ domain pieces, not ports (section 6.5).
   `model` event.
 - The `httpx` and `httpcore` loggers run at `warning`: at `info` they log every request URL, and Telegram's
   URL holds the bot token. LiteLLM's loggers run at `critical`: its error lines carry tracebacks that can
-  quote the request or the provider's answer; the gateway logs each model failure by kind. The `boto3`,
+  quote the request or the provider's answer; the gateway logs each model failure by kind. Its
+  `model_call_failed` line also names the stage, the call (`route`, `assess`, `tools` for the tool step's call,
+  …), the entry's provider and model, and the provider's error code when its error body names one: the body's
+  `code`, else its `type`, kept only when it is a short identifier (a lowercase letter, then lowercase letters,
+  digits or `_`, 64 characters at most), so Groq's `json_validate_failed` shows and a numeric code or free text
+  doesn't. Nothing else of the body is read into a log or an error: its `message` and `failed_generation` can
+  quote the question or the model's output (F05-T10). The `boto3`,
   `botocore`, `s3transfer` and `urllib3` loggers run at `warning`: at `debug` botocore logs each signed
   request with its headers (F05-T04).
 - Levels: `info` for one summary line per request; `warning` for fallback, cooldown started, retry of a
@@ -704,6 +710,15 @@ What the ingest job publishes on activation (DataPublisher), read by the front w
   source_url, p}]}`; `id` is the chunk id the stream's `retrieval` and `claim` events use; `p` is `[x, y, z]`
   from a 3D PCA of the chunk's embedding, scaled to [-1, 1]; how the front maps it into the brain is in
   `zorzo-site`'s LLD, section "Brain data".
+- **Links to the site's own pages** (F05-T10): a `source_url`, or a tool source's `url`, is stored as written,
+  with the live domain (`https://zorzo.dev.br/blog/<base>/`). Where a page draws it as a link (the front's sources
+  list, section 8 "Front against the API", and the brain's chunk card, zorzo-site's LLD; `/dash/sources` and a
+  trace's tool sources, section 8 "Dashboard pages"), an `http` or `https` URL whose host is exactly the site's
+  own (`zorzo.dev.br`, any case, no subdomain, and no port but the scheme's default) opens on the origin serving
+  that page: the link keeps only the path, query and fragment, so a local or preview site opens its own copy of
+  the page and production is unchanged. A URL whose path, as the browser reads it, starts with `//` (`/\`
+  included) keeps its live-domain form, since a bare path that starts so reads as another host. Any other host's
+  link stays as written; a link that isn't `http` or `https` is still drawn as no link.
 - `data/<hash>/examples.json`: `[{id, lang, text}]`, the domain's example questions; `done.suggestion` uses
   the same ids.
 - `<hash>` is the SHA-256 of both files, so a folder never changes and publishing again is a no-op.
@@ -1889,7 +1904,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   | `blocked` | Any draft is removed; the defense layer and the reason in plain words, in the interface language from `layer` and `category`, a link to `/dash/defenses`, and "this was a mistake?" linking to the contact options |
   | `tool` | (F04-T04) One line per call in the steps list, in the interface language: a fixed label per tool from the front's catalogs, with the argument (`get_document`: "opening" and the document's title from `corpus.json`, or the `doc_key` when the page's corpus doesn't have it; `search_corpus`: "searching" and the kind's name from the catalogs, or "the sources" with none; `list_projects`, `contact_options`: their own label; a tool the catalogs don't know: its name; a refused call with no name: "refused tool call"); the `start` draws it, and its end adds the status (`ok` with its time, or "reused" when `cached`; `empty` "nothing found"; `unavailable`; `refused`). A `start` with no end is marked "cut" at `done`. Never model text: the name and argument come from the registry |
   | `token` | Draft text, marked "checking against sources" |
-  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link; a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note. (F04-T04) A tool source (`tool_sources`) is a citation like a chunk, numbered in the same order of first use (within a claim, its chunks first, then its tool sources): its item in the sources list is the tool's fixed label from the catalogs ("projects list" for `list_projects`; a tool the catalogs don't know, its name) and its `url` as a link with the URL as its text, only when `http` or `https`; it has no passage text and no brain point |
+  | `claim` | The checked claim replaces the draft, with numbered citations that open the passage, its source's title and link (a link to the site's own pages on the page's origin, section 5 "Published data"); a claim with verdict `unsupported` is shown struck through as "removed: not supported by the sources"; a `gap` claim is a plain note. (F04-T04) A tool source (`tool_sources`) is a citation like a chunk, numbered in the same order of first use (within a claim, its chunks first, then its tool sources): its item in the sources list is the tool's fixed label from the catalogs ("projects list" for `list_projects`; a tool the catalogs don't know, its name) and its `url` as a link with the URL it opens as its text, only when `http` or `https` (the site's own pages on the page's origin, as a chunk's); it has no passage text and no brain point |
   | `degraded` | Banner plus up to `DEGRADED_MAX_PASSAGES` passages, each with its source's title and link; with none, "no matching sources for this question", the example questions and the contact options |
   | `done {outcome: abstained}` | The draft is replaced by "not in my sources", with the passages found and the contact link |
   | `done {outcome: declined}` | The decline message |
@@ -1909,7 +1924,9 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
   Switching loads the other page, so nothing on screen is redrawn in place. The answer's language follows the
   question (HLD "Internationalization"). The trace link (`/dash/t/<id>?lang=<en|pt>`) carries the page's
   language, so the trace opens in the language the visitor reads the site in. So does the block message's link
-  (`/dash/defenses?lang=<en|pt>`; F04-T08).
+  (`/dash/defenses?lang=<en|pt>`; F04-T08). The home page links to the dashboard in its language,
+  `/dash/?lang=<en|pt>`, beside the switch, on the page itself, so it works without JavaScript and with or
+  without the brain (F05-T10).
 
 ### Dashboard pages
 
@@ -1919,7 +1936,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06), `nightly` separately and the stale notice (F03-T05, "Live results" below) |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
-| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site (section 5, "Published data"); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
+| `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site, a link to the site's own pages on the page's origin (section 5, "Published data"; F05-T10); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
 | `/dash/logs` | Public | — | Phase 2 | to detail |
 | `/dash/admin` | Owner, SSH tunnel only, in the admin process (section 3 "Security", admin) | Every table of the `data` app | Read-only Django admin of every table. The traces list shows each trace's question (the scrubbed one, also when hidden), outcome, `public_ok` and `removed_at`, newest first, filtered by `public_ok` (false lists the hidden questions for the owner's review), outcome and removed; the "remove from public view" action on selected traces (section 3 "Transactions", trace removal), after which the trace answers 410 and leaves the recent questions within `DASH_CACHE_TTL`. The list's filters are Django's own (`?public_ok__exact=`, `?outcome=`, `?removed_at__isempty=`); a refused write, the site-wide "delete selected" included, changes nothing (Django answers an unknown action with the list again). A link to the full LangSmith trace: to detail | existing |
 
@@ -1936,7 +1953,10 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
 - **Language:** the `lang` query parameter (`en` or `pt`) picks the interface language; missing or invalid
   means English. Interface text lives in Django's translation catalogs; stored content (questions, claims,
   source titles) is shown as stored. Each page links to itself in the other language, keeping its other
-  parameters (`window` on `/dash/`).
+  parameters (`window` on `/dash/`). Every page's brand ("zorzo.dev.br" in the top bar) links to the home
+  page in the page's language: `/pt/` for `pt`, `/?lang=en` for `en`, so the root's script doesn't send an
+  English reader to a saved Portuguese choice; the notice page (a trace's 404 and 410) links the same address
+  (F05-T10). The public process's plain-text 404 is not a page and has no link.
 - **Window:** on `/dash/`, the `window` query parameter picks the window of the activity figures and of the
   average cost per answer among
   `DASH_WINDOWS`; missing or invalid (any other value) means the default. Like `lang`, it is a URL key, so it
@@ -2100,7 +2120,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
     gate and is public in `corpus.json`, so they don't pass the trace's redactor, which is for what the visitor
     and the run produce (owner's decision, 2026-12-06). Then each tool source the published claims cite (`tool_sources`), each
     passage id once, in claim order, when the stored events hold an `ok` end of that tool and argument (the
-    trace consistency rule of section 6.5): the tool and its link, a link only when `http` or `https`. A
+    trace consistency rule of section 6.5): the tool and its link, a link only when `http` or `https`, and a
+    link to the site's own pages on the page's origin (section 5, "Published data"; F05-T10). A
     cited tool source with no such end, and a cited chunk in neither list, keep their id as the claim's
     reference, as today. Every tool passage, and a retrieval hit a tool also returned, is marked by the tool
     and argument of each call that returned it. A tool passage that isn't a chunk and that no claim cites is

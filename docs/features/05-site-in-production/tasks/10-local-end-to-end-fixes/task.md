@@ -1,6 +1,6 @@
 # 10: Fixes from the local end-to-end test
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** What the owner found when he ran the whole system locally with the production models
 (2026-12-14), fixed before the domain is delegated. Each item is what the visitor sees go wrong:
