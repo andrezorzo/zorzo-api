@@ -282,9 +282,8 @@ def test_a_link_to_the_sites_own_pages_keeps_only_its_path(
     """So a local or preview dashboard opens its own copy of the page (LLD "Published data")."""
     ingest_fixture_corpus(fresh_database, tmp_path / "data")
     for stored, link in OWN_SITE_LINKS:
-        with psycopg.connect(fresh_database) as conn:
+        with psycopg.connect(fresh_database, autocommit=True) as conn:
             conn.execute("UPDATE documents SET source_url = %s WHERE doc_key = %s", (stored, REMOVED_KEY))
-
         html = open_sources(client, fresh_database).content.decode()
 
         assert {row["id"]: row["href"] for row in source_rows(html)}[REMOVED_KEY] == link, stored

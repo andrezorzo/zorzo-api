@@ -38,7 +38,8 @@ def paths(database: str) -> dict[str, str]:
     """Each page's path; a trace that exists, and the notice of one that doesn't."""
     with psycopg.connect(database) as conn:
         trace = insert_public_trace(conn)
-    return {page: page for page in PAGES} | {"trace": f"/dash/t/{trace}", "notice": f"/dash/t/{uuid.uuid4()}"}
+    fixed = {page: page for page in PAGES if page.startswith("/")}
+    return fixed | {"trace": f"/dash/t/{trace}", "notice": f"/dash/t/{uuid.uuid4()}"}
 
 
 @pytest.mark.parametrize("page", PAGES)

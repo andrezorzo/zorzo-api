@@ -13,7 +13,7 @@ from rag_core.adapters.litellm_models import MAX_TOKEN_COUNT, LiteLLMModels, _co
 from rag_core.models_config import load_models
 from rag_core.ports import ProviderError
 
-from tests.conftest import served
+from tests.conftest import as_openai_kind, served
 from tests.fakes.openrouter import Behavior, ErrorBody, FakeOpenRouter
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,16 +78,15 @@ async def test_a_providers_error_body_never_reaches_a_traceback() -> None:
     fake = FakeOpenRouter()
     models = LiteLLMModels(served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake), {}, 60)
     fake.script(ENTRY, "moderated")
-    question = QUESTION
     try:
-        await models.complete(ENTRY_KEY, [{"role": "user", "content": question}],
+        await models.complete(ENTRY_KEY, [{"role": "user", "content": QUESTION}],
                               max_tokens=5, schema=None, timeout=5)  # fmt: skip
     except ProviderError as exc:
         rendered = "".join(traceback.format_exception(exc))
     finally:
         await models.close()
     assert "http 403" in rendered
-    assert question not in rendered  # the library's error, which quotes it, stays out of the chain
+    assert QUESTION not in rendered  # the library's error, which quotes it, stays out of the chain
 
 
 @pytest.mark.parametrize(
@@ -113,9 +112,8 @@ async def test_a_providers_error_code_is_kept_and_its_message_isnt(
     """Through the `openai` kind, Groq's and Google's: LiteLLM's mapping keeps the error body there (an
     `openrouter` entry's error comes without it, so it logs no code)."""
     fake = FakeOpenRouter()
-    config = served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake)
-    provider = config.providers["openrouter"].model_copy(update={"kind": "openai"})
-    models = LiteLLMModels(config.model_copy(update={"providers": {"openrouter": provider}}), {}, 60)
+    config = as_openai_kind(served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake))
+    models = LiteLLMModels(config, {}, 60)
     fake.script(ENTRY, behavior)
     try:
         with pytest.raises(ProviderError) as raised:

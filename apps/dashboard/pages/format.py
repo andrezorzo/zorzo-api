@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from typing import Any
-from urllib.parse import SplitResult, urlsplit
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from django.utils.formats import number_format
 
@@ -167,6 +167,4 @@ def _own_page(parts: SplitResult) -> str | None:
     path = parts.path or "/"
     if not path.startswith("/") or path[1:2] in ("/", "\\"):
         return None
-    query = f"?{parts.query}" if parts.query else ""
-    fragment = f"#{parts.fragment}" if parts.fragment else ""
-    return path + query + fragment
+    return urlunsplit(("", "", path, parts.query, parts.fragment))

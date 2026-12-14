@@ -28,7 +28,7 @@ from rag_core.services.gateway import (
 )
 from structlog.testing import capture_logs
 
-from tests.conftest import reset_tables, seed_budget, served
+from tests.conftest import as_openai_kind, reset_tables, seed_budget, served
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import ErrorBody, FakeOpenRouter, Reply
 
@@ -146,15 +146,13 @@ ROUTE_B = Entry(provider="openrouter", model="test/route-b:free")
 TOOLS_QUESTION = "my phone is 555-0100, which projects use AWS?"  # quoted back by Groq's 400 body
 
 
-def openai_kind_route(rig: Rig) -> str:
-    """A second `route` entry, on the `openai` kind (Groq's and Google's), and the first entry's model."""
+def with_openai_kind_route(rig: Rig) -> Rig:
+    """The rig's gateway with a second `route` entry, on the `openai` kind (Groq's and Google's)."""
     stage = CONFIG.stage("route").model_copy(update={"chain": [*CONFIG.stage("route").chain, ROUTE_B]})
-    config = served(CONFIG.model_copy(update={"stages": CONFIG.stages.model_copy(update={"route": stage})}),
-                    rig.fake)  # fmt: skip
-    provider = config.providers["openrouter"].model_copy(update={"kind": "openai"})
-    config = config.model_copy(update={"providers": {"openrouter": provider}})
+    config = CONFIG.model_copy(update={"stages": CONFIG.stages.model_copy(update={"route": stage})})
+    config = as_openai_kind(served(config, rig.fake))
     rig.gateway = build_gateway(config, {"openrouter": "k"}, rig.db, rig.alerter, LIMITS)
-    return CONFIG.stage("route").chain[0].model
+    return rig
 
 
 @pytest.mark.parametrize(
@@ -166,7 +164,8 @@ async def test_a_failed_calls_line_names_its_call_entry_and_code(
     rig: Rig, failure: str | ErrorBody, code: str | None
 ) -> None:
     """F05-T10 AC6: the tool step's call on the `route` chain."""
-    first = openai_kind_route(rig)
+    with_openai_kind_route(rig)
+    first = CONFIG.stage("route").chain[0].model
     rig.fake.script(first, failure)
     messages = [{"role": "user", "content": TOOLS_QUESTION}]
     with capture_logs() as logs:
