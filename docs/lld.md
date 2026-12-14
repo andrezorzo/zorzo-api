@@ -1075,8 +1075,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 ### 6.4 Answer contract and verification
 
 - **Contract:** the answer node returns JSON with `answer_lang`, `claims[]` (each with `text` and
-  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or null) and
-  `abstained`. A part is one of the things the question asks for; a fact about the same subject that isn't
+  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover; null when they
+  state every part, so a complete answer never names a gap) and `abstained`. A part is one of the things the
+  question asks for; a fact about the same subject that isn't
   one of them (a preference when a date is asked, another number) answers no part: when the passages state
   none of what the question asks for, the answer abstains, whatever related facts they hold. The `answer`
   prompt states it (F02-T49); verify checks support, not relevance. `sources` are passage numbers (1 to the

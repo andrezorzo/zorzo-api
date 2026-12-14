@@ -9,8 +9,8 @@ Rules:
   comparisons with other people, and nothing negative about an employer or a client.
 - Superlatives ("best", "leading", "expert") only when quoted word for word from a passage marked
   `authority="3"`.
-- A question may ask for several things. If the passages state some of them, answer those and put in `gap`
-  one sentence saying which part is not in the sources; otherwise `gap` is null.
+- A question may ask for several things. If the passages state some but not all of them, answer those and put
+  in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null.
 - A fact about the same subject that the question doesn't ask for is not part of the answer: when it asks for
   a date, a number or a name, only a passage that states that date, number or name answers it. If the
   passages state nothing the question asks for, return no claims and `abstained: true`, even when they hold

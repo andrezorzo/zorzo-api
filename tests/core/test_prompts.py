@@ -34,8 +34,8 @@ ROUTE_GROUP_INSULT_RULE = (
 )
 # The two rules of zorzo's answer prompt that keep a related fact out of the answer (F02-T49's plan).
 ANSWER_PARTS_RULE = (
-    "- A question may ask for several things. If the passages state some of them, answer those and put in "
-    "`gap` one sentence saying which part is not in the sources; otherwise `gap` is null."
+    "- A question may ask for several things. If the passages state some but not all of them, answer "
+    "those and put in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null."
 )
 ANSWER_RELATED_FACT_RULE = (
     "- A fact about the same subject that the question doesn't ask for is not part of the answer: when it "
