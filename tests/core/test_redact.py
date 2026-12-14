@@ -495,3 +495,9 @@ def test_one_scan_gives_the_text_and_whether_it_holds_personal_data(text: str, p
     assert scanned.personal_data is personal
     assert scanned.personal_data is REDACTOR.personal_data(text)
     assert scanned.text == REDACTOR.text(text)
+
+
+def test_personal_data_merged_into_a_secret_is_still_personal_data() -> None:
+    text = "Has ghp_abcdefgh12@gmail.com used AWS?"  # a key shape inside the address: one `[secret]` span
+    assert REDACTOR.personal_data(text) is True
+    assert REDACTOR.scan(text).personal_data is True
