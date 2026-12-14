@@ -508,8 +508,10 @@ def test_personal_data_merged_into_a_secret_is_still_personal_data() -> None:
     [
         "Is 2125551234:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0 valid?",  # a phone-like bot id inside a key
         "key sk-abc-52998224725-xyz12345",  # a valid CPF inside a key
+        "Call +55-11-98765-4321-joao-silva-contato please",  # a phone inside a long token
+        "my card sk-4111111111111111",  # a card behind a key prefix
     ],
 )
-def test_digits_inside_a_key_are_not_personal_data(text: str) -> None:
-    assert REDACTOR.personal_data(text) is False
-    assert REDACTOR.scan(text).personal_data is False
+def test_personal_data_inside_a_secrets_span_still_counts(text: str) -> None:
+    assert REDACTOR.personal_data(text) is True
+    assert REDACTOR.scan(text).personal_data is True
