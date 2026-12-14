@@ -28,6 +28,12 @@
    text (`apps/dashboard/pages/templates/pages/base.html`, `.brand`), and no link goes back to the home page;
    only the notice page has one (`notice.html`).
 
+5. **A source's link leaves the local site.** A corpus post's `source_url` is its page on the live domain
+   (`https://zorzo.dev.br/blog/<base>/`, `docs/lld.md`, "Blog"), and the sources list (`src/scripts/ui/ask.js`,
+   `appendLink`) and `/dash/sources` (`source_cells.html`) link it as written, so a local or preview site sends
+   the visitor to production, where the post may not exist yet. The same page is served locally
+   (`http://127.0.0.1:4173/blog/<base>/`).
+
 More items join this list while the owner tests, before the plan commit.
 
 **Decisions owned:**
@@ -41,6 +47,9 @@ More items join this list while the owner tests, before the plan commit.
 - Where the home page links to the dashboard (the hub list, the top or the bottom of the stage), and how the
   dashboard links back (the brand, an extra link in the top bar), keeping the language: the dashboard's
   `?lang=pt` returns to `/pt/`, and the Portuguese home page opens `/dash/?lang=pt`.
+
+- How a link to the site's own domain opens on the origin that serves the page (the path alone, kept on the
+  current origin), in the sources list and on `/dash/sources`, while links to other hosts stay as written.
 
 **Decisions consumed from other tasks:**
 - The answer panel's layout and the sources list (F01 and F02's site tasks, the last F02-T37).
@@ -57,3 +66,6 @@ More items join this list while the owner tests, before the plan commit.
   that it isn't part of it (browser test).
 - [ ] **AC4** · The home page links to the dashboard and every dashboard page links back to the home page, each
   in the visitor's language (browser test on the site; page test on the dashboard).
+- [ ] **AC5** · On a local site, a source whose link is a page of zorzo.dev.br opens that page on the local
+  origin, in the sources list and on `/dash/sources`; a link to another host is unchanged (browser test; page
+  test).
