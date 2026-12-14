@@ -40,7 +40,7 @@
    gpt-oss-20b. The log keeps only the status, so the reason of the 400 isn't known. Each fallback costs the
    visitor a second call's time and spends the next entry's free quota.
 
-More items join this list while the owner tests, before the plan commit.
+The owner's first round of tests ended here (2026-12-14); a later round's findings go in a new task.
 
 **Decisions owned:**
 - How the answer panel scrolls (one scroll area for the text and the sources below a fixed header, or another
