@@ -13,7 +13,9 @@ model, body), so a test can assert which chain entries were called.
   (402), "moderated" (403, echoing the input), "hang", "malformed" (a 200 that isn't the expected JSON),
   "error_choice" (a 200 whose choice says the model failed), "context_too_long" (400), "no_text" (a stream
   that ends with no text), "stall_after_headers" (a stream that opens and never sends a frame),
-  "break_after_first_token" (a stream that dies mid-way);
+  "break_after_first_token" (a stream that dies mid-way), "json_validate_failed" (Groq's 400 for a reply
+  that didn't validate against the schema, its `message` and `failed_generation` quoting the last message);
+- `ErrorBody(status, error)` for a failure with a given error object (`{"error": error}`);
 - `Reply(...)` for a given text, token counts or reported cost;
 - a request no script or responder covers answers the default text: a fixture that wants another reply
   for a schema title registers it with `respond` (`build_app` does it for the tool step's `ToolCalls`,
@@ -62,7 +64,13 @@ class Reply:
         return usage if self.cost is None else {**usage, "cost": self.cost}
 
 
-Behavior = str | Reply
+@dataclass(frozen=True)
+class ErrorBody:
+    status: int
+    error: dict[str, Any]
+
+
+Behavior = str | Reply | ErrorBody
 
 
 @dataclass(frozen=True)
@@ -132,6 +140,10 @@ class FakeOpenRouter:
             }
             return httpx.Response(200, json={"id": GEN_ID, "object": "chat.completion", "created": CREATED,
                                              "model": model, "choices": [choice]})  # fmt: skip
+        if isinstance(behavior, ErrorBody):
+            return httpx.Response(behavior.status, json={"error": behavior.error})
+        if behavior == "json_validate_failed":
+            return httpx.Response(400, json={"error": _groq_validation_error(body)})
         if behavior == "context_too_long":
             message = "This endpoint's maximum context length is 8192 tokens."
             return httpx.Response(400, json={"error": {"code": 400, "message": message}})
@@ -191,6 +203,17 @@ class FakeOpenRouter:
             self._server = FakeServer(self.handle)
             self._base = start(self._server)
         return f"{self._base}/api/v1"
+
+
+def _groq_validation_error(body: dict[str, Any]) -> dict[str, Any]:
+    """Groq's error object for a reply that didn't validate, quoting what was asked, as model output can."""
+    asked = body.get("messages", [{}])[-1].get("content", "")
+    return {
+        "message": f"Failed to generate JSON for: {asked}. See 'failed_generation' for more details.",
+        "type": "invalid_request_error",
+        "code": "json_validate_failed",
+        "failed_generation": f'{{"calls": [{{"tool": "search_corpus", "argument": "{asked}"',
+    }
 
 
 def _data(payload: dict[str, Any]) -> bytes:

@@ -221,12 +221,14 @@ class ProviderError(Exception):
 
     The message names the kind of failure, never the request or the response body. `refused` is True when
     the provider turned the call down before running it (a 4xx, a 503); a 502 or 504, a dropped connection
-    or a malformed answer may have run, and billed.
+    or a malformed answer may have run, and billed. `code` is the provider's error code when its error body
+    names one that is a short identifier (`json_validate_failed`; LLD "Logs"), else None.
     """
 
-    def __init__(self, kind: str, refused: bool = False) -> None:
+    def __init__(self, kind: str, refused: bool = False, code: str | None = None) -> None:
         super().__init__(kind)
         self.refused = refused
+        self.code = code
 
 
 class RateLimitedError(ProviderError):

@@ -716,11 +716,17 @@ class ModelGateway:
         started: float = 0.0,
     ) -> None:
         """Logs a failed call and, given its `entry`, `call` and start (`time.perf_counter`), records it; an
-        entry the Router refused as cooling down was never asked, so that isn't a request."""
+        entry the Router refused as cooling down was never asked, so that isn't a request. The log line names
+        the call, the entry and the provider's error code when it has them (LLD "Logs", F05-T10)."""
         if isinstance(exc, ContextTooLongError):
             log.error("context_too_long", stage=stage)
         else:
-            log.warning("model_call_failed", stage=stage, error=_failure_label(exc))
+            fields: dict[str, str] = {"call": call} if call else {}
+            if entry is not None:
+                fields |= {"provider": entry.provider, "model": entry.model}
+            if isinstance(exc, ProviderError) and exc.code is not None:
+                fields["code"] = exc.code
+            log.warning("model_call_failed", stage=stage, error=_failure_label(exc), **fields)
         if self._calls is not None and entry is not None and not isinstance(exc, CoolingDownError):
             self._record(stage, entry, call, _failure_kind(exc), 0, started)
 

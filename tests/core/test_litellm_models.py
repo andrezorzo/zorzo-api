@@ -1,5 +1,6 @@
 """F01-T13 AC7: importing the LiteLLM adapter and building the Router opens no connection (no remote cost
-map); and the provider's numbers are checked before they settle the budget."""
+map); and the provider's numbers are checked before they settle the budget. F05-T10 AC6: a provider's error
+code is kept when it is a short identifier, and nothing else of its error body."""
 
 import subprocess
 import sys
@@ -13,9 +14,12 @@ from rag_core.models_config import load_models
 from rag_core.ports import ProviderError
 
 from tests.conftest import served
-from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.openrouter import Behavior, ErrorBody, FakeOpenRouter
 
 ROOT = Path(__file__).resolve().parents[2]
+ENTRY, ENTRY_KEY = "test/answer-a:free", "answer:openrouter/test/answer-a:free"
+QUESTION = "my phone is 555-0100"  # what a visitor typed, echoed back by the provider
+LONGEST_CODE = "a" * 64
 
 # Run in a fresh interpreter: the import must happen with the socket layer already closed.
 PROBE = """
@@ -73,10 +77,10 @@ def test_token_counts_count_only_when_both_are_plausible(
 async def test_a_providers_error_body_never_reaches_a_traceback() -> None:
     fake = FakeOpenRouter()
     models = LiteLLMModels(served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake), {}, 60)
-    fake.script("test/answer-a:free", "moderated")
-    question = "my phone is 555-0100"  # what a visitor typed, echoed back by the provider
+    fake.script(ENTRY, "moderated")
+    question = QUESTION
     try:
-        await models.complete("answer:openrouter/test/answer-a:free", [{"role": "user", "content": question}],
+        await models.complete(ENTRY_KEY, [{"role": "user", "content": question}],
                               max_tokens=5, schema=None, timeout=5)  # fmt: skip
     except ProviderError as exc:
         rendered = "".join(traceback.format_exception(exc))
@@ -84,3 +88,42 @@ async def test_a_providers_error_body_never_reaches_a_traceback() -> None:
         await models.close()
     assert "http 403" in rendered
     assert question not in rendered  # the library's error, which quotes it, stays out of the chain
+
+
+@pytest.mark.parametrize(
+    ("behavior", "code"),
+    [
+        ("json_validate_failed", "json_validate_failed"),
+        (ErrorBody(400, {"code": 400, "type": "invalid_request_error"}), "invalid_request_error"),
+        (ErrorBody(400, {"code": "Bad request: try again", "type": "invalid_request_error"}),
+         "invalid_request_error"),
+        (ErrorBody(400, {"code": "Bad request: try again", "type": "Invalid Request"}), None),
+        (ErrorBody(400, {"code": 400}), None),
+        (ErrorBody(400, {"code": LONGEST_CODE}), LONGEST_CODE),
+        (ErrorBody(400, {"code": LONGEST_CODE + "a"}), None),
+        (ErrorBody(400, {"code": "9lives"}), None),
+        (ErrorBody(400, {"code": f"code_{QUESTION}"}), None),
+        (ErrorBody(400, {"message": QUESTION}), None),
+        ("bad_request", None),
+    ],
+)  # fmt: skip
+async def test_a_providers_error_code_is_kept_and_its_message_isnt(
+    behavior: Behavior, code: str | None
+) -> None:
+    """Through the `openai` kind, Groq's and Google's: LiteLLM's mapping keeps the error body there (an
+    `openrouter` entry's error comes without it, so it logs no code)."""
+    fake = FakeOpenRouter()
+    config = served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake)
+    provider = config.providers["openrouter"].model_copy(update={"kind": "openai"})
+    models = LiteLLMModels(config.model_copy(update={"providers": {"openrouter": provider}}), {}, 60)
+    fake.script(ENTRY, behavior)
+    try:
+        with pytest.raises(ProviderError) as raised:
+            await models.complete(ENTRY_KEY, [{"role": "user", "content": QUESTION}],
+                                  max_tokens=5, schema=None, timeout=5)  # fmt: skip
+    finally:
+        await models.close()
+    error = raised.value
+    assert (str(error), error.code, error.refused) == ("http 400", code, True)
+    rendered = "".join(traceback.format_exception(error))
+    assert QUESTION not in rendered
