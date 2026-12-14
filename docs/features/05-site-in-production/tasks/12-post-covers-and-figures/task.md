@@ -1,0 +1,44 @@
+# 12: A cover for every post, and more figures in the posts
+
+**Status:** to do
+
+**What to build:** Every blog post opens with a cover image, and the posts carry more figures in their body.
+The owner's example is `cover-reference.jpg` (2026-12-14): the continuity he wants is the scene, not its text.
+The image is a dark room with the site's palette, a screen showing the post's subject (here the live
+dashboard), mint and lilac ribbons crossing it, and the kind pill, title and subtitle on the left. Every
+cover follows that scene, so the blog reads as one series, and continues the look of the blog post page
+(F05-T11).
+
+- **Covers:** one per post, for the round post and the 19 corpus posts of kind `post`, in both languages.
+  The image holds only the art. The kind pill, title and subtitle are HTML over it, in the post's language,
+  so one image serves both languages and the text stays readable, selectable and translated. The example's
+  text is AI-generated and is not reused.
+- **Figures:** the posts that have no figure today (16 of the 19 corpus posts, and the round post) get
+  figures that show what the text explains, through the corpus posts' existing figures
+  (`src/content/figures/<base>/figures.yaml`, F02-T38) and the round post's folder. Each figure has alt text
+  and a caption in both languages.
+
+**Decisions owned:**
+- How a post names its cover (a field beside the figures, or a fixed file name) and what the blog shows when a
+  post has none yet, so a new post never fails the build for lack of one.
+- Which figures each post gets, and of what kind: a capture of the real page (dashboard, site, as F02-T38
+  did), a diagram drawn as SVG, or generated art. A capture or diagram shows real data or the real flow;
+  generated art never stands for a screen or a number.
+- How the covers are made: who generates them (the owner, in his own image tool, or a paid image API, which
+  needs his request first), and the prompt that keeps the scene the same across posts.
+- Whether the cover is also the post's social preview image (`og:image`), and at what size.
+
+**Decisions consumed from other tasks:**
+- The blog post page's look (F05-T11), the blog's pages and post kinds (`docs/lld.md`, "Blog"), the figures
+  of corpus posts (F02-T38).
+
+**Blocked by:** F05-T11.
+
+- [ ] **AC1** · Every post, in English and in Portuguese, opens with its cover, the art as an image with alt
+  text and the pill, title and subtitle as text in the post's language (browser test; owner's visual check of
+  the covers side by side, recorded in this task folder).
+- [ ] **AC2** · Every post that had no figure has at least one, each with alt text and a caption in both
+  languages, and the build still fails a figure that breaks the blog's rules (build test).
+- [ ] **AC3** · The covers and figures load from the site itself, in a compressed format at the size the page
+  shows them, and below the fold they load lazily (browser test). The weight limit per image is the plan's
+  decision.
