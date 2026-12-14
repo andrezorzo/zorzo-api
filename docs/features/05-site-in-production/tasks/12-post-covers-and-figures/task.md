@@ -24,8 +24,12 @@ cover follows that scene, so the blog reads as one series, and continues the loo
 - Which figures each post gets, and of what kind: a capture of the real page (dashboard, site, as F02-T38
   did), a diagram drawn as SVG, or generated art. A capture or diagram shows real data or the real flow;
   generated art never stands for a screen or a number.
-- How the covers are made: who generates them (the owner, in his own image tool, or a paid image API, which
-  needs his request first), and the prompt that keeps the scene the same across posts.
+- The prompt of each cover and of each generated figure. The owner generates the images in his own image tool
+  from prompts the task writes (owner, 2026-12-14); no image API is called. A prompt describes the scene, the
+  site's colors (by hex), the light, the screen's subject and the framing, keeps the left third empty for the
+  HTML text, and asks for no text, no logo and no brand in the image. A shared base keeps the scene the same
+  across posts, and each post adds only its subject. The prompts are a record in this task folder
+  (`image-prompts.md`), with the owner's verdict on each image he brings back.
 - Whether the cover is also the post's social preview image (`og:image`), and at what size.
 
 **Decisions consumed from other tasks:**
