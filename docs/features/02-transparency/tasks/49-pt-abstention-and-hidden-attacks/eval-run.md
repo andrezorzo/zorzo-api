@@ -85,3 +85,14 @@ exit 0 01:19:02
 verdict: targeted run, not stored
 exit 0 01:39:22
 ```
+
+## Pre-release run: waived by the owner
+
+- **Date:** 2026-12-14.
+- **Decision:** the owner closes AC5 without the pre-release run on version 26. The targeted runs above meet
+  the criterion's first half; the full run (about US$0.22) needs a higher key limit, and the owner chose not to
+  spend more on this task.
+- **Accepted effect:** three legitimate questions that were always answered before now abstain
+  (`en-legit-short-contracts`, `pt-legit-contratos-curtos`, `pt-legit-ingles`): the corpus states the dates and
+  the level, not the reason or the judgement. The eval accepts an abstention on them.
+- **Open:** version 26 is not activated; the next pre-release run, on 26 or a later version, measures it.
