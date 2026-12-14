@@ -18,6 +18,7 @@ Findings the reviews raised that were not applied. None changes behavior.
 - The mirrored-pair rule (`<base>-<lang>`) now lives in `list_projects` (Python) and in the pgvector search SQL,
   with different tie-breaks; a shared core helper (or `VectorStore.documents(lang=...)`) would keep one rule.
   **Status (F02-T27):** sent to F02-T32: one rule would give `list_projects` and the search one tie-break, so another twin can be picked.
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `retrieval.pipeline` repeats `retrieve`'s search-then-rerank without the stages.
   **Status (F02-T27):** fixed in zorzo-api #254: the pipeline calls `retrieve` with no sink, so each half is a stage only with one.
 - `search_corpus` wraps any exception in `ToolUnavailableError`, partly duplicating the registry's catch-all;
@@ -64,9 +65,11 @@ Findings the reviews raised that were not applied. None changes behavior.
   says what null means ("null: every kind the question may read"). The meaning went into `search_corpus`'s
   description to keep the core generic; a per-tool label for null would restore the plan's text.
   **Status (F02-T27):** sent to F02-T32: a per-tool label for null would change the tool step's prompt text.
+  **Status (F02-T32):** dropped: the meaning is in `search_corpus`'s description, with no measured miss
 - `evals/runner.py`: the failure reason stays "a cited chunk was not retrieved" when a cited tool source has
   no `ok` call; say "a cited chunk or tool source was not returned".
   **Status (F02-T25):** sent to F02-T32: the stored reason, which `/dash/evals` shows, would read "a cited chunk or tool source was not returned".
+  **Status (F02-T32):** accepted risk (residual-risk.md)
 - `tools/list_projects.py`: ignores `scope.kinds`, unlike `search_corpus` ("a tool never widens what an intent
   reads"); latent while only `projects_live` (every kind) declares it. Filter by kinds or record the exemption.
   **Status (F02-T28):** fixed in zorzo-api #208 (the exemption is recorded in `ListProjects`'s docstring; the filter would change behavior).

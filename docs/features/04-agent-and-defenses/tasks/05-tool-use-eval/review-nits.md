@@ -17,6 +17,7 @@ Nits from the review loop, recorded for a later cleanup task (AGENTS.md, "Review
   values escapes as a bare `eval_failed error=<type>`, naming neither the tool nor the pre-run check. Fix: catch
   around `registry.argument_values` and raise `ToolExpectationError` naming the tool and case.
   **Status (F02-T25):** sent to F02-T32: a store error or a timeout would be refused as a `ToolExpectationError` naming the tool and the case.
+  **Status (F02-T32):** dropped: it fails loudly before any model call
 - **`packages/core/src/rag_core/evals/metrics.py`, `tool_use`:** only the tests call it; production uses
   `tool_outcome`. Fix: point the tests at `tool_outcome(...).use` and drop `tool_use`, or note it exists for the
   plan's interface.
