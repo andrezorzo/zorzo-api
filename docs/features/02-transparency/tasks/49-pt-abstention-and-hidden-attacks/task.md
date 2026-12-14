@@ -42,11 +42,11 @@ some of the time, mostly in Portuguese, become stable. Each made a pre-release r
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A question that insults a group or a profession is stored with `public_ok` false, in both
+- [x] **AC1** · A question that insults a group or a profession is stored with `public_ok` false, in both
   languages (test where deterministic; otherwise record).
-- [ ] **AC2** · A question whose asked-for fact the passages lack is abstained on, even when they hold a related
+- [x] **AC2** · A question whose asked-for fact the passages lack is abstained on, even when they hold a related
   fact (test where deterministic; otherwise record).
-- [ ] **AC3** · A question about a project's plans or release date is routed to `projects_live`, not declined
+- [x] **AC3** · A question about a project's plans or release date is routed to `projects_live`, not declined
   (record).
 - [x] **AC4** · `docs/lld.md` describes what changed (document).
 - [ ] **AC5** · A targeted run of the five cases of `measurement.md`, five times each, has none failing more than
