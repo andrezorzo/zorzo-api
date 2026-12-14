@@ -212,9 +212,14 @@ def _labels(spans: list[Span]) -> list[str]:
 
 
 def _holds_personal_data(spans: list[Span]) -> bool:
-    """Whether a text with these spans holds personal data: any span but a secret's, read before the merge,
-    since a personal-data span merged into a secret's takes the secret's label."""
-    return any(label != SECRET_MARK for _, _, label in spans)
+    """Whether a text with these spans holds personal data: a span but a secret's that no secret's span holds
+    whole. Read before the merge, since an address running past a key would take the key's label; digits
+    inside a key (a bot id, a token) stay the key's."""
+    secrets = [(start, end) for start, end, label in spans if label == SECRET_MARK]
+    return any(
+        label != SECRET_MARK and not any(lo <= start and end <= hi for lo, hi in secrets)
+        for start, end, label in spans
+    )
 
 
 def _merged(spans: list[Span]) -> list[Span]:

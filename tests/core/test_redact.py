@@ -501,3 +501,15 @@ def test_personal_data_merged_into_a_secret_is_still_personal_data() -> None:
     text = "Has ghp_abcdefgh12@gmail.com used AWS?"  # a key shape inside the address: one `[secret]` span
     assert REDACTOR.personal_data(text) is True
     assert REDACTOR.scan(text).personal_data is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Is 2125551234:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw0 valid?",  # a phone-like bot id inside a key
+        "key sk-abc-52998224725-xyz12345",  # a valid CPF inside a key
+    ],
+)
+def test_digits_inside_a_key_are_not_personal_data(text: str) -> None:
+    assert REDACTOR.personal_data(text) is False
+    assert REDACTOR.scan(text).personal_data is False
