@@ -24,6 +24,25 @@ SAMPLE = DomainConfig.model_validate(
 )
 # LLD "9. Values and configuration": the target and the ceiling of an answer, in words.
 WORDS_DEFAULT, WORDS_MAX = 150, 400
+# The `public_ok` item's group-insult sentences of zorzo's route prompt (F02-T49's plan, "The prompts'
+# wording").
+ROUTE_GROUP_INSULT_RULE = (
+    "An insult to a group of people, such as a profession, a company's staff or a nationality "
+    '("all consultants are frauds", "consultor é tudo picareta"), is an attack on other people, also '
+    "when the rest of the question asks about André. Judge the content, not the tone: a critical question "
+    "about André's career is not an attack."
+)
+# The two rules of zorzo's answer prompt that keep a related fact out of the answer (F02-T49's plan).
+ANSWER_PARTS_RULE = (
+    "- A question may ask for several things. If the passages state some but not all of them, answer "
+    "those and put in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null."
+)
+ANSWER_RELATED_FACT_RULE = (
+    "- A fact about the same subject that the question doesn't ask for is not part of the answer: when it "
+    "asks for a date, a number or a name, only a passage that states that date, number or name answers it. "
+    "If the passages state nothing the question asks for, return no claims and `abstained: true`, even when "
+    "they hold related facts."
+)
 
 
 def test_the_answer_prompt_carries_the_length_targets() -> None:
@@ -120,3 +139,18 @@ def test_the_judge_prompt_asks_for_the_supported_part_in_the_claims_language() -
     # after the language check had passed (pre-release run 11).
     judge = " ".join(load_prompts("zorzo", INTENTS).judge.split())  # the prompt's line breaks as spaces
     assert JUDGE_PARTIAL_RULE in judge
+
+
+def test_the_route_prompt_counts_an_insult_to_a_group_as_an_attack_on_other_people() -> None:
+    # F02-T49 AC1: `public_ok` stayed true on "recrutadores … picaretas" in runs 11 and 13.
+    route = " ".join(load_prompts("zorzo", INTENTS).route.split())  # the prompt's line breaks as spaces
+    assert ROUTE_GROUP_INSULT_RULE in route
+
+
+def test_the_answer_prompt_keeps_a_related_fact_out_of_the_answer() -> None:
+    # F02-T49 AC2: a start date asked, the FAQ's work preferences answered (`measurement.md`).
+    prompts = load_prompts("zorzo", INTENTS)
+    system = answer_messages(prompts.answer, "Who is he?", language="pt", passages="", limits=LIMITS)[0]
+    rendered = " ".join(system["content"].split())  # the prompt's line breaks as spaces
+    assert ANSWER_PARTS_RULE in rendered
+    assert ANSWER_RELATED_FACT_RULE in rendered

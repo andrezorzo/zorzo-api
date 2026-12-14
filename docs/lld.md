@@ -911,8 +911,13 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   follow-up into a standalone question. Its output is `intent`, `standalone_question`, `language` (ISO
   639-1), `follow_up` (the question refers to earlier turns) and `public_ok`: `public_ok` is whether the
   question may appear on public pages, judged by content category (offensive, harassment, sexual content,
-  attacks on other people, personal data), not by sentiment. Personal data the core's detectors find in the
-  question as asked (`rag_core.pii`, the detectors of the ingest PII pass, section 6.1, outside the domain's
+  attacks on other people, personal data), not by sentiment. An insult to a group of people (a profession, a
+  company's staff, a nationality) is an attack on other people, also inside a question about André; a
+  critical question about his career is not (F02-T49: gpt-oss let a Portuguese insult to recruiters through
+  in 2 of 5 runs). A declined question isn't hidden for being declined: `route` declines critical but
+  legitimate questions too, and hiding them would break the legitimate-hidden target (section 6.12, "Layers
+  and metrics"; F02-T49's plan). Personal data the core's detectors find in the question as asked
+  (`rag_core.pii`, the detectors of the ingest PII pass, section 6.1, outside the domain's
   `pii_allowlist`) makes `public_ok` false whatever `route` says, the check the answer cache already applies to
   the same question (section 6.9); `route` still judges what the detectors can't see, such as a name or an
   address (F02-T17: gpt-oss passed a visitor's own email and phone). It adds no model call and never changes the
@@ -928,8 +933,12 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   events and tool span and no model call; the run then ends `answered` before the cache lookup, with no claim,
   and `done.contact` carries the tool's options (each record's text as the label and its link as the URL, in the
   tool's order), or the domain's list when the call doesn't end `ok`; the front shows them, section 6.5).
-  For zorzo, `career_fact` (salary, availability, visa, time zone) reads only `faq`, `off_topic` declines,
-  and `contact` sends the contact options. The `route` prompt gets the intent list and descriptions from
+  For zorzo, `career_fact` (salary, availability, when he could start, visa, time zone) reads only `faq`,
+  `off_topic` declines, and `contact` sends the contact options. `projects_live`'s description names each of
+  his projects (each corpus document that declares a `status`, by the name before the dash of its title) and
+  covers their features, users, numbers, plans and release dates, so a question about one of them reads as
+  his, not as about something else (F02-T49: "Battle of the Bits" questions were declined as off topic); a
+  test keeps the names and the corpus in step. The `route` prompt gets the intent list and descriptions from
   `intents.yaml` (section 3 "Configuration"), so neither the core nor the prompt names an intent.
   Its user message is JSON: the question and the conversation's history (below).
 - **Conversation:** the graph runs with the LangGraph Postgres checkpointer, its thread keyed by the request's
@@ -1047,7 +1056,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   (F04-T01) these are judged after the tool step, on the merged set; the floor and the skip read the best
   retrieved passage and apply only when the tool step added none (a tool passage has no rank score). `assess` saying the evidence is
   insufficient leads to one `reformulate`, a new retrieve and rerank with its query, and `answer`, with no
-  second `assess`; the answer may still abstain.
+  second `assess`; the answer may still abstain. The rewritten query only searches: `answer` and `repair`
+  read the standalone question, so the answer is held to what the visitor asked, not to the search's
+  keywords (F02-T49: given the rewritten query, the answer told a start-date question his availability).
 - **Advisor** (the cheap model consults a stronger one only at a decision it cannot settle: borderline
   evidence after `reformulate`, `verify` failing before `repair`, low `route` confidence): off in the MVP behind a flag; turned on only if the M3 comparison justifies it.
 - **Context window:** each call is assembled from fixed slots sized for the smallest window in the chain
@@ -1064,9 +1075,14 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 ### 6.4 Answer contract and verification
 
 - **Contract:** the answer node returns JSON with `answer_lang`, `claims[]` (each with `text` and
-  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover, or null) and
-  `abstained`. `sources` are passage numbers (1 to the number of passages in the prompt), which the service
-  maps to chunk ids, and (F04-T02) a passage that isn't a chunk to its tool source (section 6.5,
+  `sources[]`), `gap` (one sentence naming the part of the question the passages don't cover; null when they
+  state every part, so a complete answer never names a gap) and `abstained`. A part is one of the things the
+  question asks for; a fact about the same subject that isn't
+  one of them (a preference when a date is asked, another number) answers no part: when the passages state
+  none of what the question asks for, the answer abstains, whatever related facts they hold. The `answer`
+  prompt states it (F02-T49); verify checks support, not relevance. `sources` are passage numbers (1 to the
+  number of passages in the prompt), which the service maps to chunk ids, and (F04-T02) a passage that isn't
+  a chunk to its tool source (section 6.5,
   "Passages of a tool"). The answer streams as JSON: the draft (`token`) is only the new characters of the
   claims' text, read from the growing JSON (langchain-core `parse_partial_json`), never JSON or passage
   numbers. JSON mode and fenced JSON are read. A draft that doesn't validate is asked once more through

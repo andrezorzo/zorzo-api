@@ -111,11 +111,12 @@ def _scope(state: AgentState, ctx: AgentContext, retrieved: Sequence[SearchHit] 
 
 
 def answer_prompt(state: AgentState, ctx: AgentContext) -> list[dict[str, str]]:
-    """The answer's messages for the state's query and passages, in the answer's language: the `answer`
-    step's, and the probe's for the contract fallback on its own (F02-T14)."""
+    """The answer's messages for the routed standalone question and the state's passages, in the answer's
+    language: the `answer` step's, and the probe's for the contract fallback on its own (F02-T14). Never the
+    rewritten search query: the answer must see what the visitor asked (F02-T49)."""
     return answer_messages(
         ctx.prompts.answer,
-        state["query"],
+        state["route"].standalone_question,
         language=_language(state, ctx),
         passages=passages_text(state["passages"]),
         limits=ctx.limits,
@@ -596,7 +597,8 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
     ctx = runtime.context
     # The question and the claims are text the visitor may have steered: as JSON strings they stay data.
     checked = [{"claim": c.text, "verdict": c.verdict} for c in state["claims"] if c.verdict != "gap"]
-    user = json.dumps({"question": state["query"], "checked_claims": checked}, ensure_ascii=False)
+    question = state["route"].standalone_question  # never the rewritten search query (F02-T49)
+    user = json.dumps({"question": question, "checked_claims": checked}, ensure_ascii=False)
     language = _language(state, ctx)
     prompt = repair_messages(
         ctx.prompts.repair,

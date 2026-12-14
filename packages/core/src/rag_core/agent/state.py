@@ -18,7 +18,8 @@ from rag_core.services.verification import AnswerContract, CheckedClaim
 class AgentState(TypedDict, total=False):
     question: Annotated[str, UntrackedValue]  # the normalized question
     route: Annotated[RouteResult, UntrackedValue]
-    # What retrieval searches: the standalone question, or the reformulated query.
+    # What retrieval searches: the standalone question, or the reformulated query. Read by retrieval, `assess`
+    # and `reformulate`, never by `answer` or `repair`, which read the route's standalone question.
     query: Annotated[str, UntrackedValue]
     # In rerank order, trimmed to the prompt's budget; cited by number.
     passages: Annotated[list[Passage], UntrackedValue]
