@@ -26,10 +26,11 @@ from rag_core.services.gateway import (
     ModelsUnavailableError,
     RequestSpend,
 )
+from structlog.testing import capture_logs
 
-from tests.conftest import reset_tables, seed_budget, served
+from tests.conftest import as_openai_kind, reset_tables, seed_budget, served
 from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter, Reply
+from tests.fakes.openrouter import ErrorBody, FakeOpenRouter, Reply
 
 ROOT = Path(__file__).resolve().parents[2]
 LIMITS = load_limits(ROOT / "config/limits.yaml")
@@ -139,6 +140,45 @@ async def test_a_failure_falls_to_the_next_entry(rig: Rig, failure: str) -> None
     result = await rig.complete()
     assert result.model == B
     assert rig.fake.models_called() == [A, B]
+
+
+ROUTE_B = Entry(provider="openrouter", model="test/route-b:free")
+TOOLS_QUESTION = "my phone is 555-0100, which projects use AWS?"  # quoted back by Groq's 400 body
+
+
+def with_openai_kind_route(rig: Rig) -> Rig:
+    """The rig's gateway with a second `route` entry, on the `openai` kind (Groq's and Google's)."""
+    stage = CONFIG.stage("route").model_copy(update={"chain": [*CONFIG.stage("route").chain, ROUTE_B]})
+    config = CONFIG.model_copy(update={"stages": CONFIG.stages.model_copy(update={"route": stage})})
+    config = as_openai_kind(served(config, rig.fake))
+    rig.gateway = build_gateway(config, {"openrouter": "k"}, rig.db, rig.alerter, LIMITS)
+    return rig
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [("json_validate_failed", "json_validate_failed"),
+     (ErrorBody(400, {"code": "Could not parse: " + TOOLS_QUESTION, "type": "Bad Request"}), None)],
+)  # fmt: skip
+async def test_a_failed_calls_line_names_its_call_entry_and_code(
+    rig: Rig, failure: str | ErrorBody, code: str | None
+) -> None:
+    """F05-T10 AC6: the tool step's call on the `route` chain."""
+    with_openai_kind_route(rig)
+    first = CONFIG.stage("route").chain[0].model
+    rig.fake.script(first, failure)
+    messages = [{"role": "user", "content": TOOLS_QUESTION}]
+    with capture_logs() as logs:
+        result = await rig.gateway.complete(
+            "route", messages, deadline_at=rig.deadline(), spend=RequestSpend(0.0), call="tools"
+        )
+    assert result.model == ROUTE_B.model
+    failed = [line for line in logs if line["event"] == "model_call_failed"]
+    expected = {"stage": "route", "call": "tools", "provider": "openrouter", "model": first}
+    expected |= {"error": "http 400"} | ({"code": code} if code else {})
+    assert failed == [{"event": "model_call_failed", "log_level": "warning", **expected}]
+    assert TOOLS_QUESTION not in repr(logs)
+    assert "555-0100" not in repr(logs)
 
 
 async def test_a_429_cools_the_entry_for_its_retry_after_and_falls_through_at_once(rig: Rig) -> None:

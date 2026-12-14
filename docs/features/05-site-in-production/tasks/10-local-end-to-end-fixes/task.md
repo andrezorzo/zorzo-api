@@ -1,6 +1,6 @@
 # 10: Fixes from the local end-to-end test
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** What the owner found when he ran the whole system locally with the production models
 (2026-12-14), fixed before the domain is delegated. Each item is what the visitor sees go wrong:
@@ -66,19 +66,21 @@ The owner's first round of tests ended here (2026-12-14); a later round's findin
 
 **Blocked by:** none.
 
-- [ ] **AC1** · An answer longer than the panel stays inside it: the header stays in view, the text and the sources
+- [x] **AC1** · An answer longer than the panel stays inside it: the header stays in view, the text and the sources
   scroll, and nothing covers the question box, on desktop and on a phone (browser test with a long recorded
   answer).
-- [ ] **AC2** · With a long answer, the sources list keeps a visible height, and clicking a citation mark shows
+- [x] **AC2** · With a long answer, the sources list keeps a visible height, and clicking a citation mark shows
   its source in view (browser test).
-- [ ] **AC3** · After an answer, a lit point is a chunk of that answer, and its look tells a cited chunk from a
+- [x] **AC3** · After an answer, a lit point is a chunk of that answer, and its look tells a cited chunk from a
   retrieved but uncited one; tapping any chunk's point shows what it is and how it relates to the answer, or
   that it isn't part of it (browser test).
-- [ ] **AC4** · The home page links to the dashboard and every dashboard page links back to the home page, each
+- [x] **AC4** · The home page links to the dashboard and every dashboard page links back to the home page, each
   in the visitor's language (browser test on the site; page test on the dashboard).
-- [ ] **AC5** · On a local site, a source whose link is a page of zorzo.dev.br opens that page on the local
+- [x] **AC5** · On a local site, a source whose link is a page of zorzo.dev.br opens that page on the local
   origin, in the sources list and on `/dash/sources`; a link to another host is unchanged (browser test; page
   test).
-- [ ] **AC6** · The tool step's first call no longer fails with a 400 for the cause found, shown by a test of the
+- [x] **AC6** · The tool step's first call no longer fails with a 400 for the cause found, shown by a test of the
   call's shape or by the chain order with its reason recorded (unit test; a local run over the owner's questions,
   recorded in this task folder).
+  Cause found (gpt-oss-20b's tool calls, runs A and B); the fix is waived by the owner (2026-12-14), who keeps
+  the chain and its fallback as they are: `tool-step-400.md`, "Cause and fix", and `residual-risk.md`.

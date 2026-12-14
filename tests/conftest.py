@@ -565,6 +565,12 @@ def served(config: ModelsConfig, fake: FakeOpenRouter) -> ModelsConfig:
     return config.model_copy(update={"providers": {**config.providers, "openrouter": provider}})
 
 
+def as_openai_kind(config: ModelsConfig) -> ModelsConfig:
+    """The models config with the OpenRouter provider on the `openai` kind, Groq's and Google's path."""
+    provider = config.providers["openrouter"].model_copy(update={"kind": "openai"})
+    return config.model_copy(update={"providers": {**config.providers, "openrouter": provider}})
+
+
 @pytest.fixture(autouse=True)
 def _stop_fake_servers() -> Iterator[None]:
     yield

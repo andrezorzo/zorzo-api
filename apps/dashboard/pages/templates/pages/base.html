@@ -25,7 +25,7 @@
     {% endblock %}
   </svg>
   <header class="topbar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>zorzo.dev.br <span class="brand-sub">{% translate "dashboard" %}</span></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><a class="brand-home" href="{{ home_url }}">zorzo.dev.br</a> <span class="brand-sub">{% translate "dashboard" %}</span></div>
     <nav class="tabs" aria-label="{% translate 'Dashboard pages' %}">
       <a {% if active_tab == "overview" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/?lang={{ lang }}">{% translate "Overview" %}</a>
       <a {% if active_tab == "evals" %}class="tab is-active" aria-current="page"{% else %}class="tab"{% endif %} href="/dash/evals?lang={{ lang }}">{% translate "Evals" %}</a>

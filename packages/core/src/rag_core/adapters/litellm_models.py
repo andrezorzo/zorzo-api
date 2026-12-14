@@ -15,6 +15,7 @@ call down) or `TimeoutError`; the message names the kind, never the request or t
 
 import math
 import os
+import re
 from contextlib import contextmanager
 
 # Set before LiteLLM is imported: otherwise the import fetches the model cost map from GitHub.
@@ -57,6 +58,9 @@ KEYLESS = "unused"  # the OpenAI client needs some key; a keyless endpoint (Olla
 FAILS_BEFORE_COOLDOWN = 2  # a timeout, a 5xx or a dropped connection cools an entry on the third
 COOL_AT_ONCE = 0  # allowed fails for a 429, a 401 or a 404
 MAX_TOKEN_COUNT = 10_000_000  # far past any context: a larger count is a provider bug, not a bill
+# A provider's error code kept for the log (LLD "Logs", F05-T10): a short identifier only, so a number or free
+# text, which could quote the request, is dropped.
+_ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _CONTEXT_MARKERS = (
     "context length",
     "context_length",
@@ -395,8 +399,18 @@ def _provider_error(exc: BaseException) -> Exception:
     ):
         return ContextTooLongError(f"http {status}")
     if isinstance(status, int) and status != HTTPStatus.OK:
-        return ProviderError(f"http {status}", refused=_refused(status))
+        return ProviderError(f"http {status}", refused=_refused(status), code=_error_code(exc))
     return ProviderError(type(exc).__name__)
+
+
+def _error_code(exc: BaseException) -> str | None:
+    """The error body's `code`, else its `type`, as the OpenAI SDK parsed them, when it is a short identifier;
+    nothing else of the body (its `message` and Groq's `failed_generation` can quote the request)."""
+    for field in ("code", "type"):
+        value = getattr(exc, field, None)
+        if isinstance(value, str) and _ERROR_CODE.fullmatch(value):
+            return value
+    return None
 
 
 def _refused(status: int) -> bool:

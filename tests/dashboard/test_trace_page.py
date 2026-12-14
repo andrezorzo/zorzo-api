@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -1504,3 +1504,26 @@ def test_citations_are_numbered_by_first_use_as_on_the_site(pages: Any, corpus_d
         "5 Bravo bravo text 0.600 0.700"
     ) in sources_of(text)
     assert 'data-cites="2 1 3"' in html  # the highlight reads the claim's numbers
+
+
+def test_a_tool_source_on_the_site_opens_by_its_path(pages: Any, corpus_database: str) -> None:
+    """F05-T10 AC5: a tool source's `url` on the site's own domain links by its path, shown as its text, so it
+    opens on the origin serving the page (LLD "Published data")."""
+    on_site = {**LIST_PROJECTS, "url": "https://zorzo.dev.br/?lang=en#projects"}
+    events = [
+        {**event, "tool_sources": [on_site]} if event.get("tool_sources") else event
+        for event in cast(list[dict[str, Any]], FIRST_USE_PAYLOAD["events"])
+    ]
+    payload = {**FIRST_USE_PAYLOAD, "events": events}
+    with psycopg.connect(corpus_database) as conn:
+        row = conn.execute(
+            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
+            "VALUES (now() + interval '1 day', 'answered', 900, 0, %s) RETURNING id",
+            (Jsonb(payload),),
+        ).fetchone()
+        assert row
+
+    html = open_trace(pages, row[0], "en").content.decode()
+
+    assert '<a href="/?lang=en#projects" target="_blank" rel="noopener">/?lang=en#projects</a>' in html
+    assert "https://zorzo.dev.br/?lang=en#projects" not in html

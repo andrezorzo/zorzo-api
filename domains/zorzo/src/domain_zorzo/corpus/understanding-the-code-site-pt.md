@@ -62,7 +62,7 @@ modelo do cérebro deriva de "Brain Model", de Nevit Dilmen (NIH 3D), sob CC BY-
 
 # A interface
 
-A interface fica em `zorzo-site/src/scripts/ui/`. `startAsk` em `zorzo-site/src/scripts/ui/ask.js:23` cuida da
+A interface fica em `zorzo-site/src/scripts/ui/`. `startAsk` em `zorzo-site/src/scripts/ui/ask.js:25` cuida da
 caixa de perguntas: as perguntas de exemplo, a lista de etapas desenhada a partir dos eventos do stream, e o
 painel de resposta, que desenha cada afirmação verificada com suas citações e abre um trecho citado do corpus
 publicado. Todo texto do stream entra na página como texto, nunca como HTML. Os outros módulos mostram a saúde do

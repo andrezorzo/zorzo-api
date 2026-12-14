@@ -83,6 +83,8 @@ a { color: inherit; }
 .brand { font-family: var(--mono); font-size: calc(13 * var(--px)); letter-spacing: .02em; display: flex; align-items: center; gap: calc(10 * var(--px)); }
 .brand-mark { width: calc(10 * var(--px)); height: calc(10 * var(--px)); border-radius: 50%; background: var(--mint); box-shadow: 0 0 calc(12 * var(--px)) var(--mint); }
 .brand-sub { color: var(--text-dim); }
+.brand-home { text-decoration: none; }
+.brand-home:hover { text-decoration: underline; }
 .tabs { display: flex; flex-wrap: wrap; gap: calc(4 * var(--px)); }
 .tab {
   text-decoration: none; font-size: calc(13 * var(--px)); color: var(--text-dim);

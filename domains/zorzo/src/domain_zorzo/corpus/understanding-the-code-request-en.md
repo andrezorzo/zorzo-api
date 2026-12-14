@@ -65,7 +65,7 @@ Each stage (route, rerank, answer, judge) has a chain in `zorzo-api/config/model
 each free entry not cooling down, then the paid entry if its estimate fits what the day's budget and the request
 have left, reserved in Postgres before the call and settled after it. Every call runs under the request's
 deadline, and an exhausted chain raises, which the graph turns into a search-only answer. The calls go through
-one LiteLLM Router, in `LiteLLMModels` at `zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:73`:
+one LiteLLM Router, in `LiteLLMModels` at `zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77`:
 one model group per entry, LiteLLM's timeouts and cooldowns, and no retry or fallback of its own, since the
 gateway walks the chain (ADR 0016). Which providers may serve production depends on their terms (ADR 0017, which
 supersedes ADR 0007).
