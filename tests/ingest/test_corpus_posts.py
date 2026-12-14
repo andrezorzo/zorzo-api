@@ -159,7 +159,7 @@ REFS = [
     Ref(SITE, "zorzo-site/public/assets/data/brain.json"),
     Ref(SITE, "zorzo-site/public/assets/data/entities.json"),
     Ref(SITE, "zorzo-site/src/scripts/ui/"),
-    Ref(SITE, "zorzo-site/src/scripts/ui/ask.js:23", "export function startAsk"),
+    Ref(SITE, "zorzo-site/src/scripts/ui/ask.js:25", "export function startAsk"),
     Ref(SITE, "zorzo-site/src/scripts/i18n.js"),
     Ref(SITE, "zorzo-site/public/_routes.json"),
     Ref(SITE, "zorzo-site/functions/"),

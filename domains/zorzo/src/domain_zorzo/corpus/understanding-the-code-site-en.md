@@ -61,7 +61,7 @@ the rest works the same. The brain model is derived from "Brain Model" by Nevit 
 
 # The interface
 
-The interface is in `zorzo-site/src/scripts/ui/`. `startAsk` at `zorzo-site/src/scripts/ui/ask.js:23` runs the
+The interface is in `zorzo-site/src/scripts/ui/`. `startAsk` at `zorzo-site/src/scripts/ui/ask.js:25` runs the
 question box: the example questions, the steps list drawn from the stream's events, and the answer panel, which
 draws each verified claim with its citations and opens a cited passage from the published corpus. Every text from
 the stream enters the page as text, never as HTML. The other modules show the backend's health (online, degraded
