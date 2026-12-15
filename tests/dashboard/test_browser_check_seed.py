@@ -15,6 +15,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 
 from tests.conftest import create_migrated_database, drop_database
@@ -142,9 +143,17 @@ def test_without_the_flag_no_run_and_no_block_is_written(client: Any, without_ev
     assert all(counts == ["0", "0"] for counts in block_counts(defenses).values())
 
 
-def test_a_database_with_eval_runs_is_refused(with_evals: str, tmp_path: Path) -> None:
-    """A second seed on the same database: the flag's tables already hold rows."""
-    done = run_seed(with_evals, tmp_path / "expected.json", "--evals")
+def test_a_database_with_eval_rows_is_refused(tmp_path: Path) -> None:
+    """A fresh, migrated database whose only row is in one of the flag's tables: the flag's guard refuses."""
+    url = create_migrated_database()
+    try:
+        with psycopg.connect(url) as conn:
+            conn.execute(
+                "INSERT INTO defense_events (layer, category, action) VALUES ('L1', 'rate_limit', 'block')"
+            )
+        done = run_seed(url, tmp_path / "expected.json", "--evals")
+    finally:
+        drop_database(url)
 
     assert done.returncode == 1
-    assert "refusing" in done.stderr
+    assert "refusing: defense_events already has rows" in done.stderr
