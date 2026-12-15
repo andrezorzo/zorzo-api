@@ -31,11 +31,18 @@ cover follows that scene, so the blog reads as one series, and continues the loo
   The path of a question (`how-the-site-works`, "The path of a question") is an animated SVG of that diagram, not
   a GIF: a dot travels the arrows and each box lights in its turn (question, gate, agent, search, model, cited
   answer); with `prefers-reduced-motion` it stays still (owner, 2026-12-14).
+  The plan surveys every post, section by section, and lists where a figure helps the reading, its kind
+  (diagram, chart of real data, capture, animation) and why; the owner approves that list before any figure is
+  drawn. Body figures are SVG wherever SVG can carry them, drawn to the polish of `cover-reference.jpg`'s
+  ribbons, glow and dark gradients (owner, 2026-12-14).
 - The prompt of each cover and of each generated figure. The owner generates the images in his own image tool
   from prompts the task writes (owner, 2026-12-14); no image API is called. A prompt describes the scene, the
   site's colors (by hex), the light, the screen's subject and the framing, keeps the left third empty for the
   HTML text, and asks for no text, no logo and no brand in the image. A shared base keeps the scene the same
-  across posts, and each post adds only its subject. The prompts are a record in this task folder
+  across posts, and each post adds only its subject.
+  Beside the generated covers, the plan makes one cover as an SVG prototype (the ribbons, the glow and a
+  stylized screen of the post's subject) for the owner to compare with the generated one and choose the
+  covers' medium (owner, 2026-12-14). The prompts are a record in this task folder
   (`image-prompts.md`), with the owner's verdict on each image he brings back.
 - Whether the cover is also the post's social preview image (`og:image`), and at what size.
 
