@@ -822,7 +822,7 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   each at an anchor made from its text in that language (`/blog/<base>/#<anchor>`), so renaming a heading changes
   its anchor, as it moves its figures; a block quote is a callout; inline code and code blocks keep their code form,
   with no highlighting. How the page draws each is in zorzo-site's LLD, "Blog".
-- A table in a post (planned, F05-T13) keeps its Markdown form across the page's column, its cells wrapping, with
+- A table in a post (existing, F05-T13) keeps its Markdown form across the page's column, its cells wrapping, with
   no box of its own to scroll sideways, so it keeps to two or three short columns; a wider comparison is split into
   smaller tables or written as a list. The site's browser tests open every post page at 360 px and fail on anything
   past the right edge (zorzo-site LLD, "Blog").

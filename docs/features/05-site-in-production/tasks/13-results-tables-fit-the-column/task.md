@@ -1,6 +1,6 @@
 # 13: The round posts' results tables fit the column
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reads a round post's results without scrolling sideways. Today each results table
 has 12 to 14 columns (candidate, run date, commit, models config, probe, each metric in each language, requests,
@@ -22,7 +22,7 @@ on `/blog/2026-12-04-first-round/`).
 
 **Blocked by:** F05-T11.
 
-- [ ] **AC1** · On each round post, in English and in Portuguese, at 1440 px and at 360 px, every result of every
+- [x] **AC1** · On each round post, in English and in Portuguese, at 1440 px and at 360 px, every result of every
   candidate is shown with nothing passing the column's right edge and no sideways scroll box (browser test).
-- [ ] **AC2** · The results show the same values as today's tables, each with its label, in the page's language
+- [x] **AC2** · The results show the same values as today's tables, each with its label, in the page's language
   (build test; owner's visual check recorded in this task folder).
