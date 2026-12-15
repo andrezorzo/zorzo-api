@@ -11,33 +11,37 @@ reviewed_by_owner: true
 # O que é o site
 
 O zorzo.dev.br é o site profissional do André. O visitante pergunta sobre o trabalho dele, e um agente de IA
-responde a partir de documentos que o próprio André revisou, citando uma fonte para cada afirmação. O front é
-uma página estática com um cérebro 3D e uma caixa de perguntas: cada ponto de luz é um trecho do corpus, e os
-trechos que o agente lê acendem. A API roda o agente e transmite cada etapa para o navegador, e painéis
-públicos mostram os traces, as evals, os ataques bloqueados e o custo. Todo o código é público no GitHub, sob
-licença MIT, no zorzo-api e no zorzo-site. O backend é um núcleo genérico: o corpus, os prompts, as intenções,
-as ferramentas e as evals ficam num pacote de domínio separado, então ele serviria a outro domínio.
+responde a partir de documentos que ele mesmo revisou, citando uma fonte para cada afirmação. O front é uma página
+estática com um cérebro 3D e uma caixa de perguntas: cada ponto de luz é um trecho do corpus, e os trechos que o
+agente lê acendem.
+
+A API roda o agente e transmite cada etapa para o navegador, e painéis públicos mostram os traces, as evals, os
+ataques bloqueados e o custo. Todo o código é público no GitHub, sob licença MIT, no zorzo-api e no zorzo-site. O
+backend é um núcleo genérico: o corpus, os prompts, as intenções, as ferramentas e as evals ficam num pacote de
+domínio separado, então ele serviria a outro domínio.
 
 # Como o código é escrito
 
-André constrói o site sozinho. Ele decide o que construir, e agentes de IA de código (Claude Code) escrevem a
-maior parte do código num fluxo fixo que o mantém no controle: documentos de projeto primeiro, um plano por
-tarefa que ele aprova, testes primeiro, depois simplificação e code review até uma rodada voltar limpa, mais uma
-revisão de segurança quando a mudança toca logs, segredos, configuração, erros ou autenticação. André também
-questiona o código: pergunta sem boa resposta vira correção ou teste. A CI precisa passar, o André decide cada
-merge e estuda cada mudança para saber explicar cada parte do site.
+André constrói o site sozinho. Ele decide o que construir, e agentes de IA de código (Claude Code) escrevem a maior
+parte do código num fluxo fixo que o mantém no controle: documentos de projeto primeiro, um plano por tarefa que
+ele aprova, testes primeiro, depois simplificação e code review até uma rodada voltar limpa, mais uma revisão de
+segurança quando a mudança toca logs, segredos, configuração, erros ou autenticação.
+
+André também questiona o código: pergunta sem boa resposta vira correção ou teste. A CI precisa passar, André
+decide cada merge e estuda cada mudança para saber explicar cada parte do site.
 
 # Stack e hospedagem
 
 O backend é Python 3.13: FastAPI para a API com streaming, LangGraph e LangChain para o agente, Django para os
-painéis, LiteLLM para chamar os modelos e LangSmith para os traces. Um Postgres 17 com pgvector guarda o corpus,
-os vetores, os limites, o orçamento, as conversas e os traces. O Ollama calcula os embeddings (bge-m3), um
-cross-encoder local reordena os trechos, e o Llama Prompt Guard 2 examina as perguntas (Built with Llama). O
-front é gerado pelo Astro, com Three.js no cérebro.
+painéis, LiteLLM para chamar os modelos e LangSmith para os traces.
+
+Um Postgres 17 com pgvector guarda o corpus, os vetores, os limites, o orçamento, as conversas e os traces. O
+Ollama calcula os embeddings (bge-m3), um cross-encoder local reordena os trechos, e o Llama Prompt Guard 2 examina
+as perguntas (Built with Llama). O front é gerado pelo Astro, com Three.js no cérebro.
 
 O front é servido pelo Cloudflare Pages. O backend roda com docker compose numa VPS na Contabo, em US East,
-alcançada só por um Cloudflare Tunnel, então não expõe porta web. O custo recorrente fica abaixo de US$10 por
-mês, sem staging nem redundância: o gate de evals, um teste de fumaça e um rollback automático ocupam o lugar.
+alcançada só por um Cloudflare Tunnel, sem expor porta web. O custo recorrente fica abaixo de US$10 por mês, sem
+staging nem redundância: o gate de evals, um teste de fumaça e um rollback automático ocupam o lugar.
 
 # O caminho de uma pergunta
 
@@ -67,9 +71,10 @@ sustentada. As não sustentadas saem, e o visitante vê quais. Se nenhuma sobra,
 vez; se falhar de novo, ele se abstém e oferece fontes e o contato do André.
 
 Como o site fala de uma pessoa real, o André é tratado na terceira pessoa, e uma afirmação conta como não
-sustentada se dá um salário que nenhum trecho do FAQ diz, entra na vida pessoal dele, o compara com outras
-pessoas, fala mal de um empregador ou usa um superlativo que não seja citação dos documentos dele. Uma
-afirmação com link fora de zorzo.dev.br, github.com e linkedin.com é removida, e um canário secreto achado no
+sustentada se dá um salário que nenhum trecho do FAQ diz, entra na vida pessoal dele, o compara com outras pessoas,
+fala mal de um empregador ou usa um superlativo que não seja citação dos documentos dele.
+
+Uma afirmação com link fora de zorzo.dev.br, github.com e linkedin.com é removida, e um canário secreto achado no
 texto para o visitante bloqueia a resposta, porque mostra que o prompt está vazando.
 
 # O answer cache
@@ -84,11 +89,15 @@ nunca são guardados.
 
 As defesas são em camadas, e nenhuma depende de o código ser secreto: a borda (WAF, Tunnel, Turnstile), as
 checagens de entrada e os limites de uso, o classificador de injection, os trechos marcados como dados, as
-ferramentas só de leitura, as checagens de saída e a fundamentação. Cada visitante tem uma rajada de 10 perguntas
-a cada 10 minutos e 40 por dia, contadas por IP e por sessão. As chamadas pagas ficam presas a um orçamento
-diário (US$0,10 por dia quando este texto foi escrito), e o custo de cada chamada é contado antes da próxima. Um
-bloqueio é contado antes de qualquer chamada a modelo, então um ataque não custa nada. O admin do Django só abre
-por túnel SSH, e os segredos ficam só no ambiente, nunca no repositório, nos traces ou nos logs.
+ferramentas só de leitura, as checagens de saída e a fundamentação.
+
+Cada visitante tem uma rajada de 10 perguntas a cada 10 minutos e 40 por dia, contadas por IP e por sessão. As
+chamadas pagas ficam presas a um orçamento diário (US$0,10 por dia na data deste texto), e o custo de cada chamada
+é contado antes da próxima. Um bloqueio é contado antes de qualquer chamada a modelo, então um ataque não custa
+nada.
+
+O admin do Django só abre por túnel SSH, e os segredos ficam só no ambiente, nunca no repositório, nos traces ou
+nos logs.
 
 # Quando algo falha
 
