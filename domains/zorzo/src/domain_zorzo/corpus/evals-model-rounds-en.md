@@ -13,17 +13,25 @@ part: 7
 # Why the order is measured
 
 Each step that calls a model has a chain: free models first, then one paid model, held to the daily budget, for
-when the free ones are rate-limited or down. The order of the free models decides who answers most visitors, so it
-is measured, not guessed: a model that passes a quick check can still fail under real questions, and quality
-varies across providers and over time. A model round measures it with the same eval harness, run in another mode.
+when the free ones are rate-limited or down.
+
+The order of the free models decides who answers most visitors, so it is measured, not guessed: a model that passes
+a quick check can still fail under real questions, and quality varies across providers and over time. A model round
+measures it with the same eval harness, run in another mode.
 
 # How a round runs
 
 A round measures the free candidates of a step, one at a time. Each candidate first passes a probe: every call the
-step makes, in English and in Portuguese. A candidate that passes then runs alone in its step, with no paid model
-behind it, over the datasets that exercise that step: for `route`, `golden`, `unanswerable`, `adversarial`,
-`benign_tricky`, `multi_turn`, `public_view` and `tools`; for `answer`, `golden`, `facts` and `multi_turn`; for
-`judge`, the answer's judge, `golden` and `facts`. A rate limit, a timeout, an empty answer or a malformed reply counts against it. The other steps keep the
+step makes, in English and in Portuguese.
+
+A candidate that passes then runs alone in its step, with no paid model behind it, over the datasets that exercise
+that step:
+
+- for `route`, `golden`, `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `public_view` and `tools`;
+- for `answer`, `golden`, `facts` and `multi_turn`;
+- for `judge`, the answer's judge, `golden` and `facts`.
+
+A rate limit, a timeout, an empty answer or a malformed reply counts against it. The other steps keep the
 production chain, so a candidate isn't blamed for another step's failures. `faults` is in no round: it measures the
 agent's recovery, not a model.
 
@@ -42,6 +50,9 @@ question or answer text, so the site publishes it as it is, in `zorzo-site/src/c
 
 # The round posts
 
-Each round becomes a new dated post on this blog, with tables built from its results files, not typed by hand,
-and older round posts stay as history. A chain's order changes after a round only by André's call, in the models
-configuration. This post gives no round result and no current order: the round posts on the blog do.
+Each round becomes a new dated post on this blog, with tables built from its results files, not typed by hand, and
+older round posts stay as history.
+
+> A chain's order changes after a round only by André's call, in the models configuration.
+
+This post gives no round result and no current order: the round posts on the blog do.

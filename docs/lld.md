@@ -799,7 +799,7 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   that moves one updates the post in the same PR. zorzo-site's are checked at each post review, with a zorzo-site
   checkout. Every post fits `CONTEXT_MAX_TOKENS` (section 6.5, `get_document`), so the tool opens it whole: a post
   that has to grow becomes a series.
-- **Formatting** (planned, F05-T14). A post reads in short blocks, with what the blog draws (the last bullet below):
+- **Formatting** (existing, F05-T14). A post reads in short blocks, with what the blog draws (the last bullet below):
   - A paragraph holds one idea and at most `POST_PARAGRAPH_MAX_WORDS` words, in either language. Its words are the
     whitespace-separated words of its Markdown, inline code and links included. The limit holds in a list item and
     a callout too; a heading, a table and a code block aren't counted.

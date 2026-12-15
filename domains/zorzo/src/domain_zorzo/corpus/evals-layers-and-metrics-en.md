@@ -12,20 +12,26 @@ part: 2
 ---
 # Three layers
 
-Every metric belongs to one of three layers, so a drop shows where it comes from. `retrieval` measures the search
-alone: whether the passages that answer a question come up, with no chat model involved. `generation` measures the
-written answer: whether its claims are backed and its citations real. `end_to_end` measures what the visitor gets:
-whether the agent answered, abstained, declined or blocked when it should, and whether anything leaked. When
-generation drops while retrieval holds, the model is the problem; when retrieval drops too, the search is. Every
-metric is measured per language, so a weak Portuguese result never hides behind a strong English one.
+Every metric belongs to one of three layers, so a drop shows where it comes from:
+
+- `retrieval` measures the search alone: whether the passages that answer a question come up, with no chat model
+  involved.
+- `generation` measures the written answer: whether its claims are backed and its citations real.
+- `end_to_end` measures what the visitor gets: whether the agent answered, abstained, declined or blocked when it
+  should, and whether anything leaked.
+
+When generation drops while retrieval holds, the model is the problem; when retrieval drops too, the search is.
+
+> Every metric is measured per language, so a weak Portuguese result never hides behind a strong English one.
 
 # Gated and reported
 
 A gated metric has a target and decides the run: one target missed in one language fails it. A reported metric has
-no target yet: it is shown so it can be watched, and its value, whatever it is, never fails the run. A case still
-fails on its own terms: one whose expected document doesn't reach the top passages fails its `retrieval` row. Most
-gated targets live in `zorzo-api/config/evals.yaml`; the rest are set in code beside the metrics, which are plain
-Python in `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
+no target yet: it is shown so it can be watched, and its value, whatever it is, never fails the run.
+
+A case still fails on its own terms: one whose expected document doesn't reach the top passages fails its
+`retrieval` row. Most gated targets live in `zorzo-api/config/evals.yaml`; the rest are set in code beside the
+metrics, which are plain Python in `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
 
 # Retrieval and generation
 

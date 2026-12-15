@@ -33,9 +33,10 @@ e fazem parte da versão do eval set, então mudar o jeito de perguntar ao juiz 
 # Um modelo fixo
 
 O juiz das evals é um modelo fixo, definido na configuração das evals, sem fallback: uma cadeia trocaria a régua no
-meio de uma rodada. Ele nunca é um modelo das cadeias de resposta, então nunca julga as próprias respostas. E não
-usa nenhuma das cotas gratuitas de que as respostas aos visitantes dependem: uma cota dividida que acabasse no meio
-de uma rodada deixaria casos sem nota, e a rodada teria gastado à toa a cota dos visitantes.
+meio de uma rodada. Ele nunca é um modelo das cadeias de resposta, então nunca julga as próprias respostas.
+
+E não usa nenhuma das cotas gratuitas de que as respostas aos visitantes dependem: uma cota dividida que acabasse
+no meio de uma rodada deixaria casos sem nota, e a rodada teria gastado à toa a cota dos visitantes.
 
 # Dá para confiar no juiz das evals?
 
@@ -47,10 +48,12 @@ registra a concordância do juiz das evals que a pontuou.
 
 # Uma mudança de cada vez
 
-Um juiz das evals novo e modelos novos nunca vão ao ar na mesma versão: se os dois mudassem, uma nota melhor não
-diria se o modelo ficou melhor ou se a régua ficou mais branda. Por isso a ativação (parte 4) compara a rodada com
-aquela que pôs no ar a versão atual. Um juiz das evals novo junto com uma configuração de modelos nova é recusado,
-e um juiz das evals novo sozinho só é aceito quando a concordância dele chegou ao mínimo.
+> Um juiz das evals novo e modelos novos nunca vão ao ar na mesma versão: se os dois mudassem, uma nota melhor não
+> diria se o modelo ficou melhor ou se a régua ficou mais branda.
+
+Por isso a ativação (parte 4) compara a rodada com aquela que pôs no ar a versão atual. Um juiz das evals novo
+junto com uma configuração de modelos nova é recusado, e um juiz das evals novo sozinho só é aceito quando a
+concordância dele chegou ao mínimo.
 
 # Quando o juiz das evals falha
 

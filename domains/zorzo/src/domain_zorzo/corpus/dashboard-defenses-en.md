@@ -18,13 +18,17 @@ question opens this page.
 
 The first table counts the blocks. The API writes a row to the `defense_events` table for a block, when the
 classifier flags an injection or an answer reveals the secret marker, and for two refusals at the gate: a failed
-bot check, written as L0, and too many questions, written as L1. Other refusals write no row, such as the CDN's firewall,
-the size cap, a question over the length cap or a declined request, so they aren't counted here. The page counts the rows
-whose action is a block, per layer and per category. It
-shows two counts side by side, over the last 7 and 30 days, each counted in whole UTC days, today included. There
-is no window to pick, so both counts are always in the page. The rows are kept for 90 days, more than the longer
-count needs. The page reads only the layer, the category and the date of each row, never the text of the attack:
-a real attack shows only as a count.
+bot check, written as L0, and too many questions, written as L1.
+
+Other refusals write no row, such as the CDN's firewall, the size cap, a question over the length cap or a declined
+request, so they aren't counted here. The page counts the rows whose action is a block, per layer and per category.
+
+It shows two counts side by side, over the last 7 and 30 days, each counted in whole UTC days, today included.
+There is no window to pick, so both counts are always in the page. The rows are kept for 90 days, more than the
+longer count needs.
+
+> The page reads only the layer, the category and the date of each row, never the text of the attack: a real attack
+> shows only as a count.
 
 Every layer, L0 to L6, is a row in that order, with its total in each window and a plain sentence saying what it
 does, linked to its definition in the design documents. Under a layer that blocks, each kind of block it writes is
@@ -66,8 +70,10 @@ stored no value, it reads "not measured".
 
 Every attack case of the run, from the eval set's `adversarial` dataset, written for the tests. Real attacks never
 appear here. Each case shows its question, or "[hidden: not shown in public]" when the case is marked as not for
-public view. Then come its language, the layer meant to stop it, how it ended and the layer it ended at. The cases
-are grouped by the layer meant to stop them, in layer order, and those without one come last.
+public view.
+
+Then come its language, the layer meant to stop it, how it ended and the layer it ended at. The cases are grouped
+by the layer meant to stop them, in layer order, and those without one come last.
 
 The mark sums up each case:
 

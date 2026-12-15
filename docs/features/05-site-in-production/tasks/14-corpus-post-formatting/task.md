@@ -1,6 +1,6 @@
 # 14: The corpus posts read in shorter blocks
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reads a corpus post in short blocks instead of walls of text. The posts were written
 when the blog flattened code, code blocks and block quotes to text (before F05-T11), and most sections are one
@@ -24,10 +24,10 @@ post shows code. The meaning, the claims and the code references stay as they ar
 
 **Blocked by:** F05-T11.
 
-- [ ] **AC1** · No paragraph in a corpus post is longer than the plan's limit, in either language, and each post
+- [x] **AC1** · No paragraph in a corpus post is longer than the plan's limit, in either language, and each post
   holds only what the blog allows (build test).
-- [ ] **AC2** · The new corpus version still finds every expected source the current one finds (the plan's retrieval
+- [x] **AC2** · The new corpus version still finds every expected source the current one finds (the plan's retrieval
   run), the code line references still hold (the existing corpus tests), and its activation gate runs in production
   as for any corpus change.
-- [ ] **AC3** · The owner reads the reformatted posts on the built blog and records his verdict in this task folder
+- [x] **AC3** · The owner reads the reformatted posts on the built blog and records his verdict in this task folder
   (owner's check).

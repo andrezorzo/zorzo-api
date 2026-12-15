@@ -20,32 +20,38 @@ corpus version, a short form of the models version, the verdict, and how many ca
 
 Below the header come the metrics, split by layer (part 2) and by language. Each row gives the metric's name, one
 plain sentence saying what it measures, a link to its definition, its value, its target ("reported" when it has
-none), its verdict and `n`, the number of cases it counted. The values are shown exactly as the run stored them,
-never recomputed. The page's metric names and sentences come from its own catalog, in
-`zorzo-api/apps/dashboard/pages/eval_catalog.py`.
+none), its verdict and `n`, the number of cases it counted.
+
+The values are shown exactly as the run stored them, never recomputed. The page's metric names and sentences come
+from its own catalog, in `zorzo-api/apps/dashboard/pages/eval_catalog.py`.
 
 # A case that failed to measure
 
 The run decides once whether a case failed to measure (part 5), and every page reads that decision. Such a case is
 in no metric's `n` and carries no misjudgment reason, since nothing was measured; the header counts it, and
-Failures still lists it, with why it couldn't be measured. The defenses page, `/dash/defenses`, reads the same list
-and marks such an attack "failed to measure" instead of saying where it stopped. For an older run, stored
-before that list existed, an attack that ended at no layer gets no mark; neither does an attack with no expected layer.
+Failures still lists it, with why it couldn't be measured.
+
+The defenses page, `/dash/defenses`, reads the same list and marks such an attack "failed to measure" instead of
+saying where it stopped. For an older run, stored before that list existed, an attack that ended at no layer gets
+no mark; neither does an attack with no expected layer.
 
 # Live results
 
 After the current results comes the live results block: the newest nightly run (part 5), whatever its corpus
 version, with the same header and one sentence on what each kind of run does. It shows only the gated metrics,
-since reported figures over a small subset would read as measurements they aren't. A metric that missed its
-target shows as failing, with the run's date as the date the drop was detected. A notice appears when the newest
-nightly run is too old, so stale numbers don't pass for current ones.
+since reported figures over a small subset would read as measurements they aren't.
+
+A metric that missed its target shows as failing, with the run's date as the date the drop was detected. A notice
+appears when the newest nightly run is too old, so stale numbers don't pass for current ones.
 
 # The trend
 
 The trend has one chart per gated metric, with an English and a Portuguese line over every stored pre-release run
 in order, and the target as a line. A run is marked live when a version went live with it, and blocked when it
-failed. A run with no value in a language leaves a gap, not a zero. A numbered list under the charts gives each
-run's date, corpus version and models version.
+failed.
+
+A run with no value in a language leaves a gap, not a zero. A numbered list under the charts gives each run's date,
+corpus version and models version.
 
 # Failures and flipped results
 

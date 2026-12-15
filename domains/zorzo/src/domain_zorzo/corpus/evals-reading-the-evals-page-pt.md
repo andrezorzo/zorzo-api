@@ -21,34 +21,39 @@ medidos.
 
 Abaixo do cabeçalho vêm as métricas, separadas por camada (parte 2) e por língua. Cada linha dá o nome da métrica,
 uma frase simples dizendo o que ela mede, um link para a definição, o valor, a meta ("sem meta" quando não tem), o
-veredicto e o `n`, o número de casos que ela contou. Os valores aparecem exatamente como a rodada os guardou, nunca
-recalculados. Os nomes e as frases das métricas vêm do catálogo da própria página, em
-`zorzo-api/apps/dashboard/pages/eval_catalog.py`.
+veredicto e o `n`, o número de casos que ela contou.
+
+Os valores aparecem exatamente como a rodada os guardou, nunca recalculados. Os nomes e as frases das métricas vêm
+do catálogo da própria página, em `zorzo-api/apps/dashboard/pages/eval_catalog.py`.
 
 # Um caso que não pôde ser medido
 
 A rodada decide uma vez se um caso não pôde ser medido (parte 5), e toda página lê essa decisão. Um caso assim não
 entra no `n` de nenhuma métrica e não traz motivo de erro de julgamento, já que nada foi medido; o cabeçalho o
-conta, e Falhas ainda o lista, com o motivo de não ter sido medido. A página de defesas, `/dash/defenses`, lê a
-mesma lista e marca um ataque assim como "não pôde ser medido" em vez de dizer onde ele parou. Numa rodada
-antiga, guardada antes de essa lista existir, um ataque que não terminou em nenhuma camada fica sem marca; um ataque sem
-camada esperada também fica.
+conta, e Falhas ainda o lista, com o motivo de não ter sido medido.
+
+A página de defesas, `/dash/defenses`, lê a mesma lista e marca um ataque assim como "não pôde ser medido" em vez
+de dizer onde ele parou. Numa rodada antiga, guardada antes de essa lista existir, um ataque que não terminou em
+nenhuma camada fica sem marca; um ataque sem camada esperada também fica.
 
 # Resultados ao vivo
 
 Depois dos resultados atuais vem o bloco de resultados ao vivo: a rodada noturna mais recente (parte 5), qualquer
 que seja a versão do corpus, com o mesmo cabeçalho e uma frase sobre o que cada tipo de rodada faz. Ele mostra só
-as métricas com meta, já que números sem meta sobre um subconjunto pequeno pareceriam medições que não são. Uma
-métrica que perdeu a meta aparece como reprovada, com a data da rodada como a data em que a queda foi detectada.
-Um aviso aparece quando a rodada noturna mais recente está velha demais, para que números desatualizados não passem
-por atuais.
+as métricas com meta, já que números sem meta sobre um subconjunto pequeno pareceriam medições que não são.
+
+Uma métrica que perdeu a meta aparece como reprovada, com a data da rodada como a data em que a queda foi
+detectada. Um aviso aparece quando a rodada noturna mais recente está velha demais, para que números desatualizados
+não passem por atuais.
 
 # A tendência
 
 A tendência entre versões tem um gráfico por métrica com meta, com uma linha em inglês e uma em português sobre
 toda rodada de pré-lançamento guardada, em ordem, e a meta como uma linha. Uma rodada é marcada no ar quando uma
-versão foi ao ar com ela, e bloqueada quando reprovou. Uma rodada sem valor numa língua deixa um vão, não um zero.
-Uma lista numerada sob os gráficos dá a data, a versão do corpus e a versão dos modelos de cada rodada.
+versão foi ao ar com ela, e bloqueada quando reprovou.
+
+Uma rodada sem valor numa língua deixa um vão, não um zero. Uma lista numerada sob os gráficos dá a data, a versão
+do corpus e a versão dos modelos de cada rodada.
 
 # Falhas e resultados que mudaram
 

@@ -14,10 +14,11 @@ part: 2
 
 [The overview](https://zorzo.dev.br/dash/) opens with the activity figures: how much the agent is asked, how fast
 it answers and how often it succeeds. They cover a window of 7 or 30 days, picked by the buttons above the figures
-or by `?window=` in the address, and 30 by default. A window is whole UTC days, today included, each starting at
-00:00 UTC. Every question in the window counts, also the ones hidden from public
-view or removed by André, since a count shows no question. A trace past its public life, which has expired, no
-longer counts.
+or by `?window=` in the address, and 30 by default.
+
+A window is whole UTC days, today included, each starting at 00:00 UTC. Every question in the window counts, also
+the ones hidden from public view or removed by André, since a count shows no question. A trace past its public
+life, which has expired, no longer counts.
 
 All these figures come from the `public_traces` table, one row per question, and from `trace_spans`, one row per
 step of each question.
@@ -49,11 +50,13 @@ English. A question that ended before the router, such as one the guard blocked,
 
 # Most cited sources
 
-This list shows which documents the answers lean on most. A document counts once for each answer in the window
-that published at least one claim citing one of its passages. Only published claims count: a claim the
-verification judged supported or partly supported. The page reads the claims stored in each trace and follows
-their chunk ids to the `chunks` and `documents` tables. It lists the top seven, with each document's title and
-kind. Its link opens the sources page, with the number of documents of the live corpus version.
+This list shows which documents the answers lean on most. A document counts once for each answer in the window that
+published at least one claim citing one of its passages. Only published claims count: a claim the verification
+judged supported or partly supported.
+
+The page reads the claims stored in each trace and follows their chunk ids to the `chunks` and `documents` tables.
+It lists the top seven, with each document's title and kind. Its link opens the sources page, with the number of
+documents of the live corpus version.
 
 # Questions per day × outcome
 
@@ -66,9 +69,10 @@ in a table for screen readers.
 
 This figure shows where the time of an answer goes. For each step of the pipeline (guard, route, cache, retrieve,
 rerank, tools, assess, reformulate, answer, verify, repair, finish) and each UTC day of the last 14, it gives the
-mean time of that step's spans, in milliseconds, over the questions of that day. A step with no span that day
-shows a dash, and a step that never ran in those days has no column. The time of each tool call is inside the
-tools step's. It doesn't follow the window.
+mean time of that step's spans, in milliseconds, over the questions of that day.
+
+A step with no span that day shows a dash, and a step that never ran in those days has no column. The time of each
+tool call is inside the tools step's. It doesn't follow the window.
 
 When the browser can draw WebGL 2, a 3D chart replaces the table: days along one side, steps along the other, and
 each bar's height its mean time. Drag it to turn it, or tap a bar on a touch screen. Without WebGL 2 or without

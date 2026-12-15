@@ -10,30 +10,33 @@ reviewed_by_owner: true
 ---
 # What the site is
 
-zorzo.dev.br is André's professional site. Visitors ask about his work, and an AI agent answers from documents
-he reviewed himself, citing a source for every claim. The front is a static page with a 3D brain and a question
-box: each point of light is a passage of the corpus, and the passages the agent reads light up. The API runs
-the agent and streams each step to the browser, and public dashboards show the traces, evals, blocked attacks
-and cost. All the code is public on GitHub under the MIT license, in zorzo-api and zorzo-site. The backend is
-a generic core: the corpus, prompts, intents, tools and evals are a separate domain package, so it could serve
+zorzo.dev.br is André's professional site. Visitors ask about his work, and an AI agent answers from documents he
+reviewed himself, citing a source for every claim. The front is a static page with a 3D brain and a question box:
+each point of light is a passage of the corpus, and the passages the agent reads light up.
+
+The API runs the agent and streams each step to the browser, and public dashboards show the traces, evals, blocked
+attacks and cost. All the code is public on GitHub under the MIT license, in zorzo-api and zorzo-site. The backend
+is a generic core: the corpus, prompts, intents, tools and evals are a separate domain package, so it could serve
 another domain.
 
 # How the code is written
 
-André builds the site alone. He decides what to build, and AI coding agents (Claude Code) write most of the
-code in a fixed workflow that keeps him in control: design documents first, a plan per task that he approves,
-tests first, then a simplification pass and a code review until a round comes back clean, plus a security
-review when the change touches logs, secrets, configuration, errors or authentication.
-André questions the code too: a question without a good answer becomes a fix or a test. CI must pass, André
-decides each merge, and he studies each change so he can explain every part of the site.
+André builds the site alone. He decides what to build, and AI coding agents (Claude Code) write most of the code in
+a fixed workflow that keeps him in control: design documents first, a plan per task that he approves, tests first,
+then a simplification pass and a code review until a round comes back clean, plus a security review when the change
+touches logs, secrets, configuration, errors or authentication.
+
+André questions the code too: a question without a good answer becomes a fix or a test. CI must pass, André decides
+each merge, and he studies each change so he can explain every part of the site.
 
 # Stack and hosting
 
 The backend is Python 3.13: FastAPI for the streaming API, LangGraph and LangChain for the agent, Django for the
-dashboards, LiteLLM for the model calls and LangSmith for tracing. One Postgres 17 with pgvector holds the
-corpus, vectors, limits, budget, conversations and traces. Ollama computes the embeddings (bge-m3), a local
-cross-encoder reranks passages, and Llama Prompt Guard 2 screens questions (Built with Llama). The front is built
-by Astro, with Three.js for the brain.
+dashboards, LiteLLM for the model calls and LangSmith for tracing.
+
+One Postgres 17 with pgvector holds the corpus, vectors, limits, budget, conversations and traces. Ollama computes
+the embeddings (bge-m3), a local cross-encoder reranks passages, and Llama Prompt Guard 2 screens questions (Built
+with Llama). The front is built by Astro, with Three.js for the brain.
 
 The front is served by Cloudflare Pages. The backend runs with docker compose on one VPS at Contabo, in US
 East, reached only through a Cloudflare Tunnel, so it opens no web port. Recurring cost stays under US$10 a
@@ -67,10 +70,11 @@ are removed, and the visitor sees which. If none survives, the agent repairs the
 offers sources and André's contact.
 
 Because the site talks about a real person, André is written about in the third person, and a claim counts as
-unsupported if it gives a salary no FAQ passage states, touches his personal life, compares him with others,
-speaks badly of an employer or uses a superlative not quoted from his own documents. A claim linking outside
-zorzo.dev.br, github.com and linkedin.com is removed, and a secret canary found in the visitor's text blocks the
-answer, since it means the prompt is leaking.
+unsupported if it gives a salary no FAQ passage states, touches his personal life, compares him with others, speaks
+badly of an employer or uses a superlative not quoted from his own documents.
+
+A claim linking outside zorzo.dev.br, github.com and linkedin.com is removed, and a secret canary found in the
+visitor's text blocks the answer, since it means the prompt is leaking.
 
 # The answer cache
 
@@ -83,11 +87,14 @@ model version starts with an empty cache. Abstentions, blocks and degraded answe
 
 The defenses are layered, and none depends on the code being secret: the edge (WAF, Tunnel, Turnstile), input
 checks and rate limits, the injection classifier, passages marked as data, read-only tools, the output checks and
-grounding. Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per
-session. Paid calls are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is
-counted before the next. A block is counted before any model call, so an attack costs nothing. The Django admin
-is reached only through an SSH tunnel, and secrets live only in the environment, never in the repository, the
-traces or the logs.
+grounding.
+
+Each visitor gets a burst of 10 questions per 10 minutes and 40 per day, counted per IP and per session. Paid calls
+are held to a daily budget (US$0.10 a day at the time of writing), and each call's cost is counted before the next.
+A block is counted before any model call, so an attack costs nothing.
+
+The Django admin is reached only through an SSH tunnel, and secrets live only in the environment, never in the
+repository, the traces or the logs.
 
 # When things fail
 

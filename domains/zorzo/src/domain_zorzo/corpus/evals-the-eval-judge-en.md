@@ -31,10 +31,11 @@ and they are part of the eval set's version, so changing how the eval judge is a
 
 # One pinned model
 
-The eval judge is one pinned model, set in the eval config, with no fallback: a chain would change the ruler in
-the middle of a run. It is never a model of the answer chains, so it never judges its own answers. And it uses
-none of the free quotas the visitors' answers depend on: a shared quota that ran out in the middle of a run would
-leave cases unscored, and the run would have spent the visitors' quota for nothing.
+The eval judge is one pinned model, set in the eval config, with no fallback: a chain would change the ruler in the
+middle of a run. It is never a model of the answer chains, so it never judges its own answers.
+
+And it uses none of the free quotas the visitors' answers depend on: a shared quota that ran out in the middle of a
+run would leave cases unscored, and the run would have spent the visitors' quota for nothing.
 
 # Can the eval judge be trusted?
 
@@ -46,10 +47,12 @@ the eval judge that scored it.
 
 # One change at a time
 
-A new eval judge and new models never go live in the same version: if both changed, a better score couldn't tell
-a better model from a softer ruler. So activation (part 4) compares the run with the one that let the live version
-go live. A new eval judge together with a new models configuration is refused, and a new eval judge alone is
-accepted only when its agreement reached the minimum.
+> A new eval judge and new models never go live in the same version: if both changed, a better score couldn't tell
+> a better model from a softer ruler.
+
+So activation (part 4) compares the run with the one that let the live version go live. A new eval judge together
+with a new models configuration is refused, and a new eval judge alone is accepted only when its agreement reached
+the minimum.
 
 # When the eval judge fails
 

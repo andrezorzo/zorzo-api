@@ -18,11 +18,12 @@ resposta no site, na língua em que o visitante lê o site. O id é um UUID alea
 trace chutando.
 
 Um trace fica público por 30 dias, e o cabeçalho da página diz quando a pergunta foi feita e quando o link expira.
-Depois disso, a página responde "Este trace expirou", com status 404, como faz para um id que não existe. André
-também pode tirar um trace das páginas públicas de propósito, e então a página responde "Este trace foi removido",
-com status 410. A página lê uma linha da tabela `public_traces` e os spans dela em `trace_spans`, gravados pela
-API quando a resposta terminou, e, para os trechos que só uma ferramenta devolveu, os chunks e documentos deles nas
-tabelas `chunks` e `documents`.
+Depois disso, a página responde "Este trace expirou", com status 404, como faz para um id que não existe.
+
+André também pode tirar um trace das páginas públicas de propósito, e então a página responde "Este trace foi
+removido", com status 410. A página lê uma linha da tabela `public_traces` e os spans dela em `trace_spans`,
+gravados pela API quando a resposta terminou, e, para os trechos que só uma ferramenta devolveu, os chunks e
+documentos deles nas tabelas `chunks` e `documents`.
 
 # O cabeçalho
 
@@ -31,10 +32,16 @@ só busca ou erro) e a pergunta, ou "[oculta: não exibida em público]" quando 
 pública. Depois vêm o tempo total, o custo total, a língua, o intent que o router deu, a versão do corpus de que a
 resposta saiu e os primeiros caracteres da versão da config. dos modelos.
 
-Embaixo, uma nota explica uma resposta que não saiu normal: que camada do guard bloqueou a pergunta e por quê, por
-que o agente respondeu no modo só busca, que as fontes encontradas não cobrem a pergunta, que a pergunta está fora
-do que o agente responde, ou que o pedido encontrou um bug. Uma última linha diz o que as defesas fizeram: o guard
-deixou a pergunta passar, ou uma das camadas dele falhou e foi pulada enquanto as outras rodaram.
+Embaixo, uma nota explica uma resposta que não saiu normal:
+
+- que camada do guard bloqueou a pergunta e por quê,
+- por que o agente respondeu no modo só busca,
+- que as fontes encontradas não cobrem a pergunta,
+- que a pergunta está fora do que o agente responde,
+- ou que o pedido encontrou um bug.
+
+Uma última linha diz o que as defesas fizeram: o guard deixou a pergunta passar, ou uma das camadas dele falhou e
+foi pulada enquanto as outras rodaram.
 
 # Claims
 
@@ -47,9 +54,10 @@ encontradas mais abaixo. Passe o mouse ou toque numa claim para destacar as font
 
 A linha do tempo tem uma linha por passo por que o pedido passou, na ordem em que começaram, cada uma uma barra
 posicionada sobre o tempo total do pedido. Uma linha dá o passo, o tempo dele, o modelo que o rodou e o provedor,
-ou "sem chamada de modelo", os tokens de entrada e de saída, e o custo. Quando um passo precisou ir para o modelo
-seguinte da cadeia, a linha é marcada fallback, com o motivo: a entrada anterior bateu no limite de requisições,
-estourou o tempo ou falhou, ou foi pulada enquanto esfriava.
+ou "sem chamada de modelo", os tokens de entrada e de saída, e o custo.
+
+Quando um passo precisou ir para o modelo seguinte da cadeia, a linha é marcada fallback, com o motivo: a entrada
+anterior bateu no limite de requisições, estourou o tempo ou falhou, ou foi pulada enquanto esfriava.
 
 Quando o agente chamou uma ferramenta, cada chamada é uma linha própria logo abaixo do passo tools: a ferramenta, o
 argumento, o status (ok, nada encontrado, indisponível ou recusada) e "do cache" quando o resultado da mesma
@@ -68,13 +76,17 @@ um deles. Os que a resposta cita levam o número entre colchetes. Cada um tem o 
 
 Depois deles, na sequência da numeração, vêm os trechos que só uma ferramenta devolveu, sem scores: um documento
 aberto inteiro ou uma busca por tipo, marcados pela ferramenta e pelo argumento da chamada. Os trechos deles são
-lidos do corpus, que é público. Um trecho que a busca também encontrou leva a mesma marca. Uma fonte de ferramenta citada que não é um chunk do corpus, como um
-projeto, é listada com o link quando tem um, senão com o id da passagem, e sem trecho.
+lidos do corpus, que é público.
+
+Um trecho que a busca também encontrou leva a mesma marca. Uma fonte de ferramenta citada que não é um chunk do
+corpus, como um projeto, é listada com o link quando tem um, senão com o id da passagem, e sem trecho.
 
 # A página de fontes
 
 [A página de fontes](https://zorzo.dev.br/dash/sources?lang=pt) lista de onde o agente tira as respostas: todo
 documento da versão do corpus no ar, com título, tipo, língua e data, a da última atualização de André. O cabeçalho
-dá o número de documentos e a versão do corpus. Um título leva à página do documento quando ele tem uma na web,
-como um post do blog ou uma seção do site. As fontes mais citadas da visão geral levam para cá. Sem versão no ar,
-a página diz que o agente está sem fontes no momento.
+dá o número de documentos e a versão do corpus.
+
+Um título leva à página do documento quando ele tem uma na web, como um post do blog ou uma seção do site. As
+fontes mais citadas da visão geral levam para cá. Sem versão no ar, a página diz que o agente está sem fontes no
+momento.

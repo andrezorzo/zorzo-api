@@ -29,10 +29,12 @@ again.
 
 # Uptime
 
-The uptime line comes from UptimeRobot, an outside service that keeps checking that the site answers.
-A background job pulls its figures into the `external_snapshots` table, and the panel shows the newest one: the
-share of time up, over a window in days, with when it was taken. The figure has one decimal and is rounded down, so
-it never shows more uptime than was measured. With no snapshot, the line says the uptime is unavailable.
+The uptime line comes from UptimeRobot, an outside service that keeps checking that the site answers. A background
+job pulls its figures into the `external_snapshots` table, and the panel shows the newest one: the share of time
+up, over a window in days, with when it was taken.
+
+The figure has one decimal and is rounded down, so it never shows more uptime than was measured. With no snapshot,
+the line says the uptime is unavailable.
 
 # Active chain
 
@@ -48,12 +50,13 @@ read shows the chain as unavailable.
 
 # Today's budget
 
-The agent uses free models first, and a paid model only as the last entry of a chain. The paid spending has a
-daily budget of US$0.10, counted per UTC day, so every visitor sees the same "today". The gauge shows today's paid
-spending, from the `budget_daily` table the API writes, against that cap. Its arc fills with the share spent and
-is full at or past the cap, while the figure itself shows the real amount. A mark on the arc shows the paid
-cutoff, at 80% of the budget: past it the paid entries stop and the free ones keep answering. At the cap, every
-question is answered in search-only mode until the next UTC day.
+The agent uses free models first, and a paid model only as the last entry of a chain. The paid spending has a daily
+budget of US$0.10, counted per UTC day, so every visitor sees the same "today". The gauge shows today's paid
+spending, from the `budget_daily` table the API writes, against that cap.
+
+Its arc fills with the share spent and is full at or past the cap, while the figure itself shows the real amount. A
+mark on the arc shows the paid cutoff, at 80% of the budget: past it the paid entries stop and the free ones keep
+answering. At the cap, every question is answered in search-only mode until the next UTC day.
 
 Free calls cost nothing in this table. The cap and the cutoff are read from the API's limits file when the
 dashboard starts.

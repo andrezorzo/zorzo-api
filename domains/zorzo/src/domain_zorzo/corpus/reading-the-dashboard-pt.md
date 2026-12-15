@@ -52,13 +52,14 @@ O painel é um app Django separado, em `zorzo-api/apps/dashboard/`. Ele nunca ro
 evals e o ingest gravaram no Postgres. Então cada número é uma linha que alguém gravou, não algo que a página
 calcula por conta própria.
 
-| Página | O que ela lê |
-| --- | --- |
-| Visão geral | os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas |
-| Trace | um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu |
-| Avaliações | as rodadas de evals, os resultados por caso e os snapshots do LangSmith |
-| Defesas | os eventos de defesa e a rodada de evals atual |
-| Fontes | os documentos da versão ativa do corpus |
+O que cada página lê:
+
+- **Visão geral:** os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway
+  que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas.
+- **Trace:** um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu.
+- **Avaliações:** as rodadas de evals, os resultados por caso e os snapshots do LangSmith.
+- **Defesas:** os eventos de defesa e a rodada de evals atual.
+- **Fontes:** os documentos da versão ativa do corpus.
 
 Um trace é o registro de uma pergunta: o que chegou, cada passo com seu tempo, modelo, tokens e custo, as fontes
 encontradas e as claims publicadas. Antes de ser guardado, ele passa por uma limpeza que tira dados pessoais e
@@ -66,9 +67,10 @@ segredos.
 
 # A página de avaliações
 
-[A página de avaliações](https://zorzo.dev.br/dash/evals?lang=pt) mostra a rodada que colocou no ar a versão
-atual do corpus: a data, o veredito, cada métrica com uma frase simples, por camada e por língua, e as falhas.
+[A página de avaliações](https://zorzo.dev.br/dash/evals?lang=pt) mostra a rodada que colocou no ar a versão atual
+do corpus: a data, o veredito, cada métrica com uma frase simples, por camada e por língua, e as falhas.
+
 Mostra também a rodada noturna no site no ar, a tendência entre versões, os links para os conjuntos de teste e os
 números trazidos do LangSmith. Ela lê as tabelas `eval_runs` e `eval_results` e o snapshot do LangSmith. Como
-lê-la, métrica por métrica, está em [Como ler a página de evals](https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/),
-parte de "Como o site é avaliado".
+lê-la, métrica por métrica, está em [Como ler a página de
+evals](https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/), parte de "Como o site é avaliado".

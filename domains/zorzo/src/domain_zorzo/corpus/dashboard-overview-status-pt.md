@@ -31,9 +31,10 @@ recalcula.
 
 A linha de uptime vem do UptimeRobot, um serviço externo que fica conferindo se o site responde. Um processo em
 segundo plano traz os números dele para a tabela `external_snapshots`, e o painel mostra o mais novo: a parte do
-tempo no ar, numa janela em dias, com a hora em que foi obtido. O número tem uma casa decimal e é arredondado para
-baixo, então nunca mostra mais uptime do que foi medido. Sem nenhum snapshot, a linha diz que o uptime está
-indisponível.
+tempo no ar, numa janela em dias, com a hora em que foi obtido.
+
+O número tem uma casa decimal e é arredondado para baixo, então nunca mostra mais uptime do que foi medido. Sem
+nenhum snapshot, a linha diz que o uptime está indisponível.
 
 # Cadeia ativa
 
@@ -49,12 +50,13 @@ arquivo que ele não consegue ler mostra a cadeia como indisponível.
 
 # Orçamento de hoje
 
-O agente usa modelos gratuitos primeiro, e um modelo pago só como última entrada de uma cadeia. O gasto pago tem
-um orçamento diário de US$0,10, contado por dia UTC, para que todo visitante veja o mesmo "hoje". O medidor mostra
-o gasto pago de hoje, da tabela `budget_daily` que a API grava, contra esse teto. O arco dele se enche com a parte
-gasta e fica cheio no teto ou acima dele, enquanto o número em si mostra o valor real. Uma marca no arco mostra o
-corte do pago, em 80% do orçamento: passado esse ponto, as entradas pagas param e as gratuitas continuam
-respondendo. No teto, toda pergunta é respondida no modo só busca até o dia UTC seguinte.
+O agente usa modelos gratuitos primeiro, e um modelo pago só como última entrada de uma cadeia. O gasto pago tem um
+orçamento diário de US$0,10, contado por dia UTC, para que todo visitante veja o mesmo "hoje". O medidor mostra o
+gasto pago de hoje, da tabela `budget_daily` que a API grava, contra esse teto.
+
+O arco dele se enche com a parte gasta e fica cheio no teto ou acima dele, enquanto o número em si mostra o valor
+real. Uma marca no arco mostra o corte do pago, em 80% do orçamento: passado esse ponto, as entradas pagas param e
+as gratuitas continuam respondendo. No teto, toda pergunta é respondida no modo só busca até o dia UTC seguinte.
 
 Chamadas gratuitas custam zero nessa tabela. O teto e o corte são lidos do arquivo de limites da API quando o painel
 inicia.
