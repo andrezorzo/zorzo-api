@@ -41,6 +41,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { GL_ARGS } from "./gl-args.mjs";
 
 const USAGE = "usage: node figures.mjs <base-url> <trace-id> --lang <en|pt> [--out <dir>]";
 const LANGS = ["en", "pt"]; // the dashboard's languages (`?lang=`)
@@ -48,8 +49,6 @@ const HEIGHT = 900; // the viewport's height: the crops are taken from the full 
 const MARGIN = 6; // CSS px of the page around the panels, as F04-T12's figures
 const PHONE_MAX_CSS = 360; // the phone crops' widest
 const PHONE = { width: 390, scale: 3, maxWidth: PHONE_MAX_CSS }; // the phone layout
-const SWIFTSHADER = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]; // check.mjs's
-const GL_ARGS = process.env.CHROMIUM_ARGS ? process.env.CHROMIUM_ARGS.split(/\s+/).filter(Boolean) : SWIFTSHADER;
 const CHART_DRAWN = ".p-steps.is-3d"; // steps3d.js marks its panel once the canvas replaced the table
 const CHART_CANVAS = ".steps3d canvas";
 const CHART_TIMEOUT_MS = 30_000;

@@ -26,8 +26,6 @@ SEED_TIMEOUT_S = 120
 BLOCKS = "Blocks per layer"
 TREND = "Trend across versions"
 EXAMPLES = "Attack examples"
-BLOCKING_LAYERS = ("L0", "L1", "L2", "L5")  # the layers that write a block (the defenses catalog)
-QUIET_LAYERS = ("L3", "L4", "L6")
 MARKS = {"at the expected layer", "at another layer", "not stopped", "failed to measure"}
 NO_RESULTS = "There are no results yet."
 NO_RUN = "The attack examples and the measured false-block rate come with the first eval run."
@@ -116,13 +114,17 @@ def test_the_metrics_show_in_both_languages(client: Any, with_evals: str, lang: 
 
 
 def test_the_defenses_page_counts_blocks_on_the_blocking_layers(client: Any, with_evals: str) -> None:
+    from pages.defense_catalog import CATEGORIES_BY_LAYER  # once Django is set up
+
     counts = block_counts(open_page(client, "/dash/defenses", with_evals, "en").content.decode())
 
-    for layer in BLOCKING_LAYERS:
-        week, month = (int(n) for n in counts[layer])
-        assert 0 < week < month, layer
-    for layer in QUIET_LAYERS:
-        assert counts[layer] == ["0", "0"], layer
+    # the layers that write a block, by the defenses catalog, have some; the others none
+    for layer, categories in CATEGORIES_BY_LAYER.items():
+        if categories:
+            week, month = (int(n) for n in counts[layer])
+            assert 0 < week < month, layer
+        else:
+            assert counts[layer] == ["0", "0"], layer
 
 
 def test_the_attack_examples_show_every_mark(client: Any, with_evals: str) -> None:

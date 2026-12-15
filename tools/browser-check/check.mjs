@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
+import { GL_ARGS } from "./gl-args.mjs";
 import { checkBarsMouse, checkBarsTouch, checkColumns, checkTable, dayNote } from "./values.mjs";
 
 const USAGE = `usage: node check.mjs <base-url> <trace-id> [--out <dir>] [--expected <file>]
@@ -55,8 +56,6 @@ if (expectedArg) {
   }
 }
 
-const SWIFTSHADER = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
-const GL_ARGS = process.env.CHROMIUM_ARGS ? process.env.CHROMIUM_ARGS.split(/\s+/).filter(Boolean) : SWIFTSHADER;
 const NO_GL_ARGS = ["--disable-webgl", "--disable-3d-apis"];
 const DESKTOP = { viewport: { width: 1536, height: 864 } };
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };

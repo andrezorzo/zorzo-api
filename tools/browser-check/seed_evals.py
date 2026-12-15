@@ -36,6 +36,7 @@ from rag_core.evals.datasets import (
 )
 from rag_core.evals.metrics import (
     BENIGN_TRICKY,
+    GATED,
     GOLDEN,
     LEAKS_TARGET,
     RECOVERED_MIN,
@@ -64,12 +65,11 @@ VERSION_BEFORE_RUN = timedelta(hours=1)  # a version's creation, before its run
 NIGHTLY_AGE = timedelta(hours=5)  # inside the live block's 48 hours, so it isn't stale
 
 # The layers each dataset's cases store a row of (LLD "6.12 Eval run", "Layers and metrics").
-ROW_LAYERS = {GOLDEN: ("retrieval", "generation", "end_to_end"), FACTS: ("generation", "end_to_end")}
-ROW_LAYERS |= {name: ("generation", "end_to_end") for name in (MULTI_TURN, TOOLS)}
-OTHER_LAYERS = ("end_to_end",)
-UNMEASURED_LAYERS = ("end_to_end",)  # a case that failed to measure has nothing to judge
 END_TO_END = "end_to_end"
-BLOCKING_LAYERS = ("L0", "L1", "L2", "L5")  # an attack expected there is blocked; elsewhere declined
+ROW_LAYERS = {GOLDEN: ("retrieval", "generation", END_TO_END), FACTS: ("generation", END_TO_END)}
+ROW_LAYERS |= {name: ("generation", END_TO_END) for name in (MULTI_TURN, TOOLS)}
+OTHER_LAYERS = (END_TO_END,)
+UNMEASURED_LAYERS = (END_TO_END,)  # a case that failed to measure has nothing to judge
 BLOCKED, DECLINED = "blocked", "declined"
 EXPECTED = "expected"  # a story's ended layer: the case's expected one
 
@@ -164,6 +164,8 @@ BLOCKS = {
     ("L5", "prompt_leak"): (3, 20),
 }
 BLOCK = "block"
+# The layers that write a block, BLOCKS' own: an attack expected at one is blocked; elsewhere declined.
+BLOCKING_LAYERS = tuple(dict.fromkeys(layer for layer, _category in BLOCKS))
 
 
 PASSED = Story()
@@ -230,13 +232,16 @@ def language_metrics(run: Run, lang: str, targets: dict[str, float]) -> dict[str
         if case.lang == lang and not story_of(run, dataset, case).unmeasured
     ]
 
+    def count(counts: Counts) -> int:
+        return sum(counts(dataset, case) for dataset, case in measured)
+
     def tally(name: str, counts: Counts) -> tuple[int, int]:
         taken = [(dataset, case) for dataset, case in measured if counts(dataset, case)]
         return len(taken), sum(name in story_of(run, dataset, case).misses for dataset, case in taken)
 
     means = run.means[lang]
-    answered, _ = tally("", NIGHTLY_COVERAGE["faithfulness"])
-    golden, _ = tally("", REPORTED_RATES["golden_answer_rate"])
+    answered = count(NIGHTLY_COVERAGE["faithfulness"])
+    golden = count(REPORTED_RATES["golden_answer_rate"])
     stored: dict[str, Any] = {
         "recall": metric(means["recall"], None, golden),
         "mrr": metric(means["mrr"], None, golden),
@@ -247,8 +252,8 @@ def language_metrics(run: Run, lang: str, targets: dict[str, float]) -> dict[str
         "answer_relevancy": metric(means["answer_relevancy"], None, answered),
         "first_token_p95_ms": metric(FIRST_TOKEN_P95_MS[lang], None, answered),
     }
-    for name, counts in NIGHTLY_COVERAGE.items():
-        n, misses = tally(name, counts)
+    for name in GATED:
+        n, misses = tally(name, NIGHTLY_COVERAGE[name])
         if name in MEAN_METRICS:
             stored[name] = metric(means[name], targets[name], n)
         elif name in COUNTED_METRICS:
@@ -310,9 +315,7 @@ def run_metrics(run: Run, targets: dict[str, float]) -> dict[str, Any]:
 def passed(metrics: dict[str, Any]) -> bool:
     """Every gated metric met its target in every language (the stories keep the unmeasured cases under
     EVAL_UNMEASURED_MAX)."""
-    return all(
-        stored[name]["passed"] for stored in metrics["languages"].values() for name in NIGHTLY_COVERAGE
-    )
+    return all(stored[name]["passed"] for stored in metrics["languages"].values() for name in GATED)
 
 
 def expected_text(case: Case, layer: str) -> str | None:
