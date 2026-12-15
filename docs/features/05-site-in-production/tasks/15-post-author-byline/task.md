@@ -18,10 +18,11 @@ the end of a post doesn't line up with the text column, and nothing links from i
   size GitHub's is (owner: fine at that size, even blurred). Its exact size, round crop and format on the page,
   and its alt text in each language, are the plan's.
 - The role line in each language (the owner's words).
-- Whether the end of the post also links the résumé (`public/andre-zorzo-resume.pdf`), and whether it offers
-  share links (the mock has a "Share" column with icons).
 - The icons: inline SVG in the site's stroke, with no icon library, each link with an accessible name in the
   post's language.
+
+**Decided by the owner (2026-12-15):** the end of the post links only LinkedIn and GitHub, as icons; no résumé
+link and no share links.
 
 **Decisions consumed from other tasks:**
 - The blog post page's look (F05-T11), the home page's profile links (F05-T06).
