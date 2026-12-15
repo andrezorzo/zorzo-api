@@ -13,7 +13,10 @@ the end of a post doesn't line up with the text column, and nothing links from i
   home page links to.
 
 **Decisions owned:**
-- The photo: the owner supplies it. Its size, crop and format on the page, and its alt text in each language.
+- The photo: the owner's own (2026-12-15), a 400×400 JPEG, kept outside the repos at
+  `projects/site-rag/assets/author-photo.jpeg`. It is soft and grainy, so it shows small, as an avatar about the
+  size GitHub's is (owner: fine at that size, even blurred). Its exact size, round crop and format on the page,
+  and its alt text in each language, are the plan's.
 - The role line in each language (the owner's words).
 - Whether the end of the post also links the résumé (`public/andre-zorzo-resume.pdf`), and whether it offers
   share links (the mock has a "Share" column with icons).
