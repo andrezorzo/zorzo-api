@@ -17,12 +17,16 @@ the end of a post doesn't line up with the text column, and nothing links from i
   `projects/site-rag/assets/author-photo.jpeg`. It is soft and grainy, so it shows small, as an avatar about the
   size GitHub's is (owner: fine at that size, even blurred). Its exact size, round crop and format on the page,
   and its alt text in each language, are the plan's.
-- The role line in each language (the owner's words).
 - The icons: inline SVG in the site's stroke, with no icon library, each link with an accessible name in the
   post's language.
 
 **Decided by the owner (2026-12-15):** the end of the post links only LinkedIn and GitHub, as icons; no résumé
 link and no share links.
+
+The role line is the owner's LinkedIn headline (2026-12-15): "Senior Backend Engineer | Python, AWS, Distributed
+Systems | LLM Integrations & MCP". In Portuguese, proposed for his confirmation in the plan: "Engenheiro Backend
+Sênior | Python, AWS, Sistemas Distribuídos | Integrações com LLMs e MCP". If it reads poorly beside the photo,
+the owner picks another line.
 
 **Decisions consumed from other tasks:**
 - The blog post page's look (F05-T11), the home page's profile links (F05-T06).
