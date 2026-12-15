@@ -44,6 +44,7 @@ dev = [
     "psycopg[binary]>=3.2",
     "jsonschema>=4.26.0",
     "types-jsonschema>=4.26.0.20261006",
+    "markdown-it-py>=4.3.0",
 ]
 
 [tool.ruff]
