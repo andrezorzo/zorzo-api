@@ -52,13 +52,14 @@ O painel é um app Django separado, em `zorzo-api/apps/dashboard/`. Ele nunca ro
 evals e o ingest gravaram no Postgres. Então cada número é uma linha que alguém gravou, não algo que a página
 calcula por conta própria.
 
-| Página | O que ela lê |
-| --- | --- |
-| Visão geral | os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas |
-| Trace | um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu |
-| Avaliações | as rodadas de evals, os resultados por caso e os snapshots do LangSmith |
-| Defesas | os eventos de defesa e a rodada de evals atual |
-| Fontes | os documentos da versão ativa do corpus |
+O que cada página lê:
+
+- **Visão geral:** os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway
+  que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas.
+- **Trace:** um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu.
+- **Avaliações:** as rodadas de evals, os resultados por caso e os snapshots do LangSmith.
+- **Defesas:** os eventos de defesa e a rodada de evals atual.
+- **Fontes:** os documentos da versão ativa do corpus.
 
 Um trace é o registro de uma pergunta: o que chegou, cada passo com seu tempo, modelo, tokens e custo, as fontes
 encontradas e as claims publicadas. Antes de ser guardado, ele passa por uma limpeza que tira dados pessoais e
