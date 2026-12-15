@@ -1,6 +1,6 @@
 # 11: The blog post page's design
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor who opens a blog post reads it on a page laid out like the owner's mock
 (`mock-reference.png`, an image idea; `mock-side-by-side.jpg` is the HTML rebuild the owner approved on
@@ -34,9 +34,9 @@ It applies to every post kind the blog renders (round posts and corpus posts: `s
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A round post and a corpus post, in English and in Portuguese, render their existing content with the
+- [x] **AC1** · A round post and a corpus post, in English and in Portuguese, render their existing content with the
   mock's look: the hero style, the sticky table of contents of their own headings and the body styles
   (browser test; owner's visual check against `mock-side-by-side.jpg`, recorded in this task folder).
-- [ ] **AC2** · On a phone, the post reads in one column, with the table of contents reachable and nothing
+- [x] **AC2** · On a phone, the post reads in one column, with the table of contents reachable and nothing
   overflowing (browser test).
-- [ ] **AC3** · The page loads nothing from another origin (fonts vendored as today) (browser test).
+- [x] **AC3** · The page loads nothing from another origin (fonts vendored as today) (browser test).
