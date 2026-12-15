@@ -800,6 +800,10 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   checkout. Every post fits `CONTEXT_MAX_TOKENS` (section 6.5, `get_document`), so the tool opens it whole: a post
   that has to grow becomes a series.
 - Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
+- How a post's Markdown shows on its page (planned, F05-T11): its `#` headings are listed as the page's contents,
+  each at an anchor made from its text in that language (`/blog/<base>/#<anchor>`), so renaming a heading changes
+  its anchor, as it moves its figures; a block quote is a callout; inline code and code blocks keep their code form,
+  with no highlighting. How the page draws each is in zorzo-site's LLD, "Blog".
 - A post can reach the blog before the corpus version that holds it is activated (ADR 0021, accepted cost).
 
 ## 6. States and rules

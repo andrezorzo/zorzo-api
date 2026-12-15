@@ -1,6 +1,6 @@
 # 11: The blog post page's design
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who opens a blog post reads it on a page laid out like the owner's mock
 (`mock-reference.png`, an image idea; `mock-side-by-side.jpg` is the HTML rebuild the owner approved on
