@@ -14,32 +14,32 @@ unchanged.
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `dashboard-overview-activity`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `dashboard-overview-status`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `dashboard-trace-and-sources`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-layers-and-metrics`
 
@@ -50,16 +50,16 @@ unchanged.
   - removed: `vem.`
   - added: `vem:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-model-rounds`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-pre-release-and-nightly-runs`
 
@@ -70,40 +70,40 @@ unchanged.
   - removed: `medido`
   - added: `medido:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-reading-the-evals-page`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-the-activation-gate`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-the-eval-judge`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `evals-the-eval-set`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `how-the-site-works`
 
@@ -119,8 +119,8 @@ unchanged.
   - These are the four trims the owner approved on 2026-12-15 (plan, decided 7); the lone `o` is the article in
     "o André decide cada merge". With them the post measures 2,496 tokens against `CONTEXT_MAX_TOKENS` (2,500).
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `how-this-was-built-code-to-merge`
 
@@ -135,8 +135,8 @@ unchanged.
   - added: `ordem:`
   - added: `Há três faixas:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `how-this-was-built-idea-to-spec`
 
@@ -151,8 +151,8 @@ unchanged.
   - removed: `modos.`
   - added: `modos:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `how-this-was-built-tasks-and-plans`
 
@@ -163,8 +163,8 @@ unchanged.
   - removed: `motivo,`
   - added: `motivo:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `reading-the-dashboard`
 
@@ -175,8 +175,8 @@ unchanged.
   chose to turn it into a list (commit `937d9098`). The plan kept this table byte for byte ("Decisions"); this
   change is his call, and `eval-run.md` reruns retrieval on the result (version 29).
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved after the change above, read again on the rebuilt site (owner, 2026-12-15).
+- Verdict, pt: approved after the change above, read again on the rebuilt site (owner, 2026-12-15).
 
 ## `understanding-the-code-backend`
 
@@ -187,22 +187,22 @@ unchanged.
   - removed: `declara`
   - added: `declara:`
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `understanding-the-code-request`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
 ## `understanding-the-code-site`
 
 - **en:** no word added or removed.
 - **pt:** no word added or removed.
 
-- Verdict, en:
-- Verdict, pt:
+- Verdict, en: approved as written (owner, 2026-12-15).
+- Verdict, pt: approved as written (owner, 2026-12-15).
 
