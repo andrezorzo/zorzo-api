@@ -41,10 +41,16 @@ The hierarchy is feature → task, and each feature has two documents, the PRD a
 - **Spec:** how the feature will be built (implementation and testing decisions). It follows the HLD, the
   LLD and the ADRs, pointing to them.
 - **Task:** a deliverable part of a feature, from the spec. Before any code, each task gets a **plan**, made
-  by the `plan-task` skill, approved and committed on its own in the **plan commit**. After that the plan
-  is frozen as the record of what was approved: only the owner unfreezes it, and a decision in it that
-  proves wrong is fixed in the spec, the LLD or a new task. Outside the feature folder, a task is
-  identified as `F<NN>-T<NN>`, like `F01-T02`.
+  by the `plan-task` skill, approved and committed on its own in the **plan commit**, the first commit of the
+  task's branch. After that the plan is frozen as the record of what was approved: only the owner unfreezes it,
+  and a decision in it that proves wrong is fixed in the spec, the LLD or a new task. Outside the feature
+  folder, a task is identified as `F<NN>-T<NN>`, like `F01-T02`.
+- **Ceremony by size:** a **small task** changes one repository's code, creates or changes no contract (route,
+  event, table, environment variable, configuration value, HLD or LLD rule), adds no dependency and touches
+  nothing in the high risk tier. Its plan is a `## Plan` section in its `task.md` (each criterion's mark,
+  scenario and planned test, and the decisions it takes), not a `plan.md`; the plan commit and the freeze are
+  the same. Every other task has a `plan.md`. The agent proposes the size with the plan, and the owner's
+  approval of the plan settles it.
 - **What a plan decides:** besides the contract and the criteria, the internal behavior that can be decided
   before the code exists: the edge, failure, partial and multi-turn cases, and what state each one leaves. A
   case the plan can't decide is named in it as the implementer's decision, never left unsaid. Before the
@@ -71,8 +77,13 @@ dependents name it in "Blocked by": a task number never changes, since code comm
 
 A task folder holds, besides the task and the plan, only records of that task, such as a manual test
 script, a measurement result or the screenshots of a visual check, in Markdown or images with kebab-case
-names. Code, test fixtures and configuration never go there. Only `plan.md` freezes in the plan commit;
+names. Code, test fixtures and configuration never go there. Only the plan freezes in the plan commit;
 the other records are written during implementation and go in the task's PR.
+
+**One pull request per task:** the plan commit, the code and the task's records reach `main` together, in one
+pull request per repository the task changes (a zorzo-site task: its code there, its plan and records here). A
+plan merges on its own only when the owner asks, for example so that tasks planned in parallel read its LLD
+update.
 
 **Status**
 
@@ -98,6 +109,9 @@ sessions share the local Postgres and its memory, and an overloaded machine fail
 - **Work branches:** `feature/*`, `bugfix/*`, `hotfix/*` and `docs/*`, created from `main` and merged by
   pull request.
 - **Commits:** conventional commits (`docs:`, `feat:`, `fix:` …), short and focused on why.
+- **Push and pull request:** the agent pushes the branch and opens the pull request without asking, once the
+  last review round is clean and the full verification passes (a branch of records or documents, once
+  committed). Merging still follows the risk tiers below.
 - **Review before push:** on the unreviewed diff, run `simplify`, then `code-review` at level `high`; no code
   reaches GitHub until the review comes back with nothing accepted, plus a `security-review` when the diff
   touches logs, secrets, configuration, errors or authentication. Fixes from a review are new code and go
