@@ -1,6 +1,6 @@
 # 15: The post names its author, with his photo and profiles
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor sees who wrote a post and can reach him. Today the name "André de Castro Zorzo" at
 the end of a post doesn't line up with the text column, and nothing links from it (owner, 2026-12-15).
@@ -34,10 +34,10 @@ poorly beside the photo, the owner picks another line.
 
 **Blocked by:** F05-T14.
 
-- [ ] **AC1** · Every post, in English and in Portuguese, shows the author's photo, name and role in its hero,
+- [x] **AC1** · Every post, in English and in Portuguese, shows the author's photo, name and role in its hero,
   and at its end the name aligned with the text column and the LinkedIn and GitHub links, each with its icon and
   an accessible name in the post's language (browser test, at 1440 px and 360 px).
-- [ ] **AC2** · The photo loads from the site itself, compressed, at the size the page shows it (browser test);
+- [x] **AC2** · The photo loads from the site itself, compressed, at the size the page shows it (browser test);
   the owner's visual check is recorded in this task folder.
 
 ## Plan
