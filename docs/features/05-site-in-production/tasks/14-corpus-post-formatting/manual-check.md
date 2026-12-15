@@ -4,9 +4,10 @@ AC1 step 3 (the site builds the reformatted posts) and the screenshots of AC3, 2
 
 ## The build
 
-- zorzo-site: `main` at `cf73571` (the same as `origin/main`), in its main checkout.
-- zorzo-api: this branch, `feature/f05-t14-corpus-formatting`, at `f7e9c25c`, given as `ZORZO_API_DIR`. The
-  pages record it: `<meta name="zorzo-api-commit" content="f7e9c25c11822d481eb2586a69957856acecdb60">`.
+- zorzo-site: `main` at `3a4cc02` (the same as `origin/main`, with F05-T13's results tables), in its main
+  checkout. The first build, at `cf73571`, came before F05-T13's merge; the owner read the posts on this one.
+- zorzo-api: this branch, `feature/f05-t14-corpus-formatting`, at `cc1e6b76`, given as `ZORZO_API_DIR`. The
+  pages record it: `<meta name="zorzo-api-commit" content="cc1e6b76c250e12a3825689af4c10eb131456876">`.
 - Command, from the zorzo-site checkout: `ZORZO_API_DIR=<the f05-t14-api worktree> npm run build` (Astro 7.4.13,
   Node 24.15.0).
 - Result: exit 0, 54 pages built. Every corpus post page is written in both languages: the 19 posts at
@@ -30,5 +31,6 @@ page was wider than its viewport at either width.
 | How the site works | (one post) | [en](how-the-site-works-en-1440.png) | [pt](how-the-site-works-pt-390.png) |
 
 Seen in them: paragraphs in short blocks, ordered and bulleted lists drawn as lists, the callout drawn as the
-blog's boxed block quote, and the tables of `reading-the-dashboard` and `how-the-site-works` as they were. The
+blog's boxed block quote, and the table of `how-the-site-works` as it was; `reading-the-dashboard`'s became a list
+(`post-review.md`). The
 owner's reading of each post is in `post-review.md`.
