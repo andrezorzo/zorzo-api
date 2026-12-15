@@ -18,6 +18,7 @@ import asyncio
 import functools
 import os
 import re
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -224,9 +225,28 @@ REFS = [
 
 DOCUMENTS = [(path, *parse(path.read_text())) for path in sorted(CORPUS.glob("*.md"))]
 POSTS = [(path, meta, body) for path, meta, body in DOCUMENTS if meta.kind == POST_KIND]
-PAIRS: dict[str, dict[str, str]] = {}
-for _, _meta, _body in POSTS:
-    PAIRS.setdefault(_meta.doc_key.removesuffix(f"-{_meta.lang}"), {})[_meta.lang] = _body
+
+
+def _base(meta: DocumentMeta) -> str:
+    """A post's base: its `doc_key` without the language, the same for both files of a pair."""
+    return meta.doc_key.removesuffix(f"-{meta.lang}")
+
+
+def _body_first_line(path: Path, body: str) -> int:
+    """The file line the body starts on: `parse` returns the body as the text after the front matter."""
+    text = path.read_text()
+    return text[: len(text) - len(body)].count("\n") + 1
+
+
+def _pairs() -> dict[str, dict[str, str]]:
+    """Each post's base, with its body per language."""
+    pairs: dict[str, dict[str, str]] = defaultdict(dict)
+    for _, meta, body in POSTS:
+        pairs[_base(meta)][meta.lang] = body
+    return pairs
+
+
+PAIRS = _pairs()
 # The checkouts the references are read in: zorzo-site's only when its path is given.
 CHECKOUTS = {API_REPO: ROOT, **({SITE_REPO: Path(SITE_DIR)} if SITE_DIR else {})}
 
@@ -236,64 +256,56 @@ def formatting_findings(body: str, first_line: int) -> list[str]:
     file whose body starts at `first_line`. Empty when the body keeps them all."""
     findings: list[str] = []
     callouts = 0
-    quote_levels: list[int] = []  # the level of each open block quote, outermost first
-    list_depth = 0
-    before = ("", "")  # the types of the two tokens before this one, nearest last
+    callout_level: int | None = None  # the level of the open block quote, if any
 
     def found(token: Token, rule: str) -> None:
         assert token.map is not None
         findings.append(f"{first_line + token.map[0]}: {rule}")
 
-    for token in MARKDOWN.parse(body):
+    tokens = MARKDOWN.parse(body)
+    for n, token in enumerate(tokens):
         kind = token.type
-        in_callout = bool(quote_levels) and token.level == quote_levels[-1] + 1 and token.nesting != -1
+        in_callout = callout_level is not None and token.level == callout_level + 1 and token.nesting != -1
         if kind not in ALLOWED_BLOCKS:
             found(token, f"{REFUSED_BLOCKS.get(kind, kind)} is not allowed in a post")
-        elif kind == "blockquote_open" and quote_levels:
+        elif kind == "blockquote_open" and callout_level is not None:
             found(token, "a block quote inside a block quote is not allowed")
         elif kind == "blockquote_open":
             callouts += 1
+            callout_level = token.level
             if callouts > POST_CALLOUTS_MAX:
                 found(token, f"more than POST_CALLOUTS_MAX ({POST_CALLOUTS_MAX}) callouts")
+        elif kind == "blockquote_close" and token.level == callout_level:
+            callout_level = None
         elif in_callout and kind != "paragraph_open":
             found(token, "a callout holds only paragraphs")
-        elif kind in LISTS and list_depth:
+        elif kind in LISTS and token.level > 0:
+            # Lists and callouts are the only containers, and a list in a callout is refused above.
             found(token, "a list is one level deep")
         elif kind == "heading_open" and not token.markup.startswith(ATX_MARK):
             found(token, "a setext heading is not allowed: use `#`")
         elif kind == "fence" and token.info.strip():
             found(token, "a code block has no language")
         elif kind == "inline":
-            _inline_findings(token, before, found)
-
-        if kind == "blockquote_open":
-            quote_levels.append(token.level)
-        elif kind == "blockquote_close":
-            quote_levels.pop()
-        elif kind in LISTS:
-            list_depth += 1
-        elif kind in LIST_CLOSES:
-            list_depth -= 1
-        before = (before[1], kind)
+            parents = [tokens[n - k].type if n >= k else "" for k in (1, 2)]
+            _inline_findings(token, parents, found)
     return findings
 
 
-def _inline_findings(token: Token, before: tuple[str, str], found: Callable[[Token, str], None]) -> None:
-    """The rules an inline token can break: a paragraph's length, a refused inline construct, a footnote
-    marker, and a task list item's box."""
-    in_paragraph = before[1] == "paragraph_open"
-    words = len(token.content.split())
-    if in_paragraph and words > POST_PARAGRAPH_MAX_WORDS:
+def _inline_findings(token: Token, parents: list[str], found: Callable[[Token, str], None]) -> None:
+    """The rules an inline token can break, given the types of the two tokens before it (nearest first): a
+    paragraph's length, a refused inline construct, a footnote marker, and a task list item's box."""
+    in_paragraph = parents[0] == "paragraph_open"
+    if in_paragraph and (words := len(token.content.split())) > POST_PARAGRAPH_MAX_WORDS:
         found(
             token, f"a paragraph of {words} words, over POST_PARAGRAPH_MAX_WORDS ({POST_PARAGRAPH_MAX_WORDS})"
         )
     children = token.children or []
-    for child_kind, name in REFUSED_INLINE.items():
-        if any(child.type == child_kind for child in children):
-            found(token, f"{name} is not allowed in a post")
+    for kind in sorted(REFUSED_INLINE.keys() & {child.type for child in children}):
+        found(token, f"{REFUSED_INLINE[kind]} is not allowed in a post")
     if any(child.type == "text" and FOOTNOTE_MARK in child.content for child in children):
         found(token, "a footnote is not allowed in a post")
-    if in_paragraph and before[0] == "list_item_open" and TASK_BOX.match(token.content):
+    if in_paragraph and parents[1] == "list_item_open" and TASK_BOX.match(token.content):
         found(token, "a task list item is not allowed in a post")
 
 
@@ -382,9 +394,9 @@ def test_every_corpus_post_opens_whole_within_get_document_cap(
     ("path", "body"), [(path, body) for path, _, body in POSTS], ids=[p.name for p, _, _ in POSTS]
 )
 def test_every_corpus_post_keeps_the_formatting_rules(path: Path, body: str) -> None:
-    text = path.read_text()
-    first_line = text[: len(text) - len(body)].count("\n") + 1
-    findings = [f"{path.name}:{finding}" for finding in formatting_findings(body, first_line)]
+    findings = [
+        f"{path.name}:{finding}" for finding in formatting_findings(body, _body_first_line(path, body))
+    ]
     assert findings == [], "\n".join(findings)
 
 
@@ -406,7 +418,7 @@ def test_every_code_reference_in_the_corpus_is_in_the_reference_table_and_in_bot
         assert malformed == [], f"{path.name}: not in the form `<repo>/<path>[:<line>]`: {malformed}"
         fenced = [mention for block in FENCED.finditer(body) for mention in REPO_PATH.findall(block.group())]
         assert fenced == [], f"{path.name}: a repo path in a fenced block is never checked: {fenced}"
-        post = meta.doc_key.removesuffix(f"-{meta.lang}")
+        post = _base(meta)
         refs = {(post, match.group(0).strip("`")) for match in REF.finditer(body)}
         found.setdefault(meta.lang, set()).update(refs)
 
@@ -425,11 +437,11 @@ def test_the_zorzo_site_references_are_checked_with_its_checkout_given() -> None
         pytest.skip(f"{SITE_DIR_VARIABLE} is not set: zorzo-site references are checked at each post review")
 
 
-WORDS_80 = " ".join(["word"] * 80)
-WORDS_81 = " ".join(["word"] * 81)
+WORDS_AT_LIMIT = " ".join(["word"] * POST_PARAGRAPH_MAX_WORDS)
+WORDS_OVER_LIMIT = f"{WORDS_AT_LIMIT} word"
 CLEAN_POST = f"""# A heading
 
-{WORDS_80}
+{WORDS_AT_LIMIT}
 
 - one
 - two
@@ -454,9 +466,9 @@ A reference stays inline: `zorzo-api/AGENTS.md`.
 # One snippet per refused construct: the rule the finding names and the line, in the file, it is on. Each
 # snippet's body starts at file line 10, after a heading and a blank line, so its block is on line 12.
 BROKEN = {
-    "long paragraph": (WORDS_81, "words", 12),
-    "long list item": (f"- one\n- {WORDS_81}\n- three", "words", 13),
-    "long callout": (f"> {WORDS_81}", "words", 12),
+    "long paragraph": (WORDS_OVER_LIMIT, "words", 12),
+    "long list item": (f"- one\n- {WORDS_OVER_LIMIT}\n- three", "words", 13),
+    "long callout": (f"> {WORDS_OVER_LIMIT}", "words", 12),
     "two callouts": ("> One.\n\nText.\n\n> Two.", "callouts", 16),
     "thematic break": ("Text.\n\n---\n\nMore.", "thematic break", 14),
     "setext heading": ("Title\n=====", "setext heading", 12),
