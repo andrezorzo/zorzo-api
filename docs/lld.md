@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-14 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-15 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -799,6 +799,24 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   that moves one updates the post in the same PR. zorzo-site's are checked at each post review, with a zorzo-site
   checkout. Every post fits `CONTEXT_MAX_TOKENS` (section 6.5, `get_document`), so the tool opens it whole: a post
   that has to grow becomes a series.
+- **Formatting** (planned, F05-T14). A post reads in short blocks, with what the blog draws (the last bullet below):
+  - A paragraph holds one idea and at most `POST_PARAGRAPH_MAX_WORDS` words, in either language. Its words are the
+    whitespace-separated words of its Markdown, inline code and links included. The limit holds in a list item and
+    a callout too; a heading, a table and a code block aren't counted.
+  - Three or more parallel items (steps, parts, layers, options) are a list rather than one long sentence: ordered
+    when their order matters, bulleted otherwise, one level deep. Two items stay in the sentence.
+  - A callout is a block quote holding only paragraphs, for the one thing a reader must not miss (a consequence, a
+    limit, an accepted cost). It carries text the post already states, never a quotation or a new claim. A post
+    has at most `POST_CALLOUTS_MAX`, and none when nothing qualifies.
+  - A code block is fenced, with no language (the page drops it), and only shows code the post itself presents (a
+    command, a configuration line, a front matter). A reference to code stays inline code, as above, never inside
+    a block.
+  - Nothing else: no thematic break, setext heading, hard line break, indented code, strikethrough, footnote, task
+    list item, image or raw HTML. A table's form is F05-T13's rule.
+  - The two files of a pair have the same blocks in the same order, so the two pages read alike.
+
+  `tests/ingest/test_corpus_posts.py` checks each rule but the judgment of what is a list or a callout, so
+  zorzo-api's CI refuses a post that breaks one before it merges.
 - Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
 - How a post's Markdown shows on its page (existing, F05-T11): its `#` headings are listed as the page's contents,
   each at an anchor made from its text in that language (`/blog/<base>/#<anchor>`), so renaming a heading changes
@@ -2222,6 +2240,8 @@ endpoints and per-environment switches.
 | `SEARCH_MIN_SIMILARITY` | 0.5 (cosine; calibrated at M3 with `RELEVANCE_FLOOR`) | Vector hits below it aren't matches, so a question with nothing similar gets no passages | `limits.yaml` |
 | `CONTEXT_MAX_TOKENS` | 2,500 | Chunks in a prompt; also the cap of `get_document`'s and `list_projects`'s results (section 6.5) | `limits.yaml` |
 | `CHUNK_TOKENS` / `CHUNK_OVERLAP` | ~400 / 15% | Chunking (an eval variable) | `limits.yaml` |
+| `POST_PARAGRAPH_MAX_WORDS` | 80 words (F05-T14) | A corpus post's paragraph, in either language (section 5, "Corpus posts on the blog") | Code (`tests/ingest/test_corpus_posts.py`) |
+| `POST_CALLOUTS_MAX` | 1 (F05-T14) | Callouts in a corpus post (section 5, "Corpus posts on the blog") | Code (`tests/ingest/test_corpus_posts.py`) |
 | `EXCERPT_CHARS` | 160 characters | The excerpt of each `retrieval` hit, in the stream and the stored trace (cut rule: SSE contract, `Hit.excerpt`) | Code (`services/stream.py`) |
 | `RELEVANCE_FLOOR` | Off until M3 (calibrated on the eval set) | Abstain threshold | `limits.yaml` (optional) |
 | `ASSESS_SKIP_SCORE` | Off until M3 (calibrated on the eval set) | Skip `assess` | `limits.yaml` (optional) |
