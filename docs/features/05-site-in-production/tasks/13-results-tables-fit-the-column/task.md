@@ -1,6 +1,6 @@
 # 13: The round posts' results tables fit the column
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reads a round post's results without scrolling sideways. Today each results table
 has 12 to 14 columns (candidate, run date, commit, models config, probe, each metric in each language, requests,
