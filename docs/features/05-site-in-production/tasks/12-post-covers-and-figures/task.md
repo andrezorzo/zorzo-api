@@ -28,6 +28,9 @@ cover follows that scene, so the blog reads as one series, and continues the loo
   hand-drawn style like Excalidraw's: boxes and arrows with a rough stroke, in the site's palette, with real text
   labels in each language, never as generated art, whose text image models garble (owner, 2026-12-14).
   `how-the-site-works` is the first candidate.
+  The path of a question (`how-the-site-works`, "The path of a question") is an animated SVG of that diagram, not
+  a GIF: a dot travels the arrows and each box lights in its turn (question, gate, agent, search, model, cited
+  answer); with `prefers-reduced-motion` it stays still (owner, 2026-12-14).
 - The prompt of each cover and of each generated figure. The owner generates the images in his own image tool
   from prompts the task writes (owner, 2026-12-14); no image API is called. A prompt describes the scene, the
   site's colors (by hex), the light, the screen's subject and the framing, keeps the left third empty for the
