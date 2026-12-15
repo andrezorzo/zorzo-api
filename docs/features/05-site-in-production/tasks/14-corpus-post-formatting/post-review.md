@@ -168,8 +168,12 @@ unchanged.
 
 ## `reading-the-dashboard`
 
-- **en:** no word added or removed.
-- **pt:** no word added or removed.
+- **en:** the "Where the data comes from" table (Page | What it reads) became a list, each row an item
+  "**Page:** what it reads.": added the lead-in `What each page reads:` and a period at the end of each item.
+- **pt:** the same in "De onde vêm os dados": added `O que cada página lê:` and a period at the end of each item.
+- **Owner's change (2026-12-15):** on reading the post, the owner found the table's first column too narrow and
+  chose to turn it into a list (commit `937d9098`). The plan kept this table byte for byte ("Decisions"); this
+  change is his call, and `eval-run.md` reruns retrieval on the result (version 29).
 
 - Verdict, en:
 - Verdict, pt:
