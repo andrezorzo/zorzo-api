@@ -20,8 +20,11 @@
    - current-run: /dash/evals, the run's header and the Generation layer's metrics per language (the
      Retrieval layer, between them, hidden);
    - trend: /dash/evals, the trend's head, its first chart and the runs list (the other charts hidden);
-   - blocks-per-layer: /dash/defenses, the blocks per layer and category;
-   - attack-examples: /dash/defenses, the attacks grouped by expected layer with their marks.
+   - blocks-per-layer: /dash/defenses, the blocks per layer and category, each layer's sentence hidden (staged: the
+     post lists the sentences, and with them the Portuguese crop's WebP went over FIGURE_MAX_BYTES);
+   - attack-examples: /dash/defenses, the attacks grouped by expected layer with their marks; in each group the
+     cases stopped at the expected layer after its first are hidden (staged, as above), so every group and every
+     mark shows in a phone-height crop instead of the seed's twenty cases.
 
    The phone layout is a 390 px viewport at 3×, each crop at most PHONE_MAX_CSS wide, so a 360 px phone shows
    it at 0.87 or more of its size. Every page renders with reduced motion, so the light's beam, the panels' lit
@@ -53,6 +56,8 @@ const CHART_TIMEOUT_MS = 30_000;
 const SETTLE_TRIES = 20; // canvas shots, a few frames apart, before the chart counts as never still
 const SETTLE_FRAMES = 3;
 const NO_TIP = ".steps3d .tip { visibility: hidden !important; }"; // the chart's tip kept out of the shot
+// In each group of attack examples, the cases at the expected layer after the first (defenses.py's AT_EXPECTED).
+const REPEATED_EXAMPLES = ".d-table--examples tbody tr:not(:first-child):has(.mark.is-expected)";
 const layer = (key) => `section[aria-labelledby="h-layer-${key}"]`; // an evals layer's panel
 
 const FIGURES = [
@@ -66,8 +71,8 @@ const FIGURES = [
   { name: "sources-found", page: "trace", ...PHONE, panels: [".t-sources"] },
   { name: "current-run", page: "evals", ...PHONE, panels: [".e-run", layer("generation")], hide: layer("retrieval") },
   { name: "trend", page: "evals", ...PHONE, panels: [".e-trend"], hide: ".e-chart:nth-child(n + 2)" },
-  { name: "blocks-per-layer", page: "defenses", ...PHONE, panels: [".d-blocks"] },
-  { name: "attack-examples", page: "defenses", ...PHONE, panels: [".d-examples"] },
+  { name: "blocks-per-layer", page: "defenses", ...PHONE, panels: [".d-blocks"], hide: ".d-blocks .d-sentence" },
+  { name: "attack-examples", page: "defenses", ...PHONE, panels: [".d-examples"], hide: REPEATED_EXAMPLES },
 ];
 
 function usage(message) {
