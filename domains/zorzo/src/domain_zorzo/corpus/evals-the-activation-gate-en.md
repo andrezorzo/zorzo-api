@@ -22,17 +22,22 @@ and the corpus posts of this blog, this series included, come from that folder.
 The ingest turns that folder into a new corpus version. It checks the whole folder before anything is embedded or
 written: a document not marked as reviewed by André, with invalid front matter or an image, or holding a secret
 (found by gitleaks) or personal data such as an email or a phone number, apart from his public contact details,
-fails the run. Otherwise it splits each document along its headings into chunks of about 400 tokens, embeds them
-and writes them into the new version, which starts as a candidate: stored, but never served.
+fails the run.
+
+Otherwise it splits each document along its headings into chunks of about 400 tokens, embeds them and writes them
+into the new version, which starts as a candidate: stored, but never served.
 
 # Activation
 
-A candidate becomes the live version only with a passing pre-release run (part 5) of that same version. The run
-must also be made in production, with the models configuration that will be live and the eval set the repository
-holds, and it must be the version's latest stored run, so a newer failing run overrides an older pass. Any other
-run refuses the activation, names the reason and leaves the version a candidate. The check is
-`activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. Activation itself is one
-database transaction, so exactly one version is live at any time, and a rejected candidate never serves.
+> A candidate becomes the live version only with a passing pre-release run (part 5) of that same version.
+
+The run must also be made in production, with the models configuration that will be live and the eval set the
+repository holds, and it must be the version's latest stored run, so a newer failing run overrides an older pass.
+Any other run refuses the activation, names the reason and leaves the version a candidate.
+
+The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. Activation
+itself is one database transaction, so exactly one version is live at any time, and a rejected candidate never
+serves.
 
 # After activation
 

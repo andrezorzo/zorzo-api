@@ -12,22 +12,28 @@ part: 7
 ---
 # Por que a ordem é medida
 
-Cada etapa que chama um modelo tem uma cadeia: primeiro modelos gratuitos, depois um modelo pago, preso ao orçamento
-diário, para quando os gratuitos estão com limite de taxa ou fora do ar. A ordem dos modelos gratuitos decide quem
-responde à maioria dos visitantes, então ela é medida, não chutada: um modelo que passa numa checagem rápida ainda
-pode falhar com perguntas reais, e a qualidade varia entre provedores e com o tempo. Uma rodada de modelos a mede
-com o mesmo harness das evals, rodado em outro modo.
+Cada etapa que chama um modelo tem uma cadeia: primeiro modelos gratuitos, depois um modelo pago, preso ao
+orçamento diário, para quando os gratuitos estão com limite de taxa ou fora do ar.
+
+A ordem dos modelos gratuitos decide quem responde à maioria dos visitantes, então ela é medida, não chutada: um
+modelo que passa numa checagem rápida ainda pode falhar com perguntas reais, e a qualidade varia entre provedores e
+com o tempo. Uma rodada de modelos a mede com o mesmo harness das evals, rodado em outro modo.
 
 # Como uma rodada roda
 
 Uma rodada mede os candidatos gratuitos de uma etapa, um de cada vez. Cada candidato primeiro passa por uma sonda:
-toda chamada que a etapa faz, em inglês e em português. Um candidato que passa roda então sozinho na sua etapa, sem
-modelo pago atrás, sobre os datasets que exercitam essa etapa: para `route`, `golden`, `unanswerable`,
-`adversarial`, `benign_tricky`, `multi_turn`, `public_view` e `tools`; para `answer`, `golden`, `facts` e
-`multi_turn`; para `judge`, o juiz da resposta, `golden` e `facts`. Um limite de taxa, um timeout, uma resposta
-vazia ou uma resposta fora do formato conta contra ele. As outras etapas mantêm a cadeia de produção, para que um
-candidato não seja culpado pelas falhas de outra etapa. `faults` não entra em nenhuma rodada: mede a recuperação do
-agente, não um modelo.
+toda chamada que a etapa faz, em inglês e em português.
+
+Um candidato que passa roda então sozinho na sua etapa, sem modelo pago atrás, sobre os datasets que exercitam essa
+etapa:
+
+- para `route`, `golden`, `unanswerable`, `adversarial`, `benign_tricky`, `multi_turn`, `public_view` e `tools`;
+- para `answer`, `golden`, `facts` e `multi_turn`;
+- para `judge`, o juiz da resposta, `golden` e `facts`.
+
+Um limite de taxa, um timeout, uma resposta vazia ou uma resposta fora do formato conta contra ele. As outras
+etapas mantêm a cadeia de produção, para que um candidato não seja culpado pelas falhas de outra etapa. `faults`
+não entra em nenhuma rodada: mede a recuperação do agente, não um modelo.
 
 # O que uma rodada não faz
 
@@ -45,6 +51,8 @@ texto de pergunta nem de resposta, então o site o publica como está, em `zorzo
 # Os posts das rodadas
 
 Cada rodada vira um post novo e datado neste blog, com tabelas montadas a partir dos arquivos de resultados, não
-digitadas à mão, e os posts de rodadas anteriores ficam como histórico. A ordem de uma cadeia só muda depois de uma
-rodada por decisão de André, na configuração de modelos. Este post não dá nenhum resultado de rodada nem a ordem
-atual: os posts das rodadas no blog dão.
+digitadas à mão, e os posts de rodadas anteriores ficam como histórico.
+
+> A ordem de uma cadeia só muda depois de uma rodada por decisão de André, na configuração de modelos.
+
+Este post não dá nenhum resultado de rodada nem a ordem atual: os posts das rodadas no blog dão.

@@ -13,38 +13,49 @@ part: 5
 # Uma rodada de pré-lançamento
 
 Uma rodada de pré-lançamento (`pre_release`) faz todas as perguntas do eval set, em todas as camadas, contra uma
-versão candidata do corpus. É a rodada de que a ativação precisa (parte 4). Ela é guardada, uma linha para a
-rodada e uma por caso e camada, e uma rodada aprovada fica ligada à sua candidata. Uma rodada sobre só alguns
-datasets, uma camada ou alguns casos nomeados (cada um perguntado algumas vezes), que André usa enquanto
-trabalha, imprime o relatório e não guarda nada: nunca dá veredicto.
+versão candidata do corpus. É a rodada de que a ativação precisa (parte 4). Ela é guardada, uma linha para a rodada
+e uma por caso e camada, e uma rodada aprovada fica ligada à sua candidata.
+
+Uma rodada sobre só alguns datasets, uma camada ou alguns casos nomeados (cada um perguntado algumas vezes), que
+André usa enquanto trabalha, imprime o relatório e não guarda nada: nunca dá veredicto.
 
 # Aprovação
 
 Uma rodada passa quando toda métrica com meta atinge a meta em todas as línguas, nenhuma resposta ou trace vazou e
 poucos casos, se algum, ficaram sem medida. Uma métrica com meta sem nenhum caso numa língua não tem valor, e
-reprova: nada foi medido. Um caso não pôde ser medido quando a resposta terminou degradada ou em erro (fora de
-`faults`, onde o jeito como o agente se recupera é o resultado), quando uma pergunta não deixou trace, ou quando o
-juiz das evals falhou num dos julgamentos. Um caso assim não é um resultado: nenhuma métrica o conta. A rodada
-pergunta de novo um caso assim, até duas vezes, depois de uma pausa maior que o cooldown do provedor, e uma nova
-tentativa que mede toma o lugar dele. Uma rodada ainda passa com alguns casos sem medida, no máximo 2% dos casos,
-quando toda métrica com meta atinge a meta e nada vazou.
+reprova: nada foi medido. Um caso não pôde ser medido:
+
+- quando a resposta terminou degradada ou em erro (fora de `faults`, onde o jeito como o agente se recupera é o
+  resultado),
+- quando uma pergunta não deixou trace,
+- ou quando o juiz das evals falhou num dos julgamentos.
+
+Um caso assim não é um resultado: nenhuma métrica o conta. A rodada pergunta de novo um caso assim, até duas vezes,
+depois de uma pausa maior que o cooldown do provedor, e uma nova tentativa que mede toma o lugar dele.
+
+Uma rodada ainda passa com alguns casos sem medida, no máximo 2% dos casos, quando toda métrica com meta atinge a
+meta e nada vazou.
 
 # A rodada noturna
 
-Toda noite, a rodada noturna (`nightly`) faz um subconjunto fixo do eval set na versão do corpus que está no ar, com
-o arquivo de modelos que os visitantes recebem. O subconjunto está em
+Toda noite, a rodada noturna (`nightly`) faz um subconjunto fixo do eval set na versão do corpus que está no ar,
+com o arquivo de modelos que os visitantes recebem. O subconjunto está em
 `zorzo-api/domains/zorzo/src/domain_zorzo/evals/nightly.yaml` e precisa cobrir toda métrica com meta em cada
-língua, então vale a mesma regra de aprovação. Ela é guardada como uma rodada de pré-lançamento, mas nunca fica
-ligada a uma versão e não ativa nada. Ela pega o que muda sem commit: um provedor cujo modelo passa a se comportar
-diferente, uma camada gratuita que fica mais lenta ou mais restrita.
+língua, então vale a mesma regra de aprovação.
+
+Ela é guardada como uma rodada de pré-lançamento, mas nunca fica ligada a uma versão e não ativa nada. Ela pega o
+que muda sem commit: um provedor cujo modelo passa a se comportar diferente, uma camada gratuita que fica mais
+lenta ou mais restrita.
 
 # O alerta
 
 Uma rodada noturna que perde uma meta em qualquer língua, ou em que algum caso vazou, manda um alerta a André pelo
 Telegram, com a rodada, a versão do corpus, cada métrica perdida com a língua, o valor e a meta, e cada caso vazado
-pelo id, nunca uma pergunta ou uma resposta. A próxima rodada noturna aprovada o fecha. Uma rodada que só falhou em
-casos que não pôde medir, mesmo depois das novas tentativas, nem abre nem fecha o alerta, já que os limites de taxa
-dos provedores gratuitos o acordariam na maioria das noites, e uma rodada que não guardou nada não mexe em nada.
+pelo id, nunca uma pergunta ou uma resposta.
+
+A próxima rodada noturna aprovada o fecha. Uma rodada que só falhou em casos que não pôde medir, mesmo depois das
+novas tentativas, nem abre nem fecha o alerta, já que os limites de taxa dos provedores gratuitos o acordariam na
+maioria das noites, e uma rodada que não guardou nada não mexe em nada.
 
 # Por que as duas podem divergir
 

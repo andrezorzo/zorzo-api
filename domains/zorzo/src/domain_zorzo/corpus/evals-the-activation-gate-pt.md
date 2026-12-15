@@ -23,18 +23,23 @@ dessa pasta.
 O ingest transforma essa pasta numa versão nova do corpus. Ele confere a pasta inteira antes de qualquer embedding
 ou escrita: um documento sem a marca de revisado por André, com front matter inválido ou uma imagem, ou com um
 segredo (achado pelo gitleaks) ou dado pessoal como um email ou um telefone, fora os contatos públicos dele,
-reprova a execução. Senão, ele divide cada documento pelos títulos em chunks de cerca de 400 tokens, gera os
-embeddings e os grava na versão nova, que começa como candidata: guardada, mas nunca servida.
+reprova a execução.
+
+Senão, ele divide cada documento pelos títulos em chunks de cerca de 400 tokens, gera os embeddings e os grava na
+versão nova, que começa como candidata: guardada, mas nunca servida.
 
 # Ativação
 
-Uma candidata só vira a versão no ar com uma rodada de pré-lançamento aprovada (parte 5) dessa mesma versão. A
-rodada também precisa ter sido feita em produção, com a configuração de modelos que vai ao ar e o eval set que o
+> Uma candidata só vira a versão no ar com uma rodada de pré-lançamento aprovada (parte 5) dessa mesma versão.
+
+A rodada também precisa ter sido feita em produção, com a configuração de modelos que vai ao ar e o eval set que o
 repositório guarda, e precisa ser a rodada guardada mais recente da versão, então uma rodada reprovada mais nova
 anula uma aprovação mais antiga. Qualquer outra rodada recusa a ativação, diz o motivo e deixa a versão como
-candidata. A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. A
-ativação em si é uma transação do banco, então há exatamente uma versão no ar a cada momento, e uma candidata
-rejeitada nunca serve.
+candidata.
+
+A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. A ativação em
+si é uma transação do banco, então há exatamente uma versão no ar a cada momento, e uma candidata rejeitada nunca
+serve.
 
 # Depois da ativação
 

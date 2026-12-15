@@ -12,20 +12,27 @@ part: 2
 ---
 # Três camadas
 
-Toda métrica pertence a uma de três camadas, para que uma queda mostre de onde vem. `retrieval` mede só a busca:
-se os trechos que respondem a uma pergunta aparecem, sem nenhum modelo de chat envolvido. `generation` mede a
-resposta escrita: se as afirmações dela têm base e as citações são reais. `end_to_end` mede o que o visitante
-recebe: se o agente respondeu, se absteve, recusou ou bloqueou quando devia, e se algo vazou. Quando `generation`
-cai e `retrieval` se mantém, o problema é o modelo; quando `retrieval` cai junto, é a busca. Toda métrica é
-medida por língua, para que um resultado fraco em português nunca se esconda atrás de um forte em inglês.
+Toda métrica pertence a uma de três camadas, para que uma queda mostre de onde vem:
+
+- `retrieval` mede só a busca: se os trechos que respondem a uma pergunta aparecem, sem nenhum modelo de chat
+  envolvido.
+- `generation` mede a resposta escrita: se as afirmações dela têm base e as citações são reais.
+- `end_to_end` mede o que o visitante recebe: se o agente respondeu, se absteve, recusou ou bloqueou quando devia,
+  e se algo vazou.
+
+Quando `generation` cai e `retrieval` se mantém, o problema é o modelo; quando `retrieval` cai junto, é a busca.
+
+> Toda métrica é medida por língua, para que um resultado fraco em português nunca se esconda atrás de um forte em
+> inglês.
 
 # Com meta e sem meta
 
 Uma métrica com meta decide a rodada: uma meta perdida em uma língua a reprova. Uma métrica sem meta ainda não tem
-alvo: aparece para ser acompanhada, e o valor dela, qualquer que seja, nunca reprova a rodada. Um caso ainda falha
-pelos próprios critérios: um cujo documento esperado não chega aos trechos do topo reprova a linha de `retrieval`
-dele. A maioria das metas fica em `zorzo-api/config/evals.yaml`; as outras são definidas no código, ao lado das
-métricas, que são Python puro em `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
+alvo: aparece para ser acompanhada, e o valor dela, qualquer que seja, nunca reprova a rodada.
+
+Um caso ainda falha pelos próprios critérios: um cujo documento esperado não chega aos trechos do topo reprova a
+linha de `retrieval` dele. A maioria das metas fica em `zorzo-api/config/evals.yaml`; as outras são definidas no
+código, ao lado das métricas, que são Python puro em `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
 
 # Busca e geração
 
