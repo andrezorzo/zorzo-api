@@ -1,6 +1,6 @@
 # 12: A cover for every post, and more figures in the posts
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Every blog post opens with a cover image, and the posts carry more figures in their body.
 The owner's example is `cover-reference.jpg` (2026-12-14): the continuity he wants is the scene, not its text.
