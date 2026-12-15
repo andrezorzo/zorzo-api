@@ -57,6 +57,15 @@ The hierarchy is feature → task, and each feature has two documents, the PRD a
   plan stops for approval, its rules are checked against its own contract and criteria, so the two never
   contradict each other. The serious review findings have come from a plan's silence or contradiction, the
   same whichever model implemented it.
+- **From plan to pull request without a stop:** a plan goes to the owner only closed: no open decision, each
+  criterion with its mark, scenario and planned test, each case it names decided or named as the implementer's.
+  Its approval also starts the implementation, with no further ask: the agent builds, reviews, verifies and opens
+  the pull requests. It stops only to escalate (a decision the plan lacks, a criterion or a plan decision that
+  proves wrong) or for what only the owner does (a visual check, a merge by its risk tier).
+- **Waves:** tasks whose "Blocked by" are all done and that share no decision form a wave. Whenever a wave has
+  more than one task, the agent plans them in parallel, one worktree each, the owner approves the plans together,
+  and each approved plan is implemented in parallel, with one full verification at a time on the machine ("Full
+  verification" below).
 
 **Folder structure**
 
