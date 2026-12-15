@@ -24,6 +24,10 @@ cover follows that scene, so the blog reads as one series, and continues the loo
 - Which figures each post gets, and of what kind: a capture of the real page (dashboard, site, as F02-T38
   did), a diagram drawn as SVG, or generated art. A capture or diagram shows real data or the real flow;
   generated art never stands for a screen or a number.
+  A flow (the request's path, the build workflow, the activation gate) is drawn as an SVG diagram in a
+  hand-drawn style like Excalidraw's: boxes and arrows with a rough stroke, in the site's palette, with real text
+  labels in each language, never as generated art, whose text image models garble (owner, 2026-12-14).
+  `how-the-site-works` is the first candidate.
 - The prompt of each cover and of each generated figure. The owner generates the images in his own image tool
   from prompts the task writes (owner, 2026-12-14); no image API is called. A prompt describes the scene, the
   site's colors (by hex), the light, the screen's subject and the framing, keeps the left third empty for the
@@ -36,7 +40,7 @@ cover follows that scene, so the blog reads as one series, and continues the loo
 - The blog post page's look (F05-T11), the blog's pages and post kinds (`docs/lld.md`, "Blog"), the figures
   of corpus posts (F02-T38).
 
-**Blocked by:** F05-T11.
+**Blocked by:** F05-T11, F05-T14 (the figures go into the reformatted text).
 
 - [ ] **AC1** · Every post, in English and in Portuguese, opens with its cover, the art as an image with alt
   text and the pill, title and subtitle as text in the post's language (browser test; owner's visual check of
