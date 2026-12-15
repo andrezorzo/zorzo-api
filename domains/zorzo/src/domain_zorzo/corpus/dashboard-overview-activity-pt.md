@@ -14,10 +14,11 @@ part: 2
 
 [A visão geral](https://zorzo.dev.br/dash/?lang=pt) abre com os números de atividade: quanto o agente recebe de
 perguntas, com que rapidez responde e com que frequência acerta. Eles cobrem uma janela de 7 ou 30 dias, escolhida
-pelos botões acima dos números ou por `?window=` no endereço, e 30 por padrão. Uma janela são dias UTC inteiros,
-hoje incluído, cada um começando às 00:00 UTC. Toda pergunta da janela conta, também as
-ocultas da exibição pública ou removidas por André, já que uma contagem não mostra a pergunta. Um trace que passou
-do seu tempo público, que expirou, deixa de contar.
+pelos botões acima dos números ou por `?window=` no endereço, e 30 por padrão.
+
+Uma janela são dias UTC inteiros, hoje incluído, cada um começando às 00:00 UTC. Toda pergunta da janela conta,
+também as ocultas da exibição pública ou removidas por André, já que uma contagem não mostra a pergunta. Um trace
+que passou do seu tempo público, que expirou, deixa de contar.
 
 Todos esses números vêm da tabela `public_traces`, uma linha por pergunta, e de `trace_spans`, uma linha por passo
 de cada pergunta.
@@ -53,9 +54,11 @@ que o guard bloqueou, não tem intent e não conta.
 
 Esta lista mostra em que documentos as respostas mais se apoiam. Um documento conta uma vez para cada resposta da
 janela que publicou pelo menos uma claim citando um trecho dele. Só contam claims publicadas: uma claim que a
-verificação julgou confirmada ou confirmada em parte. A página lê as claims guardadas em cada trace e segue os ids
-de chunk delas até as tabelas `chunks` e `documents`. Ela lista as sete primeiras, com o título e o tipo de cada
-documento. O link dela abre a página de fontes, com o número de documentos da versão do corpus no ar.
+verificação julgou confirmada ou confirmada em parte.
+
+A página lê as claims guardadas em cada trace e segue os ids de chunk delas até as tabelas `chunks` e `documents`.
+Ela lista as sete primeiras, com o título e o tipo de cada documento. O link dela abre a página de fontes, com o
+número de documentos da versão do corpus no ar.
 
 # Perguntas por dia × resultado
 
@@ -68,9 +71,10 @@ numa coluna para ver os números, que também estão numa tabela para leitores d
 
 Este quadro mostra para onde vai o tempo de uma resposta. Para cada passo do pipeline (guard, route, cache,
 retrieve, rerank, tools, assess, reformulate, answer, verify, repair, finish) e cada dia UTC dos últimos 14, ele dá
-o tempo médio dos spans daquele passo, em milissegundos, entre as perguntas daquele dia. Um passo sem span naquele
-dia mostra um traço, e um passo que não rodou nesses dias não tem coluna. O tempo de cada chamada de ferramenta
-fica dentro do tempo do passo tools. Ele não segue a janela.
+o tempo médio dos spans daquele passo, em milissegundos, entre as perguntas daquele dia.
+
+Um passo sem span naquele dia mostra um traço, e um passo que não rodou nesses dias não tem coluna. O tempo de cada
+chamada de ferramenta fica dentro do tempo do passo tools. Ele não segue a janela.
 
 Quando o navegador consegue desenhar WebGL 2, um gráfico 3D substitui a tabela: os dias de um lado, os passos do
 outro, e a altura de cada barra o seu tempo médio. Arraste para girar, ou toque numa barra numa tela de toque. Sem

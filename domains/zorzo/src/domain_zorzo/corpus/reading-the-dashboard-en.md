@@ -64,9 +64,10 @@ sources found and the claims published. Before it is stored, a redactor takes ou
 
 # The evals page
 
-[The evals page](https://zorzo.dev.br/dash/evals) shows the run that let the live corpus version go live: its
-date, its verdict, each metric with one plain sentence, per layer and per language, and the failures. It also
-shows the nightly run on the live site, the trend across versions, links to the datasets, and the figures pulled
-from LangSmith. It reads the `eval_runs` and `eval_results` tables and the LangSmith snapshot. How to read it, metric
-by metric, is in [Reading the evals page](https://zorzo.dev.br/blog/evals-reading-the-evals-page/), part of "How
-the site is evaluated".
+[The evals page](https://zorzo.dev.br/dash/evals) shows the run that let the live corpus version go live: its date,
+its verdict, each metric with one plain sentence, per layer and per language, and the failures.
+
+It also shows the nightly run on the live site, the trend across versions, links to the datasets, and the figures
+pulled from LangSmith. It reads the `eval_runs` and `eval_results` tables and the LangSmith snapshot. How to read
+it, metric by metric, is in [Reading the evals page](https://zorzo.dev.br/blog/evals-reading-the-evals-page/), part
+of "How the site is evaluated".

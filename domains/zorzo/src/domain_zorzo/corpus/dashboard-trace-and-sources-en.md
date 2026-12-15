@@ -18,11 +18,12 @@ answer on the site, in the language the visitor reads the site in. The id is a r
 found by guessing.
 
 A trace stays public for 30 days, and the page's header says when it was asked and when its link expires. After
-that, the page answers "This trace expired", with status 404, as it does for an id that doesn't exist. André can
-also take a trace off the public pages on purpose, and the page then answers "This trace was removed", with status
-410. The page reads one row of the `public_traces` table and its spans in `trace_spans`, written by the API when
-the answer ended, and, for the passages only a tool returned, their chunks and documents in the `chunks` and
-`documents` tables.
+that, the page answers "This trace expired", with status 404, as it does for an id that doesn't exist.
+
+André can also take a trace off the public pages on purpose, and the page then answers "This trace was removed",
+with status 410. The page reads one row of the `public_traces` table and its spans in `trace_spans`, written by the
+API when the answer ended, and, for the passages only a tool returned, their chunks and documents in the `chunks`
+and `documents` tables.
 
 # The header
 
@@ -31,10 +32,16 @@ error) and the question, or "[hidden: not shown in public]" when André hasn't c
 come the total time, the total cost, the language, the intent the router gave it, the corpus version the answer
 was made from and the first characters of the models config's version.
 
-Under them, a note explains an answer that didn't come out normally: which guard layer blocked the question and
-why, why the agent answered in search-only mode, that the sources found don't cover the question, that the
-question is outside what the agent answers, or that the request hit a bug. A last line says what the defenses
-did: the guard let the question pass, or one of its layers failed and was skipped while the others ran.
+Under them, a note explains an answer that didn't come out normally:
+
+- which guard layer blocked the question and why,
+- why the agent answered in search-only mode,
+- that the sources found don't cover the question,
+- that the question is outside what the agent answers,
+- or that the request hit a bug.
+
+A last line says what the defenses did: the guard let the question pass, or one of its layers failed and was
+skipped while the others ran.
 
 # Claims
 
@@ -47,9 +54,10 @@ sources found below. Hover or tap a claim to highlight its sources, and the othe
 
 The timeline has one row per step the request went through, in the order they started, each a bar placed on the
 request's total time. A row gives the step, its time, the model that ran it and its provider, or "no model call",
-the tokens in and out, and the cost. When a step had to move to the next model of its chain, the row is marked
-fallback, with the reason: the earlier entry was rate limited, timed out or failed, or was skipped while it was
-cooling down.
+the tokens in and out, and the cost.
+
+When a step had to move to the next model of its chain, the row is marked fallback, with the reason: the earlier
+entry was rate limited, timed out or failed, or was skipped while it was cooling down.
 
 When the agent called a tool, each call is a row of its own right under the tools step: the tool, its argument,
 its status (ok, nothing found, unavailable or refused) and "cache hit" when the same call's result was reused. A
@@ -67,15 +75,19 @@ scores:
 - **Rerank:** the cross-encoder's score, which picked the best passages, or the search's fused score when no
   rerank level answered.
 
-After them, numbered on, come the passages that only a tool returned, with no scores: a document opened whole or
-a search by kind, marked by the tool and argument of the call. Their excerpts are read from the corpus, which is
-public. A passage the search also found carries the same mark. A cited tool source that isn't a corpus chunk, such as a
+After them, numbered on, come the passages that only a tool returned, with no scores: a document opened whole or a
+search by kind, marked by the tool and argument of the call. Their excerpts are read from the corpus, which is
+public.
+
+A passage the search also found carries the same mark. A cited tool source that isn't a corpus chunk, such as a
 project, is listed with its link when it has one, otherwise with its passage id, and no excerpt.
 
 # The sources page
 
-[The sources page](https://zorzo.dev.br/dash/sources) lists what the agent answers from: every document of the
-live corpus version, with its title, kind, language and date, the date André last updated it. The header gives
-the number of documents and the corpus version. A title links to the document's page when it has one on the web,
-such as a post on the blog or a section of the site. The overview's most cited sources link here. With no live
-version, the page says the agent has no sources right now.
+[The sources page](https://zorzo.dev.br/dash/sources) lists what the agent answers from: every document of the live
+corpus version, with its title, kind, language and date, the date André last updated it. The header gives the
+number of documents and the corpus version.
+
+A title links to the document's page when it has one on the web, such as a post on the blog or a section of the
+site. The overview's most cited sources link here. With no live version, the page says the agent has no sources
+right now.

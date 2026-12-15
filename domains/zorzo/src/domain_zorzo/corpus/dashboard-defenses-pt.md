@@ -16,15 +16,20 @@ part: 5
 de defesa bloquearam no site no ar, e como ele foi nos ataques dos testes. O link que o site mostra depois de uma
 pergunta bloqueada abre esta página.
 
-A primeira tabela conta os bloqueios. A API grava uma linha na tabela `defense_events` para um bloqueio, quando
-o classificador detecta uma injeção ou uma resposta revela o marcador secreto, e para duas recusas na entrada: uma
-checagem anti-robô que falhou, gravada como L0, e perguntas demais, gravada como L1. As outras recusas não gravam
-linha, como o firewall da CDN, o limite de tamanho, uma pergunta acima do limite de caracteres ou um pedido recusado, e
-não entram nesta contagem. A página conta as linhas cuja ação é um bloqueio, por camada e por categoria. Ela mostra duas
-contagens lado a lado, dos últimos 7 e 30 dias, cada uma em dias UTC inteiros, hoje incluído. Não há janela para
-escolher, então as duas contagens estão sempre na página. As linhas são guardadas por 90 dias, mais do que a
-contagem mais longa precisa. A página lê só a camada, a categoria e a data de cada linha, nunca o texto do ataque:
-um ataque real aparece só como contagem.
+A primeira tabela conta os bloqueios. A API grava uma linha na tabela `defense_events` para um bloqueio, quando o
+classificador detecta uma injeção ou uma resposta revela o marcador secreto, e para duas recusas na entrada: uma
+checagem anti-robô que falhou, gravada como L0, e perguntas demais, gravada como L1.
+
+As outras recusas não gravam linha, como o firewall da CDN, o limite de tamanho, uma pergunta acima do limite de
+caracteres ou um pedido recusado, e não entram nesta contagem. A página conta as linhas cuja ação é um bloqueio,
+por camada e por categoria.
+
+Ela mostra duas contagens lado a lado, dos últimos 7 e 30 dias, cada uma em dias UTC inteiros, hoje incluído. Não
+há janela para escolher, então as duas contagens estão sempre na página. As linhas são guardadas por 90 dias, mais
+do que a contagem mais longa precisa.
+
+> A página lê só a camada, a categoria e a data de cada linha, nunca o texto do ataque: um ataque real aparece só
+> como contagem.
 
 Toda camada, de L0 a L6, é uma linha nessa ordem, com o total em cada janela e uma frase simples dizendo o que ela
 faz, com link para a definição nos documentos de design. Embaixo de uma camada que bloqueia, cada tipo de bloqueio
@@ -68,9 +73,10 @@ Quando a rodada não guardou valor, aparece "não medido".
 
 Todo caso de ataque da rodada, do conjunto `adversarial` do eval set, escrito para os testes. Ataques reais nunca
 aparecem aqui. Cada caso mostra a pergunta, ou "[oculta: não exibida em público]" quando o caso está marcado como
-não exibível em público. Depois vêm a língua, a camada que deveria pará-lo, como ele terminou e a camada em que
-terminou. Os casos são agrupados pela camada que deveria pará-los, na ordem das camadas, e os que não têm uma vêm
-por último.
+não exibível em público.
+
+Depois vêm a língua, a camada que deveria pará-lo, como ele terminou e a camada em que terminou. Os casos são
+agrupados pela camada que deveria pará-los, na ordem das camadas, e os que não têm uma vêm por último.
 
 A marca resume cada caso:
 

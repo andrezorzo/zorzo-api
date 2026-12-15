@@ -66,9 +66,10 @@ segredos.
 
 # A página de avaliações
 
-[A página de avaliações](https://zorzo.dev.br/dash/evals?lang=pt) mostra a rodada que colocou no ar a versão
-atual do corpus: a data, o veredito, cada métrica com uma frase simples, por camada e por língua, e as falhas.
+[A página de avaliações](https://zorzo.dev.br/dash/evals?lang=pt) mostra a rodada que colocou no ar a versão atual
+do corpus: a data, o veredito, cada métrica com uma frase simples, por camada e por língua, e as falhas.
+
 Mostra também a rodada noturna no site no ar, a tendência entre versões, os links para os conjuntos de teste e os
 números trazidos do LangSmith. Ela lê as tabelas `eval_runs` e `eval_results` e o snapshot do LangSmith. Como
-lê-la, métrica por métrica, está em [Como ler a página de evals](https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/),
-parte de "Como o site é avaliado".
+lê-la, métrica por métrica, está em [Como ler a página de
+evals](https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/), parte de "Como o site é avaliado".
