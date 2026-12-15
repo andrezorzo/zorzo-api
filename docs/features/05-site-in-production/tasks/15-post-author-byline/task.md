@@ -24,9 +24,10 @@ the end of a post doesn't line up with the text column, and nothing links from i
 link and no share links.
 
 The role line is the owner's LinkedIn headline (2026-12-15): "Senior Backend Engineer | Python, AWS, Distributed
-Systems | LLM Integrations & MCP", in English on both languages' pages, untranslated, as on his LinkedIn: an
-exception the owner chose to the one-language-per-page rule (zorzo-site LLD, "Routes, one language per page"),
-which the plan records there. If it reads poorly beside the photo, the owner picks another line.
+Systems | LLM Integrations & MCP". The Portuguese pages translate it, as the résumé and the career section are
+translated, so the one-language-per-page rule holds (zorzo-site LLD, "Routes, one language per page"):
+"Engenheiro Backend Sênior | Python, AWS, Sistemas Distribuídos | Integrações com LLMs e MCP". If it reads
+poorly beside the photo, the owner picks another line.
 
 **Decisions consumed from other tasks:**
 - The blog post page's look (F05-T11), the home page's profile links (F05-T06).
