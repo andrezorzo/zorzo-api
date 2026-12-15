@@ -1,0 +1,32 @@
+# 15: The post names its author, with his photo and profiles
+
+**Status:** to do
+
+**What to build:** A visitor sees who wrote a post and can reach him. Today the name "André de Castro Zorzo" at
+the end of a post doesn't line up with the text column, and nothing links from it (owner, 2026-12-15).
+
+- **In the post's hero:** the author's photo, his name and a short role line, under the title and subtitle, as in
+  the blog post page mock of F05-T11 (`img2html/blog-post/reference.png`, outside the repos). The mock's name and
+  role are AI-generated and are not reused.
+- **At the end of the post:** the name aligned with the text column, and beside it links with icons to LinkedIn
+  (`https://www.linkedin.com/in/andrezorzo`) and GitHub (`https://github.com/andrezorzo`), the same profiles the
+  home page links to.
+
+**Decisions owned:**
+- The photo: the owner supplies it. Its size, crop and format on the page, and its alt text in each language.
+- The role line in each language (the owner's words).
+- Whether the end of the post also links the résumé (`public/andre-zorzo-resume.pdf`), and whether it offers
+  share links (the mock has a "Share" column with icons).
+- The icons: inline SVG in the site's stroke, with no icon library, each link with an accessible name in the
+  post's language.
+
+**Decisions consumed from other tasks:**
+- The blog post page's look (F05-T11), the home page's profile links (F05-T06).
+
+**Blocked by:** F05-T14.
+
+- [ ] **AC1** · Every post, in English and in Portuguese, shows the author's photo, name and role in its hero,
+  and at its end the name aligned with the text column and the LinkedIn and GitHub links, each with its icon and
+  an accessible name in the post's language (browser test, at 1440 px and 360 px).
+- [ ] **AC2** · The photo loads from the site itself, compressed, at the size the page shows it (browser test);
+  the owner's visual check is recorded in this task folder.
