@@ -22,6 +22,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 from domain_zorzo.tools.documents import VersionDocuments
@@ -96,6 +97,7 @@ ATX_MARK = "#"
 # GFM extensions markdown-it's core doesn't parse, so they are caught as text: a footnote marker, and a task
 # list item's box at the start of a list item.
 FOOTNOTE_MARK = "[^"
+FOOTNOTE_LABEL = "^"
 TASK_BOX = re.compile(r"\[[ xX]\]")
 
 
@@ -262,7 +264,8 @@ def formatting_findings(body: str, first_line: int) -> list[str]:
         assert token.map is not None
         findings.append(f"{first_line + token.map[0]}: {rule}")
 
-    tokens = MARKDOWN.parse(body)
+    env: dict[str, Any] = {}
+    tokens = MARKDOWN.parse(body, env)
     for n, token in enumerate(tokens):
         kind = token.type
         in_callout = callout_level is not None and token.level == callout_level + 1 and token.nesting != -1
@@ -289,6 +292,11 @@ def formatting_findings(body: str, first_line: int) -> list[str]:
         elif kind == "inline":
             parents = [tokens[n - k].type if n >= k else "" for k in (1, 2)]
             _inline_findings(token, parents, found)
+    # A footnote whose note is a URL parses as a link reference definition, its marker as a link: the
+    # definition is kept only in `env`, under the label without its brackets.
+    for label, definition in env.get("references", {}).items():
+        if label.startswith(FOOTNOTE_LABEL):
+            findings.append(f"{first_line + definition['map'][0]}: a footnote is not allowed in a post")
     return findings
 
 
@@ -477,6 +485,7 @@ BROKEN = {
     "fence with a language": ("```python\nx = 1\n```", "language", 12),
     "strikethrough": ("Text ~~gone~~ here.", "strikethrough", 12),
     "footnote marker": ("A claim.[^1]", "footnote", 12),
+    "footnote with a link as its note": ("A claim.[^1]\n\n[^1]: https://example.com/source", "footnote", 14),
     "task list item": ("- [ ] one\n- two\n- three", "task list item", 12),
     "image": ("Look: ![a brain](brain.png)", "image", 12),
     "raw html block": ("<div>Text</div>", "raw HTML", 12),
