@@ -1,14 +1,14 @@
 # 16: The site and its posts are found by search engines and AI answers
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Someone who searches for André, or for a subject a post covers, finds the site and its posts
 near the top, in a search engine or in an AI answer that cites its sources (owner, 2026-12-15). Today each page
 has its `description`, `og:title`, `og:description`, `og:url` and `hreflang` alternates (zorzo-site LLD,
 "Routes, one language per page"), and nothing else for search.
 
-- **Technical:** a `sitemap.xml` with every page in both languages and its alternates, a `robots.txt` that points
-  to it, a `<link rel="canonical">` on every indexed page, and a feed of the blog.
+- **Technical:** the sitemap (`sitemap-index.xml`) with every page in both languages and its alternates, a
+  `robots.txt` that points to it, a `<link rel="canonical">` on every indexed page, and a feed of the blog.
 - **Structured data (JSON-LD):** a `Person` on the home page, with `sameAs` to LinkedIn and GitHub so search
   engines join the name to the profiles; a `BlogPosting` on each post (author, dates, language, image); a
   `BreadcrumbList` on the blog pages.
@@ -38,9 +38,13 @@ has its `description`, `og:title`, `og:description`, `og:url` and `hreflang` alt
 
 **Blocked by:** F05-T15.
 
-- [ ] **AC1** · Every indexed page, in English and in Portuguese, has its canonical link, is in `sitemap.xml` with
-  its alternates, and carries valid JSON-LD of its kind; the 404 pages are in neither (build test).
+- [ ] **AC1** · Every indexed page, in English and in Portuguese, has its canonical link, is in the sitemap
+  (`sitemap-index.xml`) with its alternates, and carries valid JSON-LD of its kind; the 404 pages are in neither
+  (build test).
 - [ ] **AC2** · `robots.txt`, the feed and `llms.txt` are served and list the current posts (build test).
 - [ ] **AC3** · Every post links to the other posts of its series and to its related posts (build test).
 - [ ] **AC4** · Google's Rich Results Test and a social preview validator read the home page and one post in each
   language without errors (owner's check, recorded in this task folder, after the site is live).
+- [ ] **AC5** · Each indexed page's title, description and primary term, and each post's summary and related posts,
+  come from the keyword research recorded in this task folder, and the owner accepted them (owner's check, recorded
+  in this task folder).
