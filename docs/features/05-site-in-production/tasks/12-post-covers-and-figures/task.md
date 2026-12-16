@@ -1,6 +1,6 @@
 # 12: A cover for every post, and more figures in the posts
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Every blog post opens with a cover image, and the posts carry more figures in their body.
 The owner's example is `cover-reference.jpg` (2026-12-14): the continuity he wants is the scene, not its text.
@@ -52,11 +52,11 @@ cover follows that scene, so the blog reads as one series, and continues the loo
 
 **Blocked by:** F05-T11, F05-T14 (the figures go into the reformatted text).
 
-- [ ] **AC1** · Every post, in English and in Portuguese, opens with its cover, the art as an image with alt
+- [x] **AC1** · Every post, in English and in Portuguese, opens with its cover, the art as an image with alt
   text and the pill, title and subtitle as text in the post's language (browser test; owner's visual check of
   the covers side by side, recorded in this task folder).
-- [ ] **AC2** · Every post that had no figure has at least one, each with alt text and a caption in both
+- [x] **AC2** · Every post that had no figure has at least one, each with alt text and a caption in both
   languages, and the build still fails a figure that breaks the blog's rules (build test).
-- [ ] **AC3** · The covers and figures load from the site itself, in a compressed format at the size the page
+- [x] **AC3** · The covers and figures load from the site itself, in a compressed format at the size the page
   shows them, and below the fold they load lazily (browser test). The weight limit per image is the plan's
   decision.
