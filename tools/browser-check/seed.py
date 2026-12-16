@@ -11,11 +11,16 @@ It prints that trace's id (the second argument of check.mjs) and the path of a J
 dashboard should plot (check.mjs's `--expected`), computed here from the rows written, following docs/lld.md
 "Dashboard pages" (time per step, activity figures, budget figures), not by the dashboard's code.
 
+With --evals (F05-T12) it also writes example eval runs and defense events (seed_evals.py, next to this
+file), for the figures of the evals and defenses pages; the browser check runs without it, so its oracle
+doesn't move.
+
 Usage: uv run python tools/browser-check/seed.py <database-url> [models-file] [--force-database-name]
-                                                [--expected-out <file>]
+                                                [--expected-out <file>] [--evals]
 (models-file defaults to config/models.local.yaml). It refuses a database that already holds traces, budget
-rows or a gateway state, and one whose name isn't lowercase letters, digits and underscores ending in
-"_check" (zorzo_check) unless --force-database-name is given.
+rows or a gateway state (with --evals, also corpus versions, eval runs or defense events), and one whose name
+isn't lowercase letters, digits and underscores ending in "_check" (zorzo_check) unless --force-database-name
+is given.
 """
 
 import argparse
@@ -35,6 +40,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 from rag_dashboard.models_file import Chains, Entry, ModelsFileError, read_chains
+from seed_evals import MUST_BE_EMPTY as EVALS_MUST_BE_EMPTY
+from seed_evals import seed_evals
 
 THROWAWAY_NAME = re.compile(r"[a-z0-9_]*_check")  # a throwaway database's whole name (zorzo_check)
 # The oracle (docs/lld.md "Dashboard pages"): the pipeline's order of the time per step's columns, the
@@ -519,6 +526,11 @@ def main(argv: list[str]) -> int:
         type=Path,
         help="where to write the expected values (default: browser-check-expected-<trace id>.json, temp dir)",
     )
+    parser.add_argument(
+        "--evals",
+        action="store_true",
+        help="also write example eval runs and defense events, for the figures (not the browser check)",
+    )
     args = parser.parse_args(argv)
     try:
         chains = read_chains(args.models_file)
@@ -537,7 +549,7 @@ def main(argv: list[str]) -> int:
                 file=sys.stderr,
             )
             return 1
-        for table in MUST_BE_EMPTY:
+        for table in (*MUST_BE_EMPTY, *(EVALS_MUST_BE_EMPTY if args.evals else ())):
             if first(conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})")):
                 print(f"refusing: {table} already has rows; seed a fresh, migrated database", file=sys.stderr)
                 return 1
@@ -547,6 +559,8 @@ def main(argv: list[str]) -> int:
         seed_snapshot(conn, now)
         seed_edge_cases(conn, now, today, ledger)
         trace_id = seed_trace(conn, now, chains, ledger)
+        if args.evals:
+            seed_evals(conn, now, TRACE_CORPUS, chains.sha256)
         values = expected(ledger, now)
         edge = small_step_at_an_end(values)
         if edge:

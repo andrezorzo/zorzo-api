@@ -818,6 +818,22 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   `tests/ingest/test_corpus_posts.py` checks each rule but the judgment of what is a list or a callout, so
   zorzo-api's CI refuses a post that breaks one before it merges.
 - Images are kept in zorzo-site and placed by the page only. The corpus file holds none (section 6.1).
+- **Covers and figures** (planned, F05-T12). Every post opens with a cover and carries figures that show what its
+  text explains. Both live in zorzo-site with the post's figures, never in the corpus file:
+  - The cover is art only, one image for both languages: the blog's shared scene (a dark room in the site's
+    palette, a screen showing the post's subject, mint and lilac ribbons crossing it, its left third empty). The
+    kind pill, the title and the subtitle are the page's text over it, in the page's language. The subtitle is one
+    sentence per language kept with the cover: it is not corpus text, so no chunk holds it.
+  - A post with no cover yet shows the blog's default art and still builds; a cover or a figure that breaks a rule
+    fails the site's build, naming the file. The cover is also the page's social preview image (`og:image`).
+  - A figure is a capture of a real page or a diagram drawn as SVG; a flow (a request's path, a workflow, a gate)
+    is a hand-drawn diagram with real text labels in each language. Generated art appears only in a cover, with no
+    legible text or number, and never stands for a screen, a flow or a number in a figure. A number in a figure
+    comes from the page it captures, never typed into a drawing, and a capture's caption says where its data
+    came from (example data from a local database, a local build), so it never passes for the live site.
+  - Each figure has alt text and a caption in both languages, and closes the section it names in each language.
+
+  How each is stored, sized and checked is in zorzo-site's LLD, "Blog".
 - How a post's Markdown shows on its page (existing, F05-T11): its `#` headings are listed as the page's contents,
   each at an anchor made from its text in that language (`/blog/<base>/#<anchor>`), so renaming a heading changes
   its anchor, as it moves its figures; a block quote is a callout; inline code and code blocks keep their code form,
