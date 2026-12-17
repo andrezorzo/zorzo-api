@@ -19,7 +19,7 @@ corpus change together, so the assistant never contradicts the page:
 - **A clear offer in the contact section:** two lines on how to hire him: long-term remote contracts (senior
   Python and AWS backend, AI infrastructure, MCP and agent backends) and short projects (architecture review,
   legacy-to-cloud migration, production RAG or agent pipelines), freelance included.
-- **Available now:** the Titan Shark contract ended in late 2026, so the career strip and the roles list stop
+- **Available now:** the Titan Shark contract ended on 2026-11-30 (owner, 2026-12-17), so the career strip and the roles list stop
   showing it as current ("present", the `now` segment), the page says he is available for a new contract, and the
   page and the corpus agree on the Titan Shark and Aleo dates (today the page has Titan Shark from 2025 and the
   corpus from March 2024 to November 2026); the owner gives the exact dates.
