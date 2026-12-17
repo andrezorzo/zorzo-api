@@ -97,6 +97,8 @@ async function draw(canvas, context) {
   let visible = true;
   let request = 0;
   const observers = []; // the ones the setup registers, disconnected when it fails
+  const listeners = new AbortController(); // the listeners the setup adds, removed when it fails
+  const { signal } = listeners;
 
   function fallBack() {
     visible = false;
@@ -174,6 +176,7 @@ async function draw(canvas, context) {
     let woke = performance.now(); // the first frame wakes it
     let swayed = 0; // ms the chart has swayed: the sway's phase, so after a stop it resumes where it stopped
     let lastSway = null; // the previous swaying frame's time
+    let tipWidth = 0; // the tip's width, measured when it shows another bar
 
     /* Idle (no drag, the ease at its target), the sway runs for SWAY_IDLE_MS after the chart last woke; then its
        phase holds, the ease reaches that still target and the chart stops rendering. */
@@ -226,17 +229,21 @@ async function draw(canvas, context) {
       if (hit !== hovered) {
         unhover();
         hovered = hit;
-        if (hit) hit.material = lit[hit.userData.s];
+        if (hit) {
+          hit.material = lit[hit.userData.s];
+          const { s, d, value } = hit.userData;
+          tip.replaceChildren(line(`${steps[s]} · ${days[d]}`, value));
+          tip.hidden = false;
+          tipWidth = tip.offsetWidth; // a layout read, once per bar rather than once per move
+        }
         render();
       }
       if (!hit) {
         tip.hidden = true;
         return;
       }
-      const { s, d, value } = hit.userData;
-      tip.replaceChildren(line(`${steps[s]} · ${days[d]}`, value));
       tip.hidden = false;
-      tip.style.left = `${Math.max(0, Math.min(box.width - tip.offsetWidth, event.clientX - box.left + TIP_OFFSET))}px`;
+      tip.style.left = `${Math.max(0, Math.min(box.width - tipWidth, event.clientX - box.left + TIP_OFFSET))}px`;
       tip.style.top = `${event.clientY - box.top - TIP_LIFT}px`;
     }
 
@@ -253,7 +260,7 @@ async function draw(canvas, context) {
 
     // Any pointer event on the chart wakes it.
     for (const type of ["pointerdown", "pointerup", "pointercancel", "pointermove", "pointerleave"]) {
-      host.addEventListener(type, wake);
+      host.addEventListener(type, wake, { signal });
     }
     host.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "touch") return; // a touch scrolls, or taps a bar on pointerup
@@ -261,16 +268,16 @@ async function draw(canvas, context) {
       host.setPointerCapture(event.pointerId);
       probing = null;
       tip.hidden = true; // the observer below puts the bar's glow back
-    });
+    }, { signal });
     host.addEventListener("pointerup", (event) => {
       drag = null;
       if (event.pointerType === "touch") probe(event);
       render();
-    });
+    }, { signal });
     host.addEventListener("pointercancel", () => {
       drag = null;
       render();
-    });
+    }, { signal });
     host.addEventListener("pointermove", (event) => {
       if (drag) {
         const turned = drag.yaw + (event.clientX - drag.x) / DRAG_PX_PER_RADIAN;
@@ -279,12 +286,12 @@ async function draw(canvas, context) {
       } else if (event.pointerType !== "touch") {
         probeLater(event);
       }
-    });
+    }, { signal });
     host.addEventListener("pointerleave", (event) => {
       if (event.pointerType === "touch" || drag) return;
       probing = null;
       tip.hidden = true; // the observer below puts the bar's glow back
-    });
+    }, { signal });
     // A tip closed (by leaving the chart, or by tips.js on a tap outside or a scroll) puts the bar's glow back.
     const watch = (observer, ...target) => {
       observers.push(observer);
@@ -300,8 +307,8 @@ async function draw(canvas, context) {
       tip,
       { attributeFilter: ["hidden"] },
     );
-    canvas.addEventListener("webglcontextlost", fallBack);
-    motion.addEventListener("change", render);
+    canvas.addEventListener("webglcontextlost", fallBack, { signal });
+    motion.addEventListener("change", render, { signal });
     watch(
       new IntersectionObserver(([entry]) => {
         visible = entry.isIntersecting;
@@ -324,6 +331,7 @@ async function draw(canvas, context) {
     renderer.render(scene, camera);
   } catch {
     fallBack();
+    listeners.abort();
     for (const observer of observers) observer.disconnect();
     renderer.dispose();
     loseContext(context);

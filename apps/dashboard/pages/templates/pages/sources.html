@@ -5,7 +5,7 @@
 <section class="panel s-list" aria-labelledby="h-sources">
   <div class="panel-head"><h1 id="h-sources">{% translate "What the agent answers from" %}</h1>{% if sources %}<span class="hint">{% blocktranslate count total=sources|length %}{{ total }} source{% plural %}{{ total }} sources{% endblocktranslate %} · {% blocktranslate %}corpus version {{ version }}{% endblocktranslate %}</span>{% endif %}</div>
   {% if sources %}
-  <table class="catalog">
+  <table class="catalog found-table">
     <thead><tr><th>{% translate "document" %}</th><th>{% translate "kind" %}</th><th>{% translate "language" %}</th><th>{% translate "date" %}</th></tr></thead>
     <tbody>
       {% for source in sources %}

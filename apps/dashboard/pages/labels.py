@@ -6,6 +6,7 @@ from typing import Any
 from django.utils.translation import pgettext_lazy
 
 NO_VALUE = "—"
+SEPARATOR = " · "  # between the parts of one line
 
 OUTCOMES = {
     "answered": pgettext_lazy("outcome", "answered"),

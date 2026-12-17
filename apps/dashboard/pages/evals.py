@@ -22,6 +22,7 @@ from data.snapshots import LANGSMITH, PROJECT_STATS_KIND, valid_run_count
 from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, OuterRef, Q, QuerySet
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
+from django.utils import translation
 from django.utils.translation import gettext as _
 
 from pages import charts, format
@@ -46,12 +47,14 @@ from pages.eval_runs import (
     failed_to_measure_list,
     hidden_cases,
     pick_current_run,
+    run_metrics,
     went_live,
 )
 from pages.eval_runs import (
     previous_run as previous_run,  # re-exported: tests read it as `pages.evals.previous_run`
 )
 from pages.http import render_public
+from pages.language import page_language
 from pages.snapshot_reads import latest_snapshot, window_days
 
 if TYPE_CHECKING:  # django-stubs-ext is a dev dependency, absent from the image
@@ -255,7 +258,9 @@ class _Trend:
 
 
 def evals_page(request: HttpRequest) -> HttpResponse:
-    return render_public(request, "pages/evals.html", _evals_context)
+    with translation.override(page_language(request)):
+        context = _evals_context()
+    return render_public(request, "pages/evals.html", context)
 
 
 def _evals_context() -> dict[str, Any]:
@@ -274,7 +279,7 @@ def _evals_context() -> dict[str, Any]:
     if run is not None:
         previous = previous_run(run)
         hidden = hidden_cases([run] if previous is None else [run, previous])
-        languages = _stored_languages(run)
+        languages = _in_language_order(_stored_languages(run))
         header = _run_header(run)
         context.update(
             run_languages=list(languages),
@@ -320,14 +325,15 @@ def _run_header(run: EvalRun) -> _RunHeader:
 
 
 def _stored_languages(run: EvalRun) -> dict[str, Any]:
-    """The run's `metrics.languages`, in `FIRST_LANGUAGES` order then the others by name; empty when it
-    isn't a mapping."""
-    metrics = run.metrics if isinstance(run.metrics, dict) else {}
-    stored = metrics.get("languages")
-    if not isinstance(stored, dict):
-        return {}
-    first = [lang for lang in FIRST_LANGUAGES if lang in stored]
-    return {lang: stored[lang] for lang in [*first, *sorted(set(stored) - set(first))]}
+    """The run's `metrics.languages`, as stored; empty when it isn't a mapping."""
+    stored = run_metrics(run).get("languages")
+    return stored if isinstance(stored, dict) else {}
+
+
+def _in_language_order(languages: dict[str, Any]) -> dict[str, Any]:
+    """`languages` in `FIRST_LANGUAGES` order, then the others by name."""
+    first = [lang for lang in FIRST_LANGUAGES if lang in languages]
+    return {lang: languages[lang] for lang in [*first, *sorted(set(languages) - set(first))]}
 
 
 def _catalog_order(names: Iterable[str]) -> list[str]:
@@ -341,7 +347,7 @@ def _live(run: "_NightlyRun | None") -> _LiveResults | None:
     figure over a small subset would read as a measurement it isn't); None with no nightly run."""
     if run is None:
         return None
-    languages = _stored_languages(run)
+    languages = _in_language_order(_stored_languages(run))
     per_language = {lang: _flatten(found) for lang, found in languages.items()}
     gated = _catalog_order(
         name
