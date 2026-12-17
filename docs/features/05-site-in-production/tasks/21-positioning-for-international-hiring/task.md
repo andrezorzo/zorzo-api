@@ -22,7 +22,7 @@ corpus change together, so the assistant never contradicts the page:
 - **Available now:** the Titan Shark contract ended on 2026-11-30 (owner, 2026-12-17), so the career strip and the roles list stop
   showing it as current ("present", the `now` segment), the page says he is available for a new contract, and the
   page and the corpus tell one Titan Shark story (owner, 2026-12-17): a freelance project from March 2024, after
-  Alert Logic; Aleo from 2024 to 2025; full-time at Titan Shark from the end of the Aleo contract (2025) to
+  Alert Logic; Aleo from 2024 to 2025, with 20 to 30 hours a month kept on Titan Shark; full-time at Titan Shark from the end of the Aleo contract (2025) to
   2026-11-30. Today the page shows Titan Shark only from 2025 and the corpus only from March 2024.
 
 **Decisions owned:**
