@@ -7,7 +7,7 @@ The core never names a tool: the domain builds its tools at startup (`rag_core.d
 
 import asyncio
 import time
-from collections.abc import Awaitable, Collection, Mapping, MutableMapping, Sequence
+from collections.abc import Collection, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
@@ -168,14 +168,6 @@ def argument_model(choices: Sequence[Choice]) -> type[BaseModel]:
     return create_model("ToolArgument", __config__=ConfigDict(extra="forbid"), value=(value, ...))
 
 
-async def _settled[T](read: Awaitable[T]) -> T | Exception:
-    """`read`'s result, or the `Exception` it raised; a cancellation still propagates."""
-    try:
-        return await read
-    except Exception as exc:
-        return exc
-
-
 class ToolRegistry:
     """The domain's tools, the argument values each one has per corpus version, and the sessions of the
     requests (`session`)."""
@@ -223,12 +215,14 @@ class ToolRegistry:
         values are read together."""
         tools = [tool for name in names if (tool := self._tools.get(name)) is not None]
         read = await asyncio.gather(
-            *(_settled(self._item(tool, corpus_version, deadline_at)) for tool in tools)
+            *(self._item(tool, corpus_version, deadline_at) for tool in tools), return_exceptions=True
         )
         items: dict[str, MenuItem] = {}
         for tool, item in zip(tools, read, strict=True):
             if isinstance(item, Exception):  # a timeout or a failing store: the turn goes on without the tool
                 log.warning("tool_values_unavailable", tool=tool.name, error=type(item).__name__)
+            elif isinstance(item, BaseException):  # a cancellation
+                raise item
             elif tool.argument is None or item.choices or tool.argument_optional:
                 items[tool.name] = item
             else:
@@ -248,9 +242,13 @@ class ToolRegistry:
         its end, so the healthy tools stay cached and none outlives the warm-up (and the pool it reads from);
         then the first failure is raised. Cancelling `warm` cancels its reads."""
         read = await asyncio.gather(
-            *(_settled(self._item(tool, corpus_version, deadline_at)) for tool in self._tools.values())
+            *(self._item(tool, corpus_version, deadline_at) for tool in self._tools.values()),
+            return_exceptions=True,
         )
-        failures = [item for item in read if isinstance(item, Exception)]
+        failures = [item for item in read if isinstance(item, BaseException)]
+        for failure in failures:
+            if not isinstance(failure, Exception):  # a cancellation
+                raise failure
         if failures:
             raise failures[0]
 

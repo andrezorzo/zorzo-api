@@ -153,7 +153,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/guard.py:73", "async def check_input"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/prompt_guard.py"),
     # Part 2: zorzo-api's tools, ingest, evals and dashboard.
-    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:179", "class ToolRegistry"),
+    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:171", "class ToolRegistry"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111", "async def run_tool_step"),
     Ref(BACKEND, "zorzo-api/domains/zorzo/src/domain_zorzo/tools/"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/ingest/"),

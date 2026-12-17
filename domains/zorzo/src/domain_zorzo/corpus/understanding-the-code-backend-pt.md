@@ -15,7 +15,7 @@ part: 2
 A etapa de ferramentas deixa o agente chamar ferramentas só de leitura quando a intenção da pergunta as declara. O
 núcleo as executa e nunca dá nome a nenhuma.
 
-`ToolRegistry` em `zorzo-api/packages/core/src/rag_core/tools.py:179` guarda as ferramentas que o domínio montou na
+`ToolRegistry` em `zorzo-api/packages/core/src/rag_core/tools.py:171` guarda as ferramentas que o domínio montou na
 inicialização e executa as chamadas de uma requisição:
 
 - confere cada argumento contra os valores que a versão do corpus permite,
