@@ -8,7 +8,7 @@ corpus change together, so the assistant never contradicts the page:
 
 - **Hiring facts at the top:** below "Working remotely with US-based teams since 2006", one line with the time zone
   (GMT-3, overlap with US East and Central), the English level (fluent, C1, as on LinkedIn) and the hiring model
-  (long-term remote contracts, B2B or contractor, in USD or EUR; not employment).
+  (remote contracts, B2B or contractor, in USD or EUR, long-term or short projects and freelance; not employment).
 - **Leadership framed by what he is:** the FAQ answer on leadership starts from the senior individual contributor's
   real scope (systems owned end to end, with the corpus's facts) and ends with the absence of a manager title,
   without apology. No claim the corpus doesn't support (no "Staff", "mentored" or "led reviews" unless the owner
@@ -18,7 +18,11 @@ corpus change together, so the assistant never contradicts the page:
   postgraduate courses follow as continued study.
 - **A clear offer in the contact section:** two lines on how to hire him: long-term remote contracts (senior
   Python and AWS backend, AI infrastructure, MCP and agent backends) and short projects (architecture review,
-  legacy-to-cloud migration, production RAG or agent pipelines).
+  legacy-to-cloud migration, production RAG or agent pipelines), freelance included.
+- **Available now:** the Titan Shark contract ended in late 2026, so the career strip and the roles list stop
+  showing it as current ("present", the `now` segment), the page says he is available for a new contract, and the
+  page and the corpus agree on the Titan Shark and Aleo dates (today the page has Titan Shark from 2025 and the
+  corpus from March 2024 to November 2026); the owner gives the exact dates.
 
 **Decisions owned:**
 - The wording of every changed text, in both languages, approved by the owner before the code (the facts above
@@ -33,5 +37,7 @@ corpus change together, so the assistant never contradicts the page:
   in the owner's visual and text check.
 - [ ] **AC2** · The leadership answer, the AI section and the contact section read as the owner approved, in both
   languages, checked in the owner's text check.
-- [ ] **AC3** · The corpus states the same facts as the page (time zone, English, hiring model, leadership scope),
-  checked by the corpus tests.
+- [ ] **AC3** · The corpus states the same facts as the page (time zone, English, hiring model, leadership scope,
+  the Titan Shark and Aleo dates, availability), checked by the corpus tests.
+- [ ] **AC4** · No role shows as current, and the page says he is available for a new contract, in both
+  languages, checked in the build tests and in the owner's visual check.
