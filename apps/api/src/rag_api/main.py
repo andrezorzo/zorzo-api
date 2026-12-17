@@ -77,6 +77,10 @@ STATUS_STOP_S = SHORT_STATEMENT_S
 # request reads them again when this fails. The bound covers the corpus read too, so a stalled database (a
 # lock held on `corpus_versions`) doesn't hold startup.
 TOOLS_WARM_UP_S = 5.0
+# Embedding the example questions at startup, best effort: the first abstention embeds them again when this
+# fails. A cold start measured 2.7 s at worst on the dev machine; 15 s is about 5x that for the slower VPS,
+# and under the Ollama client's 120 s, so this bound, not the client, ends a hung call (async embedders only).
+SUGGESTIONS_WARM_UP_S = 15.0
 
 log = structlog.get_logger()
 
@@ -142,9 +146,12 @@ async def _warm_language_detector(app: FastAPI) -> None:
 
 
 async def _warm_suggestions(app: FastAPI) -> None:
-    """Embed the example questions at startup; not fatal, `closest` embeds them on first use."""
+    """Embed the example questions at startup, within `SUGGESTIONS_WARM_UP_S`; not fatal, `closest` embeds
+    them on first use. The bound's `TimeoutError` is logged like any failure; a cancel from outside (the
+    classifier failing) propagates."""
     try:
-        await app.state.suggestions.warm()
+        async with asyncio.timeout(SUGGESTIONS_WARM_UP_S):
+            await app.state.suggestions.warm()
     except Exception as exc:
         log.warning("suggestions_warmup_failed", error=type(exc).__name__)
 

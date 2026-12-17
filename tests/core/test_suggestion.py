@@ -14,6 +14,9 @@ EXAMPLES = [
     Example(id="pt-site", lang="pt", text="Como este site confere as respostas nas fontes?"),
 ]
 
+HANG_S = 60  # far past the test: only the timeout's cancel ends it
+CUT_S = 0.05
+
 
 def far() -> float:
     return asyncio.get_running_loop().time() + 5
@@ -74,6 +77,29 @@ async def test_a_failed_warm_up_is_retried_on_first_use() -> None:
     with pytest.raises(RuntimeError):
         await suggestions.warm()
     embedder.fail = False
+    assert await suggestions.closest("Which AWS services?", "en", far()) == "en-aws"
+
+
+class Hanging:
+    tag = "hanging"
+
+    def __init__(self) -> None:
+        self.hang = True
+        self.inner = HashEmbedder()
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if self.hang:
+            await asyncio.sleep(HANG_S)
+        return await self.inner.embed(texts)
+
+
+async def test_a_warm_up_cut_by_a_timeout_is_retried_on_first_use() -> None:
+    embedder = Hanging()
+    suggestions = Suggestions(EXAMPLES, embedder)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(CUT_S):
+            await suggestions.warm()
+    embedder.hang = False
     assert await suggestions.closest("Which AWS services?", "en", far()) == "en-aws"
 
 

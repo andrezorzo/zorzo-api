@@ -16,7 +16,9 @@ from pydantic import ValidationError
 from rag_api import main
 from rag_api.main import create_app
 from rag_api.settings import PUBLISHED_LOCAL_CANARY, PUBLISHED_LOCAL_DB_PASSWORD, PUBLISHED_LOCAL_SEED
+from rag_core.adapters import ollama
 from rag_core.adapters.factory import ConfigError
+from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
 from rag_core.adapters.postgres import open_checkpoint_pool
 from rag_core.agent import memory
@@ -36,7 +38,36 @@ SHORT_SETUP_S = 0.1  # the checkpoint setup's timeout in the test, against the m
 STUCK_WRITE_S = 60  # far past any test: only the stop's cancel ends it
 WRITE_STARTED_WAIT_S = 10
 STOP_SLACK_S = 0.5  # scheduling on a loaded machine, on top of the stop's bound and its cancel wait
-SHORT_WARM_UP_S = 0.2  # the tools' warm-up bound in the test, against 5 s in production
+SHORT_WARM_UP_S = 0.2  # the warm-ups' bounds in the test, against 5 s (tools), 15 s (suggestions)
+
+
+class _HungEmbedder:
+    """An embedder whose call never returns: only a cancel ends it."""
+
+    tag = "hung"
+
+    def __init__(self) -> None:
+        self.cancelled = False
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        try:
+            await asyncio.sleep(SLOW_WARM_UP_S)
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        raise AssertionError("the sleep outlasted the test")
+
+
+class _RecordingEmbedder:
+    tag = "recording"
+
+    def __init__(self) -> None:
+        self.batches: list[int] = []
+        self.inner = HashEmbedder()
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.batches.append(len(texts))
+        return await self.inner.embed(texts)
 
 
 def _start(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -391,6 +422,46 @@ def test_a_stalled_database_ends_the_tools_warm_up_at_its_bound_and_startup_goes
     assert elapsed <= SHORT_WARM_UP_S + STOP_SLACK_S
     assert warmed == []
     assert {"event": "tools_warmup_failed", "log_level": "warning", "error": "TimeoutError"} in logs
+
+
+def test_a_hung_embed_ends_the_suggestions_warm_up_at_its_bound_and_startup_goes_on(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F05-T19 AC1: an embed that never returns is cut at the warm-up's bound, so the API serves."""
+    took: list[float] = []
+    warm_suggestions = main._warm_suggestions
+
+    async def timed_warm_suggestions(app: Any) -> None:
+        started = time.monotonic()
+        await warm_suggestions(app)
+        took.append(time.monotonic() - started)
+
+    monkeypatch.setattr(main, "SUGGESTIONS_WARM_UP_S", SHORT_WARM_UP_S)
+    monkeypatch.setattr(main, "_warm_suggestions", timed_warm_suggestions)
+    app = create_app(api_settings(database_url))
+    hung = _HungEmbedder()
+    app.state.suggestions.embedder = hung
+    with capture_logs() as logs, TestClient(app) as client:
+        assert client.get("/api/healthz").status_code == 200
+    [elapsed] = took
+    assert elapsed <= SHORT_WARM_UP_S + STOP_SLACK_S
+    assert hung.cancelled is True
+    assert {"event": "suggestions_warmup_failed", "log_level": "warning", "error": "TimeoutError"} in logs
+
+
+def test_the_suggestions_warm_up_ends_before_the_ollama_clients_timeout() -> None:
+    assert main.TOOLS_WARM_UP_S <= main.SUGGESTIONS_WARM_UP_S < ollama.TIMEOUT_S
+
+
+def test_a_working_embed_warms_the_suggestions_at_startup(database_url: str) -> None:
+    """F05-T19 AC2: the examples are embedded once at startup, in one call, with no failure logged."""
+    app = create_app(api_settings(database_url))
+    recording = _RecordingEmbedder()
+    app.state.suggestions.embedder = recording
+    with capture_logs() as logs, TestClient(app):
+        pass
+    assert recording.batches == [len(app.state.suggestions.examples)]
+    assert not [entry for entry in logs if entry["event"] == "suggestions_warmup_failed"]
 
 
 def test_the_status_reporters_stop_waits_at_most_its_bound_for_a_stuck_write(
