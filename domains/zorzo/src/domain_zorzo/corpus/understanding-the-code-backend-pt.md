@@ -15,7 +15,7 @@ part: 2
 A etapa de ferramentas deixa o agente chamar ferramentas só de leitura quando a intenção da pergunta as declara. O
 núcleo as executa e nunca dá nome a nenhuma.
 
-`ToolRegistry` em `zorzo-api/packages/core/src/rag_core/tools.py:171` guarda as ferramentas que o domínio montou na
+`ToolRegistry` em `zorzo-api/packages/core/src/rag_core/tools.py:179` guarda as ferramentas que o domínio montou na
 inicialização e executa as chamadas de uma requisição:
 
 - confere cada argumento contra os valores que a versão do corpus permite,
@@ -123,7 +123,7 @@ feito" os percorre.
 
 `zorzo-api/tests/` guarda a suíte, rodada com pytest contra um Postgres de verdade e nunca um modelo pago. Os fakes
 em `zorzo-api/tests/fakes/` fazem o papel do OpenRouter, do Turnstile, do alerter, do LangSmith e do UptimeRobot:
-`FakeOpenRouter` em `zorzo-api/tests/fakes/openrouter.py:83` é um servidor local que o LiteLLM Router chama como se
+`FakeOpenRouter` em `zorzo-api/tests/fakes/openrouter.py:85` é um servidor local que o LiteLLM Router chama como se
 fosse o provedor, com respostas roteirizadas por modelo.
 
 Os testes cruzam as costuras reais: a rota de ask sobre o provedor fake, os comandos de ingest e de evals como

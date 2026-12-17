@@ -143,7 +143,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/gateway.py:204", "class ModelGateway"),
     Ref(REQUEST, "zorzo-api/config/models.yaml"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77", "class LiteLLMModels"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/verification.py:135", "def cite"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/verification.py:137", "def cite"),
     Ref(
         REQUEST,
         "zorzo-api/packages/core/src/rag_core/services/answer_cache.py:37",
@@ -153,7 +153,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/guard.py:73", "async def check_input"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/prompt_guard.py"),
     # Part 2: zorzo-api's tools, ingest, evals and dashboard.
-    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:171", "class ToolRegistry"),
+    Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/tools.py:179", "class ToolRegistry"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/services/tool_loop.py:111", "async def run_tool_step"),
     Ref(BACKEND, "zorzo-api/domains/zorzo/src/domain_zorzo/tools/"),
     Ref(BACKEND, "zorzo-api/packages/core/src/rag_core/ingest/"),
@@ -175,7 +175,7 @@ REFS = [
     Ref(BACKEND, "zorzo-api/docs/"),
     Ref(BACKEND, "zorzo-api/tests/"),
     Ref(BACKEND, "zorzo-api/tests/fakes/"),
-    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:83", "class FakeOpenRouter"),
+    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:85", "class FakeOpenRouter"),
     # Part 3: zorzo-site, the front.
     Ref(SITE, "zorzo-site/astro.config.mjs"),
     Ref(SITE, "zorzo-site/src/pages/"),
