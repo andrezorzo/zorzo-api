@@ -26,6 +26,7 @@ from tests.conftest import (
     short_reserve_limits,
 )
 from tests.contract.sse import Stream, read
+from tests.fakes.agent import Recorder
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 from tests.fakes.turnstile import DUMMY_TOKEN
 
@@ -129,19 +130,14 @@ def test_rejects_an_invalid_request(client: TestClient, body: dict[str, Any]) ->
 
 
 def test_the_trace_sink_receives_the_streamed_events(client: TestClient) -> None:
-    recorded: list[StreamEvent] = []
-
-    class Recorder:
-        def record(self, event: StreamEvent) -> None:
-            recorded.append(event)
-
+    recorder = Recorder()
     app: Any = client.app
-    app.state.trace_sinks.append(Recorder())
+    app.state.trace_sinks.append(recorder)
     try:
         stream = ask(client)
     finally:
         app.state.trace_sinks.clear()
-    assert [(e.kind, e.model_dump(mode="json")) for e in recorded] == [
+    assert [(e.kind, e.model_dump(mode="json")) for e in recorder.events] == [
         (e.name, e.data) for e in stream.events
     ]
 

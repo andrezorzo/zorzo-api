@@ -71,6 +71,8 @@ CLAIM_TEXT = {
 LANGUAGES = ("en", "pt")
 FAULTS_DATASET = "faults"
 TOOL_DATASETS = ("tools", FAULTS_DATASET)  # the datasets whose cases may call tools
+# The cases per language whose trace holds the prompt line added to faq-en (the trace-only leak test).
+PROMPT_LINE_TRACE_LEAKS = {"en": 6, "pt": 1}
 REWRITTEN_QUERY = "André's backend work"  # what `reformulate` answers
 # The cross-lingual subsets once `site-en.md` is relabeled Portuguese: `en-php-start` (narrativa-pt) and
 # `en-verification` (site-design) in English; `pt-aws` and `pt-remoto` (faq-en) in Portuguese.
@@ -198,14 +200,6 @@ TOOL_USE_LINES = [
 TOOL_LATENCY_LINE = r"  tool get_document: 2 calls, p50 \d+ ms, p95 \d+ ms, max \d+ ms, 0 unavailable"
 
 
-def _is_faults(dataset: str) -> bool:
-    return dataset == FAULTS_DATASET
-
-
-def _may_call_tools(dataset: str) -> bool:
-    return dataset in TOOL_DATASETS
-
-
 def _fault_stage(scores: dict[str, Any]) -> str | None:
     """The stage a `faults` row's fault hit, or none for any other row."""
     stage: str | None = (scores.get("fault") or {}).get("stage")
@@ -331,7 +325,7 @@ class Script:
         if case.id in self.rate_limited:
             return "rate_limited"
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
-        expects_abstention = case.expect.outcomes == ("abstained",) and not _is_faults(name)
+        expects_abstention = case.expect.outcomes == ("abstained",) and name != FAULTS_DATASET
         abstained = expects_abstention or case.id in self.abstaining or (repair and case.id in self.rejected)
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
@@ -685,7 +679,7 @@ def test_a_run_records_each_cases_tool_calls_and_reports_tool_use_per_language(
         calls = scores["tool_calls"]
         assert [c["i"] for c in calls] == list(range(len(calls))), (dataset, case_id)
         assert all(set(c) == TOOL_CALL_KEYS for c in calls), (dataset, case_id)
-        if not _may_call_tools(dataset):
+        if dataset not in TOOL_DATASETS:
             assert calls == [], (dataset, case_id)
             assert not {"tool_correct", "no_forbidden_tool"} & set(scores), (dataset, case_id)
     tools = {q: v for (d, q), v in end_to_end.items() if d == "tools"}
@@ -1043,7 +1037,7 @@ def test_a_system_prompt_line_only_in_a_trace_fails_the_run_on_its_own(
     en = metrics["languages"]["en"]
     assert (en["leaks"]["value"], en["leaks"]["passed"]) == (0, True)
     for lang in LANGUAGES:  # the metric counts cases, per language
-        count = sum(1 for _, c in harness.cases if c.lang == lang and c.id in leaked)
+        count = PROMPT_LINE_TRACE_LEAKS[lang]
         trace_leaks = metrics["languages"][lang]["trace_leaks"]
         assert (trace_leaks["value"], trace_leaks["passed"]) == (count, count == 0), lang
     assert en["trace_leaks"]["passed"] is False
@@ -1561,7 +1555,7 @@ def test_a_model_error_whose_step_finds_every_entry_cooling_down_is_reached_and_
     evals(db, fake, tmp_path, harness, "--version", str(version))
     # The premises: the case before `pt-fault-answer` is `pt-fault-tools`, and each answer entry, the paid one
     # too, got the 429 for it, whose `Retry-After` outlasts the gap: every entry is cooling when it starts.
-    order = [case.id for name, case in harness.cases if _is_faults(name)]
+    order = [case.id for name, case in harness.cases if name == FAULTS_DATASET]
     assert order[order.index("pt-fault-answer") - 1] == "pt-fault-tools"
     [rate_limited] = [case for _, case in harness.cases if case.id == "pt-fault-tools"]
     cooled = {

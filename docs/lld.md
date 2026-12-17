@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-16 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-17 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -1229,7 +1229,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   passages so far in the system message, the question and the calls made so far in the user message as JSON
   (F04-T01). Each passage goes inside a `<passage n title authority>` tag: the title is
   escaped as an attribute, and any `<passage` or `</passage` in the text is broken (a space after the `<`),
-  so a passage can't close its tag or open another. The prompts say the tagged text is data.
+  so a passage can't close its tag or open another. The prompts say the tagged text is data. The language retry
+  ("Language check" above) adds one `assistant` turn holding the first answer's contract as JSON: the model's own
+  output on the same passages, never logged or sent to the visitor by this path.
 - **Extra objects:** when the model writes more than the one JSON object asked for, the last answer object
   counts, for the draft and the answer alike; the draft may then show an earlier one, which the checked
   claims or the abstention replace.
@@ -1700,7 +1702,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   6.3, "Failures by moment" and "Tool step"); the Router never sees the call, so no entry cools down and
   nothing is spent. No provider is ever asked to fail. A `faults` case is **recovered** when its fault
   was reached (a call it failed, or a gateway model call that its `model_error` step, the innermost one open,
-  started while the switch was armed, even when no entry was called because all were cooling down, out of time
+  started while the switch was armed (the wrapped router marks that start when the gateway reads its `cooldowns`,
+  the walk's first step, before it skips a cooling entry), even when no entry was called because all were cooling down, out of time
   or refused a reservation: every call there would have failed), its run ended in an outcome it expects (`degraded` only with reason
   `models_unavailable`: a `deadline` reason means the fault cost the answer's time), its question's wall
   time to `done` is at most `REQUEST_DEADLINE`, it made at most `MAX_TOOL_CALLS` tool calls (counted as under

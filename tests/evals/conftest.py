@@ -149,9 +149,10 @@ def run_command(
     module: str = "rag_evals",
     evals: Mapping[str, object] | None = None,
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
+    env: Mapping[str, str] | None = None,
 ) -> Ran:
-    """The command (`module`) on the stage domain; `evals` replaces keys of the test eval config, and
-    `models_file` is the models config."""
+    """The command (`module`) on the stage domain; `evals` replaces keys of the test eval config,
+    `models_file` is the models config and `env` is laid over the command's environment."""
     result = run_evals(
         db,
         fake,
@@ -162,6 +163,7 @@ def run_command(
         domains_dir=domain.domains_dir,
         module=module,
         models_file=models_file,
+        env=env,
     )
     return Ran(result.returncode, result.stdout, result.stdout + result.stderr)
 

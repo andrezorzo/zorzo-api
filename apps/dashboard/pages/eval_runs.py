@@ -77,26 +77,27 @@ def _hides_question(dataset: str, judgments: Sequence[bool | None]) -> bool:
     return dataset == PUBLIC_VIEW
 
 
-def hidden_cases(runs: Sequence[EvalRun], dataset: str | None = None) -> frozenset[tuple[str, str]]:
+def hidden_cases(runs: Sequence[EvalRun]) -> frozenset[tuple[str, str]]:
     """The (dataset, case id) whose question is hidden, decided once per case over every layer's row in
-    `runs` (the current run and the previous version's), so both lists agree; only `dataset`'s cases when
-    given."""
+    `runs` (the current run and the previous version's), so both lists agree."""
     judgments: dict[tuple[str, str], list[bool | None]] = {}
     found = EvalResult.objects.filter(
         Q(public_ok_expected__isnull=False) | Q(dataset=PUBLIC_VIEW), eval_run__in=runs
     )
-    if dataset is not None:
-        found = found.filter(dataset=dataset)
     for case_dataset, case_id, judgment in found.values_list("dataset", "question_id", "public_ok_expected"):
         judgments.setdefault((case_dataset, case_id), []).append(judgment)
     return frozenset(case for case, stored in judgments.items() if _hides_question(case[0], stored))
 
 
+def run_metrics(run: EvalRun) -> dict[str, Any]:
+    """The run's stored `metrics`; empty when it isn't a mapping."""
+    return run.metrics if isinstance(run.metrics, dict) else {}
+
+
 def failed_to_measure_list(run: EvalRun) -> list[Any] | None:
     """The run's stored `metrics.failed_to_measure` (LLD "6.12 Eval run", "Failed to measure"); None when it
     isn't stored as a list."""
-    metrics = run.metrics if isinstance(run.metrics, dict) else {}
-    failed = metrics.get("failed_to_measure")
+    failed = run_metrics(run).get("failed_to_measure")
     return failed if isinstance(failed, list) else None
 
 

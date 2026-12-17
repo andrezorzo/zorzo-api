@@ -16,10 +16,16 @@ from typing import Any
 
 import psycopg
 import pytest
-from psycopg.types.json import Jsonb
 
 from tests.conftest import reset_tables, seed_budget
-from tests.dashboard.conftest import ROOT, parse_tables, run_dashboard, visible_text, write_limits
+from tests.dashboard.conftest import (
+    ROOT,
+    insert_public_trace,
+    parse_tables,
+    run_dashboard,
+    visible_text,
+    write_limits,
+)
 
 CAP, CUTOFF = 0.10, 0.8
 SPEND_DAYS = 14  # SPEND_DAYS (LLD "9. Values and configuration")
@@ -66,10 +72,17 @@ def seed_trace(
 ) -> None:
     now = datetime.now(UTC)
     with psycopg.connect(url) as conn:
-        conn.execute(
-            "INSERT INTO public_traces (created_at, expires_at, outcome, cost_usd, payload) "
-            "VALUES (%s, %s, %s, %s, %s)",
-            (created_at, now - EDGE if expired else now + TRACE_LIFE, outcome, Decimal(cost), Jsonb({})),
+        insert_public_trace(
+            conn,
+            created_at=created_at,
+            expires_at=now - EDGE if expired else now + TRACE_LIFE,
+            outcome=outcome,
+            intent=None,
+            lang=None,
+            latency_ms=None,
+            public_ok=False,
+            cost_usd=Decimal(cost),
+            payload={},
         )
 
 

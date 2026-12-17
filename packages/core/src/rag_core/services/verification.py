@@ -31,12 +31,14 @@ _JSON_START = re.compile(r'\{\s*"')
 _DECODER = json.JSONDecoder(strict=False)  # a raw newline inside a string is read, as the draft reads it
 
 
-class _Text(Protocol):
+class HasText(Protocol):
+    """A claim, as the readers of its text see it."""
+
     @property
     def text(self) -> str: ...
 
 
-def claims_text(claims: Iterable[_Text]) -> str:
+def claims_text(claims: Iterable[HasText]) -> str:
     """The claims' texts joined with a space: what the language detector reads of an answer."""
     return " ".join(claim.text for claim in claims)
 

@@ -92,7 +92,7 @@ may serve production depends on their terms (ADR 0017, which supersedes ADR 0007
 # Verification and the answer cache
 
 The answer model writes a contract: claims, each citing passages by number. `cite` at
-`zorzo-api/packages/core/src/rag_core/services/verification.py:135` maps the numbers to chunk ids, or to a tool's
+`zorzo-api/packages/core/src/rag_core/services/verification.py:137` maps the numbers to chunk ids, or to a tool's
 source, and drops a claim that cites nothing or a passage the request never had.
 
 A judge model then labels each claim against the passages it cites, and only those. An unsupported claim is

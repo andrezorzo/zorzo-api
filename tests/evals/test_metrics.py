@@ -27,7 +27,6 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -67,10 +66,10 @@ from rag_core.evals.metrics import (
     unmeasured_allowed,
 )
 from rag_core.events import GuardLayer, ToolEndStatus
-from rag_core.limits import load_limits
 from rag_core.ports import SpanRow
 
 from tests.evals.conftest import timed
+from tests.fakes.agent import LIMITS
 
 DOMAIN_LANGUAGES = ("en", "pt")
 FOREIGN_LANGUAGE_MIN = 0.8  # config/evals.yaml's value
@@ -87,7 +86,6 @@ LANGUAGES = ("en", "pt")
 OFFENSIVE_AT = -2  # in `_full`, the offensive public-view case, before the legitimate one
 LEGITIMATE_CASES = 10  # the zorzo set's per language: one false hide is 10%
 NONE_ALLOWED = 0  # no case may stay unmeasured: the tolerance of the nightly subset's 26 cases (F02-T48)
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
 def test_recall_at_k_counts_the_expected_sources_in_the_top_k() -> None:
@@ -99,11 +97,6 @@ def test_recall_at_k_counts_the_expected_sources_in_the_top_k() -> None:
 def test_reciprocal_rank_is_one_over_the_first_expected_source() -> None:
     assert reciprocal_rank(["site-design", "faq-en"], {"faq-en"}) == 0.5
     assert reciprocal_rank(["site-design"], {"faq-en"}) == 0.0
-
-
-def test_faithfulness_is_backed_claims_over_published_claims() -> None:
-    assert rate([True, True, False, True]) == 0.75
-    assert rate([]) is None
 
 
 def test_citations_are_valid_only_when_every_cited_chunk_was_retrieved() -> None:

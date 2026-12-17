@@ -80,8 +80,8 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 # `network` tests call real third-party endpoints: excluded by default, run in the full verification.
 markers = ["network: calls a real third-party endpoint"]
-# The scheduling options do nothing without `-n` (the full verification passes `-n 4`, CI `-n auto`). At most 8
-# workers: each holds about 5 connections at peak, so 8 stay well inside Postgres's default 100.
+# The scheduling options do nothing without `-n`. At most 8 workers: each holds about 5 connections at peak,
+# so 8 stay well inside Postgres's default 100.
 # `worksteal` moves queued tests off a busy worker, so the long evals tests don't leave the others idle.
 addopts = "-m 'not network' --dist worksteal --maxprocesses 8"
 # LiteLLM's own code makes pydantic warn (ReadOnly TypedDict items, a deprecated attribute): the library's.

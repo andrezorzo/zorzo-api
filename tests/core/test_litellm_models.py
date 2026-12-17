@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ENTRY, ENTRY_KEY = "test/answer-a:free", "answer:openrouter/test/answer-a:free"
 QUESTION = "my phone is 555-0100"  # what a visitor typed, echoed back by the provider
 LONGEST_CODE = "a" * 64
+TEST_MODELS = load_models(ROOT / "tests/fixtures/models.test.yaml")  # loaded once; each test serves its fake
 
 # Run in a fresh interpreter: the import must happen with the socket layer already closed.
 PROBE = """
@@ -76,7 +77,7 @@ def test_token_counts_count_only_when_both_are_plausible(
 
 async def test_a_providers_error_body_never_reaches_a_traceback() -> None:
     fake = FakeOpenRouter()
-    models = LiteLLMModels(served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake), {}, 60)
+    models = LiteLLMModels(served(TEST_MODELS, fake), {}, 60)
     fake.script(ENTRY, "moderated")
     try:
         await models.complete(ENTRY_KEY, [{"role": "user", "content": QUESTION}],
@@ -112,7 +113,7 @@ async def test_a_providers_error_code_is_kept_and_its_message_isnt(
     """Through the `openai` kind, Groq's and Google's: LiteLLM's mapping keeps the error body there (an
     `openrouter` entry's error comes without it, so it logs no code)."""
     fake = FakeOpenRouter()
-    config = as_openai_kind(served(load_models(ROOT / "tests/fixtures/models.test.yaml"), fake))
+    config = as_openai_kind(served(TEST_MODELS, fake))
     models = LiteLLMModels(config, {}, 60)
     fake.script(ENTRY, behavior)
     try:

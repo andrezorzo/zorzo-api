@@ -10,11 +10,12 @@ from typing import Any
 
 from data.models import ACTIVE_VERSION, Document
 from django.http import HttpRequest, HttpResponse
+from django.utils import translation
 
 from pages.format import web_link
 from pages.http import render_public
-
-_NO_DATE = "—"
+from pages.labels import NO_VALUE
+from pages.language import page_language
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,9 @@ class _Source:
 
 
 def sources_page(request: HttpRequest) -> HttpResponse:
-    return render_public(request, "pages/sources.html", _sources_context)
+    with translation.override(page_language(request)):
+        context = _sources_context()
+    return render_public(request, "pages/sources.html", context)
 
 
 def _sources_context() -> dict[str, Any]:
@@ -47,5 +50,5 @@ def _source(document: Document) -> _Source:
         url=web_link(document.source_url),
         kind=document.kind,
         lang=document.lang,
-        updated=document.updated.isoformat() if document.updated is not None else _NO_DATE,
+        updated=document.updated.isoformat() if document.updated is not None else NO_VALUE,
     )

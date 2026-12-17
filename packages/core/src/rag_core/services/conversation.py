@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from rag_core.limits import Limits
 from rag_core.services.gateway import estimate_tokens
+from rag_core.services.verification import HasText
 
 # The verdicts whose text a remembered turn keeps: what the visitor was shown as checked.
 REMEMBERED_VERDICTS = frozenset({"supported", "partial"})
@@ -36,10 +37,7 @@ class Conversation(BaseModel):
     updated_at: float = 0.0  # when the last turn began, in seconds since the epoch (UTC)
 
 
-class _Shown(Protocol):
-    @property
-    def text(self) -> str: ...
-
+class _Shown(HasText, Protocol):
     @property
     def verdict(self) -> str: ...
 

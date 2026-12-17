@@ -4,11 +4,11 @@ run", conversation)."""
 import json
 from pathlib import Path
 
-from rag_core.limits import load_limits
 from rag_core.services.conversation import Conversation, begin_turn, live, route_input, with_claims
 
+from tests.fakes.agent import LIMITS  # 2 turns, a 250-token summary, an 800-token history
+
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")  # 2 turns, a 250-token summary, an 800-token history
 NOW = 1_800_000_000.0
 
 

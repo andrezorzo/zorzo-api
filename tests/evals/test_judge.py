@@ -20,14 +20,14 @@ from rag_core.evals.judge import (
     EvalJudge,
     JudgeError,
 )
-from rag_core.limits import load_limits
 from rag_core.models_config import load_models
 from rag_core.ports import ChatResult, Cooldown, ProviderError, RateLimitedError
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import COOLDOWN_MARGIN_S, ModelGateway
 
+from tests.fakes.agent import LIMITS
+
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")
 CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")  # its judge stage has one free entry
 JUDGE_ENTRY = "judge:openrouter/test/judge:free"
 RETRY_AFTER_S = 60.0  # a 429's cooldown, within the judge's wait
@@ -35,8 +35,6 @@ DAY_QUOTA_S = 3600.0  # a cooldown past the judge's wait
 RUN_BUDGET_USD = 1.0
 STATED = '{"stated": true}'
 SLEEP_SLACK_S = 1.0  # the test's own time between the 429 and the wait
-WAIT_MIN_S = COOLDOWN_MARGIN_S  # a cooldown wait is longer than the margin; any shorter sleep is not one
-REAL_SLEEP = asyncio.sleep  # before any test patches it
 
 
 class ScriptedRouter:
@@ -96,9 +94,8 @@ class ScriptedRouter:
         pass
 
 
-def _judge(router: ScriptedRouter, waits: "Waits") -> EvalJudge:
-    """A judge on a real gateway over `router`; `waits` ends the router's cooldown with each wait."""
-    waits.router = router
+def _judge(router: ScriptedRouter) -> EvalJudge:
+    """A judge on a real gateway over `router`."""
     alerts = Alerts(LogAlertStore(), LogAlerter(), LIMITS)
     budget = RunBudget(RUN_BUDGET_USD, "EVAL_RUN_BUDGET_USD")
     gateway = ModelGateway(CONFIG, router, budget, alerts, LogEventLog(), LIMITS)
@@ -106,17 +103,17 @@ def _judge(router: ScriptedRouter, waits: "Waits") -> EvalJudge:
 
 
 class Waits:
-    """Every cooldown wait (a sleep of more than the margin), recorded instead of slept; the router's
-    cooldown ends with it. A shorter sleep is someone else's and goes to the real one."""
+    """Every sleep, recorded instead of slept: in these tests, only the cooldown waits sleep. The watched
+    router's cooldown ends with each one."""
 
     def __init__(self) -> None:
         self.seconds: list[float] = []
         self.router: ScriptedRouter | None = None
 
+    def watch(self, router: ScriptedRouter) -> None:
+        self.router = router
+
     async def sleep(self, seconds: float, *_: Any) -> None:
-        if seconds <= WAIT_MIN_S:
-            await REAL_SLEEP(seconds)
-            return
         self.seconds.append(seconds)
         if self.router is not None:
             self.router.cooled_off()
@@ -131,7 +128,8 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> Waits:
 
 async def test_a_judge_call_that_gets_a_429_waits_out_the_cooldown_and_asks_again(waits: Waits) -> None:
     router = ScriptedRouter(["429"])
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     assert await judge.correctness("Q?", "A.", ["A."]) is True
     assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]
     assert len(waits.seconds) == 1
@@ -143,7 +141,8 @@ async def test_a_judge_call_that_gets_a_429_waits_out_the_cooldown_and_asks_agai
 
 async def test_a_judge_call_that_fails_every_attempt_fails_once(waits: Waits) -> None:
     router = ScriptedRouter(["429"] * JUDGE_ATTEMPTS)
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="correctness: the eval judge did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
     assert len(router.calls) == JUDGE_ATTEMPTS
@@ -155,7 +154,8 @@ async def test_a_judge_call_that_fails_every_attempt_fails_once(waits: Waits) ->
 async def test_a_cooldown_past_the_wait_ends_the_attempts_at_once(waits: Waits) -> None:
     assert DAY_QUOTA_S > JUDGE_COOLDOWN_WAIT_MAX_S
     router = ScriptedRouter(["429"], cooldown_s=DAY_QUOTA_S)
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError):
         await judge.correctness("Q?", "A.", ["A."])
     assert router.calls == [JUDGE_ENTRY]
@@ -165,7 +165,8 @@ async def test_a_cooldown_past_the_wait_ends_the_attempts_at_once(waits: Waits) 
 
 async def test_a_failure_with_no_cooldown_is_never_asked_again(waits: Waits) -> None:
     router = ScriptedRouter(["500"])
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
     assert router.calls == [JUDGE_ENTRY]
@@ -175,7 +176,8 @@ async def test_a_failure_with_no_cooldown_is_never_asked_again(waits: Waits) -> 
 
 async def test_a_cooldown_for_another_status_than_429_is_never_waited_out(waits: Waits) -> None:
     router = ScriptedRouter(["401"])
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
     assert router.calls == [JUDGE_ENTRY]
@@ -186,7 +188,8 @@ async def test_a_cooldown_for_another_status_than_429_is_never_waited_out(waits:
 async def test_an_incomplete_labelling_is_never_asked_again(waits: Waits) -> None:
     one_label = '{"labels": [{"i": 0, "relevant": true}]}'  # for two passages
     router = ScriptedRouter([one_label])
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="did not label every item once"):
         await judge.context_relevancy("Q?", ["p0", "p1"])
     assert router.calls == [JUDGE_ENTRY]
@@ -197,7 +200,8 @@ async def test_a_reply_that_isnt_the_judgments_json_fails_it_after_the_gateways_
     waits: Waits,
 ) -> None:
     router = ScriptedRouter(["Every claim looks fine."] * 2)  # a schema miss, asked again once by the gateway
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
     assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]  # no third ask: the judge doesn't ask again
@@ -207,7 +211,8 @@ async def test_a_reply_that_isnt_the_judgments_json_fails_it_after_the_gateways_
 
 async def test_a_429_waited_out_then_a_401_cooldown_ends_the_attempts(waits: Waits) -> None:
     router = ScriptedRouter(["429", "401"])
-    judge = _judge(router, waits)
+    waits.watch(router)
+    judge = _judge(router)
     with pytest.raises(JudgeError, match="did not answer"):
         await judge.correctness("Q?", "A.", ["A."])
     assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]

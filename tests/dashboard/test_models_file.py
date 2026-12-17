@@ -6,13 +6,12 @@ validator is the file's owner (ADR 0015).
 """
 
 import hashlib
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 from rag_dashboard.models_file import Entry, ModelsFileError, StageChain, read_chains
+
+from tests.dashboard.conftest import run_dashboard
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_MODELS = ROOT / "tests/fixtures/models.test.yaml"
@@ -99,15 +98,13 @@ def test_a_changed_file_is_read_again(tmp_path: Path) -> None:
 
 def models_file_setting(env: dict[str, str]) -> Path:
     """`MODELS_FILE` as the dashboard reads it, from `apps/dashboard` (gunicorn's `--chdir` in the image)."""
-    result = subprocess.run(
-        [sys.executable, "-c", "from rag_dashboard import settings; print(settings.MODELS_FILE)"],
-        cwd=ROOT / "apps/dashboard",
-        env={k: v for k, v in os.environ.items() if k != "MODELS_FILE"}
-        | {"DATABASE_URL": "postgresql://x@localhost/y", "APP_ENV": "local", **env},
-        capture_output=True,
-        text=True,
-        check=True,
+    result = run_dashboard(
+        ["-c", "from rag_dashboard import settings; print(settings.MODELS_FILE)"],
+        "postgresql://x@localhost/y",
+        ROOT / "apps/dashboard",
+        {"MODELS_FILE": None, **env},
     )
+    result.check_returncode()
     return Path(result.stdout.strip())
 
 

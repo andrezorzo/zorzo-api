@@ -1,6 +1,6 @@
 """The public process's error handlers (`handler400/403/404/500` in `rag_dashboard.urls`).
 
-Django's default error views carry `requires_csrf_token`, which on a malformed `csrftoken` cookie answers with
+Django's default error views carry `requires_csrf_token`, which on a malformed CSRF cookie answers with
 a new one and `Vary: Cookie`; on a public path that would reach the edge cache (F02-T10). These carry no CSRF
 handling. All four are plain text, with no database, template or request data read, so they answer whatever
 failed (a 404 reads no query, so a flood of parameters stays a 404); the dashboard's own 404 and 410 (an

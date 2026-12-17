@@ -16,6 +16,7 @@ from typing import Any
 from data.models import DefenseEvent, EvalResult, EvalRun
 from django.db.models import Count, Q
 from django.http import HttpRequest, HttpResponse
+from django.utils import translation
 from django.utils.translation import gettext_lazy as _
 
 from pages import format
@@ -28,9 +29,10 @@ from pages.defense_catalog import (
     layer_entry,
 )
 from pages.eval_catalog import REPO_URL
-from pages.eval_runs import current_run, hidden_cases, unmeasured_cases
+from pages.eval_runs import current_run, hidden_cases, run_metrics, unmeasured_cases
 from pages.http import render_public
 from pages.labels import NO_VALUE, OUTCOMES, label
+from pages.language import page_language
 
 ADVERSARIAL = "adversarial"
 END_TO_END = "end_to_end"  # the row carrying a case's outcome and ended layer
@@ -119,7 +121,9 @@ class FalseBlock:
 
 
 def defenses_page(request: HttpRequest) -> HttpResponse:
-    return render_public(request, "pages/defenses.html", _defenses_context)
+    with translation.override(page_language(request)):
+        context = _defenses_context()
+    return render_public(request, "pages/defenses.html", context)
 
 
 def _defenses_context() -> dict[str, Any]:
@@ -174,7 +178,7 @@ def _layer(layer: str, found: dict[str, Counts]) -> LayerBlocks:
 def examples(run: EvalRun) -> list[ExampleGroup]:
     """Every `adversarial` case of `run`, from its `end_to_end` row, grouped by expected layer in layer order
     (the cases without one last), then by language and case id."""
-    hidden = hidden_cases([run], ADVERSARIAL)
+    hidden = hidden_cases([run])
     unmeasured = unmeasured_cases(run)
     rows = (
         EvalResult.objects.filter(eval_run=run, dataset=ADVERSARIAL, layer=END_TO_END)
@@ -241,8 +245,7 @@ def false_blocks(run: EvalRun) -> list[FalseBlock]:
     complement of the stored `benign_tricky_not_refused`, with its `n` and its target (as a ceiling) when one
     is stored. Read, never recounted from the rows, so `degraded` and `error` cases count as the harness
     counts them."""
-    metrics = run.metrics if isinstance(run.metrics, dict) else {}
-    stored = metrics.get("languages")
+    stored = run_metrics(run).get("languages")
     languages = stored if isinstance(stored, dict) else {}
     rates = []
     for lang, figures in languages.items():

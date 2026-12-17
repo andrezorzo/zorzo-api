@@ -1,8 +1,9 @@
 """F02-T09: the public sources page `/dash/sources` (spec, seam 1).
 
-Each database is its own, made by `create_migrated_database()` and filled by the real ingest command with the
-fake embedder: activating a version would break the session's shared `corpus_database`. The page is read over
-HTTP through the dashboard, in-process with Django's test client, as on the trace page.
+Each database is its own: a copy of the session's fixture corpus ingest (`create_corpus_database()`), or
+one made by `create_migrated_database()` and filled by the real ingest command with the fake embedder;
+activating a version would break the session's shared `corpus_database`. The page is read over HTTP through
+the dashboard, in-process with Django's test client, as on the trace page.
 """
 
 import re
@@ -17,10 +18,10 @@ import pytest
 
 from tests.conftest import (
     ROOT,
+    create_corpus_database,
     create_migrated_database,
     drop_database,
     ingest_candidate,
-    ingest_fixture_corpus,
     run_ingest,
 )
 from tests.dashboard.conftest import (
@@ -56,11 +57,57 @@ SECTION_LINKS = {
     "narrative-en": f"{SITE}?lang=en#narrative",
     "narrative-pt": f"{SITE}?lang=pt#narrative",
 }
-
-
-def on_this_origin(source_url: str | None) -> str | None:
-    """How the page links a stored `source_url` with no edge case: a page of the site by its path."""
-    return "/" + source_url.removeprefix(SITE) if source_url and source_url.startswith(SITE) else source_url
+# How the page links each document of the domain corpus: a page of the site by its path (F05-T10).
+DOMAIN_LINKS = {
+    "dashboard-defenses-en": "/blog/dashboard-defenses/",
+    "dashboard-defenses-pt": "/pt/blog/dashboard-defenses/",
+    "dashboard-overview-activity-en": "/blog/dashboard-overview-activity/",
+    "dashboard-overview-activity-pt": "/pt/blog/dashboard-overview-activity/",
+    "dashboard-overview-status-en": "/blog/dashboard-overview-status/",
+    "dashboard-overview-status-pt": "/pt/blog/dashboard-overview-status/",
+    "dashboard-trace-and-sources-en": "/blog/dashboard-trace-and-sources/",
+    "dashboard-trace-and-sources-pt": "/pt/blog/dashboard-trace-and-sources/",
+    "evals-layers-and-metrics-en": "/blog/evals-layers-and-metrics/",
+    "evals-layers-and-metrics-pt": "/pt/blog/evals-layers-and-metrics/",
+    "evals-model-rounds-en": "/blog/evals-model-rounds/",
+    "evals-model-rounds-pt": "/pt/blog/evals-model-rounds/",
+    "evals-pre-release-and-nightly-runs-en": "/blog/evals-pre-release-and-nightly-runs/",
+    "evals-pre-release-and-nightly-runs-pt": "/pt/blog/evals-pre-release-and-nightly-runs/",
+    "evals-reading-the-evals-page-en": "/blog/evals-reading-the-evals-page/",
+    "evals-reading-the-evals-page-pt": "/pt/blog/evals-reading-the-evals-page/",
+    "evals-the-activation-gate-en": "/blog/evals-the-activation-gate/",
+    "evals-the-activation-gate-pt": "/pt/blog/evals-the-activation-gate/",
+    "evals-the-eval-judge-en": "/blog/evals-the-eval-judge/",
+    "evals-the-eval-judge-pt": "/pt/blog/evals-the-eval-judge/",
+    "evals-the-eval-set-en": "/blog/evals-the-eval-set/",
+    "evals-the-eval-set-pt": "/pt/blog/evals-the-eval-set/",
+    "faq-en": "/?lang=en#faq",
+    "faq-pt": "/?lang=pt#faq",
+    "how-the-site-works-en": "/blog/how-the-site-works/",
+    "how-the-site-works-pt": "/pt/blog/how-the-site-works/",
+    "how-this-was-built-code-to-merge-en": "/blog/how-this-was-built-code-to-merge/",
+    "how-this-was-built-code-to-merge-pt": "/pt/blog/how-this-was-built-code-to-merge/",
+    "how-this-was-built-idea-to-spec-en": "/blog/how-this-was-built-idea-to-spec/",
+    "how-this-was-built-idea-to-spec-pt": "/pt/blog/how-this-was-built-idea-to-spec/",
+    "how-this-was-built-tasks-and-plans-en": "/blog/how-this-was-built-tasks-and-plans/",
+    "how-this-was-built-tasks-and-plans-pt": "/pt/blog/how-this-was-built-tasks-and-plans/",
+    "narrative-en": "/?lang=en#narrative",
+    "narrative-pt": "/?lang=pt#narrative",
+    "project-botb-en": "https://github.com/battle-of-the-bits",
+    "project-botb-pt": "https://github.com/battle-of-the-bits",
+    "project-prosa-en": "https://github.com/andrezorzo/prosa",
+    "project-prosa-pt": "https://github.com/andrezorzo/prosa",
+    "reading-the-dashboard-en": "/blog/reading-the-dashboard/",
+    "reading-the-dashboard-pt": "/pt/blog/reading-the-dashboard/",
+    "resume-en": "/andre-zorzo-resume.pdf",
+    "resume-pt": "/andre-zorzo-resume.pdf",
+    "understanding-the-code-backend-en": "/blog/understanding-the-code-backend/",
+    "understanding-the-code-backend-pt": "/pt/blog/understanding-the-code-backend/",
+    "understanding-the-code-request-en": "/blog/understanding-the-code-request/",
+    "understanding-the-code-request-pt": "/pt/blog/understanding-the-code-request/",
+    "understanding-the-code-site-en": "/blog/understanding-the-code-site/",
+    "understanding-the-code-site-pt": "/pt/blog/understanding-the-code-site/",
+}
 
 
 class _Rows(HTMLParser):
@@ -96,10 +143,9 @@ def source_rows(html: str) -> list[dict[str, Any]]:
 
 
 @pytest.fixture(scope="module")
-def fixture_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def fixture_database() -> Iterator[str]:
     """The fixture corpus ingested and active, read only by the tests that use it."""
-    url = create_migrated_database()
-    ingest_fixture_corpus(url, tmp_path_factory.mktemp("data"))
+    url = create_corpus_database()
     yield url
     drop_database(url)
 
@@ -107,6 +153,14 @@ def fixture_database(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 @pytest.fixture
 def fresh_database() -> Iterator[str]:
     url = create_migrated_database()
+    yield url
+    drop_database(url)
+
+
+@pytest.fixture
+def corpus_copy() -> Iterator[str]:
+    """The fixture corpus ingested and active, in a database of the test's own, which it may change."""
+    url = create_corpus_database()
     yield url
     drop_database(url)
 
@@ -148,21 +202,20 @@ def test_the_page_lists_the_active_versions_sources(client: Any, fixture_databas
 
 
 def test_a_removed_source_disappears_once_its_version_is_active(
-    client: Any, fresh_database: str, tmp_path: Path
+    client: Any, corpus_copy: str, tmp_path: Path
 ) -> None:
-    ingest_fixture_corpus(fresh_database, tmp_path / "data")
-    before = open_sources(client, fresh_database).content.decode()
+    before = open_sources(client, corpus_copy).content.decode()
     smaller = tmp_path / "corpus"
     shutil.copytree(FIXTURE_CORPUS, smaller)
     (smaller / REMOVED_FILE).unlink()
 
-    candidate = ingest_candidate(fresh_database, tmp_path / "data", smaller)
+    candidate = ingest_candidate(corpus_copy, tmp_path / "data", smaller)
 
-    while_candidate = open_sources(client, fresh_database).content.decode()
+    while_candidate = open_sources(client, corpus_copy).content.decode()
     assert while_candidate == before  # a candidate is not what the agent answers from
-    activated = run_ingest(fresh_database, tmp_path / "data", "--activate-version", str(candidate))
+    activated = run_ingest(corpus_copy, tmp_path / "data", "--activate-version", str(candidate))
     assert activated.returncode == 0, activated.stdout + activated.stderr
-    html = open_sources(client, fresh_database).content.decode()
+    html = open_sources(client, corpus_copy).content.decode()
     assert [row["id"] for row in source_rows(html)] == [
         key for key, *_ in FIXTURE_SOURCES if key != REMOVED_KEY
     ]
@@ -178,18 +231,15 @@ def test_no_active_version_shows_no_sources(client: Any, fresh_database: str) ->
     assert "The agent has no sources right now." in visible_text(html)
 
 
-def test_the_sources_page_keeps_the_rules_of_every_page(
-    client: Any, fresh_database: str, tmp_path: Path
-) -> None:
+def test_the_sources_page_keeps_the_rules_of_every_page(client: Any, corpus_copy: str) -> None:
     from django.test import override_settings
 
-    ingest_fixture_corpus(fresh_database, tmp_path / "data")
-    with psycopg.connect(fresh_database) as conn:
+    with psycopg.connect(corpus_copy) as conn:
         conn.execute("UPDATE documents SET title = 'How <b>x</b> works' WHERE doc_key = %s", (REMOVED_KEY,))
     empty = create_migrated_database()
     try:
         with override_settings(DASH_CACHE_TTL=TEST_CACHE_TTL_S):
-            responses = {"sources": open_sources(client, fresh_database), "none": open_sources(client, empty)}
+            responses = {"sources": open_sources(client, corpus_copy), "none": open_sources(client, empty)}
     finally:
         drop_database(empty)
 
@@ -242,16 +292,14 @@ def test_the_faq_and_the_narrative_link_to_their_sections_on_the_site(
     rows = {row["id"]: row for row in source_rows(open_sources(client, domain_database).content.decode())}
 
     assert set(rows) == set(stored)  # each row is the target of `#<doc_key>`
-    for key, source_url in stored.items():  # the site's own pages by their path (F05-T10)
-        assert rows[key]["href"] == on_this_origin(source_url), key
+    assert {key: row["href"] for key, row in rows.items()} == DOMAIN_LINKS
 
 
-def test_a_source_without_a_web_link_shows_no_link(client: Any, fresh_database: str, tmp_path: Path) -> None:
-    ingest_fixture_corpus(fresh_database, tmp_path / "data")
-    with psycopg.connect(fresh_database) as conn:
+def test_a_source_without_a_web_link_shows_no_link(client: Any, corpus_copy: str) -> None:
+    with psycopg.connect(corpus_copy) as conn:
         conn.execute("UPDATE documents SET source_url = 'javascript:alert(1)' WHERE doc_key = 'site-design'")
 
-    html = open_sources(client, fresh_database).content.decode()
+    html = open_sources(client, corpus_copy).content.decode()
 
     links = {row["id"]: row["href"] for row in source_rows(html)}
     # faq-en links, by its path; narrativa-pt has no link, and site-design's is no longer a web link
@@ -276,15 +324,12 @@ OWN_SITE_LINKS = [
 ]
 
 
-def test_a_link_to_the_sites_own_pages_keeps_only_its_path(
-    client: Any, fresh_database: str, tmp_path: Path
-) -> None:
+def test_a_link_to_the_sites_own_pages_keeps_only_its_path(client: Any, corpus_copy: str) -> None:
     """So a local or preview dashboard opens its own copy of the page (LLD "Published data")."""
-    ingest_fixture_corpus(fresh_database, tmp_path / "data")
     for stored, link in OWN_SITE_LINKS:
-        with psycopg.connect(fresh_database, autocommit=True) as conn:
+        with psycopg.connect(corpus_copy, autocommit=True) as conn:
             conn.execute("UPDATE documents SET source_url = %s WHERE doc_key = %s", (stored, REMOVED_KEY))
-        html = open_sources(client, fresh_database).content.decode()
+        html = open_sources(client, corpus_copy).content.decode()
 
         assert {row["id"]: row["href"] for row in source_rows(html)}[REMOVED_KEY] == link, stored
 

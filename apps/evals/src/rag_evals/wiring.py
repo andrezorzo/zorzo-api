@@ -33,7 +33,7 @@ from rag_core.adapters.factory import (
 from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check_text_search
 from rag_core.adapters.postgres import Database
-from rag_core.adapters.run_budget import RunBudget
+from rag_core.adapters.run_budget import SPENT_DECIMALS, RunBudget
 from rag_core.agent import memory
 from rag_core.agent.context import AgentContext, AgentServices
 from rag_core.agent.graph import build_graph
@@ -71,8 +71,6 @@ from rag_core.telemetry import configure_logging
 from rag_evals.settings import EvalSettings
 
 log = structlog.get_logger()
-
-SPENT_DECIMALS = 6  # the summary's `spent_usd`, in US$: a millionth of a dollar is below any one call
 
 
 @dataclass(frozen=True)
@@ -252,9 +250,9 @@ def finish(prog: str, main: Coroutine[Any, Any, int]) -> NoReturn:
         refuse(prog, "run", exc)
 
 
-def refuse(prog: str, what: str, exc: Exception) -> NoReturn:
-    """Prints why the command refuses to `what` (start, run) and exits 1."""
-    print(f"{prog}: refusing to {what}: {exc}", file=sys.stderr)
+def refuse(prog: str, what: str, reason: Exception | str) -> NoReturn:
+    """Prints why the command refuses to `what` (start, run), an exception or a message, and exits 1."""
+    print(f"{prog}: refusing to {what}: {reason}", file=sys.stderr)
     sys.exit(1)
 
 

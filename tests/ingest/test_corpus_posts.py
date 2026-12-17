@@ -143,7 +143,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/gateway.py:204", "class ModelGateway"),
     Ref(REQUEST, "zorzo-api/config/models.yaml"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77", "class LiteLLMModels"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/verification.py:135", "def cite"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/verification.py:137", "def cite"),
     Ref(
         REQUEST,
         "zorzo-api/packages/core/src/rag_core/services/answer_cache.py:37",
@@ -175,7 +175,7 @@ REFS = [
     Ref(BACKEND, "zorzo-api/docs/"),
     Ref(BACKEND, "zorzo-api/tests/"),
     Ref(BACKEND, "zorzo-api/tests/fakes/"),
-    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:83", "class FakeOpenRouter"),
+    Ref(BACKEND, "zorzo-api/tests/fakes/openrouter.py:85", "class FakeOpenRouter"),
     # Part 3: zorzo-site, the front.
     Ref(SITE, "zorzo-site/astro.config.mjs"),
     Ref(SITE, "zorzo-site/src/pages/"),
@@ -471,39 +471,41 @@ uv run pytest
 
 A reference stays inline: `zorzo-api/AGENTS.md`.
 """
-# One snippet per refused construct: the rule the finding names and the line, in the file, it is on. Each
-# snippet's body starts at file line 10, after a heading and a blank line, so its block is on line 12.
+# One snippet per refused construct: the rule the finding names and its offending line within the snippet (0:
+# its first). The test places the snippet after a heading and a blank line of a body starting at file line 10.
 BROKEN = {
-    "long paragraph": (WORDS_OVER_LIMIT, "words", 12),
-    "long list item": (f"- one\n- {WORDS_OVER_LIMIT}\n- three", "words", 13),
-    "long callout": (f"> {WORDS_OVER_LIMIT}", "words", 12),
-    "two callouts": ("> One.\n\nText.\n\n> Two.", "callouts", 16),
-    "thematic break": ("Text.\n\n---\n\nMore.", "thematic break", 14),
-    "setext heading": ("Title\n=====", "setext heading", 12),
-    "hard line break": ("A line  \nbroken.", "hard line break", 12),
-    "indented code": ("    uv run pytest", "indented code", 12),
-    "fence with a language": ("```python\nx = 1\n```", "language", 12),
-    "strikethrough": ("Text ~~gone~~ here.", "strikethrough", 12),
-    "footnote marker": ("A claim.[^1]", "footnote", 12),
-    "footnote with a link as its note": ("A claim.[^1]\n\n[^1]: https://example.com/source", "footnote", 14),
-    "task list item": ("- [ ] one\n- two\n- three", "task list item", 12),
-    "image": ("Look: ![a brain](brain.png)", "image", 12),
-    "raw html block": ("<div>Text</div>", "raw HTML", 12),
-    "raw html inline": ("Text <br> here.", "raw HTML", 12),
-    "nested block quote": ("> Outer.\n>\n> > Inner.", "inside a block quote", 14),
+    "long paragraph": (WORDS_OVER_LIMIT, "words", 0),
+    "long list item": (f"- one\n- {WORDS_OVER_LIMIT}\n- three", "words", 1),
+    "long callout": (f"> {WORDS_OVER_LIMIT}", "words", 0),
+    "two callouts": ("> One.\n\nText.\n\n> Two.", "callouts", 4),
+    "thematic break": ("Text.\n\n---\n\nMore.", "thematic break", 2),
+    "setext heading": ("Title\n=====", "setext heading", 0),
+    "hard line break": ("A line  \nbroken.", "hard line break", 0),
+    "indented code": ("    uv run pytest", "indented code", 0),
+    "fence with a language": ("```python\nx = 1\n```", "language", 0),
+    "strikethrough": ("Text ~~gone~~ here.", "strikethrough", 0),
+    "footnote marker": ("A claim.[^1]", "footnote", 0),
+    "footnote with a link as its note": ("A claim.[^1]\n\n[^1]: https://example.com/source", "footnote", 2),
+    "task list item": ("- [ ] one\n- two\n- three", "task list item", 0),
+    "image": ("Look: ![a brain](brain.png)", "image", 0),
+    "raw html block": ("<div>Text</div>", "raw HTML", 0),
+    "raw html inline": ("Text <br> here.", "raw HTML", 0),
+    "nested block quote": ("> Outer.\n>\n> > Inner.", "inside a block quote", 2),
     # The list after the callout is a top-level list, not a nested one.
-    "callout holding a list": ("> Lead:\n>\n> - one\n> - two\n\n- a\n- b\n- c", "only paragraphs", 14),
-    "nested list": ("- one\n  - inner\n- two", "one level deep", 13),
+    "callout holding a list": ("> Lead:\n>\n> - one\n> - two\n\n- a\n- b\n- c", "only paragraphs", 2),
+    "nested list": ("- one\n  - inner\n- two", "one level deep", 1),
 }
 SNIPPET_FIRST_LINE = 10
+SNIPPET_START = 2  # the snippet's first line within the post: after "# A heading" and a blank line
 
 
 def test_the_formatting_check_passes_a_post_with_every_allowed_construct() -> None:
     assert formatting_findings(CLEAN_POST, SNIPPET_FIRST_LINE) == []
 
 
-@pytest.mark.parametrize(("snippet", "rule", "line"), BROKEN.values(), ids=BROKEN.keys())
-def test_the_formatting_check_finds_each_broken_rule(snippet: str, rule: str, line: int) -> None:
+@pytest.mark.parametrize(("snippet", "rule", "offset"), BROKEN.values(), ids=BROKEN.keys())
+def test_the_formatting_check_finds_each_broken_rule(snippet: str, rule: str, offset: int) -> None:
+    line = SNIPPET_FIRST_LINE + SNIPPET_START + offset
     findings = formatting_findings(f"# A heading\n\n{snippet}\n", SNIPPET_FIRST_LINE)
     assert len(findings) == 1, findings
     assert findings[0].startswith(f"{line}: "), findings

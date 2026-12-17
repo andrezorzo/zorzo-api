@@ -444,6 +444,7 @@ async def _asked_in_language(
     second = _retry_second(again)
     # Read by the check's own rule, for the log only: it decides nothing.
     second_read = _claims_language(again, ctx) if again is not None else None
+    # "claims" only when the retry answered (`_retry_second`): `again` is that answer then.
     kept: Kept = "second" if second == "claims" else "first"
     # Codes and fixed words only: never the question, the claims, the gap or the line sent to the model.
     log.info(
@@ -455,7 +456,7 @@ async def _asked_in_language(
         second_read=second_read,
         kept=kept,
     )
-    return again if again is not None and kept == "second" else first
+    return cast(AnswerContract, again) if kept == "second" else first
 
 
 def _retry_second(again: AnswerContract | None) -> RetrySecond:

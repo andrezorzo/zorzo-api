@@ -544,9 +544,15 @@ class ModelGateway:
             log.warning("model_empty_answer", stage=stage, model=entry.model)
             self._record(stage, entry, STREAM_CALL, "empty", result.tokens_out, started)
             return
-        if self._calls is not None:  # only a call record reads `valid`'s verdict
-            answered: Outcome = OK if valid is None or valid(result.text) else "schema_miss"
-            self._record(stage, entry, STREAM_CALL, answered, result.tokens_out, started)
+        # Only a call record reads `valid`'s verdict, so `_record` asks for it only when recording.
+        self._record(
+            stage,
+            entry,
+            STREAM_CALL,
+            lambda: OK if valid is None or valid(result.text) else "schema_miss",
+            result.tokens_out,
+            started,
+        )
         usage = Usage(result.tokens_in, result.tokens_out)
         outcome.completion = Completion(result.text, None, usage, cost, entry.provider, entry.model)
 
@@ -697,14 +703,15 @@ class ModelGateway:
         stage: StageName,
         entry: Entry,
         call: str,
-        outcome: Outcome,
+        outcome: Outcome | Callable[[], Outcome],
         tokens_out: int,
         started: float,
     ) -> None:
-        """Records a request, when the gateway records calls."""
+        """Records a request, when the gateway records calls; an `outcome` callable is called only then."""
         if self._calls is not None:
+            found = outcome() if callable(outcome) else outcome
             seconds = time.perf_counter() - started
-            self._calls.append(CallRecord(entry_id(stage, entry), call, outcome, tokens_out, seconds))
+            self._calls.append(CallRecord(entry_id(stage, entry), call, found, tokens_out, seconds))
 
     def _failed(
         self,
@@ -721,11 +728,13 @@ class ModelGateway:
         if isinstance(exc, ContextTooLongError):
             log.error("context_too_long", stage=stage)
         else:
-            fields: dict[str, str] = {"call": call} if call else {}
-            if entry is not None:
-                fields |= {"provider": entry.provider, "model": entry.model}
-            if isinstance(exc, ProviderError) and exc.code is not None:
-                fields["code"] = exc.code
+            found = {
+                "call": call or None,
+                "provider": entry.provider if entry is not None else None,
+                "model": entry.model if entry is not None else None,
+                "code": exc.code if isinstance(exc, ProviderError) else None,
+            }
+            fields = {name: value for name, value in found.items() if value is not None}
             log.warning("model_call_failed", stage=stage, error=_failure_label(exc), **fields)
         if self._calls is not None and entry is not None and not isinstance(exc, CoolingDownError):
             self._record(stage, entry, call, _failure_kind(exc), 0, started)

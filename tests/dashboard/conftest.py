@@ -10,8 +10,10 @@ import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import psycopg
@@ -41,17 +43,15 @@ def run_dashboard(
     args: list[str],
     url: str,
     cwd: Path = ROOT,
-    env: Mapping[str, str] | None = None,
-    drop_prefixes: tuple[str, ...] = (),
+    env: Mapping[str, str | None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Runs a dashboard process (a management command, the WSGI module) against the database `url`;
-    the shell's own variables that start with `drop_prefixes` never reach it, a test passes what it needs in
-    `env`."""
-    inherited = {k: v for k, v in os.environ.items() if not k.startswith(drop_prefixes)}
+    """Runs a dashboard process (a management command, the WSGI module) against the database `url`, with
+    the shell's own variables and `env` over them; a None in `env` keeps the name from reaching it."""
+    merged: dict[str, str | None] = {**os.environ, "DATABASE_URL": url, "APP_ENV": "local", **(env or {})}
     return subprocess.run(
         [sys.executable, *args],
         cwd=cwd,
-        env={**inherited, "DATABASE_URL": url, "APP_ENV": "local", **(env or {})},
+        env={name: value for name, value in merged.items() if value is not None},
         capture_output=True,
         text=True,
         timeout=DASHBOARD_RUN_TIMEOUT_S,
@@ -90,19 +90,24 @@ def insert_public_trace(
     session_hash: str | None = None,
     question: str = TRACE_QUESTION,
     claims: Sequence[Mapping[str, Any]] = (),
+    cost_usd: Decimal = Decimal(0),
+    payload: Mapping[str, Any] | None = None,
 ) -> uuid.UUID:
     """One `public_traces` row as the API writes it (created now and expiring in `TRACE_LIFETIME` unless said
-    otherwise); returns its id. The caller commits."""
+    otherwise); returns its id. Its payload is built from `question`, `claims` and `outcome`, unless `payload`
+    gives it whole. The caller commits."""
     now = datetime.now(UTC)
-    payload = {
-        "question": question,
-        "events": [{"kind": "claim", **claim} for claim in claims],
-        "cut": [],
-        "done": {"cached": outcome == "cached", "contact": []},
-    }
+    if payload is None:
+        payload = {
+            "question": question,
+            "events": [{"kind": "claim", **claim} for claim in claims],
+            "cut": [],
+            "done": {"cached": outcome == "cached", "contact": []},
+        }
     row = conn.execute(
         "INSERT INTO public_traces (created_at, expires_at, outcome, intent, lang, latency_ms, public_ok, "
-        "removed_at, session_hash, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        "removed_at, session_hash, cost_usd, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "RETURNING id",
         (
             created_at or now,
             expires_at or now + TRACE_LIFETIME,
@@ -113,11 +118,51 @@ def insert_public_trace(
             public_ok,
             removed_at,
             session_hash,
+            cost_usd,
             Jsonb(payload),
         ),
     ).fetchone()
     assert row is not None
     return uuid.UUID(str(row[0]))
+
+
+def seed_version_with_chunks(
+    conn: psycopg.Connection,
+    status: str,
+    created_at: str = "now()",
+    activated_at: str = "NULL",
+    *,
+    title: str = "Doc",
+    doc_key: str = "doc",
+    contents: Mapping[str, str] = MappingProxyType({"chunk": "text"}),
+) -> tuple[int, dict[str, int]]:
+    """A version (`created_at` and `activated_at` are SQL expressions) with one document, `title`, holding one
+    chunk per `contents` entry (its hash to its content); returns the version and each chunk's id by hash. The
+    caller commits."""
+    row = conn.execute(
+        "INSERT INTO corpus_versions (status, embed_model_tag, created_at, activated_at) "
+        f"VALUES (%s, 'tag', {created_at}, {activated_at}) RETURNING version",
+        (status,),
+    ).fetchone()
+    assert row
+    version = int(row[0])
+    document = conn.execute(
+        "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash) "
+        "VALUES (%s, %s, %s, 'faq', 'en', 1, 'h') RETURNING id",
+        (version, doc_key, title),
+    ).fetchone()
+    assert document
+    chunks = {}
+    for chunk_hash, content in contents.items():
+        chunk = conn.execute(
+            "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash, "
+            "embedding, tsv) VALUES (%s, %s, '', %s, 1, %s, array_fill(0.1, ARRAY[1024])::vector, "
+            "''::tsvector) RETURNING id",
+            (document[0], version, content, chunk_hash),
+        ).fetchone()
+        assert chunk
+        chunks[chunk_hash] = int(chunk[0])
+    return version, chunks
 
 
 @pytest.fixture

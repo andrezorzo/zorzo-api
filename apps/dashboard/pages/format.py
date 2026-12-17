@@ -24,11 +24,10 @@ GROUPED_TOKENS_BELOW = 10_000  # fewer tokens show grouped (`9,876`), more in th
 # which the stored trace holds by id only); the dashboard can't import the core's (ADR 0015).
 EXCERPT_CHARS = 160
 EXCERPT_MARK = "..."
-WEB_SCHEMES = ("http", "https")
+WEB_PORTS = {"http": 80, "https": 443}  # the web schemes, each with its default port
 # The site's own host (LLD "Published data", "Links to the site's own pages", F05-T10): a link to it keeps
 # only its path, so it opens on whatever origin serves the page.
 SITE_HOST = "zorzo.dev.br"
-DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
 @dataclass(frozen=True)
@@ -137,8 +136,10 @@ def excerpt(text: str, cut: bool = False) -> str:
     (F02-T34): it ends with the mark too, after the whole of `text` when that leaves room for it."""
     flat = " ".join(text.split())
     room = EXCERPT_CHARS - len(EXCERPT_MARK)
-    if len(flat) <= (room if cut else EXCERPT_CHARS):
-        return flat + EXCERPT_MARK if cut else flat
+    if not cut and len(flat) <= EXCERPT_CHARS:
+        return flat
+    if cut and len(flat) <= room:
+        return flat + EXCERPT_MARK
     space = flat.rfind(" ", 0, room + 1)
     return flat[: space if space > 0 else room] + EXCERPT_MARK
 
@@ -149,7 +150,7 @@ def web_link(url: str | None) -> str | None:
     if url is None:
         return None
     parts = urlsplit(url)
-    if parts.scheme not in WEB_SCHEMES:
+    if parts.scheme not in WEB_PORTS:
         return None
     return _own_page(parts) or url
 
@@ -162,7 +163,7 @@ def _own_page(parts: SplitResult) -> str | None:
         port = parts.port
     except ValueError:  # a port that can't be read
         return None
-    if parts.hostname != SITE_HOST or port not in (None, DEFAULT_PORTS[parts.scheme]):
+    if parts.hostname != SITE_HOST or port not in (None, WEB_PORTS[parts.scheme]):
         return None
     path = parts.path or "/"
     if not path.startswith("/") or path[1:2] in ("/", "\\"):

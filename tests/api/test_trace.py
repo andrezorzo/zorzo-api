@@ -172,7 +172,7 @@ def test_a_normal_request_logs_no_sink_failure(client: TestClient, fake: FakeOpe
 # -- AC2: written after the stream, in one transaction ------------------------------------------------------
 
 
-def count_rows(url: str) -> tuple[int, int, int]:
+def trace_counts(url: str) -> tuple[int, int, int]:
     with psycopg.connect(url) as conn:
         counts = [
             conn.execute(f"SELECT count(*) FROM {table}").fetchone()
@@ -190,7 +190,7 @@ def test_the_trace_is_written_after_the_stream(
         """A sink that asks the database, on every event it receives, whether the trace is there yet."""
 
         def record(self, event: StreamEvent) -> None:
-            seen.append((event.kind, count_rows(corpus_database)))
+            seen.append((event.kind, trace_counts(corpus_database)))
 
     app: Any = client.app
     app.state.trace_sinks.append(LooksUp())
@@ -201,7 +201,7 @@ def test_the_trace_is_written_after_the_stream(
         app.state.trace_sinks.clear()
     assert [kind for kind, _ in seen] == stream.names()  # every event, `done` last
     assert {rows for _, rows in seen} == {(0, 0, 0)}  # nothing was written while events were sent
-    traces, spans, questions = count_rows(corpus_database)
+    traces, spans, questions = trace_counts(corpus_database)
     assert (traces, questions) == (1, 1) and spans == len(stages(stream))
     with psycopg.connect(corpus_database) as conn:
         outcome = conn.execute("SELECT outcome FROM questions_log").fetchone()

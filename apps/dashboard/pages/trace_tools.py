@@ -19,6 +19,7 @@ from django.db import connection
 from django.utils.translation import pgettext_lazy
 
 from pages import format as fmt
+from pages.labels import SEPARATOR
 
 TOOL_STATUSES = {
     "ok": pgettext_lazy("tool status", "ok"),
@@ -35,7 +36,6 @@ SELECT c.id, d.title, left(c.content, %(read)s), length(c.content) > %(read)s
 FROM chunks c JOIN documents d ON d.id = c.document_id
 WHERE c.id = ANY(%(ids)s)
 """
-MARK_SEPARATOR = " · "
 
 
 @dataclass
@@ -64,7 +64,7 @@ class Source:
 
 
 def mark(tool: str | None, argument: str | None) -> str:
-    return MARK_SEPARATOR.join(part for part in (tool or "", argument) if part)
+    return SEPARATOR.join(part for part in (tool or "", argument) if part)
 
 
 def cut_calls(events: Iterable[dict[str, Any]]) -> list[CutCall]:
@@ -82,11 +82,11 @@ def tool_passages(
     events: list[dict[str, Any]],
     hits: list[dict[str, Any]],
     claims: list[dict[str, Any]],
-    marks: dict[int, list[str]],
-) -> list[Source]:
-    """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`; `marks` is
-    `chunk_marks(events)`."""
-    return _chunk_passages(marks, hits) + _source_passages(_ends(events), claims)
+) -> tuple[list[Source], dict[int, list[str]]]:
+    """The tool chunks not among the hits, then the cited tool sources whose call ended `ok`; and
+    `chunk_marks(events)`, which the hits' marks read too."""
+    marks = chunk_marks(events)
+    return _chunk_passages(marks, hits) + _source_passages(_ends(events), claims), marks
 
 
 def chunk_marks(events: Iterable[dict[str, Any]]) -> dict[int, list[str]]:

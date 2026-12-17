@@ -420,6 +420,12 @@ class ChunkStore(RecordingStore):
 
 
 async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> EvalResultRow:
+    [row] = [r for r in await _generation_results(claims, judge) if r.layer == "generation"]
+    return row
+
+
+async def _generation_results(claims: Sequence[Claim], judge: RecordingJudge) -> list[EvalResultRow]:
+    """The rows of one `golden` case, run on the generation layer, whose answer has `claims`."""
     case = Case(
         id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
     )
@@ -441,8 +447,7 @@ async def _generation_row(claims: Sequence[Claim], judge: RecordingJudge) -> Eva
         retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
-    [row] = [r for r in report.results if r.layer == "generation"]
-    return row
+    return list(report.results)
 
 
 async def test_a_claim_citing_a_tool_passage_is_judged_against_its_text_and_is_a_valid_citation() -> None:
@@ -463,6 +468,17 @@ async def test_a_cited_chunk_a_tool_returned_is_a_valid_citation() -> None:
     )
     assert row.scores["citations_valid"] is True and row.passed
     assert judge.judged == [JudgedClaim("Chunk eight says so.", (TOOL_CHUNK.content,))]
+
+
+async def test_an_answer_with_no_published_claim_stores_no_faithfulness() -> None:
+    """The verifier removed the answer's only claim: nothing is published, so the generation layer stores no
+    row, and so no faithfulness."""
+    judge = RecordingJudge()
+    results = await _generation_results(
+        [Claim(i=0, text="Chunk one says so.", sources=[1], verdict="unsupported")], judge
+    )
+    assert [row for row in results if row.layer == "generation"] == []
+    assert judge.judged == []
 
 
 async def _tool_passages() -> list[Any]:

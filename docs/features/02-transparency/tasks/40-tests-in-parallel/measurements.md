@@ -13,7 +13,7 @@ databases; "all" counts every client backend on the server.
 | Run | Command | Workers | Load average before (1, 5, 15 min) | Wall time | CPU | Peak connections (test databases / all) | Memory in use before → peak | Largest process |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Serial | `uv run pytest -n 0 -q` | 1 | 0.60, 1.59, 2.81 | 15 min 56 s | 96% | 15 / 16 | 14.0 GB → 17.1 GB | 1.38 GB |
-| Parallel (run 1 below) | `uv run pytest -n auto -q` | 8 (`auto` gives 12, capped by `--maxprocesses 8`) | 2.53, 1.72, 2.03 | 2 min 56 s | 656% | 25 / 26 | 14.3 GB → 20.5 GB | 1.17 GB |
+| Parallel | `uv run pytest -n auto -q` | 8 (`auto` gives 12, capped by `--maxprocesses 8`) | as AC2's run 1 | as AC2's run 1 | as AC2's run 1 | as AC2's run 1 | as AC2's run 1 | 1.17 GB |
 
 The parallel run takes 18% of the serial time (a 5.4× speed-up); AC1's bound is a third, 5 min 19 s.
 The worker count was read from a verbose run of the same command (`created: 8/8 workers`); `-q` hides it.

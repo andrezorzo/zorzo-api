@@ -11,12 +11,14 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import cached_property
 from typing import Any
 
 from data.models import PublicTrace, TraceSpan
 from django.conf import settings
 from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
+from django.utils import translation
 from django.utils.dateformat import format as format_date
 from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
@@ -31,7 +33,7 @@ from pages import format as fmt
 from pages import status as gateway_status
 from pages.defense_catalog import category_label
 from pages.http import render_public
-from pages.labels import NO_VALUE, OUTCOMES, label
+from pages.labels import NO_VALUE, OUTCOMES, SEPARATOR, label
 from pages.language import page_language
 
 TIMELINE_WIDTH = 1000  # the SVG viewBox width the bars are drawn on
@@ -39,7 +41,7 @@ MIN_BAR_WIDTH = 3  # a step too short to see still gets a sliver
 US_PER_MS = 1000
 ONE_US = timedelta(microseconds=1)
 EXPIRY_DEPTH = 1  # "expires in 29 days", not "29 days, 23 hours"
-SECONDS_PER_MINUTE = 60  # under it, `timeuntil` reads "0 minutes"
+ONE_MINUTE = timedelta(minutes=1)  # under it, `timeuntil` reads "0 minutes"
 SHORT_ID_CHARS = 6  # the trace id's start, as the breadcrumb shows it
 BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
@@ -82,7 +84,6 @@ MODE_REASONS = {
 }
 CLOCK_FORMAT = "H:i:s"  # a time of the status panel, always in UTC
 STATUS_DAY_FORMAT = pgettext_lazy("date format of a status time not today's", "m/d")
-SEPARATOR = " · "
 NOTICES = {
     STATUS_EXPIRED: (
         _("Trace expired"),
@@ -127,7 +128,7 @@ class _Row:
         """A tool row's call, "<tool> · <argument>"; its status follows it in the row."""
         return f"{self.tool_label}{SEPARATOR}{self.argument_label}"
 
-    @property
+    @cached_property
     def started(self) -> str:
         return str(_("started at %(time)s") % {"time": self.start})
 
@@ -156,13 +157,11 @@ def activity_page(request: HttpRequest) -> HttpResponse:
     window = figures.page_window(request)
     now = datetime.now(UTC)  # one clock for the window, the step days, the budget and the "updated" time
 
-    def context() -> dict[str, Any]:
-        built = _activity_context(figures.activity(window, now), lang, now)
-        built |= _status_context(gateway_status.status())
-        built.update(_steps_context(figures.step_times(now)))
-        built.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
-        return built
-
+    with translation.override(lang):
+        context = _activity_context(figures.activity(window, now), lang, now)
+        context |= _status_context(gateway_status.status())
+        context.update(_steps_context(figures.step_times(now)))
+        context.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
     return render_public(request, "pages/activity.html", context)
 
 
@@ -173,9 +172,11 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
         status = STATUS_EXPIRED if trace is None else STATUS_REMOVED
         title, heading, body = NOTICES[status]
         notice = {"title": title, "heading": heading, "body": body}
-        return render_public(request, "pages/notice.html", lambda: notice, status=status)
+        return render_public(request, "pages/notice.html", notice, status=status)
     max_age = min(settings.DASH_CACHE_TTL, _seconds_left(trace, now))
-    return render_public(request, "pages/trace.html", lambda: _trace_context(trace, now), max_age=max_age)
+    with translation.override(page_language(request)):
+        context = _trace_context(trace, now)
+    return render_public(request, "pages/trace.html", context, max_age=max_age)
 
 
 @dataclass
@@ -487,7 +488,7 @@ def _seconds_left(trace: PublicTrace, now: datetime) -> int:
 
 def _expires_in(expires_at: datetime, now: datetime) -> str:
     """The time left, as the header reads it: "less than a minute" where `timeuntil` would say "0 minutes"."""
-    if expires_at - now < timedelta(seconds=SECONDS_PER_MINUTE):
+    if expires_at - now < ONE_MINUTE:
         return str(UNDER_A_MINUTE)
     return timeuntil(expires_at, now, depth=EXPIRY_DEPTH)
 
@@ -513,8 +514,7 @@ def _trace_context(trace: PublicTrace, now: datetime) -> dict[str, Any]:
             _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
         )
     ]
-    marks = trace_tools.chunk_marks(events["tool"])
-    passages = trace_tools.tool_passages(events["tool"], hits, events["claim"], marks)
+    passages, marks = trace_tools.tool_passages(events["tool"], hits, events["claim"])
     sources = _sources(hits, events["claim"], passages, marks)
     claims = _claims(events["claim"], sources)
     tool_count = sum(1 for row in rows if row.is_tool)
@@ -568,8 +568,8 @@ def _sources(
         )
         for hit in hits
     ]
-    cited = {key for claim in claims for key in _cited(claim)}
     numbers = _citation_numbers(claims)
+    cited = set(numbers)  # every claim's sources
     listed = [*found, *tool_passages]
     for source in listed:
         source.cited = source.key in cited

@@ -1,6 +1,6 @@
 # 17: Review nits cleanup
 
-**Status:** to do
+**Status:** done
 
 **What to build:** Nothing a visitor sees changes: the review nits recorded since the F02 cleanups (F02-T19 to
 T28) get fixed, so later tasks start from code that reads the way the reviews asked. The items are every open
@@ -26,9 +26,9 @@ task of its own, or drops it (as F02-T28 did, without a separate triage task).
 
 **Blocked by:** none.
 
-- [ ] **AC1** · Every open item in scope is fixed, kept with the reason, or marked obsolete with the reason, in
+- [x] **AC1** · Every open item in scope is fixed, kept with the reason, or marked obsolete with the reason, in
   the `review-nits.md` it came from, each with this task's id; an item the owner moved or dropped says so.
-- [ ] **AC2** · No behavior changes: the full verification of each repository passes with no test's expected
+- [x] **AC2** · No behavior changes: the full verification of each repository passes with no test's expected
   value changed, except a test the item itself asked to strengthen.
-- [ ] **AC3** · zorzo-site changes go in a zorzo-site PR, with zorzo-site's verification; zorzo-api changes and
+- [x] **AC3** · zorzo-site changes go in a zorzo-site PR, with zorzo-site's verification; zorzo-api changes and
   the statuses go in a zorzo-api PR.

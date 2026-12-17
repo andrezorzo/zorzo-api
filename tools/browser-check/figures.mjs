@@ -163,7 +163,11 @@ try {
     try {
       const page = await context.newPage();
       await page.goto(URLS[figure.page], { waitUntil: "networkidle" });
-      if (figure.hide) await page.addStyleTag({ content: `${figure.hide} { display: none !important; }` });
+      if (figure.hide) {
+        // A selector that matches nothing hides nothing: the page changed, so the figure isn't staged.
+        if ((await page.locator(figure.hide).count()) === 0) throw new Error(`no ${figure.hide} to hide on ${URLS[figure.page]}`);
+        await page.addStyleTag({ content: `${figure.hide} { display: none !important; }` });
+      }
       await page.evaluate(() => document.fonts.ready);
       if (figure.chart) await chartStill(page);
       const clip = await crop(page, figure.panels, figure.maxWidth);

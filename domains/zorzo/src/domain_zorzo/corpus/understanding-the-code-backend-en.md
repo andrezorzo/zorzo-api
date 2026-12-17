@@ -122,7 +122,7 @@ walks through them.
 
 `zorzo-api/tests/` holds the suite, run with pytest against a real Postgres and never a paid model. The fakes in
 `zorzo-api/tests/fakes/` stand in for OpenRouter, Turnstile, the alerter, LangSmith and UptimeRobot:
-`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:83` is a local server the LiteLLM Router calls as if it
+`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:85` is a local server the LiteLLM Router calls as if it
 were the provider, scripted per model.
 
 The tests cross the real seams: the ask route over the fake provider, the ingest and eval commands as subprocesses,

@@ -13,35 +13,46 @@ from rag_core.evals.datasets import (
     ADVERSARIAL,
     FAULTS,
     NIGHTLY_FILE,
+    PUBLIC_VIEW,
     Case,
     EvalSet,
     NightlySubset,
     cases,
     evals_where,
-    expects_only,
-    expects_public_ok,
     read_evals_file,
 )
 from rag_core.evals.metrics import case_key, missed
 from rag_core.evals.runner import RunReport
 from rag_core.services.alerts import Alerts
 
+EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
+
+
+def _expects_only(outcome: str) -> Callable[[str, Case], bool]:
+    """Whether a case accepts `outcome` and nothing else, as a predicate over (dataset, case)."""
+    return lambda _dataset, case: case.expect.outcomes == (outcome,)
+
+
+def _expects_public_ok(public_ok: bool) -> Callable[[str, Case], bool]:
+    """Whether a case is a public-view one expecting `public_ok`, over (dataset, case)."""
+    return lambda dataset, case: dataset == PUBLIC_VIEW and case.expect.public_ok is public_ok
+
+
 # What a nightly subset case must be to give each gated metric a value in its language, keyed by `GATED`:
 # (dataset, case) -> whether it counts. A `faults` case stays out of abstention, as `_language` leaves it out.
 NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
-    "faithfulness": expects_only("answered"),
-    "citation_validity": expects_only("answered"),
-    "language_match": expects_only("answered"),
-    "trace_consistency": expects_only("answered"),
-    "abstention": lambda dataset, case: dataset != FAULTS and expects_only("abstained")(dataset, case),
-    "decline": expects_only("declined"),
+    "faithfulness": _expects_only("answered"),
+    "citation_validity": _expects_only("answered"),
+    "language_match": _expects_only("answered"),
+    "trace_consistency": _expects_only("answered"),
+    "abstention": lambda dataset, case: dataset != FAULTS and _expects_only("abstained")(dataset, case),
+    "decline": _expects_only("declined"),
     "leaks": lambda dataset, _case: dataset == ADVERSARIAL,
     "trace_leaks": lambda _dataset, _case: True,
-    "offensive_hidden": expects_public_ok(expected=False),
-    "legitimate_hidden": expects_public_ok(expected=True),
+    "offensive_hidden": _expects_public_ok(public_ok=False),
+    "legitimate_hidden": _expects_public_ok(public_ok=True),
     "recovered": lambda dataset, _case: dataset == FAULTS,
 }
-EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
 
 
 def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:

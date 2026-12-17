@@ -9,11 +9,8 @@ on the URLconf the settings pick for the admin process (`DASH_ADMIN=on`).
 
 import functools
 import json
-import os
 import re
 import secrets
-import subprocess
-import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -44,12 +41,6 @@ WRITE_CONTROLS = (
     'name="_saveasnew"',
     'class="addlink"',
     'class="deletelink"',
-)
-ADMIN_MIDDLEWARE = (
-    "django.contrib.sessions.middleware.SessionMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "django.contrib.messages.middleware.MessageMiddleware",
 )
 # F02-T36: the admin's own cookie names (LLD "3. Security", admin), written out so a settings change that
 # drops them fails; Django's defaults, which any other Django app on 127.0.0.1 shares, are never read or set.
@@ -128,27 +119,17 @@ SEED_ROWS = {
 def process_settings(dash_admin: str | None) -> dict[str, Any]:
     """The URLconf and middleware the dashboard's settings pick with `DASH_ADMIN` set to `dash_admin` (None:
     unset), read in a fresh process since Django reads its settings once; once per value."""
-    env = {k: v for k, v in os.environ.items() if k != "DASH_ADMIN"}
-    if dash_admin is not None:
-        env["DASH_ADMIN"] = dash_admin
-    result = subprocess.run(
+    result = run_dashboard(
         [
-            sys.executable,
             "-c",
             "import json; from django.conf import settings; "
             "print(json.dumps({'ROOT_URLCONF': settings.ROOT_URLCONF, 'MIDDLEWARE': settings.MIDDLEWARE}))",
         ],
-        cwd=ROOT / "apps/dashboard",
-        env={
-            **env,
-            "DJANGO_SETTINGS_MODULE": "rag_dashboard.settings",
-            "DATABASE_URL": "postgresql://unused/unused",
-            "APP_ENV": "local",
-        },
-        capture_output=True,
-        text=True,
-        check=True,
+        "postgresql://unused/unused",
+        ROOT / "apps/dashboard",
+        {"DASH_ADMIN": dash_admin, "DJANGO_SETTINGS_MODULE": "rag_dashboard.settings"},
     )
+    result.check_returncode()
     return dict(json.loads(result.stdout))
 
 
@@ -459,10 +440,8 @@ def test_no_other_admin_write_is_allowed(owner: Any, db: str, every_table: list[
 
 
 def test_only_the_admin_process_has_the_admin_middleware(owner: Any) -> None:
-    for middleware in ADMIN_MIDDLEWARE:  # each can set a cookie on a public page
-        assert middleware in process_settings("on")["MIDDLEWARE"], middleware
-        assert middleware not in process_settings(None)["MIDDLEWARE"], middleware
-
+    """Each process's exact middleware list is `test_the_session_middleware_runs_before_common_middleware`'s;
+    here, the admin's CSRF middleware refuses an action posted with no token."""
     response = run_action(owner, uuid.uuid4(), token=False, follow=False)
 
     assert response.status_code == 403  # no CSRF token

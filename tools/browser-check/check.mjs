@@ -143,9 +143,9 @@ async function preflight() {
   const rows = (table.match(/<th scope="row"/g) ?? []).length;
   if (rows !== STEP_DAYS) missing.push(`time per step table has ${rows} day rows, not ${STEP_DAYS}`);
   for (const id of ["daily-1", "daily-14", "spend-1"]) if (!dash.includes(`data-tip="${id}"`)) missing.push(id);
-  // Each day's segments (`rect.seg`), after its hit area (`rect.hit`, F02-T35).
   if (![...table.matchAll(/data-ms="([\d.]+)"/g)].some((m) => Number(m[1]) > 0)) missing.push("no time per step cell above 0 ms");
   for (const kind of ["daily", "spend"]) {
+    // Each day's segments (`rect.seg`), after its hit area (`rect.hit`, F02-T35).
     const days = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?(?:<rect class="hit"[^>]*>)?((?:<rect class="seg[^>]*>)*)</g>`, "g"))];
     const heights = days.flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
     if (!heights.some((h) => h > 0)) missing.push(`no ${kind} column segment with a height`);
@@ -343,22 +343,48 @@ async function hoverTip(page, locator) {
 
 /* The first point of a grid over the chart's canvas where the pointer opens the chart's tip, by mouse hover or
    by tap (a tap that opens it leaves it open). */
-async function scanGrid(page, pointer) {
-  const COLS = 15;
-  const ROWS = 10;
-  const [X0, X1, Y0, Y1] = [0.15, 0.85, 0.4, 0.85];
+/* The points of a grid of `cols` by `rows` over the chart, as fractions of its box: each column's x from
+   `columnX`, the rows evenly from `y0` to `y1`. `rowsFirst` walks each row left to right from the top;
+   otherwise each column from the right, top to bottom. */
+function gridPoints(cols, rows, columnX, [y0, y1], rowsFirst) {
+  const point = (ix, iy) => [columnX(ix), y0 + ((y1 - y0) * iy) / (rows - 1)];
+  const points = [];
+  if (rowsFirst) {
+    for (let iy = 0; iy < rows; iy++) for (let ix = 0; ix < cols; ix++) points.push(point(ix, iy));
+  } else {
+    for (let ix = cols - 1; ix >= 0; ix--) for (let iy = 0; iy < rows; iy++) points.push(point(ix, iy));
+  }
+  return points;
+}
+
+// The default scan: 15 columns over the chart's middle 70%, 10 rows over its lower part, row by row.
+const SCAN_COLS = 15;
+const SCAN_ROWS = 10;
+const [SCAN_X0, SCAN_X1] = [0.15, 0.85];
+const SCAN_Y = [0.4, 0.85]; // the rows' span, the T35 AC3 scan's too
+const SCAN_GRID = gridPoints(
+  SCAN_COLS,
+  SCAN_ROWS,
+  (ix) => SCAN_X0 + ((SCAN_X1 - SCAN_X0) * ix) / (SCAN_COLS - 1),
+  SCAN_Y,
+  true,
+);
+
+/* Hovers or taps the chart at each point of `grid` (as `gridPoints` gives them) until `accept(page)` gives a
+   value: by default the default scan, until the tip shows. Returns the point and that value, or null; a point
+   outside the viewport is skipped. */
+async function scanGrid(page, pointer, grid = SCAN_GRID, accept = chartTipVisible) {
   const box = await page.locator(".steps3d canvas").boundingBox();
   const height = page.viewportSize().height;
-  for (let iy = 0; iy < ROWS; iy++) {
-    for (let ix = 0; ix < COLS; ix++) {
-      const x = box.x + box.width * (X0 + ((X1 - X0) * ix) / (COLS - 1));
-      const y = box.y + box.height * (Y0 + ((Y1 - Y0) * iy) / (ROWS - 1));
-      if (y < 0 || y > height) continue;
-      if (pointer === "mouse") await page.mouse.move(x, y);
-      else await page.touchscreen.tap(x, y);
-      await frames(page, pointer === "mouse" ? 3 : 1);
-      if (await chartTipVisible(page)) return { x, y };
-    }
+  for (const [fx, fy] of grid) {
+    const x = box.x + box.width * fx;
+    const y = box.y + box.height * fy;
+    if (y < 0 || y > height) continue;
+    if (pointer === "mouse") await page.mouse.move(x, y);
+    else await page.touchscreen.tap(x, y);
+    await frames(page, pointer === "mouse" ? 3 : 1);
+    const found = await accept(page);
+    if (found) return { x, y, found };
   }
   return null;
 }
@@ -1110,34 +1136,32 @@ try {
     await attempt("T35 AC3 a wide tip stays inside the chart at 360 px (touch)", async () => {
       const COLS = 30;
       const ROWS = 8;
-      const [Y0, Y1] = [0.4, 0.85];
       await page.locator(".steps3d").scrollIntoViewIfNeeded();
       await frames(page, 2);
-      const box = await page.locator(".steps3d canvas").boundingBox();
       const opened = [];
-      for (let ix = COLS - 1; ix >= 0; ix--) {
-        for (let iy = 0; iy < ROWS; iy++) {
-          const x = box.x + (box.width * (ix + 0.5)) / COLS;
-          const y = box.y + box.height * (Y0 + ((Y1 - Y0) * iy) / (ROWS - 1));
-          await page.touchscreen.tap(x, y);
-          await frames(page, 1);
-          const m = await page.evaluate(() => {
-            const host = document.querySelector(".steps3d");
-            const tip = host.querySelector(".tip");
-            if (tip.hidden) return null;
-            const [t, h] = [tip.getBoundingClientRect(), host.getBoundingClientRect()];
-            return { text: tip.textContent.trim(), width: t.width, t: [t.left, t.top, t.right, t.bottom], h: [h.left, h.top, h.right, h.bottom] };
-          });
-          if (!m) continue;
-          opened.push(m.width);
-          if (m.width <= OLD_TIP_WIDTH) continue;
-          await shot(page, "t35-ac3-wide-tip-360");
-          const inside = m.t[0] >= m.h[0] - EDGE_SLACK && m.t[1] >= m.h[1] - EDGE_SLACK && m.t[2] <= m.h[2] + EDGE_SLACK && m.t[3] <= m.h[3] + EDGE_SLACK;
-          const r = (a) => a.map((v) => v.toFixed(1)).join(",");
-          return [inside, `tap at (${x | 0},${y | 0}) -> "${m.text}", ${m.width.toFixed(1)} px wide; tip box [${r(m.t)}] in the chart's [${r(m.h)}]=${inside}`];
-        }
+      // The tip a tap opened, when wider than OLD_TIP_WIDTH; every opened tip's width is kept for the report.
+      const wide = async (page) => {
+        const m = await page.evaluate(() => {
+          const host = document.querySelector(".steps3d");
+          const tip = host.querySelector(".tip");
+          if (tip.hidden) return null;
+          const [t, h] = [tip.getBoundingClientRect(), host.getBoundingClientRect()];
+          return { text: tip.textContent.trim(), width: t.width, t: [t.left, t.top, t.right, t.bottom], h: [h.left, h.top, h.right, h.bottom] };
+        });
+        if (m) opened.push(m.width);
+        return m && m.width > OLD_TIP_WIDTH ? m : null;
+      };
+      // Columns from the right edge, where a wide tip has the least room, each from the top.
+      const grid = gridPoints(COLS, ROWS, (ix) => (ix + 0.5) / COLS, SCAN_Y, false);
+      const hit = await scanGrid(page, "touch", grid, wide);
+      if (!hit) {
+        return [false, `untestable: no tap opened a tip wider than ${OLD_TIP_WIDTH} px (widths seen: ${opened.map((w) => w.toFixed(0)).join(",") || "none"})`];
       }
-      return [false, `untestable: no tap opened a tip wider than ${OLD_TIP_WIDTH} px (widths seen: ${opened.map((w) => w.toFixed(0)).join(",") || "none"})`];
+      const { x, y, found: m } = hit;
+      await shot(page, "t35-ac3-wide-tip-360");
+      const inside = m.t[0] >= m.h[0] - EDGE_SLACK && m.t[1] >= m.h[1] - EDGE_SLACK && m.t[2] <= m.h[2] + EDGE_SLACK && m.t[3] <= m.h[3] + EDGE_SLACK;
+      const r = (a) => a.map((v) => v.toFixed(1)).join(",");
+      return [inside, `tap at (${x | 0},${y | 0}) -> "${m.text}", ${m.width.toFixed(1)} px wide; tip box [${r(m.t)}] in the chart's [${r(m.h)}]=${inside}`];
     });
   });
 

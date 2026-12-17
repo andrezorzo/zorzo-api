@@ -64,19 +64,20 @@ def test_ended_tool_calls_leave_cut_empty() -> None:
 
 
 @pytest.mark.parametrize(
-    ("reasons", "reason", "last_model", "tokens_in", "tokens_out", "cost"),
+    ("reasons", "reason", "last_model", "provider", "tokens_in", "tokens_out", "cost"),
     [
-        (["rate_limited", None, None], "rate_limited", "m2", 6, 60, 0.75),
-        (["timeout", "failed"], "timeout", "m1", 3, 30, 0.5),
-        ([None, "cooling_down"], "cooling_down", "m1", 3, 30, 0.5),
-        ([None, None], None, "m1", 3, 30, 0.5),
-        (["failed"], "failed", "m0", 1, 10, 0.25),
+        (["rate_limited", None, None], "rate_limited", "m2", "p2", 6, 60, 0.75),
+        (["timeout", "failed"], "timeout", "m1", "p1", 3, 30, 0.5),
+        ([None, "cooling_down"], "cooling_down", "m1", "p1", 3, 30, 0.5),
+        ([None, None], None, "m1", "p1", 3, 30, 0.5),
+        (["failed"], "failed", "m0", "p0", 1, 10, 0.25),
     ],
 )
 def test_a_steps_span_keeps_its_first_fallback_reason_and_its_last_model(
     reasons: list[str | None],
     reason: str | None,
     last_model: str,
+    provider: str,
     tokens_in: int,
     tokens_out: int,
     cost: float,
@@ -102,7 +103,6 @@ def test_a_steps_span_keeps_its_first_fallback_reason_and_its_last_model(
     recorder.record(Done(trace_id=uuid4(), outcome="abstained", cached=False, suggestion=None))
     trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
     assert trace is not None
-    provider = last_model.replace("m", "p")
     assert trace.spans == [
         SpanRow("tools", started, 40, last_model, provider, reason, tokens_in, tokens_out, cost)
     ]

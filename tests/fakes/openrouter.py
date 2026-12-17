@@ -36,6 +36,8 @@ import httpx
 from tests.fakes.server import FakeServer, start
 
 DEFAULT_TEXT = "Hello from the fake model"
+TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
+DONE_CALLS = '{"calls": []}'
 GEN_ID = "gen-1"
 CREATED = 1_700_000_000
 RETRY_AFTER_S, BRIEF_RETRY_AFTER_S = 30, 1  # the `Retry-After` of "rate_limited" and "rate_limited_briefly"
@@ -203,6 +205,11 @@ class FakeOpenRouter:
             self._server = FakeServer(self.handle)
             self._base = start(self._server)
         return f"{self._base}/api/v1"
+
+
+def default_tool_step(fake: FakeOpenRouter) -> None:
+    """The tool step's reply when nothing is scripted: done, so a tool intent runs it with no call."""
+    fake.responders.setdefault(TOOL_CALLS_TITLE, lambda body: Reply(DONE_CALLS))
 
 
 def _groq_validation_error(body: dict[str, Any]) -> dict[str, Any]:

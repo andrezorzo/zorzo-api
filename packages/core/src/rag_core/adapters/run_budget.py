@@ -10,6 +10,8 @@ from rag_core.ports import BudgetState
 
 log = structlog.get_logger()
 
+SPENT_DECIMALS = 6  # a spend shown in US$: a millionth of a dollar is below any one call
+
 
 class RunBudget:
     """The Budget port for one eval run: paid calls reserve against `cap` (`EVAL_RUN_BUDGET_USD`, or a nightly
@@ -34,7 +36,7 @@ class RunBudget:
         """`cap` is the visitors' daily budget, which an eval run doesn't use."""
         if self.spent + estimate > self.cap:
             if not self.exhausted:
-                log.warning("eval_budget_reached", cap=self.cap, spent=round(self.spent, 6))
+                log.warning("eval_budget_reached", cap=self.cap, spent=round(self.spent, SPENT_DECIMALS))
             self.exhausted = True
             return False
         self.spent += estimate

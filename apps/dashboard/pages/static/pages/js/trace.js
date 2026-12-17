@@ -69,7 +69,7 @@ document.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "touch") touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
 });
 document.addEventListener("pointermove", (event) => {
-  if (touches.has(event.pointerId) && strayed(event)) touches.delete(event.pointerId); // out and back isn't a tap
+  if (strayed(event)) touches.delete(event.pointerId); // out and back isn't a tap
 });
 document.addEventListener("pointercancel", (event) => touches.delete(event.pointerId));
 document.addEventListener("pointerup", (event) => {

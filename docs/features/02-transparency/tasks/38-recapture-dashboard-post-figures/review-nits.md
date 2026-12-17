@@ -15,9 +15,11 @@ a capture script that only reads a local dashboard.
 - `tools/browser-check/figures.mjs`, the figures loop: the two trace figures open one context each and load the
   same page twice. Suggested fix: one context for both, the timeline first, then hide `.t-steps` for the header
   and claims.
+  **Status (F05-T17):** kept: as A2, it waits for the next recapture.
 - `tools/browser-check/figures.mjs`, the arguments: `parseArgs`, the usage exit, the base URL's trailing slash
   and the default temp folder repeat `check.mjs`'s. Suggested fix: leave as is unless a third script appears,
   then move them to a shared module.
+  **Status (F05-T17):** kept: the item's condition, a third script, isn't met (`check.mjs` and `figures.mjs` only).
 
 ## zorzo-site (`feature/f02-t38-recapture-figures`, 2026-12-11)
 

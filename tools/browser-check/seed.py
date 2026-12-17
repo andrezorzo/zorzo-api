@@ -52,11 +52,10 @@ PIPELINE = (
 )  # fmt: skip
 SERIES = ("answered", "abstained", "declined", "degraded", "blocked", "error")
 SERIES_OF = {"cached": "answered"}
-# values.mjs owns the share under which a step is small (`SMALL_STEP_SHARE`): it fits no such step (bars of a
-# pixel or two) and places its floor between the two steps around it, so one can't be first or last. The seed
-# reads the share from there.
-VALUES_FILE = Path(__file__).with_name("values.mjs")
-SMALL_STEP_SHARE_LINE = re.compile(r"^(?:export )?const SMALL_STEP_SHARE = ([0-9.]+);", re.MULTILINE)
+# The share under which a step is small (`SMALL_STEP_SHARE`), in a file values.mjs reads too: values.mjs fits
+# no such step (bars of a pixel or two) and places its floor between the two steps around it, so one can't be
+# first or last.
+SMALL_STEP_SHARE_FILE = Path(__file__).with_name("small-step-share.json")
 WHOLE = Decimal(1)
 COST_STEP = Decimal("0.000001")
 # Tables that must be empty: rows in any of them mean a database in use.
@@ -277,11 +276,8 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
 
 
 def small_step_share() -> float:
-    """`SMALL_STEP_SHARE`, read from values.mjs, which owns it."""
-    found = SMALL_STEP_SHARE_LINE.search(VALUES_FILE.read_text(encoding="utf-8"))
-    if found is None:
-        raise RuntimeError(f"no SMALL_STEP_SHARE in {VALUES_FILE.name}")
-    return float(found[1])
+    """`SMALL_STEP_SHARE`, read from the file values.mjs reads too."""
+    return float(json.loads(SMALL_STEP_SHARE_FILE.read_text(encoding="utf-8"))["SMALL_STEP_SHARE"])
 
 
 def small_step_at_an_end(values: dict[str, Any]) -> str | None:

@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import psycopg
 import pytest
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect, named_cases
 from rag_core.evals.metrics import CaseScore
@@ -18,6 +17,7 @@ from rag_core.services.redact import Redactor
 from rag_core.tools import ToolRegistry
 from rag_evals.__main__ import _parse, _run_options
 
+from tests.conftest import count_rows
 from tests.evals.conftest import Ingested, StageDomain, run_command
 from tests.evals.test_harness import Script
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
@@ -283,8 +283,7 @@ def test_a_targeted_run_runs_only_the_named_cases_each_the_given_number_of_times
         {"case": "golden/pt-inicio", "lang": "pt", "runs": 2, "language_match": 2, "language_missed": 0,
          "language_unmeasured": 0, "outcomes": {"answered": 2}},
     ]  # fmt: skip
-    with psycopg.connect(ingested.url) as conn:  # nothing stored
-        assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
+    assert count_rows(ingested.url, "eval_runs") == 0  # nothing stored
 
 
 def test_an_unknown_case_refuses_to_start_before_the_database_or_any_model_call(
