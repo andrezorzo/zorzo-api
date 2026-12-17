@@ -8,15 +8,14 @@ from pathlib import Path
 import pytest
 import yaml
 from rag_core.domain import DomainConfig, DomainError, Intent, load_domain, load_prompts
-from rag_core.limits import load_limits
 from rag_core.services.prompts import answer_messages, language_retry_messages, repair_messages
 from rag_core.services.verification import AnswerContract
 
 from tests.conftest import DomainFactory
 from tests.core.test_intents import prompt_files
+from tests.fakes.agent import LIMITS
 
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")
 INTENTS = {"any": Intent(description="Any question.")}
 ZORZO = load_domain("zorzo")
 SAMPLE = DomainConfig.model_validate(

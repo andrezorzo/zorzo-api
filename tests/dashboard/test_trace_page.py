@@ -10,7 +10,7 @@ import dataclasses
 import json
 import re
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,7 +22,6 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 from rag_core.services.gateway import MAX_COST_OVER_ESTIMATE
 from rag_core.services.stream import EXCERPT_CHARS, excerpt
@@ -43,7 +42,9 @@ from tests.contract.sse import Stream
 from tests.dashboard.conftest import (
     assert_no_inline_style,
     assert_the_light_is_decorative,
+    insert_public_trace,
     page_scripts,
+    seed_version_with_chunks,
     visible_text,
 )
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -59,13 +60,11 @@ US_PER_MS = 1000
 # What a browser that used the admin sends, well-formed or not, under its names (F02-T36) and Django's
 # defaults: where those middleware run, Django deletes a session cookie under 8 characters and replaces a
 # malformed CSRF cookie, each with `Set-Cookie` and `Vary: Cookie`.
-ADMIN_COOKIES = (
-    "sessionid=not-a-session; csrftoken=not-a-token",
-    "sessionid=x",
-    "sessionid=",
-    "zorzo_admin_session=not-a-session; zorzo_admin_csrf=not-a-token",
-    "zorzo_admin_session=x",
-    "zorzo_admin_session=",
+COOKIE_NAMES = (("sessionid", "csrftoken"), ("zorzo_admin_session", "zorzo_admin_csrf"))  # (session, CSRF)
+ADMIN_COOKIES = tuple(
+    cookies
+    for session, csrf in COOKIE_NAMES
+    for cookies in (f"{session}=not-a-session; {csrf}=not-a-token", f"{session}=x", f"{session}=")
 )
 # F02-T08 AC3: the paid entry's settle paths.
 REPORTED_COST = 0.000321  # what the fake provider reports it billed (`usage.cost`), a whole millionth
@@ -75,6 +74,31 @@ NOT_THE_CONTRACT = Reply("Sure, here is what I found about André.", cost=NOT_TH
 # The re-asked answer's counts at the fixture prices: 100 x US$ 1 + 20 x US$ 4 per million tokens.
 USAGE_X_PRICE = Decimal("0.000180")
 COST_STEP = Decimal("0.000001")  # `cost_usd` keeps six decimals
+STORED_TRACE_LIFE = timedelta(days=1)  # `seed_stored_trace`'s, unless said otherwise
+
+
+def seed_stored_trace(
+    conn: psycopg.Connection,
+    outcome: str,
+    latency_ms: int,
+    payload: Mapping[str, Any],
+    *,
+    created_at: datetime | None = None,
+    expires_at: datetime | None = None,
+) -> uuid.UUID:
+    """A trace row with only what the trace page reads: no intent, language or public question, a cost of
+    0, expiring in a day unless said otherwise."""
+    return insert_public_trace(
+        conn,
+        created_at=created_at,
+        expires_at=expires_at or datetime.now(UTC) + STORED_TRACE_LIFE,
+        outcome=outcome,
+        intent=None,
+        lang=None,
+        latency_ms=latency_ms,
+        public_ok=False,
+        payload=payload,
+    )
 
 
 @pytest.fixture
@@ -307,18 +331,13 @@ def test_the_trace_of_each_outcome_renders(
 def test_the_trace_of_an_error_renders(api: TestClient, pages: Any, corpus_database: str) -> None:
     """Only a bug ends a request with `error`, so its row is seeded as the API writes it."""
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'error', 1234, 0, %s) RETURNING id",
-            (Jsonb(ERROR_PAYLOAD),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "error", 1234, ERROR_PAYLOAD)
         conn.execute(
             "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms) "
             "VALUES (%s, 'guard', now(), 12)",
-            (row[0],),
+            (trace_id,),
         )
-    trace = stored_by_id(corpus_database, row[0])
+    trace = stored_by_id(corpus_database, trace_id)
 
     response = open_trace(pages, trace["id"])
 
@@ -672,13 +691,16 @@ MAX_AGE = re.compile(r"^public, max-age=(\d+)$")
 def seed_expiring_trace(url: str, seconds_left: int) -> object:
     """A stored trace with `seconds_left` to its `expires_at`, by the database's clock."""
     with psycopg.connect(url) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + make_interval(secs => %s), 'error', 2000, 0, %s) RETURNING id",
-            (seconds_left, Jsonb({"question": "When does it expire?", "events": []})),
-        ).fetchone()
-    assert row
-    return row[0]
+        clock = conn.execute("SELECT now()").fetchone()  # the transaction's, as the insert's own `now()`
+        assert clock
+        return seed_stored_trace(
+            conn,
+            "error",
+            2000,
+            {"question": "When does it expire?", "events": []},
+            created_at=clock[0],
+            expires_at=clock[0] + timedelta(seconds=seconds_left),
+        )
 
 
 def max_age(response: Any) -> int:
@@ -726,7 +748,7 @@ def assert_no_cookie(response: Any) -> None:
 
 
 def test_error_pages_set_no_cookie(pages: Any) -> None:
-    """Django's default error views carry `requires_csrf_token`, which replaces a malformed `csrftoken` with a
+    """Django's default error views carry `requires_csrf_token`, which replaces a malformed CSRF cookie with a
     `Set-Cookie` and `Vary: Cookie`; the public process's own handlers don't (F02-T10)."""
     from types import ModuleType
 
@@ -1187,12 +1209,7 @@ FETCHED_AT = "2001-02-03 04:05:06+00"  # reserved and never shown
 
 def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_database: str) -> None:
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
-            (Jsonb(TOOL_STATUS_PAYLOAD),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "error", 2000, TOOL_STATUS_PAYLOAD)
         conn.execute(
             "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, tool, argument, status, "
             "cache_hit, fetched_at) VALUES "
@@ -1201,10 +1218,10 @@ def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_d
             "(%(id)s, 'tool', now() + interval '60 ms', 42, 'get_document', '<b>', 'unavailable', false, "
             "NULL), "
             "(%(id)s, 'tool', now() + interval '110 ms', 0, NULL, NULL, 'refused', false, NULL)",
-            {"id": row[0], "at": FETCHED_AT},
+            {"id": trace_id, "at": FETCHED_AT},
         )
 
-    html = open_trace(pages, row[0], "en").content.decode()
+    html = open_trace(pages, trace_id, "en").content.decode()
     text = visible_text(html)
 
     steps = timeline(text)
@@ -1219,7 +1236,7 @@ def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_d
     assert "list_projects" not in sources_of(text)  # its call never ended `ok`: no row
     assert "2001" not in text and "04:05" not in text
 
-    pt = visible_text(open_trace(pages, row[0], "pt").content.decode())
+    pt = visible_text(open_trace(pages, trace_id, "pt").content.decode())
     assert "tool 31 ms search_corpus · faq · nada encontrado " in pt
     assert "tool 42 ms get_document · <b> · indisponível " in pt
     assert "tool 0 ms chamada recusada · — · recusada " in pt
@@ -1266,14 +1283,9 @@ HIT_RETURNED_PAYLOAD = {
 
 def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_database: str) -> None:
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'abstained', 900, 0, %s) RETURNING id",
-            (Jsonb(HIT_RETURNED_PAYLOAD),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "abstained", 900, HIT_RETURNED_PAYLOAD)
 
-    found = sources_of(visible_text(open_trace(pages, row[0], "en").content.decode()))
+    found = sources_of(visible_text(open_trace(pages, trace_id, "en").content.decode()))
 
     assert "1 FAQ get_document · faq-en On AWS... 0.400 0.500" in found
     assert " 2 " not in found  # listed once, as the hit: not again as a tool passage
@@ -1284,50 +1296,34 @@ def test_a_hit_a_tool_also_returned_is_marked_by_that_call(pages: Any, corpus_da
 # Only the first `EXCERPT_READ_CHARS` (640) of a chunk are read; `EXCERPT_CHARS` is 160.
 READ_CHARS = 640
 CUT_WORDS = ["word"] * 31 + ["words"]  # flattens to exactly 160 characters
-CUT_CHUNKS = {
+CUT_CONTENTS = {  # each chunk's content, by name
     # A short sentence, then a whitespace run past the read: the read flattens to under 160.
-    "short_then_spaces": (
-        "A short sentence.".ljust(READ_CHARS) + "and the chunk goes on.".rjust(60),
-        "A short sentence....",
-    ),
+    "short_then_spaces": "A short sentence.".ljust(READ_CHARS) + "and the chunk goes on.".rjust(60),
     # Longer than the read, whose read flattens to exactly 160: cut at its last space that leaves room.
-    "read_flattens_to_the_limit": (
-        (" " * 15).join(CUT_WORDS).ljust(READ_CHARS) + "and the chunk goes on.",
-        " ".join(["word"] * 31) + "...",
-    ),
+    "read_flattens_to_the_limit": (" " * 15).join(CUT_WORDS).ljust(READ_CHARS) + "and the chunk goes on.",
     # Read whole: shown whole, with no mark.
-    "read_whole": ("A whole passage.".ljust(600), "A whole passage."),
+    "read_whole": "A whole passage.".ljust(600),
+}
+CUT_SHOWN = {  # each chunk's excerpt as the page shows it, by name
+    "short_then_spaces": "A short sentence....",
+    "read_flattens_to_the_limit": " ".join(["word"] * 31) + "...",
+    "read_whole": "A whole passage.",
 }
 CUT_DOCUMENT = "Cut passages"
 
 
 @pytest.fixture
 def cut_chunks(corpus_database: str) -> Iterator[dict[str, int]]:
-    """The `CUT_CHUNKS` in one document of a new `candidate` version, by name to id; removed afterwards, since
-    the corpus database is shared by the session."""
+    """The `CUT_CONTENTS` in one document of a new `candidate` version, by name to id; removed afterwards,
+    since the corpus database is shared by the session."""
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO corpus_versions (status, embed_model_tag) VALUES ('candidate', 'tag') "
-            "RETURNING version"
-        ).fetchone()
-        assert row
-        version = row[0]
-        document = conn.execute(
-            "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash) "
-            "VALUES (%s, 'cut', %s, 'faq', 'en', 1, 'h') RETURNING id",
-            (version, CUT_DOCUMENT),
-        ).fetchone()
-        assert document
-        ids = {}
-        for name, (content, _) in CUT_CHUNKS.items():
-            chunk = conn.execute(
-                "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash, "
-                "embedding, tsv) VALUES (%s, %s, '', %s, 1, %s, array_fill(0.1, ARRAY[1024])::vector, "
-                "''::tsvector) RETURNING id",
-                (document[0], version, content, name),
-            ).fetchone()
-            assert chunk
-            ids[name] = chunk[0]
+        version, ids = seed_version_with_chunks(
+            conn,
+            "candidate",
+            title=CUT_DOCUMENT,
+            doc_key="cut",
+            contents=CUT_CONTENTS,
+        )
     yield ids
     with psycopg.connect(corpus_database) as conn:
         conn.execute("DELETE FROM chunks WHERE corpus_version = %s", (version,))
@@ -1338,7 +1334,7 @@ def cut_chunks(corpus_database: str) -> Iterator[dict[str, int]]:
 def test_a_tool_excerpt_cut_by_the_read_keeps_its_mark(
     pages: Any, corpus_database: str, cut_chunks: dict[str, int]
 ) -> None:
-    contents = {name: content for name, (content, _) in CUT_CHUNKS.items()}
+    contents = CUT_CONTENTS
     assert len(contents["short_then_spaces"]) > READ_CHARS  # the scenario's premises
     assert len(" ".join(contents["read_flattens_to_the_limit"][:READ_CHARS].split())) == EXCERPT_CHARS
     assert len(contents["read_flattens_to_the_limit"]) > READ_CHARS
@@ -1353,16 +1349,11 @@ def test_a_tool_excerpt_cut_by_the_read_keeps_its_mark(
         ],
     }
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
-            (Jsonb(payload),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "error", 2000, payload)
 
-    found = sources_of(visible_text(open_trace(pages, row[0], "en").content.decode()))
+    found = sources_of(visible_text(open_trace(pages, trace_id, "en").content.decode()))
 
-    for name, (_, shown) in CUT_CHUNKS.items():
+    for name, shown in CUT_SHOWN.items():
         assert len(shown) <= EXCERPT_CHARS
         assert f"{CUT_DOCUMENT} get_document · cut {shown} — —" in found, name
 
@@ -1374,12 +1365,9 @@ def test_a_tool_span_that_starts_with_its_tools_span_sorts_after_it(pages: Any, 
     """F02-T34 AC4: the recorder writes a tool span when its call ends, before the `tools` span (the lower
     id); at the same `started_at` the step's span still comes first."""
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
-            (Jsonb({"question": "What projects has he built?", "events": []}),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(
+            conn, "error", 2000, {"question": "What projects has he built?", "events": []}
+        )
         conn.execute(
             "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, tool, argument, status, "
             "cache_hit) VALUES "
@@ -1387,10 +1375,10 @@ def test_a_tool_span_that_starts_with_its_tools_span_sorts_after_it(pages: Any, 
             "(%(id)s, 'tool', %(at)s, 31, 'search_corpus', 'faq', 'ok', false), "
             "(%(id)s, 'tools', %(at)s, 52, NULL, NULL, NULL, NULL), "
             "(%(id)s, 'assess', %(at)s + interval '60 ms', 23, NULL, NULL, NULL, NULL)",
-            {"id": row[0], "at": SAME_INSTANT},
+            {"id": trace_id, "at": SAME_INSTANT},
         )
 
-    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+    steps = timeline(visible_text(open_trace(pages, trace_id, "en").content.decode()))
 
     order = ["guard 9 ms", "tools 52 ms", "tool 31 ms search_corpus · faq · ok", "assess 23 ms"]
     at = [steps.index(step) for step in order]
@@ -1421,14 +1409,9 @@ def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> 
     `tool` events, so the entry adds no row of its own."""
     payload = {**TOOL_STATUS_PAYLOAD, "cut": ["tools", "tool"]}
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'error', 2000, 0, %s) RETURNING id",
-            (Jsonb(payload),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "error", 2000, payload)
 
-    steps = timeline(visible_text(open_trace(pages, row[0], "en").content.decode()))
+    steps = timeline(visible_text(open_trace(pages, trace_id, "en").content.decode()))
 
     assert steps.count(CUT_MARK) == 2  # the cut `tools` step and the cut call, nothing more
     assert f"tools {CUT_MARK} cut: started and never ended cut — — —" in steps
@@ -1483,14 +1466,9 @@ def test_citations_are_numbered_by_first_use_as_on_the_site(pages: Any, corpus_d
     """Charlie is cited first, then Alpha and the tool source; Delta only by the removed claim, so it follows;
     Bravo, cited by none, comes last. The table lists them in that order."""
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'answered', 900, 0, %s) RETURNING id",
-            (Jsonb(FIRST_USE_PAYLOAD),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "answered", 900, FIRST_USE_PAYLOAD)
 
-    html = open_trace(pages, row[0], "en").content.decode()
+    html = open_trace(pages, trace_id, "en").content.decode()
     text = visible_text(html)
 
     assert "First claim. supported [1]" in text
@@ -1516,14 +1494,9 @@ def test_a_tool_source_on_the_site_opens_by_its_path(pages: Any, corpus_database
     ]
     payload = {**FIRST_USE_PAYLOAD, "events": events}
     with psycopg.connect(corpus_database) as conn:
-        row = conn.execute(
-            "INSERT INTO public_traces (expires_at, outcome, latency_ms, cost_usd, payload) "
-            "VALUES (now() + interval '1 day', 'answered', 900, 0, %s) RETURNING id",
-            (Jsonb(payload),),
-        ).fetchone()
-        assert row
+        trace_id = seed_stored_trace(conn, "answered", 900, payload)
 
-    html = open_trace(pages, row[0], "en").content.decode()
+    html = open_trace(pages, trace_id, "en").content.decode()
 
     assert '<a href="/?lang=en#projects" target="_blank" rel="noopener">/?lang=en#projects</a>' in html
     assert "https://zorzo.dev.br/?lang=en#projects" not in html

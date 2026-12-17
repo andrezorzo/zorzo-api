@@ -5,7 +5,6 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,13 +12,11 @@ import psycopg
 import pytest
 from rag_core.adapters.alerts import PostgresAlertStore, TelegramAlerter
 from rag_core.adapters.postgres import Database
-from rag_core.limits import load_limits
 from rag_core.services.alerts import Alerts
 from rag_core.telemetry import configure_logging
 
+from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
-
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
 
 
 class Clock:

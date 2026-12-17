@@ -14,8 +14,8 @@ from rag_core.services.redact import Redactor
 from rag_core.services.route import Routed, route, route_schema
 
 from tests.conftest import reset_tables
-from tests.core.test_gateway import LIMITS, make_gateway
-from tests.fakes.agent import FixedLanguage
+from tests.core.test_gateway import make_gateway
+from tests.fakes.agent import LIMITS, FixedLanguage
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 

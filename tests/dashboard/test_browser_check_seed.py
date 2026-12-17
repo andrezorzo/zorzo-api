@@ -9,14 +9,19 @@ The seed runs as the command it is, against a migrated database of each test's o
 the dashboard, in-process with Django's test client (DEBUG off).
 """
 
+import importlib.util
+import re
 import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import psycopg
 import pytest
+from rag_core.adapters.eval_store import INSERT_RESULT, INSERT_RUN
+from rag_core.evals.metrics import _capped, _gated, _reported
 
 from tests.conftest import create_migrated_database, drop_database
 from tests.dashboard.conftest import dashboard_client, open_page, parse_tables, visible_text
@@ -31,6 +36,7 @@ MARKS = {"at the expected layer", "at another layer", "not stopped", "failed to 
 NO_RESULTS = "There are no results yet."
 NO_RUN = "The attack examples and the measured false-block rate come with the first eval run."
 LANGUAGES = ("en", "pt")
+COLUMNS = re.compile(r"INSERT INTO \w+\s*\(([^)]*)\)")
 
 
 def run_seed(url: str, out: Path, *flags: str) -> subprocess.CompletedProcess[str]:
@@ -157,3 +163,41 @@ def test_a_database_with_eval_rows_is_refused(tmp_path: Path) -> None:
 
     assert done.returncode == 1
     assert "refusing: defense_events already has rows" in done.stderr
+
+
+def _seed_evals() -> ModuleType:
+    """`tools/browser-check/seed_evals.py`, imported by its path (the folder is no package)."""
+    spec = importlib.util.spec_from_file_location("seed_evals", SEED.parent / "seed_evals.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _columns(statement: str) -> list[str]:
+    found = COLUMNS.search(statement)
+    assert found is not None, statement
+    return [name.strip() for name in found[1].split(",")]
+
+
+@pytest.mark.parametrize(
+    ("value", "target", "at_most", "expected"),
+    [
+        pytest.param(0.95, 0.9, False, _gated(0.95, 0.9, 3), id="passing"),
+        pytest.param(0.85, 0.9, False, _gated(0.85, 0.9, 3), id="failing"),
+        pytest.param(0, 0, True, _capped(0, 0, 3), id="passing ceiling"),
+        pytest.param(2, 0, True, _capped(2, 0, 3), id="failing ceiling"),
+        pytest.param(0.75, None, False, _reported(0.75, 3), id="no target"),
+    ],
+)
+def test_the_seeds_metric_has_the_harness_shape(
+    value: float, target: float | None, at_most: bool, expected: dict[str, Any]
+) -> None:
+    assert _seed_evals().metric(value, target, 3, at_most) == expected
+
+
+def test_the_seed_writes_the_columns_the_eval_store_writes() -> None:
+    """The seed sets the run's `created_at`, which the store leaves to the database, and stores no answer."""
+    seed = _seed_evals()
+    assert _columns(seed.RUN_INSERT) == ["created_at", *_columns(INSERT_RUN.text)]
+    assert _columns(seed.RESULT_INSERT) == [name for name in _columns(INSERT_RESULT.text) if name != "answer"]

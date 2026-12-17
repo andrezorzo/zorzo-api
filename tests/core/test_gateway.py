@@ -15,7 +15,7 @@ from rag_core.adapters.factory import build_gateway, build_run_gateway
 from rag_core.adapters.litellm_models import FAILS_BEFORE_COOLDOWN
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.run_budget import RunBudget
-from rag_core.limits import Limits, load_limits
+from rag_core.limits import Limits
 from rag_core.models_config import Entry, Price, load_models
 from rag_core.ports import Cooldown
 from rag_core.services.gateway import (
@@ -29,11 +29,11 @@ from rag_core.services.gateway import (
 from structlog.testing import capture_logs
 
 from tests.conftest import as_openai_kind, reset_tables, seed_budget, served
+from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import ErrorBody, FakeOpenRouter, Reply
 
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")
 CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")
 A, B, PAID = "test/answer-a:free", "test/answer-b:free", "test/answer-paid"
 RERANK = "test/rerank:free"

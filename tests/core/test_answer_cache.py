@@ -76,6 +76,11 @@ async def lookup(cache: PgAnswerCache, url: str, question: str = QUESTION, **cha
     )
 
 
+def cache_service(store: AnswerCache) -> AnswerCacheService:
+    """The service over `store`, in English, with the repository's limits and no allowlist."""
+    return AnswerCacheService(store, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
+
+
 def hits(url: str) -> list[int]:
     with psycopg.connect(url) as conn:
         return [r[0] for r in conn.execute("SELECT hits FROM answer_cache ORDER BY id").fetchall()]
@@ -134,7 +139,7 @@ async def test_a_stored_row_has_what_the_writer_sets(cache: PgAnswerCache, corpu
 async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     cache: PgAnswerCache, corpus_database: str
 ) -> None:
-    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
+    service = cache_service(cache)
     version = active_version(corpus_database)
     # An unreadable row (a claim without its `verdict`), then a good one for the same question.
     await cache.store(await entry(corpus_database, claims=[{"i": 0, "text": "x", "sources": []}]), TTL_S)
@@ -157,7 +162,7 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
 async def test_a_row_whose_claims_are_not_a_list_is_a_miss_and_deleted(
     cache: PgAnswerCache, corpus_database: str, answer: str
 ) -> None:
-    service = AnswerCacheService(cache, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
+    service = cache_service(cache)
     await cache.store(await entry(corpus_database), TTL_S)
     with psycopg.connect(corpus_database) as conn:
         conn.execute("UPDATE answer_cache SET answer = CAST(%s AS jsonb)", (answer,))
@@ -176,7 +181,7 @@ async def test_a_failing_delete_of_a_refused_row_is_logged_and_the_lookup_misses
     corpus_database: str, cache: PgAnswerCache
 ) -> None:
     failing = FailingDelete(cache.db)
-    service = AnswerCacheService(failing, HashEmbedder(), load_limits(LIMITS), VERSION, ["en"], Redactor())
+    service = cache_service(failing)
     await cache.store(await entry(corpus_database), TTL_S)
     with capture_logs() as logs:
         found = await service.lookup(QUESTION, "en", active_version(corpus_database), 1e12, lambda _: False)

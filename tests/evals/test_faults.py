@@ -17,7 +17,6 @@ from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.datasets import Fault
 from rag_core.evals.faults import FaultSwitch, FaultyRouter, FaultyTool
 from rag_core.evals.runner import CollectingSink
-from rag_core.limits import load_limits
 from rag_core.models_config import load_models
 from rag_core.ports import ChatResult, Cooldown, SearchHit
 from rag_core.services.alerts import Alerts
@@ -25,10 +24,10 @@ from rag_core.services.gateway import ModelGateway, ModelsUnavailableError, Requ
 from rag_core.services.stream import stage
 from rag_core.tools import Choice, ToolRegistry, ToolScope
 
+from tests.fakes.agent import LIMITS
 from tests.fakes.tool import FakeTool
 
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")
 CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")
 # The test config's `answer` chain: two free entries, then the paid one.
 ANSWER_ENTRIES = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")

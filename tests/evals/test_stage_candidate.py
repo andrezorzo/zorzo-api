@@ -9,7 +9,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-import psycopg
 import pytest
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.stage import (
@@ -26,7 +25,7 @@ from rag_core.models_config import STAGES, Entry, ModelsConfig, load_models, wit
 from rag_core.services.gateway import FAILURE_KINDS
 from rag_evals.__main__ import _parse
 
-from tests.conftest import ROOT
+from tests.conftest import ROOT, count_rows
 from tests.evals.conftest import (
     FIXTURE_CORPUS,
     LANGUAGES,
@@ -181,8 +180,7 @@ def test_only_the_stages_datasets_run(
     assert summary["cases"] == len(expected)
     assert {name for name, _ in expected} == {"golden", "facts"}
     assert results.exists()
-    with psycopg.connect(ingested.url) as conn:  # nothing stored
-        assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
+    assert count_rows(ingested.url, "eval_runs") == 0  # nothing stored
 
 
 RERANK_CANDIDATE = "openrouter/test/rerank:free"

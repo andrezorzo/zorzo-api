@@ -8,7 +8,6 @@ import yaml
 from pydantic import BaseModel, ValidationError
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.domain import Intent, Prompts
-from rag_core.limits import load_limits
 from rag_core.models_config import (
     STAGES,
     Provider,
@@ -19,10 +18,10 @@ from rag_core.models_config import (
     pinned_entry_id,
 )
 
+from tests.fakes.agent import LIMITS
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ROOT = Path(__file__).resolve().parents[2]
-LIMITS = load_limits(ROOT / "config/limits.yaml")
 # Tokens a word of an answer takes at most: Portuguese runs about 1.6, and the contract's JSON adds the rest
 # (F01-T07).
 TOKENS_PER_WORD = 2

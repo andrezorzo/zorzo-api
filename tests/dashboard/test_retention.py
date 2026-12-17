@@ -18,7 +18,13 @@ from rag_core.adapters.postgres import checkpoint_setup_connection, open_checkpo
 from rag_core.agent import memory
 
 from tests.conftest import create_migrated_database, drop_database
-from tests.dashboard.conftest import LIMITS, ROOT, insert_public_trace, run_dashboard
+from tests.dashboard.conftest import (
+    LIMITS,
+    ROOT,
+    insert_public_trace,
+    run_dashboard,
+    seed_version_with_chunks,
+)
 
 MARGIN_S = 600  # seconds between a seeded row and its limit; well under the shortest window (SESSION_TTL)
 HOUR_S = 3600
@@ -79,31 +85,6 @@ def seed_question(conn: psycopg.Connection, created_at: str, trace_id: str | Non
     return int(row[0])
 
 
-def seed_version(
-    conn: psycopg.Connection, status: str, created_at: str = "now()", activated_at: str = "NULL"
-) -> int:
-    """A version with one document and one chunk."""
-    row = conn.execute(
-        "INSERT INTO corpus_versions (status, embed_model_tag, created_at, activated_at) "
-        f"VALUES (%s, 'tag', {created_at}, {activated_at}) RETURNING version",
-        (status,),
-    ).fetchone()
-    assert row
-    version = int(row[0])
-    document = conn.execute(
-        "INSERT INTO documents (corpus_version, doc_key, title, kind, lang, authority, hash) "
-        "VALUES (%s, 'doc', 'Doc', 'faq', 'en', 1, 'h') RETURNING id",
-        (version,),
-    ).fetchone()
-    assert document
-    conn.execute(
-        "INSERT INTO chunks (document_id, corpus_version, heading_path, content, tokens, hash, embedding, "
-        "tsv) VALUES (%s, %s, '', 'text', 1, %s, array_fill(0.1, ARRAY[1024])::vector, ''::tsvector)",
-        (document[0], version, f"chunk-{version}"),
-    )
-    return version
-
-
 def seed_cache(conn: psycopg.Connection, version: int, expires_at: str, trace_id: str | None = None) -> int:
     row = conn.execute(
         "INSERT INTO answer_cache (question_scrubbed, lang, corpus_version, model_config_version, answer, "
@@ -129,7 +110,7 @@ def seed_log(conn: psycopg.Connection, at: str) -> int:
 
 def test_rows_past_their_window_are_deleted_and_the_others_stay(db: str) -> None:
     with psycopg.connect(db) as conn:
-        version = seed_version(conn, "active")
+        version, _ = seed_version_with_chunks(conn, "active")
         old_trace = seed_trace(conn, ago(MARGIN_S))
         new_trace = seed_trace(conn, ago(-MARGIN_S))
         seed_question(conn, past(LIMITS["retention_questions"]))
@@ -219,11 +200,11 @@ def test_old_retired_and_rejected_versions_go_with_their_documents_and_chunks(db
     with psycopg.connect(db) as conn:
         # Each activation retires the version before it: version 1 was retired when version 2 was
         # activated, past the window; version 2 when version 3 was, inside it.
-        seed_version(conn, "retired", past(2 * window), past(2 * window))
-        second = seed_version(conn, "retired", past(window), past(window))
-        third = seed_version(conn, "active", inside(window), inside(window))
-        seed_version(conn, "rejected", past(window))
-        new_rejected = seed_version(conn, "rejected", inside(window))
+        seed_version_with_chunks(conn, "retired", past(2 * window), past(2 * window))
+        second, _ = seed_version_with_chunks(conn, "retired", past(window), past(window))
+        third, _ = seed_version_with_chunks(conn, "active", inside(window), inside(window))
+        seed_version_with_chunks(conn, "rejected", past(window))
+        new_rejected, _ = seed_version_with_chunks(conn, "rejected", inside(window))
 
     result = run_retention(db)
 
@@ -237,9 +218,9 @@ def test_a_retired_version_is_aged_from_the_next_activation_in_time(db: str) -> 
     with psycopg.connect(db) as conn:
         # Activated 6, then the older candidate 5 (retiring 6), then 7 (retiring 5): 5 retired when 7 was
         # activated, inside the window, though 6 (a higher number) was activated past it.
-        five = seed_version(conn, "retired", past(3 * window), past(2 * window))
-        seed_version(conn, "retired", past(3 * window), past(3 * window))
-        seven = seed_version(conn, "active", past(3 * window), inside(window))
+        five, _ = seed_version_with_chunks(conn, "retired", past(3 * window), past(2 * window))
+        seed_version_with_chunks(conn, "retired", past(3 * window), past(3 * window))
+        seven, _ = seed_version_with_chunks(conn, "active", past(3 * window), inside(window))
 
     result = run_retention(db)
 
@@ -252,9 +233,9 @@ def test_a_retired_version_is_aged_from_the_next_activation_in_time(db: str) -> 
 def test_the_active_version_and_candidates_are_never_deleted(db: str) -> None:
     window = LIMITS["retention_retired_versions"]
     with psycopg.connect(db) as conn:
-        active = seed_version(conn, "active", past(2 * window), past(2 * window))
+        active, _ = seed_version_with_chunks(conn, "active", past(2 * window), past(2 * window))
         # A candidate whose eval failed is never activated and has no end state (LLD "6.11 Retention").
-        candidate = seed_version(conn, "candidate", past(window))
+        candidate, _ = seed_version_with_chunks(conn, "candidate", past(window))
 
     result = run_retention(db)
 
@@ -381,8 +362,8 @@ async def seed_every_kind(url: str) -> None:
     ttl = LIMITS["session_ttl"]
     versions = LIMITS["retention_retired_versions"]
     with psycopg.connect(url) as conn:
-        seed_version(conn, "rejected", past(versions))
-        active = seed_version(conn, "active", inside(versions), inside(versions))
+        seed_version_with_chunks(conn, "rejected", past(versions))
+        active, _ = seed_version_with_chunks(conn, "active", inside(versions), inside(versions))
         for expires_at in (ago(MARGIN_S), ago(-MARGIN_S)):
             seed_cache(conn, active, expires_at, seed_trace(conn, expires_at))
         for at in (past(LIMITS["retention_questions"]), inside(LIMITS["retention_questions"])):

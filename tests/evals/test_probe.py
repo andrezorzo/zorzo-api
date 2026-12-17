@@ -6,12 +6,12 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-import psycopg
 from rag_core.evals.datasets import load_eval_set
 from rag_core.evals.stage import STAGE_DATASETS, ProbeCall
 from rag_core.services.gateway import OK, CallRecord, Outcome
 from rag_evals.probe import PROBE_CASES, PROBE_FAILURE_MAX, checked_datasets, probe_problems
 
+from tests.conftest import count_rows
 from tests.evals.conftest import FIXTURE_CORPUS, LANGUAGES, Ingested, Ran, StageDomain, ingest, run_command
 from tests.evals.test_harness import Script
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -58,8 +58,7 @@ def test_a_probe_passes_when_every_call_of_the_stage_answers_valid_in_both_langu
     assert sorted(c["lang"] for c in calls if c["call"] == "reformulate") == sorted(LANGUAGES)
     lines = [x for x in ran.output.splitlines() if x.startswith("  probe ")]
     assert len(lines) == len(calls) and "probe: passed" in ran.output
-    with psycopg.connect(ingested.url) as conn:  # it stores nothing
-        assert conn.execute("SELECT count(*) FROM eval_runs").fetchone() == (0,)
+    assert count_rows(ingested.url, "eval_runs") == 0  # it stores nothing
 
 
 def test_a_streamed_answer_that_isnt_the_contract_is_recorded_as_a_schema_miss(
@@ -150,6 +149,19 @@ def test_the_sources_checked_before_any_call_cover_the_stages_datasets_and_the_p
     for stage, datasets in STAGE_DATASETS.items():
         assert set(checked_datasets(stage)) == set(datasets) | probe_datasets, stage
     assert "multi_turn" in checked_datasets("judge")  # a dataset the judge stage doesn't run
+
+
+def test_the_fake_embedder_outside_a_local_run_refuses_the_probe(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """`EMBEDDER=fake` outside `APP_ENV=local` is a `ConfigError`, which `finish` reports as a refusal."""
+    ran = run_command(
+        db, fake, tmp_path, stage_domain, "--version", "1", "--stage", "route", "--entry", ROUTE_ENTRY,
+        module=PROBE_MODULE, env={"APP_ENV": "production"},
+    )  # fmt: skip
+    assert ran.code == 1, ran.output
+    assert "rag-evals probe: refusing to run: EMBEDDER=fake is accepted only with APP_ENV=local" in ran.output
+    assert fake.requests == []
 
 
 def test_a_source_a_probe_dataset_expects_missing_from_the_version_refuses_the_probe_before_any_model_call(

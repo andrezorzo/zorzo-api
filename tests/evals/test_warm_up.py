@@ -3,6 +3,8 @@ language); its `--pause` takes a number of seconds, at least 0, and it checks th
 before any setup (F02-T13)."""
 
 import argparse
+import dataclasses
+import inspect
 import re
 import sys
 from collections.abc import AsyncIterator
@@ -13,7 +15,7 @@ from typing import Any, cast
 import pytest
 from rag_core.adapters.factory import ConfigError, provider_keys
 from rag_core.evals.config import load_eval_config
-from rag_core.evals.runner import LAYERS, Layer, RunReport
+from rag_core.evals.runner import LAYERS, Layer, RunReport, run_eval
 from rag_core.models_config import ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
 from rag_evals import wiring
@@ -126,6 +128,13 @@ def test_the_command_passes_its_pause_to_the_run() -> None:
     config: Any = SimpleNamespace(nightly=None, run_kind="pre_release")
     args = command._parse(["--version", str(VERSION), "--pause", str(PAUSE_S)])
     assert command._run_options(args, config).pause_s == PAUSE_S
+
+
+def test_every_run_option_is_a_parameter_of_run_eval() -> None:
+    """The command passes `RunOptions` to `run_eval` by name (`**vars(options)`): a field it lacks would fail
+    only at run time."""
+    fields = {field.name for field in dataclasses.fields(command.RunOptions)}
+    assert fields <= set(inspect.signature(run_eval).parameters)
 
 
 def _with(models: ModelsConfig, name: str, provider: Provider) -> ModelsConfig:

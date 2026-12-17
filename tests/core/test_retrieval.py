@@ -3,18 +3,16 @@ F02-T12 AC1: the excerpt a `retrieval` hit carries."""
 
 import random
 from collections.abc import Sequence
-from pathlib import Path
 
 import pytest
 from rag_core.evals.runner import CollectingSink
-from rag_core.limits import load_limits
 from rag_core.ports import DocumentInfo, SearchHit
 from rag_core.services.retrieval import rerank, retrieve, search
 from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK, excerpt
 
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml").model_copy(
-    update={"rerank_top_n": 3}
-)
+from tests.fakes import agent
+
+LIMITS = agent.LIMITS.model_copy(update={"rerank_top_n": 3})
 FUSED = [SearchHit(i, f"t{i}", f"c{i}", 1.0 / i) for i in range(1, 6)]
 EQUIVALENCE_SEED = 2712
 EQUIVALENCE_TEXTS = 2000

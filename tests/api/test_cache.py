@@ -184,14 +184,20 @@ def test_a_question_in_another_language_skips_the_cache(
     assert [r["hits"] for r in rows(corpus_database)] == [0]
 
 
+def assert_skipped_the_cache(stream: Stream) -> None:
+    """No `cache` stage, and the answer wasn't a cached one."""
+    assert "cache" not in stages(stream)
+    assert stream.only("done")[0].data["cached"] is False
+
+
 def test_a_question_with_personal_data_skips_the_cache(client: TestClient, fake: FakeOpenRouter) -> None:
     script(fake, route=with_standalone("Which AWS services has joao.silva@gmail.com used?"))
     first = ask_and_wait(client)
     script(fake, route=with_standalone("Which AWS services has joao.silva@gmail.com used?"))
     second = ask_and_wait(client)
     for stream in (first, second):
-        assert "cache" not in stages(stream) and stream.only("token")
-        assert stream.only("done")[0].data["cached"] is False
+        assert_skipped_the_cache(stream)
+        assert stream.only("token")
 
 
 ENCODED_EMAIL = "joao&amp;#64;gmail.com"  # two entity layers: personal data only after decoding (F02-T50)
@@ -209,8 +215,8 @@ def test_a_question_whose_personal_data_shows_only_after_decoding_skips_the_cach
         script(fake, route=with_standalone(f"Which AWS services has {ENCODED_EMAIL} used?"))
         streams.append(ask_and_wait(client))
     for stream in streams:
-        assert "cache" not in stages(stream) and stream.only("token")
-        assert stream.only("done")[0].data["cached"] is False
+        assert_skipped_the_cache(stream)
+        assert stream.only("token")
     assert rows(corpus_database) == []
 
 
@@ -375,9 +381,9 @@ def test_degraded_mode_skips_a_question_whose_personal_data_shows_only_after_dec
 ) -> None:
     """F02-T50 AC3: a conversation's first question, read as the redactor reads it: no lookup, search-only."""
     stream = degraded_ask(client, corpus_database, f"Which AWS services has {ENCODED_EMAIL} used so far?")
-    assert "cache" not in stages(stream) and stream.only("degraded")
+    assert_skipped_the_cache(stream)
+    assert stream.only("degraded")
     assert stream.names()[-3:] == ["degraded", "retrieval", "done"]
-    assert stream.only("done")[0].data["cached"] is False
 
 
 def test_degraded_mode_skips_a_language_the_domain_doesnt_declare(

@@ -1790,6 +1790,20 @@ def test_the_live_block_shows_without_an_active_version(client: Any, db: str) ->
     assert list(rows(parse_tables(html), LIVE)) == ["Faithfulness", "Language match", "Leaks"]
 
 
+def test_a_live_metric_with_a_target_and_no_stored_verdict_shows_no_verdict_mark(
+    client: Any, db: str
+) -> None:
+    metrics = nightly_metrics(1.0)
+    metrics["languages"]["en"]["faithfulness"] = metric(0.95, 0.9, None, 3)  # a target, no boolean `passed`
+    seed_run(db, seed_version(db, status="candidate"), metrics, created_at=NIGHTLY_AT, run_kind="nightly")
+
+    html = open_evals(client, db).content.decode()
+
+    english, portuguese = rows(parse_tables(html), LIVE)["Faithfulness"]
+    assert english == "95% target ≥ 90% n = 3"
+    assert portuguese == "100% target ≥ 90% pass n = 3"
+
+
 def seed_nightly_ago(url: str, hours: float) -> None:
     """A nightly run created `hours` before the database's clock."""
     with psycopg.connect(url) as conn:

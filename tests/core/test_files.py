@@ -42,6 +42,15 @@ def test_atomic_write_gives_exactly_the_mode_the_caller_names(tmp_path: Path) ->
 
 
 @pytest.mark.usefixtures("restore_umask")
+def test_atomic_write_gives_a_mode_wider_than_the_umask_allows(tmp_path: Path) -> None:
+    os.umask(0o077)
+    target = tmp_path / "results.json"
+    atomic_write(target, b"{}", mode=0o644)
+
+    assert _mode(target) == 0o644
+
+
+@pytest.mark.usefixtures("restore_umask")
 @pytest.mark.parametrize(("umask", "expected"), [(0o027, 0o640), (0o077, 0o600), (0o022, 0o644)])
 def test_atomic_write_without_a_mode_follows_the_umask(tmp_path: Path, umask: int, expected: int) -> None:
     os.umask(umask)

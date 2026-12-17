@@ -39,7 +39,7 @@ from rag_core.services.gateway import ModelGateway
 from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
-from tests.fakes.openrouter import FakeOpenRouter, Reply
+from tests.fakes.openrouter import FakeOpenRouter, default_tool_step
 from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
@@ -48,8 +48,6 @@ CORPUS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "corpus"  # the z
 # A test that shrinks ANSWER_RESERVE shrinks TIMEOUT_JUDGE and VERIFY_RESERVE under it: startup refuses a
 # reserve not longer than the judge's timeout, or a verification reserve past it (F02-T30).
 JUDGE_SHARE_OF_RESERVE = 0.5
-TOOL_CALLS_TITLE = "ToolCalls"  # the tool step's output schema
-DONE_CALLS = '{"calls": []}'
 TEST_CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"  # what the API under test puts in its prompts
 # Test-only domain packages (`domain_<name>`), importable once this folder is on the path.
 FIXTURE_DOMAINS = ROOT / "tests/fixtures/domains"
@@ -248,12 +246,13 @@ def run_evals(
     domains_dir: Path | None = None,
     module: str = "rag_evals",
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
+    env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real eval command (or `module`, the probe) against the given database, with the fake embedder,
     reranker and classifier, and every model (the eval judge too) on the fake provider server; `evals`
     replaces keys of the test eval config, and `models_file` is the models config (`MODELS_FILE`). The configs
     are written to `folder` with the server's address; `domains_dir` puts a folder of test domain packages on
-    the path."""
+    the path; `env` is laid over the command's environment last."""
     path = with_domains(domains_dir)
     models = yaml.safe_load(models_file.read_text())
     models["providers"]["openrouter"]["base_url"] = fake.serve()
@@ -277,6 +276,7 @@ def run_evals(
             "EVALS_FILE": str(folder / "evals.yaml"),
             "OPENROUTER_API_KEY": "test-key",
             **path,
+            **(env or {}),
         },
         capture_output=True,
         text=True,
@@ -544,8 +544,7 @@ def build_app(
         state.local_rerankers,
         gate.limits,
     )
-    # The tool step's reply when nothing is scripted: done, so a tool intent runs it with no call.
-    fake.responders.setdefault(TOOL_CALLS_TITLE, lambda body: Reply(DONE_CALLS))
+    default_tool_step(fake)
     # The replaced gateway is never closed: its Router would keep its callbacks in LiteLLM's global lists, and
     # every later failure in the session would run them all (the cooldown tests then lose the race).
     cast(Any, old.models)._router.discard()

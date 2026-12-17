@@ -14,6 +14,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from tests.conftest import count_rows
 from tests.evals.conftest import (
     EVAL_JUDGE,
     JUDGE_MAX_TOKENS,
@@ -183,7 +184,7 @@ def test_the_command_writes_nothing_to_the_database(
         ]
 
         def counts() -> dict[str, int]:
-            return {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}  # type: ignore[index]
+            return {t: count_rows(conn, t) for t in tables}
 
         before = counts()
         fake_judge(fake)

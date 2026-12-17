@@ -75,19 +75,11 @@ CALLS_AFTER_THE_DRAFT = [ANSWER_CONTRACT_CALL, ANSWER_LANGUAGE_CALL, "repair", A
 
 
 class RecordingGateway:
-    """A gateway that records each call's name and deadline: the stream sends `draft` (or fails before its
-    first token, after running `before_failing`), a schema-bound call answers `reply`, and fails as an
-    exhausted chain does when there is none."""
+    """A gateway that records each call's name and deadline: the stream sends `draft`, a schema-bound call
+    answers `reply`, and fails as an exhausted chain does when there is none."""
 
-    def __init__(
-        self,
-        draft: str = "",
-        reply: BaseModel | None = None,
-        stream_fails: bool = False,
-        before_failing: Callable[[], None] | None = None,
-    ) -> None:
+    def __init__(self, draft: str = "", reply: BaseModel | None = None) -> None:
         self.draft, self.reply = draft, reply
-        self.stream_fails, self.before_failing = stream_fails, before_failing
         self.deadlines: dict[str, float] = {}
         self.calls: list[tuple[str, float]] = []  # each schema-bound call's name and deadline, in order
 
@@ -102,12 +94,24 @@ class RecordingGateway:
 
     async def stream(self, stage: str, messages: Any, *, deadline_at: float, **_: Any) -> AsyncIterator[Any]:
         self.deadlines[STREAM_CALL] = deadline_at
-        if self.stream_fails:
-            if self.before_failing is not None:
-                self.before_failing()
-            raise ModelsUnavailableError
         yield self.draft
         yield Completion(self.draft, None, USAGE, 0.0, "t", "t/m")
+
+
+class FailingStreamGateway(RecordingGateway):
+    """A `RecordingGateway` whose stream fails before its first token, after running `before_failing`, and
+    that has no schema-bound reply."""
+
+    def __init__(self, before_failing: Callable[[], None] | None = None) -> None:
+        super().__init__()
+        self.before_failing = before_failing
+
+    async def stream(self, stage: str, messages: Any, *, deadline_at: float, **_: Any) -> AsyncIterator[Any]:
+        self.deadlines[STREAM_CALL] = deadline_at
+        if self.before_failing is not None:
+            self.before_failing()
+        raise ModelsUnavailableError
+        yield  # an async generator, as the gateway's stream is
 
 
 def context(gateway: Any, seconds_left: float = SECONDS_LEFT, detector: Any = None) -> AgentContext:
@@ -230,7 +234,7 @@ async def test_a_judge_cut_by_the_requests_deadline_abstains_after_the_draft(
 
 
 async def test_a_stream_failing_before_its_first_token_with_time_left_is_the_models_failing() -> None:
-    gateway = RecordingGateway(stream_fails=True)
+    gateway = FailingStreamGateway()
     ctx = context(gateway)
     update = await answer_step(cast(Any, answer_state()), runtime(ctx))
     assert update == {"degraded": "models_unavailable"}
@@ -243,7 +247,7 @@ async def test_a_stream_failing_before_its_first_token_with_little_time_left_is_
     def time_runs_out() -> None:
         ctx.deadline_at = asyncio.get_running_loop().time() + LIMITS.verify_reserve * NO_TIME_FRACTION
 
-    gateway = RecordingGateway(stream_fails=True, before_failing=time_runs_out)
+    gateway = FailingStreamGateway(before_failing=time_runs_out)
     ctx.gateway = cast(ModelGateway, gateway)
     update = await answer_step(cast(Any, answer_state()), runtime(ctx))
     assert update == {"degraded": "deadline"}

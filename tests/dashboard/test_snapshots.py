@@ -3,6 +3,7 @@ UptimeRobot server (spec "Testing decisions", seam 3); F03-T06: its LangSmith so
 server too. No test calls a real API."""
 
 import json
+import os
 import socket
 import subprocess
 from collections.abc import Iterator
@@ -65,9 +66,8 @@ def db() -> Iterator[str]:
 def run_pull(url: str, **env: str) -> subprocess.CompletedProcess[str]:
     """The command as a subprocess. A key of the developer's own shell (`UPTIMEROBOT_*`, `LANGSMITH_*`) never
     reaches it: a test passes what it needs in `env`."""
-    return run_dashboard(
-        [str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"], url, env=env, drop_prefixes=ENV_PREFIXES
-    )
+    own: dict[str, str | None] = {name: None for name in os.environ if name.startswith(ENV_PREFIXES)}
+    return run_dashboard([str(ROOT / "apps/dashboard/manage.py"), "pull_snapshots"], url, env=own | env)
 
 
 def uptimerobot_env(fake: FakeUptimeRobot) -> dict[str, str]:

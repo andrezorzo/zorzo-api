@@ -12,7 +12,7 @@ from rag_core.adapters.postgres import Database
 from rag_core.adapters.trace_store import PostgresTraceStore
 from rag_core.ports import SpanRow, StoredTrace, StoreUnavailableError, TraceFacts
 
-from tests.conftest import reset_tables
+from tests.conftest import count_rows, reset_tables
 
 NOW = datetime(2026, 11, 27, 12, 0, tzinfo=UTC)
 
@@ -54,11 +54,11 @@ async def store(database_url: str) -> AsyncIterator[PostgresTraceStore]:
 
 def rows(url: str) -> tuple[int, int, int]:
     with psycopg.connect(url) as conn:
-        found = [
-            conn.execute(f"SELECT count(*) FROM {table}").fetchone()
-            for table in ("public_traces", "trace_spans", "questions_log")
-        ]
-    return tuple(row[0] for row in found if row)
+        return (
+            count_rows(conn, "public_traces"),
+            count_rows(conn, "trace_spans"),
+            count_rows(conn, "questions_log"),
+        )
 
 
 async def test_a_trace_is_written_in_one_transaction(store: PostgresTraceStore, database_url: str) -> None:

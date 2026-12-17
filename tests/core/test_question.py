@@ -1,13 +1,10 @@
 """AC2: the question as the pipeline sees it (LLD "Security", input)."""
 
-from pathlib import Path
-
 import pytest
 from rag_core.errors import ApiError, ErrorCode
-from rag_core.limits import load_limits
 from rag_core.services.question import normalize
 
-LIMITS = load_limits(Path(__file__).resolve().parents[2] / "config/limits.yaml")
+from tests.fakes.agent import LIMITS
 
 
 def test_normalizes_nfkc_and_strips_control_and_format_characters() -> None:

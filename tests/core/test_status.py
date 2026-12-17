@@ -23,7 +23,8 @@ from rag_core.services.gateway import ModelGateway, RequestSpend
 from rag_core.services.status import STATUS_REFRESH_S, STATUS_STALE_AFTER_S, StatusReporter
 
 from tests.conftest import reset_tables, seed_budget
-from tests.core.test_gateway import LIMITS, MESSAGES, A, make_gateway
+from tests.core.test_gateway import MESSAGES, A, make_gateway
+from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import FakeOpenRouter
 
