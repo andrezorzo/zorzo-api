@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-15 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-16 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -825,7 +825,8 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
     kind pill, the title and the subtitle are the page's text over it, in the page's language. The subtitle is one
     sentence per language kept with the cover: it is not corpus text, so no chunk holds it.
   - A post with no cover yet shows the blog's default art and still builds; a cover or a figure that breaks a rule
-    fails the site's build, naming the file. The cover is also the page's social preview image (`og:image`).
+    fails the site's build, naming the file. The cover is also the page's social preview image (`og:image`); a page
+    without a cover of its own shows the site's default social card (F05-T16).
   - A figure is a capture of a real page or a diagram drawn as SVG; a flow (a request's path, a workflow, a gate)
     is a hand-drawn diagram with real text labels in each language. Generated art appears only in a cover, with no
     legible text or number, and never stands for a screen, a flow or a number in a figure. A number in a figure
@@ -834,6 +835,19 @@ it from zorzo-api at `main` (zorzo-site LLD, "Blog"; ADR 0021). The rules the bu
   - Each figure has alt text and a caption in both languages, and closes the section it names in each language.
 
   How each is stored, sized and checked is in zorzo-site's LLD, "Blog".
+- **Search and previews** (planned, F05-T16). What search results, social previews and AI answers show of a post
+  lives in zorzo-site, in the post's figures file, never in the corpus file, so rewording it makes no chunk and no
+  corpus version:
+  - the title a search result shows (`searchTitle`; without one, the post's `title`), the summary (the `subtitle`,
+    shown under the title and used as the page's description, its feed item's and its `llms.txt` line), and the one
+    primary term the page is meant to rank for, which the title and the summary contain;
+  - its related posts, each another post of the blog, linked at the end of the post. A post outside a series is
+    named as related by at least one other post, so no post is reached only from the blog index; renaming or
+    removing a post fails the site's build until the figures files that name it follow.
+
+  A post's `title` and headings stay the corpus's: a better title found by keyword research is a corpus change of
+  its own. How the pages, the sitemap, the feeds, `llms.txt` and the structured data are built and checked is in
+  zorzo-site's LLD, "Routes, one language per page", "Search and previews".
 - How a post's Markdown shows on its page (existing, F05-T11): its `#` headings are listed as the page's contents,
   each at an anchor made from its text in that language (`/blog/<base>/#<anchor>`), so renaming a heading changes
   its anchor, as it moves its figures; a block quote is a callout; inline code and code blocks keep their code form,
