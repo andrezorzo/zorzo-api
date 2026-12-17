@@ -29,6 +29,7 @@ Findings left for a later cleanup task (file, problem, suggested fix).
   every post several times; byte limits and static attributes (`loading`, `fetchpriority`, `data-cover`) could be
   asserted from the built HTML and `dist-test/_astro/` in `tests/build`, keeping only drawn-size checks in the
   browser.
+  **Status (F05-T17):** kept (owner, 2026-12-17): `tests/build` builds the fixture figures and can't read `dist-test`, which CI builds after it, so the limits there would stop checking the real posts' images; the browser still loads every post for the drawn-size and lazy-load checks, so nothing is saved.
 - `src/lib/og-image.mjs`: `getImage` runs once per locale page with the same arguments; memoise by source.
   **Status (F05-T17):** fixed in zorzo-site #45
 - `tools/import_cover.mjs`: the quality loop re-runs extract and resize on each step; resize once, loop only the
