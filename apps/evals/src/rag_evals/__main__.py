@@ -19,12 +19,9 @@ outcomes and stores nothing. The contract is in apps/evals/AGENTS.md ("Commands"
 
 import argparse
 import asyncio
-import errno
 import json
-import os
 import subprocess
 import sys
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -52,6 +49,7 @@ from rag_core.evals.stage import (
     STAGE_DATASETS,
     StageResults,
     calls_result,
+    check_writable,
     stage_metrics,
     write_results,
 )
@@ -65,7 +63,7 @@ from rag_evals.probe import (
     check_probe_cases,
     checked_datasets,
     default_repeat,
-    probe_candidate,
+    run_probe,
 )
 from rag_evals.wiring import (
     Run,
@@ -210,10 +208,12 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     datasets = STAGE_DATASETS[args.stage]
     # The probe's cases' sources and the stage's datasets', before any model call, once for both runs.
     langs = await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
-    probe = await probe_candidate(
-        config,
-        run,
+    probe = await run_probe(
+        config.eval_set,
         args.version,
+        run.wiring,
+        run.gateway,
+        entry,
         args.stage,
         langs,
         repeat=default_repeat(args.candidate),
@@ -353,17 +353,6 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def _check_results_path(path: Path) -> None:
-    """Raises `OSError` when `write_results` couldn't write `path`: its folder can't be made, or holds no new
-    file, or a directory is in the way (`os.replace` can't overwrite one). Leaves only the folder behind."""
-    if path.is_dir():
-        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    os.close(fd)
-    Path(temp).unlink()
-
-
 def main() -> None:
     args = _parse()
     candidate = (args.stage, args.candidate) if args.stage else None
@@ -372,9 +361,9 @@ def main() -> None:
     )
     if args.results is not None:  # a stage-candidate run: before the database or any model call
         try:
-            _check_results_path(args.results)
+            check_writable(args.results)
         except OSError as exc:
-            refuse(PROG, "start", ValueError(f"results file {args.results}: {exc.strerror or exc}"))
+            refuse(PROG, "start", f"results file {args.results}: {exc.strerror or exc}")
     named: NightlySubset | None = None
     if args.case:  # a targeted run: its cases are the eval set's, before the database or any model call
         try:

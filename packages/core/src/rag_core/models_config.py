@@ -23,7 +23,6 @@ StageName = Literal["route", "rerank", "answer", "judge"]
 STAGES: tuple[StageName, ...] = get_args(StageName)  # in the models file's order
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
-NVIDIA_KEY_ENV = "NVIDIA_API_KEY"  # NVIDIA's hosted endpoints, by their key variable (ADR 0017)
 NVIDIA_KEY_MARKS = ("NVIDIA", "NGC")  # a key variable naming either is NVIDIA's, in any case (NGC: its cloud)
 # `${NAME}` or `${NAME:-default}` in a provider's base URL, read from the environment at load.
 _VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")

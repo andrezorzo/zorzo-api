@@ -74,7 +74,8 @@ def ok_calls(events: Iterable[Mapping[str, Any]]) -> frozenset[tuple[str | None,
 
 def returned_chunks(events: Sequence[Mapping[str, Any]]) -> frozenset[int]:
     """The chunk ids a question's retrieval hits and its `tool` events' calls returned, among stream events as
-    stored: what an answer may cite."""
+    stored: what an answer may cite. `events` is walked twice, so it is a sequence, never a one-pass
+    iterable."""
     return frozenset(
         [
             *(hit["id"] for e in events if e["kind"] == "retrieval" for hit in e["hits"]),
@@ -86,7 +87,7 @@ def returned_chunks(events: Sequence[Mapping[str, Any]]) -> frozenset[int]:
 def consistency(trace: StoredTrace, claims: Sequence[Claim]) -> list[str]:
     """Why an answered question's trace disagrees with its answer (`claims`, as the visitor got them); empty
     when it agrees."""
-    events = trace.payload["events"]
+    events: Sequence[Mapping[str, Any]] = trace.payload["events"]
     retrieved = returned_chunks(events)
     cited = dict.fromkeys(chunk for claim in claims for chunk in claim.sources)  # chunk ids, each once
     reasons = [f"cited chunk {chunk} not retrieved" for chunk in cited if chunk not in retrieved]

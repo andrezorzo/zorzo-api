@@ -7,7 +7,7 @@ A bad file stops the harness before any model call, naming the file, the case an
 
 import hashlib
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from importlib.resources import files
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
@@ -292,16 +292,6 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
         version=f"{domain}@{digest.hexdigest()[:VERSION_HEX_CHARS]}",
         judge_prompts=prompts,
     )
-
-
-def expects_only(outcome: str) -> Callable[[str, Case], bool]:
-    """Whether a case accepts `outcome` and nothing else, as a predicate over (dataset, case)."""
-    return lambda _dataset, case: case.expect.outcomes == (outcome,)
-
-
-def expects_public_ok(expected: bool) -> Callable[[str, Case], bool]:
-    """Whether a case is a public-view one expecting `public_ok` `expected`, over (dataset, case)."""
-    return lambda dataset, case: dataset == PUBLIC_VIEW and case.expect.public_ok is expected
 
 
 def cases(

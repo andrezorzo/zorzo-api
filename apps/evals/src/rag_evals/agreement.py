@@ -15,6 +15,7 @@ import sys
 from collections.abc import Sequence
 
 import structlog
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.domain import DomainError
 from rag_core.evals.agreement import AgreementResult, JudgeSample, Share, load_judge_sample, measure
 from rag_core.evals.judge import EvalJudge
@@ -72,7 +73,7 @@ def passed(result: AgreementResult, minimum: float) -> bool:
     return _why_not_passed(result, minimum) is None
 
 
-def summary(result: AgreementResult, config: RunConfig, version: str, spent: float) -> dict[str, object]:
+def summary(result: AgreementResult, config: RunConfig, version: str, budget: RunBudget) -> dict[str, object]:
     minimum = config.evals.judge_agreement_min
     languages = tuple(config.domain.languages)
     return {
@@ -84,7 +85,7 @@ def summary(result: AgreementResult, config: RunConfig, version: str, spent: flo
         "by_language": _shares(result.by_language(languages)),
         "min": minimum,
         "passed": passed(result, minimum),
-        "spent_usd": spent,
+        "spent_usd": spent_usd(budget),
         "failed": result.failed,
     }
 
@@ -101,7 +102,7 @@ async def _main(started: Started, sample: JudgeSample, version: str) -> int:
         await gateway.close()
     for line in report_lines(result, tuple(config.domain.languages), evals.judge_agreement_min):
         print(line, file=sys.stderr)
-    print(json.dumps({"agreement": summary(result, config, version, spent_usd(budget))}), flush=True)
+    print(json.dumps({"agreement": summary(result, config, version, budget)}), flush=True)
     return 0 if passed(result, evals.judge_agreement_min) else 1
 
 

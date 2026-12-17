@@ -5,6 +5,8 @@ site's blog read.
 The results file holds numbers and labels only, never a question or an answer, so it can be published as is.
 """
 
+import errno
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, get_args
@@ -13,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from rag_core.adapters.factory import ConfigError
 from rag_core.evals.metrics import P50, P95, TOOL_METRICS, quantile
-from rag_core.files import atomic_write
+from rag_core.files import atomic_write, new_temp_file
 from rag_core.models_config import Entry, ModelsConfig, Stage, with_stage
 from rag_core.services.gateway import EntryStats
 from rag_core.units import MS_PER_S
@@ -52,7 +54,7 @@ STAGE_METRICS: Mapping[CandidateStage, tuple[str, ...]] = {
     "judge": ("faithfulness", "golden_answer_rate"),
 }
 SECONDS_DECIMALS = 3  # a probe call's seconds, as the results file keeps them
-RESULTS_FILE_MODE = 0o600  # the owner only, as `tempfile.mkstemp` creates it
+RESULTS_FILE_MODE = 0o600  # the owner only; `atomic_write` sets it exactly
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -195,6 +197,16 @@ def calls_result(stats: EntryStats) -> CallsResult:
 
 def _ms(seconds: float | None) -> int | None:
     return None if seconds is None else round(seconds * MS_PER_S)
+
+
+def check_writable(path: Path) -> None:
+    """Raises `OSError` when `write_results` couldn't write `path`: its folder can't be made, or holds no new
+    file, or a directory is in the way (`os.replace` can't overwrite one). Leaves only the folder behind."""
+    if path.is_dir():
+        raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+    fd, temp = new_temp_file(path, RESULTS_FILE_MODE)
+    os.close(fd)
+    temp.unlink()
 
 
 def write_results(path: Path, results: StageResults) -> None:

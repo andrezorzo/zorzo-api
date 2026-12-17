@@ -52,7 +52,6 @@ from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway, w
 from rag_core.services.verification import AnswerContract
 
 from rag_evals.wiring import (
-    Run,
     RunConfig,
     Started,
     VersionRefusedError,
@@ -168,12 +167,11 @@ async def run_probe(
     (`wiring.budget_reached`), after any run: a stopped probe failed. `langs`: the expected
     sources' languages, already checked (`check_sources`). The gateway must record its calls
     (`build_run_gateway`)."""
-    selected = probe_cases(eval_set)
-    singles = [
+    singles = [  # each probe case, and an eval set of it alone
         (case, eval_set.model_copy(update={"datasets": {name: Dataset(name=name, cases=(case,))}}))
-        for name, case in selected
+        for name, case in probe_cases(eval_set)
     ]
-    languages = dict.fromkeys(case.lang for _, case in selected)
+    languages = dict.fromkeys(case.lang for case, _ in singles)
     start = gateway.call_count()
     asked: list[tuple[ProbeCall, CallRecord]] = []
     first = True
@@ -201,7 +199,7 @@ async def run_probe(
                 if await ask(case.lang, run_eval(single, version, wiring, layers=PROBE_LAYERS, langs=langs)):
                     return False
             for lang in languages:
-                question = next(case.questions[0] for _, case in selected if case.lang == lang)
+                question = next(case.questions[0] for case, _ in singles if case.lang == lang)
                 for _ in range(PROBE_FORCE_ATTEMPTS):
                     valid = _valid(asked[this_pass:], lang)
                     missing = [k for k in STAGE_CALLS[stage] if k not in valid]
@@ -222,24 +220,6 @@ async def run_probe(
     lines = (*(_line(call, record) for call, record in asked), f"probe: {verdict}")
     result = ProbeResult(passed=not problems, calls=[call for call, _ in asked])
     return Probe(result, gateway.stats(since=start), lines, stopped=stopped)
-
-
-async def probe_candidate(
-    config: RunConfig,
-    run: Run,
-    version: int,
-    stage: CandidateStage,
-    langs: Mapping[str, str],
-    *,
-    repeat: int,
-    pause_s: float = 0,
-) -> Probe:
-    """Probes the entry `stage` is pinned to (`run_probe`); `langs`: the expected sources' languages, which
-    the command already checked on the version (`check_sources`), before any model call."""
-    entry = candidate_key(config, stage)
-    return await run_probe(
-        config.eval_set, version, run.wiring, run.gateway, entry, stage, langs, repeat=repeat, pause_s=pause_s
-    )
 
 
 def _warn_tries_ended(gateway: ModelGateway, entry: str, lang: str, unasked: Sequence[str]) -> None:
@@ -343,7 +323,17 @@ async def _main(args: argparse.Namespace, started: Started) -> int:
         ) as run:
             repeat = args.repeat or default_repeat(args.entry)
             langs = await check_sources(config.eval_set, args.version, run.store, PROBE_DATASETS)
-            probe = await probe_candidate(config, run, args.version, args.stage, langs, repeat=repeat)
+            entry = candidate_key(config, args.stage)
+            probe = await run_probe(
+                config.eval_set,
+                args.version,
+                run.wiring,
+                run.gateway,
+                entry,
+                args.stage,
+                langs,
+                repeat=repeat,
+            )
     except (VersionRefusedError, MissingSourcesError, DomainError) as exc:
         log.error("probe_refused", reason=str(exc))
         return 1

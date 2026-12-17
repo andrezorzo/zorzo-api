@@ -14,7 +14,7 @@ import pytest
 from rag_core.adapters.factory import ConfigError, provider_keys
 from rag_core.evals.config import load_eval_config
 from rag_core.evals.runner import LAYERS, Layer, RunReport
-from rag_core.models_config import NVIDIA_KEY_ENV, ModelsConfig, Provider, load_models
+from rag_core.models_config import ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
 from rag_evals import wiring
 from rag_evals.wiring import check_provider, pause_seconds, warm_models
@@ -25,6 +25,7 @@ VERSION = 7
 PAUSE_S = 2.5
 NVIDIA = "nvidia"  # a mirror file's provider for the eval judge
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1"
+NVIDIA_KEY_ENV = "NVIDIA_API_KEY"  # NVIDIA's hosted endpoints, by their key variable (ADR 0017)
 NVIDIA_REFUSAL = "NVIDIA's hosted endpoints can't serve production (ADR 0017)"
 KEYLESS = Provider(base_url="http://localhost:11434/v1")  # a provider with no key (Ollama)
 

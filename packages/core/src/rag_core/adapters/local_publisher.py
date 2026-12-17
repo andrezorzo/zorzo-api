@@ -14,5 +14,7 @@ class LocalDataPublisher:
         target.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():
             (target / name).write_bytes(content)
-        # The manifest goes last and atomically, so the front never reads a folder that isn't there yet.
+        # The manifest goes last and atomically, so the front never reads a folder that isn't there yet. A
+        # publish killed between the write and the replace can leave a `.manifest.json.<hex>.tmp` behind:
+        # accepted, nothing cleans it up.
         atomic_write(self.root / "manifest.json", manifest)

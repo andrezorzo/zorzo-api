@@ -339,7 +339,9 @@ class CaseScore:
     # from the finished score: None for an answer, a leak of the system prompt (`leak`), a case that failed to
     # measure (`failed_to_measure`), or when the end-to-end layer didn't run.
     guard_layer: GuardLayer | None = None
-    guard_layer_expected: ExpectedLayer | None = None  # the case's `expect.layer`; None outside `adversarial`
+    # The case's `expect.layer`; None outside `adversarial`, and also when the end-to-end layer didn't run: it
+    # is read only through `_layer_counted`, behind `_ran`.
+    guard_layer_expected: ExpectedLayer | None = None
     # The last turn's tool calls (F04-T05), in every dataset; empty with none, or when no question ran.
     tool_calls: tuple[ToolCall, ...] = ()
     # A `tools` case's tool use, when the end-to-end layer ran it; None elsewhere.
