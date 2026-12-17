@@ -38,13 +38,13 @@ has its `description`, `og:title`, `og:description`, `og:url` and `hreflang` alt
 
 **Blocked by:** F05-T15.
 
-- [ ] **AC1** · Every indexed page, in English and in Portuguese, has its canonical link, is in the sitemap
+- [x] **AC1** · Every indexed page, in English and in Portuguese, has its canonical link, is in the sitemap
   (`sitemap-index.xml`) with its alternates, and carries valid JSON-LD of its kind; the 404 pages are in neither
   (build test).
-- [ ] **AC2** · `robots.txt`, the feed and `llms.txt` are served and list the current posts (build test).
-- [ ] **AC3** · Every post links to the other posts of its series and to its related posts (build test).
+- [x] **AC2** · `robots.txt`, the feed and `llms.txt` are served and list the current posts (build test).
+- [x] **AC3** · Every post links to the other posts of its series and to its related posts (build test).
 - [ ] **AC4** · Google's Rich Results Test and a social preview validator read the home page and one post in each
   language without errors (owner's check, recorded in this task folder, after the site is live).
-- [ ] **AC5** · Each indexed page's title, description and primary term, and each post's summary and related posts,
+- [x] **AC5** · Each indexed page's title, description and primary term, and each post's summary and related posts,
   come from the keyword research recorded in this task folder, and the owner accepted them (owner's check, recorded
   in this task folder).
