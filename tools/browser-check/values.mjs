@@ -6,6 +6,8 @@
    Days are matched by date: the page's rows are the run's last UTC days, and a day the oracle doesn't list (a
    run on a later day than the seed) is expected empty, since the seeded rows keep their dates. */
 
+import smallStepShare from "./small-step-share.json" with { type: "json" };
+
 // Heights: see heightProblems. Measured on the seed with SwiftShader at 1536 px (see HEIGHT_YAW).
 export const HEIGHT_TOLERANCE = 0.08; // of the bar's fitted height
 export const HEIGHT_TOLERANCE_PX = 1; // for the smallest bars, where a pixel is most of the bar
@@ -13,8 +15,8 @@ const SKIP_CAP = 5; // a step's measured bars may be this many fewer than its ce
 const SKIP_CAP_TOTAL = 12; // ... and the chart's, over every step (measured: 8)
 // A step whose largest value is under this share of the table's largest draws bars of a pixel or two, so it
 // isn't fitted: its floor lies between its two neighbours' and its scale is one step deeper than the nearer's.
-// The one owner of this share: seed.py reads it from here to keep such a step from the chart's ends.
-const SMALL_STEP_SHARE = 0.05;
+// Its one owner is small-step-share.json, which seed.py reads too, to keep such a step from the chart's ends.
+const { SMALL_STEP_SHARE } = smallStepShare;
 // The scale of a step one deeper against the nearer one (measured per step: 0.90 to 1.01).
 const K_RATIO = [0.85, 1.05];
 // A small bar's height above its interpolated floor against its neighbour's scale: measured 0.2 to 1.7 px over

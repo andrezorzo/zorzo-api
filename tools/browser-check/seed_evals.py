@@ -54,6 +54,18 @@ DOMAIN = "zorzo"
 LANGUAGES = ("en", "pt")
 # Tables the flag writes: rows in any of them mean a database in use.
 MUST_BE_EMPTY = ("corpus_versions", "eval_runs", "eval_results", "defense_events")
+# The store's statements (`rag_core.adapters.eval_store`), with the run's `created_at` set and no `answer`.
+RUN_INSERT = (
+    "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset,"
+    " metrics, passed, judge_model, app_env)"
+    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
+)
+RESULT_INSERT = (
+    "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact,"
+    " passed, reason, expected, scores, question, public_ok_expected, guard_layer_ended,"
+    " guard_layer_expected)"
+    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+)
 APP_ENV = "local"  # honest: these runs ran nowhere, and a local run never activates a version
 EMBED_MODEL_TAG = "example"
 PRE_RELEASE, NIGHTLY = "pre_release", "nightly"
@@ -336,10 +348,7 @@ def insert_results(conn: psycopg.Connection, run: Run, run_id: int) -> None:
             failed = story.failed == layer
             end_to_end = layer == END_TO_END
             conn.execute(
-                "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact,"
-                " passed, reason, expected, scores, question, public_ok_expected, guard_layer_ended,"
-                " guard_layer_expected)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                RESULT_INSERT,
                 (
                     run_id,
                     dataset,
@@ -367,9 +376,7 @@ def insert_run(conn: psycopg.Connection, run: Run, scene: Scene) -> int:
     """The run and its results; returns its id."""
     metrics = run_metrics(run, scene.targets)
     row = conn.execute(
-        "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset,"
-        " metrics, passed, judge_model, app_env)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+        RUN_INSERT,
         (
             scene.now - run.age,
             run.version,
