@@ -1,6 +1,6 @@
 # 19: A hung embed doesn't hold the API's startup
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The API's startup warms the suggestions (`_warm_suggestions` in `apps/api/src/rag_api/main.py`)
 with no time limit, so a hung embed call holds startup; the tools' warm-up already has one (`_warm_tools`). The
@@ -15,9 +15,9 @@ F05-T17 by the owner (2026-12-17); from the F02-T36 review nits.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · With an embed that never returns, startup ends within the limit and logs the failed warm-up
+- [x] **AC1** · With an embed that never returns, startup ends within the limit and logs the failed warm-up
   (unit test with a fake embedder).
-- [ ] **AC2** · With a working embed, startup and the suggestions are as before (the existing startup tests).
+- [x] **AC2** · With a working embed, startup and the suggestions are as before (the existing startup tests).
 
 ## Plan
 
