@@ -14,6 +14,9 @@ EXAMPLES = [
     Example(id="pt-site", lang="pt", text="Como este site confere as respostas nas fontes?"),
 ]
 
+HANG_S = 60  # far past the test: only the timeout's cancel ends it
+CUT_S = 0.05
+
 
 def far() -> float:
     return asyncio.get_running_loop().time() + 5
@@ -56,14 +59,19 @@ async def test_ties_go_to_the_example_first_in_the_file() -> None:
 
 
 class Flaky:
+    """Fails while `fail` is set: raises, or with `hang` never returns (only a cancel ends it)."""
+
     tag = "flaky"
 
-    def __init__(self) -> None:
+    def __init__(self, *, hang: bool = False) -> None:
         self.fail = True
+        self.hang = hang
         self.inner = HashEmbedder()
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        if self.fail:
+        if self.fail and self.hang:
+            await asyncio.sleep(HANG_S)
+        elif self.fail:
             raise RuntimeError("embedder down")
         return await self.inner.embed(texts)
 
@@ -73,6 +81,16 @@ async def test_a_failed_warm_up_is_retried_on_first_use() -> None:
     suggestions = Suggestions(EXAMPLES, embedder)
     with pytest.raises(RuntimeError):
         await suggestions.warm()
+    embedder.fail = False
+    assert await suggestions.closest("Which AWS services?", "en", far()) == "en-aws"
+
+
+async def test_a_warm_up_cut_by_a_timeout_is_retried_on_first_use() -> None:
+    embedder = Flaky(hang=True)
+    suggestions = Suggestions(EXAMPLES, embedder)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(CUT_S):
+            await suggestions.warm()
     embedder.fail = False
     assert await suggestions.closest("Which AWS services?", "en", far()) == "en-aws"
 
