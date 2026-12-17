@@ -1,6 +1,6 @@
 # 17: Review nits cleanup
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Nothing a visitor sees changes: the review nits recorded since the F02 cleanups (F02-T19 to
 T28) get fixed, so later tasks start from code that reads the way the reviews asked. The items are every open
