@@ -30,7 +30,7 @@ A configuração `DOMAIN` escolhe o pacote de domínio, carregado na inicializa�
 
 # O app da API
 
-A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:198`
+A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:205`
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração errada
 para tudo antes de servir.
 

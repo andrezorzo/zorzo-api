@@ -29,7 +29,7 @@ The `DOMAIN` setting picks the domain package, loaded at startup by `load_domain
 
 # The API app
 
-The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:198`
+The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:205`
 validates the settings, loads the domain and wires the adapters into the core's services, so a bad setting stops it
 before it serves.
 
