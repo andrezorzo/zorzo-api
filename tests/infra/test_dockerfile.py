@@ -1,11 +1,11 @@
 """The API image's Dockerfile (F05-T24 AC1)."""
 
 import hashlib
-from pathlib import Path
 
 from rag_core.adapters.prompt_guard import MODEL, MODEL_REVISION
 
-ROOT = Path(__file__).resolve().parents[2]
+from tests.conftest import ROOT
+
 DOCKERFILE = ROOT / "infra/Dockerfile"
 NOTICE = ROOT / "NOTICE"
 API_STAGE_LINE = "FROM base AS api"
@@ -48,9 +48,9 @@ def test_the_api_image_copies_the_notice_beside_the_guard_model() -> None:
     instructions = api_stage_instructions()
     assert instructions.count(NOTICE_COPY) == 1
     assert any(i.startswith("ENV ") and GUARD_ENV in i.split() for i in instructions)
-    runs = [n for n, i in enumerate(instructions) if i.startswith("RUN ") and CHMOD in i]
-    assert runs, "the api stage has no RUN that makes /app/models read-only"
-    assert instructions.index(NOTICE_COPY) < runs[0]
+    chmod_run = next((n for n, i in enumerate(instructions) if i.startswith("RUN ") and CHMOD in i), None)
+    assert chmod_run is not None, "the api stage has no RUN that makes /app/models read-only"
+    assert instructions.index(NOTICE_COPY) < chmod_run
 
 
 def test_the_notice_holds_the_llama_attribution_and_the_license_text() -> None:
