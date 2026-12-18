@@ -1,6 +1,6 @@
 # 25: The images ship their models' licenses
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The public images carry third-party model files without the license copies their licenses ask
 for. The `api` image bakes the rerank model `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` into `/app/models/rerank`:
@@ -20,6 +20,6 @@ while planning F05-T24 (its decision 8); registered by the owner's decision (202
 
 **Blocked by:** 24 The API image ships the Llama license and notice.
 
-- [ ] **AC1** · Each published image holds the license and notice of every third-party model it carries (the rerank
+- [x] **AC1** · Each published image holds the license and notice of every third-party model it carries (the rerank
   model's Apache 2.0 text and credit in the `api` image; fastText's CC BY-SA 3.0 credit in every image that ships
   `lid.176.ftz`), checked by a test.
