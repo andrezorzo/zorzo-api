@@ -1,6 +1,6 @@
 # 25: The images ship their models' licenses
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The public images carry third-party model files without the license copies their licenses ask
 for. The `api` image bakes the rerank model `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` into `/app/models/rerank`:
