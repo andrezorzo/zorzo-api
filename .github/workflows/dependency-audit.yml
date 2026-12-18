@@ -1,0 +1,58 @@
+name: Dependency audit
+
+# Scans every lockfile of the repository (dev dependencies included) against OSV. Every advisory fails the run,
+# unless .github/osv-scanner.toml accepts it (zorzo-api docs/lld.md, section 1 "Dependency audit"). It is its own
+# workflow, not a job of ci.yml, so an advisory published overnight never stops a deploy; a red audit still marks
+# the pull request red. Docs-only changes run nothing.
+on:
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - ".github/pull_request_template.md"
+  schedule:
+    # Daily, 06:23 in Brasilia. A failed run emails whoever last changed this line.
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      rehearse_failure:
+        description: "Scan without the accepted list, so every accepted advisory fails the run"
+        type: boolean
+        default: false
+
+concurrency:
+  # A newer push supersedes a pull request's run. A scheduled or hand-started run gets a group of its own, so no
+  # other run cancels it, running or queued, and its failure email always goes out.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install osv-scanner
+        # Upgrading is a hand change of both values, here and in the other repository, to a release at least
+        # two weeks old. The hash is the release's osv-scanner_SHA256SUMS line for the linux_amd64 binary.
+        env:
+          OSV_SCANNER_VERSION: 2.7.1
+          OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+        run: |
+          cd /tmp
+          curl -fsSL --retry 3 -o osv-scanner "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SCANNER_SHA256}  osv-scanner" | sha256sum -c -
+          sudo install -m 0755 osv-scanner /usr/local/bin/osv-scanner
+      - name: Scan
+        env:
+          REHEARSE_FAILURE: ${{ inputs.rehearse_failure }}
+        # One command for both, so the rehearsal scans exactly what the real run scans, minus the accepted list.
+        run: |
+          config=(--config .github/osv-scanner.toml)
+          if [ "${REHEARSE_FAILURE}" = "true" ]; then config=(); fi
+          osv-scanner scan source "${config[@]}" --recursive .

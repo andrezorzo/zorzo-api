@@ -1,0 +1,13 @@
+# Accepted advisories, read by .github/workflows/dependency-audit.yml (osv-scanner --config).
+#
+# Every advisory fails the audit unless an entry here accepts it. An entry has three fields, all required:
+#   id              the id osv-scanner prints (it matches the advisory's aliases too); put the aliases in a
+#                   comment above the entry
+#   reason          why it is accepted: no fixed release, or the fix only in a major a dependent doesn't allow yet;
+#                   where the package runs and what reaches it, as read in the installed code; and what ends it
+#   effectiveUntil  a date at most 30 days ahead. On that date the daily audit fails again, and the entry is
+#                   bumped, or renewed with a new date and what was checked
+#
+# An entry whose advisory no longer matches (bumped, withdrawn) is removed in the pull request that ends it; the
+# "unused ignores" line in the audit log shows any left behind. Accepting an advisory is the owner's call: a
+# change to this file is high risk tier (AGENTS.md).
