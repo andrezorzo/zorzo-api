@@ -121,11 +121,13 @@ sessions share the local Postgres and its memory, and an overloaded machine fail
 - **Push and pull request:** the agent pushes the branch and opens the pull request without asking, once the
   last review round is clean and the full verification passes (a branch of records or documents, once
   committed). Merging still follows the risk tiers below.
-- **Review before push:** on the unreviewed diff, run `simplify`, then `code-review` at level `high`; no code
-  reaches GitHub until the review comes back with nothing accepted, plus a `security-review` when the diff
-  touches logs, secrets, configuration, errors or authentication. Fixes from a review are new code and go
-  through the same loop. When a library default affects security (logging, tracebacks, error rendering), check
-  it in the installed source, not from memory.
+- **Review before push:** on the unreviewed diff, run `simplify`, then `code-review` at level `high`; no code reaches
+  GitHub until the review comes back with nothing accepted, plus a `security-review` when the diff touches logs,
+  secrets, configuration, errors or authentication, or where outside input reaches a sink: HTML built from data (corpus,
+  model output, a visitor's text), a new route or a new input a visitor controls, text that enters a prompt or a tool
+  call, and a network call to a URL that comes from outside the code. Fixes from a review are new code and go through
+  the same loop. When a library default affects security (logging, tracebacks, error rendering), check it in the
+  installed source, not from memory.
 - **PEP 8:** ruff enforces what it can (`E`, `W`, `N`); the `code-review` pass also checks what it can't:
   module constants after the imports and named instead of bare numbers, names that say what a thing is.
 - **Pull request description:** follows `.github/pull_request_template.md`. A task PR has the task title, a
