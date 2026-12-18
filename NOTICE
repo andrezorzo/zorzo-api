@@ -2,12 +2,19 @@ zorzo-api
 
 This product includes Llama Prompt Guard 2 (86M), exported to ONNX by gravitee-io
 (https://huggingface.co/gravitee-io/Llama-Prompt-Guard-2-86M-onnx, revision
-45a05fbd5337a864edc608f994911f009c37ca57), used as the local injection classifier (guard layer L2).
+45a05fbd5337a864edc608f994911f009c37ca57), used as the local injection classifier (guard layer L2) in the api image.
 
-This product includes the fastText language identification model lid.176.ftz (176 languages), from the
-fastText project (https://fasttext.cc/docs/en/language-identification.html), shipped unmodified inside the
-fast-langdetect package and licensed under CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/),
-used as the local language detector of the answer cache in degraded mode.
+This product includes the cross-encoder/mmarco-mMiniLMv2-L12-H384-v1 model
+(https://huggingface.co/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1, revision
+1427fd652930e4ba29e8149678df786c240d8825), used unmodified as the local rerank model in the api image and
+licensed under the Apache License, Version 2.0. The license's text is in LICENSES/Apache-2.0.txt and, in the
+api image, at /app/models/rerank/LICENSE.
+
+This product includes the fastText language identification model lid.176.ftz (176 languages), by Facebook AI
+Research, from the fastText project (https://fasttext.cc/docs/en/language-identification.html), shipped
+unmodified inside the package fast-langdetect 1.2.0 and licensed under CC BY-SA 3.0
+(https://creativecommons.org/licenses/by-sa/3.0/), used as the local language detector of the answer cache in
+degraded mode. Every image carries it.
 
 Built with Llama.
 
