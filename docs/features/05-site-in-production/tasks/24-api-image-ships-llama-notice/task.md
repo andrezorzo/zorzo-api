@@ -1,6 +1,6 @@
 # 24: The API image ships the Llama license and notice
 
-**Status:** to do
+**Status:** done
 
 **What to build:** The API image (`infra/Dockerfile`, `api` target) bakes the Llama Prompt Guard 2 files into
 `/app/models/guard`, and the images are public GHCR packages, so anyone who pulls one gets a copy of the Llama
@@ -20,6 +20,6 @@ beside the models. Found while planning F05-T20 (its decision 9); registered by 
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A built API image holds the Llama 4 Community License notice ("Llama 4 is licensed under the Llama 4
+- [x] **AC1** · A built API image holds the Llama 4 Community License notice ("Llama 4 is licensed under the Llama 4
   Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.") and the license's text in a "Notice"
   file distributed with the model files, checked by a test.
