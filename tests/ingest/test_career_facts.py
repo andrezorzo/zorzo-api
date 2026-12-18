@@ -4,11 +4,9 @@
 document must hold; `REPLACED` holds the phrasings no career document may keep. The files wrap at 120
 columns, so the text is whitespace-normalized before the match."""
 
-import re
-
 import pytest
 
-from tests.conftest import CORPUS
+from tests.corpus_values import document
 
 CAREER_DOCS = ("faq", "narrative", "resume")
 LANGUAGES = ("en", "pt")
@@ -87,22 +85,18 @@ REPLACED: dict[str, list[str]] = {
 }
 
 
-def read(doc: str, lang: str) -> str:
-    return re.sub(r"\s+", " ", (CORPUS / f"{doc}-{lang}.md").read_text(encoding="utf-8"))
-
-
 CASES = [(fact, lang) for fact in FACTS for lang in LANGUAGES]
 
 
 @pytest.mark.parametrize(("fact", "lang"), CASES)
 def test_each_hiring_fact_is_in_the_documents_that_carry_it(fact: str, lang: str) -> None:
     for doc, phrase in FACTS[fact][lang]:
-        assert phrase in read(doc, lang), f"{doc}-{lang} lacks: {phrase}"
+        assert phrase in document(doc, lang), f"{doc}-{lang} lacks: {phrase}"
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
 def test_no_career_document_keeps_a_replaced_phrasing(lang: str) -> None:
     for doc in CAREER_DOCS:
-        text = read(doc, lang)
+        text = document(doc, lang)
         for phrase in REPLACED[lang]:
             assert phrase not in text, f"{doc}-{lang} still says: {phrase}"
