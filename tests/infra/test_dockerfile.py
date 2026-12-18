@@ -19,7 +19,6 @@ RERANK_LICENSE_COPY = "COPY LICENSES/Apache-2.0.txt /app/models/rerank/LICENSE"
 RERANK_ENV = "RERANK_CACHE_DIR=/app/models/rerank"
 # https://www.apache.org/licenses/LICENSE-2.0.txt, read 2026-12-18.
 APACHE_LICENSE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-APACHE_NAME = "Apache License, Version 2.0"
 FASTTEXT_CREDITS = (
     "lid.176.ftz",
     "Facebook AI Research",
@@ -27,7 +26,7 @@ FASTTEXT_CREDITS = (
     "https://creativecommons.org/licenses/by-sa/3.0/",
     "https://fasttext.cc/docs/en/language-identification.html",
 )
-REQUIRED_STAGES = {"api", "dashboard", "ingest"}
+REQUIRED_STAGES = {API_STAGE, "dashboard", "ingest"}
 NOTICE_COPY = "COPY NOTICE /app/models/guard/NOTICE"
 GUARD_ENV = "GUARD_CACHE_DIR=/app/models/guard"
 CHMOD = "chmod -R a-w,a+rX /app/models"
@@ -40,23 +39,20 @@ AGREEMENT_TITLE = "LLAMA 4 COMMUNITY LICENSE AGREEMENT"
 EXPORT_LICENSE_SHA256 = "90ae4807183070953bd8da5d7be81c4494920fb54c74359383c8a4536bf003c3"
 
 
-def stage_start(name: str, lines: list[str]) -> int:
-    """The index of the `FROM <parent> AS <name>` line."""
-    starts = [
-        n
-        for n, line in enumerate(lines)
-        if line.startswith("FROM ") and line.split()[-2:-1] == ["AS"] and line.split()[-1] == name
-    ]
-    assert starts, f"the Dockerfile has no {name} stage"
-    return starts[0]
+def dockerfile_lines() -> list[str]:
+    return DOCKERFILE.read_text(encoding="utf-8").splitlines()
 
 
 def stage_instructions(name: str) -> list[str]:
     """A stage's instructions: comments and blank lines dropped, `\\` continuations joined."""
-    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
-    rest = lines[stage_start(name, lines) + 1 :]
+    lines = dockerfile_lines()
+    start = next(
+        (n for n, line in enumerate(lines) if line.startswith("FROM ") and line.split()[-2:] == ["AS", name]),
+        None,
+    )
+    assert start is not None, f"the Dockerfile has no {name} stage"
     stage = []
-    for line in rest:
+    for line in lines[start + 1 :]:
         if line.startswith("FROM "):
             break
         stage.append(line)
@@ -73,26 +69,26 @@ def stage_instructions(name: str) -> list[str]:
     return instructions
 
 
-def from_lines() -> list[str]:
-    """Every `FROM` line of the Dockerfile, in order."""
-    lines = DOCKERFILE.read_text(encoding="utf-8").splitlines()
-    return [line for line in lines if line.startswith("FROM ")]
+def assert_copied_before_the_chmod(instructions: list[str], copy: str, env: str) -> None:
+    """`copy` appears once, an `ENV` sets `env` (its folder), and it precedes the read-only `chmod`."""
+    assert instructions.count(copy) == 1
+    assert any(i.startswith("ENV ") and env in i.split() for i in instructions)
+    chmod_run = next((n for n, i in enumerate(instructions) if i.startswith("RUN ") and CHMOD in i), None)
+    assert chmod_run is not None, "the api stage has no RUN that makes /app/models read-only"
+    assert instructions.index(copy) < chmod_run
 
 
 def test_every_image_carries_the_notice() -> None:
     assert stage_instructions(BASE_STAGE).count(BASE_NOTICE_COPY) == 1
-    later = [line for line in from_lines() if line.split()[-1] != BASE_STAGE]
+    later = [
+        line for line in dockerfile_lines() if line.startswith("FROM ") and line.split()[-1] != BASE_STAGE
+    ]
     assert all(line.startswith("FROM base AS ") for line in later), later
     assert {line.split()[-1] for line in later} >= REQUIRED_STAGES
 
 
 def test_the_api_image_copies_the_apache_license_beside_the_rerank_model() -> None:
-    instructions = stage_instructions(API_STAGE)
-    assert instructions.count(RERANK_LICENSE_COPY) == 1
-    assert any(i.startswith("ENV ") and RERANK_ENV in i.split() for i in instructions)
-    chmod_run = next((n for n, i in enumerate(instructions) if i.startswith("RUN ") and CHMOD in i), None)
-    assert chmod_run is not None, "the api stage has no RUN that makes /app/models read-only"
-    assert instructions.index(RERANK_LICENSE_COPY) < chmod_run
+    assert_copied_before_the_chmod(stage_instructions(API_STAGE), RERANK_LICENSE_COPY, RERANK_ENV)
 
 
 def test_the_apache_license_is_the_canonical_text() -> None:
@@ -100,12 +96,7 @@ def test_the_apache_license_is_the_canonical_text() -> None:
 
 
 def test_the_api_image_copies_the_notice_beside_the_guard_model() -> None:
-    instructions = stage_instructions(API_STAGE)
-    assert instructions.count(NOTICE_COPY) == 1
-    assert any(i.startswith("ENV ") and GUARD_ENV in i.split() for i in instructions)
-    chmod_run = next((n for n, i in enumerate(instructions) if i.startswith("RUN ") and CHMOD in i), None)
-    assert chmod_run is not None, "the api stage has no RUN that makes /app/models read-only"
-    assert instructions.index(NOTICE_COPY) < chmod_run
+    assert_copied_before_the_chmod(stage_instructions(API_STAGE), NOTICE_COPY, GUARD_ENV)
 
 
 def test_the_notice_holds_the_llama_attribution_and_the_license_text() -> None:
@@ -119,25 +110,22 @@ def test_the_notice_holds_the_llama_attribution_and_the_license_text() -> None:
     assert MODEL_REVISION in text
 
 
-def collapsed_notice() -> str:
-    """NOTICE's text with runs of whitespace as one space, so a wrapped line doesn't matter."""
-    return " ".join(NOTICE.read_text(encoding="utf-8").split())
+def assert_in_notice(*phrases: str) -> None:
+    """Each phrase is in NOTICE, whitespace runs read as one space so a wrapped line doesn't matter."""
+    text = " ".join(NOTICE.read_text(encoding="utf-8").split())
+    for phrase in phrases:
+        assert phrase in text, phrase
 
 
 def test_the_notice_credits_the_rerank_model() -> None:
-    text = collapsed_notice()
-    for phrase in (
+    assert_in_notice(
         RERANK_MODEL,
         RERANK_REVISION,
-        APACHE_NAME,
+        "Apache License, Version 2.0",
         "LICENSES/Apache-2.0.txt",
         "/app/models/rerank/LICENSE",
-    ):
-        assert phrase in text, phrase
+    )
 
 
 def test_the_notice_credits_fasttext() -> None:
-    text = collapsed_notice()
-    version = importlib.metadata.version("fast-langdetect")
-    for phrase in (*FASTTEXT_CREDITS, f"fast-langdetect {version}"):
-        assert phrase in text, phrase
+    assert_in_notice(*FASTTEXT_CREDITS, f"fast-langdetect {importlib.metadata.version('fast-langdetect')}")
