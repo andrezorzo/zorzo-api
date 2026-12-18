@@ -1,6 +1,6 @@
 # 24: The API image ships the Llama license and notice
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The API image (`infra/Dockerfile`, `api` target) bakes the Llama Prompt Guard 2 files into
 `/app/models/guard`, and the images are public GHCR packages, so anyone who pulls one gets a copy of the Llama

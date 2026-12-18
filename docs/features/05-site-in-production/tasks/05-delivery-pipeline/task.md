@@ -13,7 +13,7 @@
 - The provisioning script and the production compose (03).
 - The R2 adapter of the DataPublisher (04).
 
-**Blocked by:** 03 Backend live behind the Tunnel; 04 Data and backups on R2.
+**Blocked by:** 03 Backend live behind the Tunnel; 04 Data and backups on R2; 24 The API image ships the Llama license and notice.
 
 - [ ] **AC1** · A merge to zorzo-api's `main` builds the image, pushes it to GHCR, and the VPS runs it after the migrations; a deploy whose smoke test fails restores the previous image (recorded in this task folder).
 - [ ] **AC2** · A merged corpus change runs the ingest on the VPS over SSH; a version whose evals fail stays inactive and the workflow fails with the report; a passing one goes live and publishes its data.
