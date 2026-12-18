@@ -5,7 +5,7 @@ kind: resume
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
-updated: 2026-12-02
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # Résumé — André de Castro Zorzo
@@ -35,12 +35,12 @@ specialization in Software Engineering with AI.
 - **AI:** Model Context Protocol (MCP), LLM integrations, Claude Code, Cursor, parallel agentic development.
 - **Integrations and security:** Stripe billing and webhooks, PostHog, Cognito with social login, OAuth2,
   multi-tenant access control.
-- **Spoken languages:** Portuguese (native), English (C1).
+- **Spoken languages:** Portuguese (native), English (fluent, C1).
 
 ## Experience: Titan Shark Technology Group Inc
 
-Senior Software Engineer, remote contract, March 2024 to November 2026 (a few hours a week until March 2025,
-full-time from April 2025).
+Senior Software Engineer, remote contract, March 2024 to November 2026 (part-time, 20 to 30 hours a month, until March
+2025; full-time from April 2025).
 
 Backend engineer on an early-stage SaaS web builder and CMS platform that lets users create and publish
 websites without coding, in a team of three developers. He worked across 8 production repositories, in a

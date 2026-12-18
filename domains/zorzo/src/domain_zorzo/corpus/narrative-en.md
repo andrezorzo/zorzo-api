@@ -5,16 +5,16 @@ kind: narrative
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/?lang=en#narrative
-updated: 2026-12-02
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # Career narrative
 
-André de Castro Zorzo is a senior backend engineer based in Passo Fundo, Rio Grande do Sul, Brazil. He
-describes his work as building systems that have to stay up: real-time pipelines, serverless APIs on AWS,
-and the plumbing that lets AI agents use them. His career runs from his first job in 2002 to today, and
-since 2006 he has worked remotely, mostly for companies based in the United States. About ten of those
-years were spent building backend systems in Python.
+André de Castro Zorzo is a senior backend engineer based in Passo Fundo, Rio Grande do Sul, Brazil. He describes his
+work as building systems that have to stay up: real-time pipelines, serverless APIs on AWS, and the plumbing that lets
+AI agents use them. His career runs from his first job, in 2002, to his latest contract, which ended in November 2026,
+and since 2006 he has worked remotely, mostly for companies based in the United States. About ten of those years were
+spent building backend systems in Python.
 
 ## Beginnings in Porto Alegre (2002 to 2006)
 
@@ -61,37 +61,40 @@ analysts could spot one threat hitting several customers at the same time.
 
 ## Zero-knowledge tooling at Aleo (2024 to 2025)
 
-From April 2024 to March 2025 he had a remote contract with the Aleo Network Foundation, building tooling
-for the Aleo Network, a zero-knowledge cryptography Layer 1 protocol. The team had four people and he was
-the only developer; the others were DevOps and a manager. He built a Python pipeline, run as cron jobs,
-that polled on-chain data and stored it in PostgreSQL; the whole blockchain explorer on top of it, with a
-REST API in FastAPI and PostgreSQL and a React web interface built with AI assistance (Cursor); and internal
-network monitoring tools.
+From April 2024 to March 2025 he had a remote contract with the Aleo Network Foundation, building tooling for the Aleo
+Network, a zero-knowledge cryptography Layer 1 protocol. The team had four people and he was the only developer; the
+others were DevOps and a manager. He built a Python pipeline, run as cron jobs, that polled on-chain data and stored it
+in PostgreSQL; the whole blockchain explorer on top of it, with a REST API in FastAPI and PostgreSQL and a React web
+interface built with AI assistance (Cursor); and internal network monitoring tools. Alongside it he kept a part-time
+contract with Titan Shark Technology Group.
 
 ## A SaaS backend at Titan Shark (2024 to 2026)
 
-From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group, on a
-remote contract: a few hours a week until March 2025, then full-time from April 2025. The product is an
-early-stage SaaS web builder and CMS that lets people publish sites without coding. In a team of three
-developers, working across 8 production repositories, he designed the AWS infrastructure and built the
-backend foundation on his own: a serverless, multi-tenant API in Python on AWS Lambda with Cognito
-authentication and per-user access control. Also on his own, he built the pipeline that builds and deploys
-customer sites with Astro on AWS CodeBuild, and an MCP server, shipped to production, that lets AI agents
-edit and publish sites. He automated customer onboarding, so that after a Stripe payment the platform
-provisions hosting, CDN, DNS and TLS on its own. He also led the team's code reviews and mentored
-junior engineers. Working with Claude Code, often in several parallel sessions with git worktrees, his
-output grew several times over while quality held.
+From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group, on a remote
+contract. It began after Alert Logic as a part-time contract of 20 to 30 hours a month, which he kept through his Aleo
+contract, and he went full-time in April 2025, when the Aleo contract ended. The product is an early-stage SaaS web
+builder and CMS that lets people publish sites without coding. In a team of three developers, working across 8
+production repositories, he designed the AWS infrastructure and built the backend foundation on his own: a serverless,
+multi-tenant API in Python on AWS Lambda with Cognito authentication and per-user access control. Also on his own, he
+built the pipeline that builds and deploys customer sites with Astro on AWS CodeBuild, and an MCP server, shipped to
+production, that lets AI agents edit and publish sites. He automated customer onboarding, so that after a Stripe payment
+the platform provisions hosting, CDN, DNS and TLS on its own. He also led the team's code reviews and mentored junior
+engineers. Working with Claude Code, often in several parallel sessions with git worktrees, his output grew several
+times over while quality held. The contract ended on November 30, 2026, and he is available for a new one.
 
-## Why AI, and what he studies
+## AI in production, and what he studies
 
-His interest in AI began years ago, when he studied the basics of neural networks. He sees companies adopting
-AI in their systems and automating tasks with it, and his goal is to become an AI architect, which is why he
-is pursuing two degrees. His site presents him as a senior backend engineer working on applied AI: connecting
-AI agents to real backends, as with the MCP server at Titan Shark.
+His AI work runs in production. At Titan Shark he built on his own, and shipped to production, an MCP server that lets
+AI agents edit and publish customer sites. This site is another example: an AI agent he built that answers questions
+about his work from documents he reviewed, citing a source for every claim, with an eval set that every new corpus
+version must pass before it goes live, and public dashboards for its traces, evals and costs. He builds it with AI
+coding agents (Claude Code) in a fixed workflow that keeps him in control: design documents first, a plan per task that
+he approves, tests first, and a review loop before each merge.
 
-He is studying for a Technologist Degree in Artificial Intelligence and Machine Learning at UNIASSELVI (May
-2026 to late 2028) and a Postgraduate Specialization in Software Engineering with AI at Full Cycle Tech (August
-2026 to August 2027); both are in progress.
+He keeps studying the field: a Technologist Degree in Artificial Intelligence and Machine Learning at UNIASSELVI (May
+2026 to late 2028) and a Postgraduate Specialization in Software Engineering with AI at Full Cycle Tech (August 2026 to
+August 2027), both in progress. His interest in AI began years ago, with the basics of neural networks, and his goal is
+to become an AI architect.
 
 ## Personal projects
 

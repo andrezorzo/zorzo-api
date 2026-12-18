@@ -1,8 +1,8 @@
 """F05-T21 AC3: the career documents carry the hiring facts, in the approved phrasing, in both languages.
 
-`FACTS` holds each fact of the plan's table "Which documents carry each fact" as the phrases each document must
-hold; `REPLACED` holds the phrasings no career document may keep. The files wrap at 120 columns, so the text is
-whitespace-normalized before the match."""
+`FACTS` holds each fact of the plan's table "Which documents carry each fact" as the phrases each
+document must hold; `REPLACED` holds the phrasings no career document may keep. The files wrap at 120
+columns, so the text is whitespace-normalized before the match."""
 
 import re
 
@@ -57,7 +57,10 @@ FACTS: dict[str, dict[str, list[tuple[str, str]]]] = {
     },
     "titan shark phases": {
         "en": [
-            ("faq", "part-time contract, 20 to 30 hours a month, until March 2025; full-time from April 2025"),
+            (
+                "faq",
+                "part-time contract, 20 to 30 hours a month, until March 2025; full-time from April 2025",
+            ),
             ("narrative", "part-time contract of 20 to 30 hours a month"),
             ("resume", "part-time, 20 to 30 hours a month, until March 2025; full-time from April 2025"),
         ],
@@ -69,7 +72,12 @@ FACTS: dict[str, dict[str, list[tuple[str, str]]]] = {
     },
     "aleo overlaps titan shark": {
         "en": [("narrative", "Alongside it he kept a part-time contract with Titan Shark Technology Group.")],
-        "pt": [("narrative", "Em paralelo, manteve um contrato de meio período com a Titan Shark Technology Group.")],
+        "pt": [
+            (
+                "narrative",
+                "Em paralelo, manteve um contrato de meio período com a Titan Shark Technology Group.",
+            )
+        ],
     },
 }
 

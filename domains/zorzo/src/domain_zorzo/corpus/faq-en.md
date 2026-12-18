@@ -5,7 +5,7 @@ kind: faq
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/?lang=en#faq
-updated: 2026-12-01
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # FAQ — career facts and numbers
@@ -24,27 +24,34 @@ companies: 18 years at Alert Logic, then the Aleo Network Foundation and Titan S
 
 ## Where is he based, and in which time zone?
 
-In Passo Fundo, Rio Grande do Sul, Brazil, in the GMT-3 time zone. He works remotely, and GMT-3 gives good
-overlap with business hours in the United States and in Europe.
+In Passo Fundo, Rio Grande do Sul, Brazil, in the GMT-3 time zone. He works remotely, and GMT-3 overlaps with business
+hours in US Eastern and Central time and with part of the European working day.
 
 ## What kind of work is he looking for?
 
-He prefers long-term contracts with companies abroad, and he also takes on smaller freelance projects:
-Python backends, APIs and LLM integrations.
+Remote contracts, not employment. He takes long-term contracts as a senior Python and AWS backend engineer, on AI
+infrastructure and on MCP and agent backends, and also short projects and freelance work: architecture reviews,
+legacy-to-cloud migrations, and production RAG or agent pipelines. He is available now for a new contract.
+
+## Is he available for a new contract?
+
+Yes. His contract with Titan Shark Technology Group ended on November 30, 2026, and he has no current role: he is
+available now for a new remote contract, long-term or a short project.
 
 ## How does he work with companies outside Brazil?
 
-As a contractor (PJ, a Brazilian legal entity) based in Brazil.
+As a contractor, not as an employee: B2B contracts as a PJ (a Brazilian legal entity), in USD or EUR, working remotely
+from Brazil.
 
 ## Which languages does he speak?
 
-Portuguese (native) and English (C1).
+Portuguese (native) and English (fluent, C1). He has worked in English with US-based teams since 2006.
 
 ## How long did he stay at each company?
 
 | Company | Role | Period |
 | --- | --- | --- |
-| Titan Shark Technology Group Inc | Senior Software Engineer (contract) | March 2024 to November 2026 (part-time until March 2025) |
+| Titan Shark Technology Group Inc | Senior Software Engineer (contract) | March 2024 to November 2026 (part-time contract, 20 to 30 hours a month, until March 2025; full-time from April 2025) |
 | Aleo Network Foundation | Software Developer (contract) | April 2024 to March 2025 |
 | Alert Logic | Software Developer (contract) | April 2006 to April 2024 (18 years) |
 | InStrodi | Software Developer | April 2003 to March 2006 |
@@ -59,10 +66,14 @@ threat correlation ETL pipeline.
 
 ## Has he led teams?
 
-He has not led teams as a manager. At Alert Logic he was contracted as a developer, with no other official
-title, and worked across several teams, the largest with about 8 to 10 developers; he mentored some
-developers when they joined the company. At Titan Shark, in a team of three developers, he led the team's
-code reviews and mentored junior engineers. At Aleo he was the only developer in a team of four.
+He has owned systems end to end as a senior individual contributor, not as a people manager. At Titan Shark, in a team
+of three developers, he designed the platform's AWS infrastructure on his own and built its backend foundation, its MCP
+server and its site build and deploy pipeline; he also led the team's code reviews and mentored junior engineers. At
+Aleo he was the only developer in a team of four and built the whole blockchain explorer, from data ingestion to the web
+interface. At Alert Logic he created the SOC's real-time incident HUD as its sole developer, delivered a threat
+correlation ETL pipeline solo, helped define the migration of the SOC tooling from PHP to Python, and mentored
+developers when they joined the company; he worked across several teams, the largest with about 8 to 10 developers. He
+has never held a manager title: at Alert Logic he was contracted as a developer throughout.
 
 ## What did he build on his own?
 
@@ -91,9 +102,10 @@ built a serverless, multi-tenant API on Lambda.
 
 ## What was his most recent role?
 
-Senior Software Engineer at Titan Shark Technology Group Inc, from March 2024 to November 2026 (a few hours
-a week until March 2025, full-time from April 2025), as the backend engineer of an early-stage SaaS web
-builder and CMS, in a team of three developers.
+Senior Software Engineer at Titan Shark Technology Group Inc, on a remote contract from March 2024 to November 30, 2026,
+as the backend engineer of an early-stage SaaS web builder and CMS, in a team of three developers. It began after Alert
+Logic as a part-time contract of 20 to 30 hours a month, which he kept while he worked for the Aleo Network Foundation;
+when the Aleo contract ended, he went full-time, from April 2025. The contract has ended, and he has no current role.
 
 ## Which programming languages has he used professionally?
 

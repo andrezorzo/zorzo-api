@@ -5,16 +5,16 @@ kind: narrative
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/?lang=pt#narrative
-updated: 2026-12-02
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # Narrativa de carreira
 
-André de Castro Zorzo é engenheiro backend sênior e mora em Passo Fundo (RS). Ele resume o próprio
-trabalho como construir sistemas que não podem cair: pipelines em tempo real, APIs serverless na AWS e a
-integração que deixa agentes de IA usarem essas APIs. A carreira vai do primeiro emprego, em 2002, até
-hoje, e desde 2006 ele trabalha remotamente, a maior parte para empresas dos Estados Unidos. Cerca de dez
-desses anos foram construindo sistemas backend em Python.
+André de Castro Zorzo é engenheiro backend sênior e mora em Passo Fundo (RS). Ele resume o próprio trabalho como
+construir sistemas que não podem cair: pipelines em tempo real, APIs serverless na AWS e a integração que deixa agentes
+de IA usarem essas APIs. A carreira vai do primeiro emprego, em 2002, ao contrato mais recente, que terminou em novembro
+de 2026, e desde 2006 ele trabalha remotamente, a maior parte para empresas dos Estados Unidos. Cerca de dez desses anos
+foram construindo sistemas backend em Python.
 
 ## Começo em Porto Alegre (2002 a 2006)
 
@@ -64,39 +64,43 @@ vários clientes ao mesmo tempo.
 
 ## Ferramentas de conhecimento zero na Aleo (2024 a 2025)
 
-De abril de 2024 a março de 2025 teve um contrato remoto com a Aleo Network Foundation, construindo
-ferramentas para a Aleo Network, um protocolo Layer 1 de criptografia de conhecimento zero. O time tinha
-quatro pessoas e ele era o único desenvolvedor; os outros eram de DevOps e um gerente. Construiu em Python
-um pipeline, rodando em cron jobs, que coletava dados on-chain por polling e os armazenava no PostgreSQL; o
-explorador da blockchain inteiro sobre esses dados, com uma API REST em FastAPI e PostgreSQL e uma
-interface web em React feita com assistência de IA (Cursor); e ferramentas internas de monitoramento da
-rede.
+De abril de 2024 a março de 2025 teve um contrato remoto com a Aleo Network Foundation, construindo ferramentas para a
+Aleo Network, um protocolo Layer 1 de criptografia de conhecimento zero. O time tinha quatro pessoas e ele era o único
+desenvolvedor; os outros eram de DevOps e um gerente. Construiu em Python um pipeline, rodando em cron jobs, que
+coletava dados on-chain por polling e os armazenava no PostgreSQL; o explorador da blockchain inteiro sobre esses dados,
+com uma API REST em FastAPI e PostgreSQL e uma interface web em React feita com assistência de IA (Cursor); e
+ferramentas internas de monitoramento da rede. Em paralelo, manteve um contrato de meio período com a Titan Shark
+Technology Group.
 
 ## Um backend SaaS na Titan Shark (2024 a 2026)
 
-De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group, num
-contrato remoto: algumas horas por semana até março de 2025 e tempo integral a partir de abril de 2025. O
-produto é um construtor de sites e CMS SaaS em estágio inicial, em que qualquer pessoa publica um site sem
-programar. Num time de três desenvolvedores, trabalhando em 8 repositórios de produção, desenhou sozinho a
-infraestrutura na AWS e construiu a base do backend: uma API serverless e multi-tenant em Python no AWS
-Lambda, com autenticação Cognito e controle de acesso por usuário. Também sozinho, construiu o pipeline que
-faz o build e o deploy dos sites dos clientes com Astro no AWS CodeBuild, e um servidor MCP, em produção,
-que permite a agentes de IA editar e publicar sites. Automatizou o onboarding dos clientes, de modo que,
-depois de um pagamento no Stripe, a plataforma provisiona sozinha hospedagem, CDN, DNS e TLS.
-Também liderou os code reviews do time e foi mentor de engenheiros juniores. Trabalhando com o Claude Code,
-muitas vezes em várias sessões em paralelo com git worktrees, a produção dele cresceu várias vezes sem
-perder qualidade.
+De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group, num contrato remoto.
+Começou depois da Alert Logic como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve durante o
+contrato com a Aleo, e passou a tempo integral em abril de 2025, quando o contrato da Aleo terminou. O produto é um
+construtor de sites e CMS SaaS em estágio inicial, em que qualquer pessoa publica um site sem programar. Num time de
+três desenvolvedores, trabalhando em 8 repositórios de produção, desenhou sozinho a infraestrutura na AWS e construiu a
+base do backend: uma API serverless e multi-tenant em Python no AWS Lambda, com autenticação Cognito e controle de
+acesso por usuário. Também sozinho, construiu o pipeline que faz o build e o deploy dos sites dos clientes com Astro no
+AWS CodeBuild, e um servidor MCP, em produção, que permite a agentes de IA editar e publicar sites. Automatizou o
+onboarding dos clientes, de modo que, depois de um pagamento no Stripe, a plataforma provisiona sozinha hospedagem, CDN,
+DNS e TLS. Também liderou os code reviews do time e foi mentor de engenheiros juniores. Trabalhando com o Claude Code,
+muitas vezes em várias sessões em paralelo com git worktrees, a produção dele cresceu várias vezes sem perder qualidade.
+O contrato terminou em 30 de novembro de 2026, e ele está disponível para um novo.
 
-## Por que IA, e o que ele estuda
+## IA em produção, e o que ele estuda
 
-O interesse dele por IA começou anos atrás, quando estudou o básico de redes neurais. Ele vê as empresas
-adotando IA nos seus sistemas e automatizando tarefas com ela, e o objetivo dele é se tornar um arquiteto de
-IA, e por isso cursa duas graduações. O site o apresenta como engenheiro backend sênior em IA aplicada: ligar
-agentes de IA a backends reais, como no servidor MCP da Titan Shark.
+O trabalho dele com IA roda em produção. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP que
+permite a agentes de IA editar e publicar os sites dos clientes. Este site é outro exemplo: um agente de IA construído
+por ele que responde perguntas sobre o trabalho dele a partir de documentos que ele revisou, citando uma fonte para cada
+afirmação, com um eval set que toda nova versão do corpus precisa passar antes de ir ao ar e painéis públicos com os
+traces, as evals e os custos. Ele o constrói com agentes de IA de código (Claude Code), num fluxo fixo que o mantém no
+controle: documentos de projeto primeiro, um plano por tarefa que ele aprova, testes primeiro e um ciclo de revisão
+antes de cada merge.
 
-Ele cursa Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao fim de
-2028) e uma pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de
-2026 a agosto de 2027); os dois cursos estão em andamento.
+Ele segue estudando a área: Tecnólogo em Inteligência Artificial e Machine Learning na UNIASSELVI (de maio de 2026 ao
+fim de 2028) e uma pós-graduação (especialização) em Engenharia de Software com IA na Full Cycle Tech (de agosto de 2026
+a agosto de 2027), os dois em andamento. O interesse dele por IA começou anos atrás, com o básico de redes neurais, e o
+objetivo dele é se tornar um arquiteto de IA.
 
 ## Projetos pessoais
 
