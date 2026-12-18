@@ -20,6 +20,6 @@ security classifications the review flow leaves out.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · Each repository's CI fails on a dependency with a known vulnerability at or above the plan's
+- [x] **AC1** · Each repository's CI fails on a dependency with a known vulnerability at or above the plan's
   threshold, and passes on today's lockfiles (or with each accepted advisory recorded with its reason).
 - [ ] **AC2** · A new advisory against a locked dependency reaches the owner without a pull request being opened.
