@@ -25,8 +25,7 @@ com Samba, Apache e proxy).
 De 2003 a 2006 trabalhou na InStrodi, na Grande Porto Alegre, com sistemas open source e proprietários.
 Co-desenvolveu o Cyclos, plataforma open source para sistemas locais de troca (LETS) e gestão de moedas
 comunitárias, com a primeira versão em PHP e a seguinte em Java, liderou o desenvolvimento completo do
-sistema Punch Card da InStrodi em PHP/MySQL e manteve o QCMS, o CMS em PHP do
-site da própria InStrodi.
+sistema Punch Card da InStrodi em PHP/MySQL.
 
 ## Dezoito anos na Alert Logic (2006 a 2024)
 
@@ -68,15 +67,14 @@ De abril de 2024 a março de 2025 teve um contrato remoto com a Aleo Network Fou
 Aleo Network, um protocolo Layer 1 de criptografia de conhecimento zero. O time tinha quatro pessoas e ele era o único
 desenvolvedor; os outros eram de DevOps e um gerente. Construiu em Python um pipeline, rodando em cron jobs, que
 coletava dados on-chain por polling e os armazenava no PostgreSQL; o explorador da blockchain inteiro sobre esses dados,
-com uma API REST em FastAPI e PostgreSQL e uma interface web em React feita com assistência de IA (Cursor); e
+com uma API REST em FastAPI e uma interface web em React feita com assistência de IA (Cursor); e
 ferramentas internas de monitoramento da rede. Em paralelo, manteve um contrato de meio período com a Titan Shark
 Technology Group.
 
 ## Um backend SaaS na Titan Shark (2024 a 2026)
 
-De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group, num contrato remoto.
-Começou depois da Alert Logic como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve durante o
-contrato com a Aleo, e passou a tempo integral em abril de 2025, quando o contrato da Aleo terminou. O produto é um
+De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group.
+Começou depois da Alert Logic como um contrato de meio período, de 20 a 30 horas por mês, e passou a tempo integral em abril de 2025, quando o contrato da Aleo terminou. O produto é um
 construtor de sites e CMS SaaS em estágio inicial, em que qualquer pessoa publica um site sem programar. Num time de
 três desenvolvedores, trabalhando em 8 repositórios de produção, desenhou sozinho a infraestrutura na AWS e construiu a
 base do backend: uma API serverless e multi-tenant em Python no AWS Lambda, com autenticação Cognito e controle de
@@ -89,8 +87,7 @@ O contrato terminou em 30 de novembro de 2026, e ele está disponível para um n
 
 ## IA em produção, e o que ele estuda
 
-O trabalho dele com IA roda em produção. Na Titan Shark construiu sozinho, e colocou em produção, um servidor MCP que
-permite a agentes de IA editar e publicar os sites dos clientes. Este site é outro exemplo: um agente de IA construído
+O trabalho dele com IA roda em produção: na Titan Shark, construiu sozinho um servidor MCP que permite a agentes de IA editar e publicar os sites dos clientes. Este site é outro exemplo: um agente de IA construído
 por ele que responde perguntas sobre o trabalho dele a partir de documentos que ele revisou, citando uma fonte para cada
 afirmação, com um eval set que toda nova versão do corpus precisa passar antes de ir ao ar e painéis públicos com os
 traces, as evals e os custos. Ele o constrói com agentes de IA de código (Claude Code), num fluxo fixo que o mantém no
@@ -104,10 +101,8 @@ objetivo dele é se tornar um arquiteto de IA.
 
 ## Projetos pessoais
 
-Os projetos pessoais seguem a mesma linha. O prosa é uma busca semântica em PDFs técnicos, em estágio
-inicial e pública no GitHub, que responde com a seção e a página exatas. Este site, zorzo.dev.br, é ele
-mesmo um agente de IA com RAG que responde perguntas sobre o trabalho dele a partir de fontes revisadas, com
-o código público no GitHub. O Battle of the Bits (botb.run) é um jogo de combate de robôs no navegador que
+O prosa é uma busca semântica em PDFs técnicos, em estágio
+inicial e pública no GitHub, que responde com a seção e a página exatas. O código deste site também é público no GitHub. O Battle of the Bits (botb.run) é um jogo de combate de robôs no navegador que
 ele constrói sozinho, realizando um desejo antigo de fazer um jogo. Ele também construiu, com
 desenvolvimento assistido por IA, o ArtesCalc, um sistema de orçamentos usado todos os dias por um ateliê
 de macramê familiar.

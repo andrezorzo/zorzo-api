@@ -141,7 +141,7 @@ CURRENT_STORIES = {
         outcome="degraded", failed=END_TO_END, reason=UNMEASURED_DEGRADED, unmeasured=True
     ),
     (GOLDEN, "en-hud-redis"): Story(failed="generation", reason="faithfulness 0.67"),
-    ("unanswerable", "en-start-date"): Story(
+    ("unanswerable", "en-azure"): Story(
         outcome="answered", failed=END_TO_END, reason="outcome answered", misses=("abstention",)
     ),
 }

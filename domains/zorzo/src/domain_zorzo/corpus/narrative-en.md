@@ -25,8 +25,7 @@ Samba, Apache and a proxy).
 From 2003 to 2006 he worked at InStrodi, in Greater Porto Alegre, on open-source and proprietary systems.
 He co-developed Cyclos, an open-source platform for local exchange and trading systems (LETS) and
 community currency management, whose first version was written in PHP and the later one in Java, led the
-full-cycle development of InStrodi's Punch Card system in PHP/MySQL, and maintained QCMS, the PHP CMS of
-InStrodi's own website.
+full-cycle development of InStrodi's Punch Card system in PHP/MySQL.
 
 ## Eighteen years at Alert Logic (2006 to 2024)
 
@@ -64,15 +63,14 @@ analysts could spot one threat hitting several customers at the same time.
 From April 2024 to March 2025 he had a remote contract with the Aleo Network Foundation, building tooling for the Aleo
 Network, a zero-knowledge cryptography Layer 1 protocol. The team had four people and he was the only developer; the
 others were DevOps and a manager. He built a Python pipeline, run as cron jobs, that polled on-chain data and stored it
-in PostgreSQL; the whole blockchain explorer on top of it, with a REST API in FastAPI and PostgreSQL and a React web
+in PostgreSQL; the whole blockchain explorer on top of it, with a REST API in FastAPI and a React web
 interface built with AI assistance (Cursor); and internal network monitoring tools. Alongside it he kept a part-time
 contract with Titan Shark Technology Group.
 
 ## A SaaS backend at Titan Shark (2024 to 2026)
 
-From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group, on a remote
-contract. It began after Alert Logic as a part-time contract of 20 to 30 hours a month, which he kept through his Aleo
-contract, and he went full-time in April 2025, when the Aleo contract ended. The product is an early-stage SaaS web
+From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group. It
+began after Alert Logic as a part-time contract of 20 to 30 hours a month, and he went full-time in April 2025, when the Aleo contract ended. The product is an early-stage SaaS web
 builder and CMS that lets people publish sites without coding. In a team of three developers, working across 8
 production repositories, he designed the AWS infrastructure and built the backend foundation on his own: a serverless,
 multi-tenant API in Python on AWS Lambda with Cognito authentication and per-user access control. Also on his own, he
@@ -84,7 +82,7 @@ times over while quality held. The contract ended on November 30, 2026, and he i
 
 ## AI in production, and what he studies
 
-His AI work runs in production. At Titan Shark he built on his own, and shipped to production, an MCP server that lets
+His AI work runs in production: at Titan Shark, he built on his own an MCP server that lets
 AI agents edit and publish customer sites. This site is another example: an AI agent he built that answers questions
 about his work from documents he reviewed, citing a source for every claim, with an eval set that every new corpus
 version must pass before it goes live, and public dashboards for its traces, evals and costs. He builds it with AI
@@ -98,9 +96,7 @@ to become an AI architect.
 
 ## Personal projects
 
-His personal projects follow the same line. prosa is an early-stage semantic search over technical PDFs,
-public on GitHub, that answers with the exact section and page. This site, zorzo.dev.br, is itself a
-retrieval-augmented AI agent that answers questions about his work from reviewed sources, with its code
-public on GitHub. Battle of the Bits (botb.run) is a robot combat game in the browser that he builds alone,
+prosa is an early-stage semantic search over technical PDFs,
+public on GitHub, that answers with the exact section and page. This site's code is also public on GitHub. Battle of the Bits (botb.run) is a robot combat game in the browser that he builds alone,
 fulfilling a long-held wish to make a game. He also built, with AI-assisted development, ArtesCalc, a
 quoting system used daily by a family-run macramé studio.
