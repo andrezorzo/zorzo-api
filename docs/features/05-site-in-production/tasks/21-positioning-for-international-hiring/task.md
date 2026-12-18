@@ -1,6 +1,6 @@
 # 21: The site answers an international recruiter's first questions
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** An outside review of the site (2026-12-17) found four places where the home page and the corpus
 make a US or European recruiter work harder than needed. The owner kept all four (2026-12-17). The page and the
@@ -21,7 +21,7 @@ corpus change together, so the assistant never contradicts the page:
   legacy-to-cloud migration, production RAG or agent pipelines), freelance included.
 - **Available now:** the Titan Shark contract ended on 2026-11-30 (owner, 2026-12-17), so the career strip and the roles list stop
   showing it as current ("present", the `now` segment), the page says he is available for a new contract, and the
-  page and the corpus tell one Titan Shark story (owner, 2026-12-17): a freelance project from March 2024, after
+  page and the corpus tell one Titan Shark story (owner, 2026-12-17): a part-time contract from March 2024, after
   Alert Logic; Aleo from 2024 to 2025, with 20 to 30 hours a month kept on Titan Shark; full-time at Titan Shark from the end of the Aleo contract (2025) to
   2026-11-30. Today the page shows Titan Shark only from 2025 and the corpus only from March 2024.
 
