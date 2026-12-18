@@ -164,6 +164,15 @@ sessions share the local Postgres and its memory, and an overloaded machine fail
 - **Dependencies:** before writing infrastructure (a client, retry, breaker, queue, cache), look for a
   maintained library and record the verdict in the plan. Pin a new dependency to a release at least two weeks
   old.
+- **Known vulnerabilities:** the `Dependency audit` workflow scans every lockfile, dev dependencies included, on
+  each pull request and daily on `main` (`docs/lld.md`, section 7 "Background processes"), and every advisory
+  fails it, whatever its severity. An advisory is fixed by a bump to a release at least two weeks old; until then,
+  or when no release fixes it, it is accepted by an entry in `.github/osv-scanner.toml` with its `id` (aliases in
+  a comment above), a `reason` (why, where the package runs and what reaches it, read in the installed code, and
+  what ends it) and an `effectiveUntil` at most 30 days ahead; on that date the audit fails again and the entry is
+  bumped or renewed with what was checked. For a high or critical advisory in code that runs in production, the
+  owner may waive the two weeks and bump at once, per advisory, in the pull request. An entry that no longer
+  matches is removed in the pull request that ends it. A change to the file is high risk tier.
 
 ## Rules that span tasks
 

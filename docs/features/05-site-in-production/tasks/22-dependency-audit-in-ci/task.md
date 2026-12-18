@@ -1,6 +1,6 @@
 # 22: CI flags dependencies with known vulnerabilities
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Neither repository checks its dependencies for known vulnerabilities: zorzo-api's CI runs
 gitleaks for secrets but no `pip-audit`, zorzo-site's runs no `npm audit`, and neither has Dependabot. A CVE in a
