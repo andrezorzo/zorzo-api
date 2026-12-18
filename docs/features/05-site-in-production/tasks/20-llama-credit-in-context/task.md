@@ -1,6 +1,6 @@
 # 20: The Llama credit says what it credits
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The home page's footer shows "Built with Llama" alone (`src/components/HomePage.astro` in
 zorzo-site), because the Llama 4 Community License asks for that phrase for Llama Prompt Guard 2, the guard's
@@ -19,9 +19,9 @@ keeps the exact phrase and gains the context of what it credits: the injection f
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The page names Llama Prompt Guard 2 as the injection filter next to "Built with Llama", in both
+- [x] **AC1** · The page names Llama Prompt Guard 2 as the injection filter next to "Built with Llama", in both
   languages, checked in the build tests and in the owner's visual and text check.
-- [ ] **AC2** · The credit still meets the license's display clause, as the plan quotes it.
+- [x] **AC2** · The credit still meets the license's display clause, as the plan quotes it.
 
 ## Plan
 
