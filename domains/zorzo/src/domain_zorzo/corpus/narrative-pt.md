@@ -74,7 +74,7 @@ Technology Group.
 ## Um backend SaaS na Titan Shark (2024 a 2026)
 
 De março de 2024 a novembro de 2026 foi Senior Software Engineer na Titan Shark Technology Group.
-Começou depois da Alert Logic como um contrato de meio período, de 20 a 30 horas por mês, e passou a tempo integral em abril de 2025, quando o contrato da Aleo terminou. O produto é um
+Começou no último mês dele na Alert Logic, como um contrato de meio período, de 20 a 30 horas por mês, e passou a tempo integral em abril de 2025, quando o contrato da Aleo terminou. O produto é um
 construtor de sites e CMS SaaS em estágio inicial, em que qualquer pessoa publica um site sem programar. Num time de
 três desenvolvedores, trabalhando em 8 repositórios de produção, desenhou sozinho a infraestrutura na AWS e construiu a
 base do backend: uma API serverless e multi-tenant em Python no AWS Lambda, com autenticação Cognito e controle de

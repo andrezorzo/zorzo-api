@@ -103,8 +103,7 @@ built a serverless, multi-tenant API on Lambda.
 ## What was his most recent role?
 
 Senior Software Engineer at Titan Shark Technology Group Inc, on a remote contract from March 2024 to November 30, 2026,
-as the backend engineer of an early-stage SaaS web builder and CMS, in a team of three developers. It began after Alert
-Logic as a part-time contract of 20 to 30 hours a month, which he kept while he worked for the Aleo Network Foundation;
+as the backend engineer of an early-stage SaaS web builder and CMS, in a team of three developers. It began in his last month at Alert Logic, as a part-time contract of 20 to 30 hours a month, which he kept while he worked for the Aleo Network Foundation;
 when the Aleo contract ended, he went full-time, from April 2025. The contract has ended, and he has no current role.
 
 ## Which programming languages has he used professionally?

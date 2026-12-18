@@ -69,8 +69,7 @@ contract with Titan Shark Technology Group.
 
 ## A SaaS backend at Titan Shark (2024 to 2026)
 
-From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group. It
-began after Alert Logic as a part-time contract of 20 to 30 hours a month, and he went full-time in April 2025, when the Aleo contract ended. The product is an early-stage SaaS web
+From March 2024 to November 2026 he was a senior software engineer at Titan Shark Technology Group. It began in his last month at Alert Logic, as a part-time contract of 20 to 30 hours a month, and he went full-time in April 2025, when the Aleo contract ended. The product is an early-stage SaaS web
 builder and CMS that lets people publish sites without coding. In a team of three developers, working across 8
 production repositories, he designed the AWS infrastructure and built the backend foundation on his own: a serverless,
 multi-tenant API in Python on AWS Lambda with Cognito authentication and per-user access control. Also on his own, he

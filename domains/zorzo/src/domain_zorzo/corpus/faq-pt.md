@@ -107,7 +107,7 @@ que ele entregou. Na Titan Shark ele construiu uma API serverless e multi-tenant
 
 Senior Software Engineer na Titan Shark Technology Group Inc, num contrato remoto de março de 2024 a 30 de novembro de
 2026, como engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
-Começou depois da Alert Logic como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve enquanto
+Começou no último mês dele na Alert Logic, como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve enquanto
 trabalhava para a Aleo Network Foundation; quando o contrato da Aleo terminou, passou a tempo integral, a partir de
 abril de 2025. O contrato terminou, e ele não tem cargo atual.
 
