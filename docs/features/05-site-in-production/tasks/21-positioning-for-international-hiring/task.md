@@ -1,6 +1,6 @@
 # 21: The site answers an international recruiter's first questions
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** An outside review of the site (2026-12-17) found four places where the home page and the corpus
 make a US or European recruiter work harder than needed. The owner kept all four (2026-12-17). The page and the
@@ -34,11 +34,11 @@ corpus change together, so the assistant never contradicts the page:
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The hiring line shows below the remote-work line in both languages, checked in the build tests and
+- [x] **AC1** · The hiring line shows below the remote-work line in both languages, checked in the build tests and
   in the owner's visual and text check.
-- [ ] **AC2** · The leadership answer, the AI section and the contact section read as the owner approved, in both
+- [x] **AC2** · The leadership answer, the AI section and the contact section read as the owner approved, in both
   languages, checked in the owner's text check.
-- [ ] **AC3** · The corpus states the same facts as the page (time zone, English, hiring model, leadership scope,
+- [x] **AC3** · The corpus states the same facts as the page (time zone, English, hiring model, leadership scope,
   the Titan Shark and Aleo dates, availability), checked by the corpus tests.
-- [ ] **AC4** · No role shows as current, and the page says he is available for a new contract, in both
+- [x] **AC4** · No role shows as current, and the page says he is available for a new contract, in both
   languages, checked in the build tests and in the owner's visual check.
