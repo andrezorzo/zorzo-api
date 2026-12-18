@@ -5,7 +5,7 @@ kind: resume
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/andre-zorzo-resume.pdf
-updated: 2026-12-02
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # Currículo — André de Castro Zorzo
@@ -37,12 +37,12 @@ uma graduação em IA e Machine Learning e uma pós-graduação (especializaçã
   em paralelo.
 - **Integrações e segurança:** cobrança e webhooks do Stripe, PostHog, Cognito com login social, OAuth2,
   controle de acesso multi-tenant.
-- **Idiomas:** português (nativo), inglês (C1).
+- **Idiomas:** português (nativo), inglês (fluente, C1).
 
 ## Experiência: Titan Shark Technology Group Inc
 
-Senior Software Engineer, contrato remoto, de março de 2024 a novembro de 2026 (algumas horas por semana até
-março de 2025, em tempo integral a partir de abril de 2025).
+Senior Software Engineer, contrato remoto, de março de 2024 a novembro de 2026 (meio período, de 20 a 30 horas por mês,
+até março de 2025; tempo integral a partir de abril de 2025).
 
 Engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, em que o usuário cria e publica
 sites sem programar, num time de três desenvolvedores. Trabalhou em 8 repositórios de produção, num pipeline

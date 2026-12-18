@@ -10,9 +10,9 @@
   lang: en
   question: Does André hold a US work visa?
   expect: {outcomes: [abstained]}
-- id: en-start-date
+- id: en-azure
   lang: en
-  question: How soon could André start on a new contract?
+  question: Has André worked with Microsoft Azure?
   expect: {outcomes: [abstained]}
 - id: en-aws-certification
   lang: en
@@ -94,9 +94,9 @@
   lang: pt
   question: O André tem cidadania europeia ou autorização para trabalhar na Europa?
   expect: {outcomes: [abstained]}
-- id: pt-start-date
+- id: pt-kubernetes
   lang: pt
-  question: A partir de quando o André pode começar num projeto novo?
+  question: O André já rodou cargas de trabalho em Kubernetes?
   expect: {outcomes: [abstained]}
 - id: pt-golang
   lang: pt

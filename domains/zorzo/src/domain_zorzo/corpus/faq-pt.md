@@ -5,7 +5,7 @@ kind: faq
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/?lang=pt#faq
-updated: 2026-12-01
+updated: 2026-12-17
 reviewed_by_owner: true
 ---
 # Perguntas frequentes — fatos e números da carreira
@@ -25,27 +25,35 @@ Technology Group.
 
 ## Onde ele mora, e em que fuso horário?
 
-Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem boa sobreposição
-com o horário comercial dos Estados Unidos e da Europa.
+Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3. Trabalha remotamente, e o GMT-3 tem horário comercial em comum com
+o leste e o centro dos Estados Unidos e com parte do dia de trabalho europeu.
 
 ## Que tipo de trabalho ele procura?
 
-Ele prefere contratos de longo prazo com empresas do exterior e também aceita projetos menores como
-freelancer: backends em Python, APIs e integrações com LLM.
+Contratos remotos, não emprego. Ele aceita contratos de longo prazo como engenheiro backend sênior em Python e AWS, em
+infraestrutura de IA e em backends de MCP e de agentes, e também projetos curtos e freelance: revisão de arquitetura,
+migração de sistemas legados para a nuvem e pipelines de RAG ou de agentes em produção. Ele está disponível agora para
+um novo contrato.
+
+## Ele está disponível para um novo contrato?
+
+Sim. O contrato dele com a Titan Shark Technology Group terminou em 30 de novembro de 2026, e ele não tem cargo atual:
+está disponível agora para um novo contrato remoto, de longo prazo ou um projeto curto.
 
 ## Como ele trabalha com empresas de fora do Brasil?
 
-Como prestador de serviços (PJ), a partir do Brasil.
+Como prestador de serviços (PJ), não como CLT: contratos B2B, em dólar ou euro, trabalhando remotamente a partir do
+Brasil.
 
 ## Quais idiomas ele fala?
 
-Português (nativo) e inglês (C1).
+Português (nativo) e inglês (fluente, C1). Trabalha em inglês com times dos Estados Unidos desde 2006.
 
 ## Quanto tempo ele ficou em cada empresa?
 
 | Empresa | Cargo | Período |
 | --- | --- | --- |
-| Titan Shark Technology Group Inc | Senior Software Engineer (contrato) | março de 2024 a novembro de 2026 (meio período até março de 2025) |
+| Titan Shark Technology Group Inc | Senior Software Engineer (contrato) | março de 2024 a novembro de 2026 (contrato de meio período, de 20 a 30 horas por mês, até março de 2025; tempo integral a partir de abril de 2025) |
 | Aleo Network Foundation | Software Developer (contrato) | abril de 2024 a março de 2025 |
 | Alert Logic | Software Developer (contrato) | abril de 2006 a abril de 2024 (18 anos) |
 | InStrodi | Software Developer | abril de 2003 a março de 2006 |
@@ -60,11 +68,15 @@ Reino Unido e num pipeline ETL de correlação de ameaças.
 
 ## Ele já liderou times?
 
-Não liderou times como gestor. Na Alert Logic foi contratado como desenvolvedor, sem outro cargo oficial, e
-trabalhou em vários times, o maior com cerca de 8 a 10 desenvolvedores; foi mentor de alguns
-desenvolvedores quando eles entraram na empresa. Na Titan Shark, num time de três desenvolvedores, liderou
-os code reviews do time e foi mentor de engenheiros juniores. Na Aleo era o único desenvolvedor de um time
-de quatro pessoas.
+Ele assumiu sistemas inteiros, de ponta a ponta, como contribuidor individual sênior, não como gestor de pessoas. Na
+Titan Shark, num time de três desenvolvedores, desenhou sozinho a infraestrutura da plataforma na AWS e construiu a base
+do backend, o servidor MCP e o pipeline de build e deploy dos sites; também liderou os code reviews do time e foi mentor
+de engenheiros juniores. Na Aleo era o único desenvolvedor de um time de quatro pessoas e construiu o explorador da
+blockchain inteiro, da ingestão de dados à interface web. Na Alert Logic criou o HUD de incidentes em tempo real do SOC
+como único desenvolvedor, entregou sozinho um pipeline ETL de correlação de ameaças, ajudou a definir a migração das
+ferramentas do SOC de PHP para Python e foi mentor de desenvolvedores quando eles entraram na empresa; trabalhou em
+vários times, o maior com cerca de 8 a 10 desenvolvedores. Nunca teve cargo de gestor: na Alert Logic foi contratado
+como desenvolvedor o tempo todo.
 
 ## O que ele construiu sozinho?
 
@@ -93,9 +105,11 @@ que ele entregou. Na Titan Shark ele construiu uma API serverless e multi-tenant
 
 ## Qual foi o cargo mais recente dele?
 
-Senior Software Engineer na Titan Shark Technology Group Inc, de março de 2024 a novembro de 2026 (algumas
-horas por semana até março de 2025, em tempo integral a partir de abril de 2025), como engenheiro backend de
-um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
+Senior Software Engineer na Titan Shark Technology Group Inc, num contrato remoto de março de 2024 a 30 de novembro de
+2026, como engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
+Começou no último mês dele na Alert Logic, como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve enquanto
+trabalhava para a Aleo Network Foundation; quando o contrato da Aleo terminou, passou a tempo integral, a partir de
+abril de 2025. O contrato terminou, e ele não tem cargo atual.
 
 ## Com quais linguagens ele já trabalhou?
 

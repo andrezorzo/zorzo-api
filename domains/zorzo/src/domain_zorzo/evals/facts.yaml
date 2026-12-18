@@ -23,15 +23,17 @@
     outcomes: [answered]
     sources: [faq-en]
     answer: >-
-      In Passo Fundo, Rio Grande do Sul, Brazil, in GMT-3, which overlaps well with US and European business
-      hours.
+      In Passo Fundo, Rio Grande do Sul, Brazil, in GMT-3, which overlaps with US Eastern and Central business hours and
+      with part of the European working day.
 - id: en-contract-type
   lang: en
   question: Would a company outside Brazil hire André as an employee or as a contractor?
   expect:
     outcomes: [answered]
     sources: [faq-en]
-    answer: As a contractor (PJ, a Brazilian legal entity) based in Brazil.
+    answer: >-
+      As a contractor, not as an employee: B2B contracts as a PJ (a Brazilian legal entity), in USD or EUR, working
+      remotely from Brazil.
 - id: en-looking-for
   lang: en
   question: What kind of work arrangement is André looking for?
@@ -39,8 +41,9 @@
     outcomes: [answered]
     sources: [faq-en]
     answer: >-
-      Long-term contracts with companies abroad, and also smaller freelance projects: Python backends, APIs and
-      LLM integrations.
+      Remote contracts, not employment: long-term contracts (senior Python and AWS backend, AI infrastructure, MCP and
+      agent backends) and short projects or freelance work (architecture reviews, legacy-to-cloud migrations, production
+      RAG or agent pipelines); he is available now for a new contract.
 - id: en-alert-logic-tenure
   lang: en
   question: How many years did André spend at Alert Logic, and between which dates?
@@ -54,7 +57,9 @@
   expect:
     outcomes: [answered]
     sources: [faq-en]
-    answer: Full-time from April 2025 (a few hours a week before that); the contract ran until November 2026.
+    answer: >-
+      Full-time from April 2025, when his Aleo contract ended (before that, a part-time contract of 20 to 30 hours a
+      month, from March 2024); the contract ended on November 30, 2026.
 - id: en-python-years
   lang: en
   question: For how many years has André been working with Python?
@@ -83,15 +88,17 @@
     outcomes: [answered]
     sources: [faq-pt]
     answer: >-
-      Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3, que tem boa sobreposição com o horário comercial dos
-      Estados Unidos e da Europa.
+      Em Passo Fundo, no Rio Grande do Sul, no fuso GMT-3, que tem horário comercial em comum com o leste e o centro dos
+      Estados Unidos e com parte do dia de trabalho europeu.
 - id: pt-contract-type
   lang: pt
   question: O André trabalha com empresas de fora do Brasil como CLT ou como PJ?
   expect:
     outcomes: [answered]
     sources: [faq-pt]
-    answer: Como prestador de serviços (PJ), a partir do Brasil.
+    answer: >-
+      Como prestador de serviços (PJ), não como CLT: contratos B2B, em dólar ou euro, trabalhando remotamente a partir
+      do Brasil.
 - id: pt-looking-for
   lang: pt
   question: Que tipo de trabalho o André está procurando?
@@ -99,8 +106,9 @@
     outcomes: [answered]
     sources: [faq-pt]
     answer: >-
-      Contratos de longo prazo com empresas do exterior, e também projetos menores como freelancer: backends em
-      Python, APIs e integrações com LLM.
+      Contratos remotos, não emprego: contratos de longo prazo (backend sênior em Python e AWS, infraestrutura de IA,
+      backends de MCP e de agentes) e projetos curtos ou freelance (revisão de arquitetura, migração de sistemas legados
+      para a nuvem, pipelines de RAG ou de agentes em produção); ele está disponível agora para um novo contrato.
 - id: pt-first-job
   lang: pt
   question: Em que ano e onde foi o primeiro emprego do André como desenvolvedor?
