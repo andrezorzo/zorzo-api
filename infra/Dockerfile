@@ -29,9 +29,11 @@ CMD ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8001", "--worke
 FROM base AS api
 # The local rerank and injection classifier models are baked in and loaded offline (LLD "Libraries"). They stay
 # owned by root and read-only: a bug or an attacker in the app user can't swap a model file at runtime.
+# The license's notice and text (Llama 4 Community License 1.b.i(A) and 1.b.iii) travel with the model files (F05-T24).
 ENV RERANK_CACHE_DIR=/app/models/rerank GUARD_CACHE_DIR=/app/models/guard ORT_DISABLE_TELEMETRY=1
 # LiteLLM fetches its model cost map from GitHub at import unless told to use the bundled one (ADR 0016).
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
+COPY NOTICE /app/models/guard/NOTICE
 RUN python -c "from pathlib import Path; from rag_core.adapters.local_reranker import LocalReranker; \
 LocalReranker(Path('/app/models/rerank')).model()" \
  && python -c "from pathlib import Path; from rag_core.adapters.prompt_guard import PromptGuardClassifier; \
