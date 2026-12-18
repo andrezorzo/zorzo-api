@@ -1,6 +1,6 @@
 # 20: The Llama credit says what it credits
 
-**Status:** to do
+**Status:** done
 
 **What to build:** The home page's footer shows "Built with Llama" alone (`src/components/HomePage.astro` in
 zorzo-site), because the Llama 4 Community License asks for that phrase for Llama Prompt Guard 2, the guard's
@@ -19,6 +19,210 @@ keeps the exact phrase and gains the context of what it credits: the injection f
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The page names Llama Prompt Guard 2 as the injection filter next to "Built with Llama", in both
+- [x] **AC1** · The page names Llama Prompt Guard 2 as the injection filter next to "Built with Llama", in both
   languages, checked in the build tests and in the owner's visual and text check.
-- [ ] **AC2** · The credit still meets the license's display clause, as the plan quotes it.
+- [x] **AC2** · The credit still meets the license's display clause, as the plan quotes it.
+
+## Plan
+
+**Size: small.** The code is zorzo-site's only (`src/components/HomePage.astro`, `src/i18n/en.json` and `pt.json`,
+`src/styles/styles.css`, `tests/build/site.test.mjs`); no route, event, table, environment variable or
+configuration value changes, no dependency is added, and nothing is in the high tier (the diff is page text,
+style and a test: medium). No LLD rule changes: zorzo-api's `docs/lld.md` classifier row ("Llama 4 Community
+License: credited 'Built with Llama'") stays true word for word, and zorzo-site's `docs/lld.md` records neither
+the footer's credit line nor its wording (its section 8, "Assets and licenses", is about the files the repository
+ships; the footer rule it does record, the free-tier notice's full text in the footer, section 2, doesn't change).
+So neither `docs/lld.md` is edited. The public API image's license files (decision 9) are outside this task.
+
+### The license, read
+
+Read on 2026-12-18 at Meta's address, https://www.llama.com/llama4/license/ (it now redirects to
+https://dev.meta.ai/llama/llama4/license/), "Llama 4 Community License Agreement", "Llama 4 Version Effective
+Date: April 5, 2025". Its section 1 is word for word the copy in zorzo-api's `NOTICE`, which came with the
+model files (the ONNX export's `LICENSE`, revision `45a05fbd`). That this license covers the classifier: Meta's own
+`meta-llama/Llama-Prompt-Guard-2-86M` gates its download behind this agreement's text, and the export
+`gravitee-io/Llama-Prompt-Guard-2-86M-onnx` the API runs declares `license: llama4` and ships this `LICENSE` and a
+`NOTICE` with the attribution notice.
+
+The display clause, section 1.b.i, quoted whole:
+
+> i. If you distribute or make available the Llama Materials (or any derivative works thereof), or a product or
+> service (including another AI model) that contains any of them, you shall (A) provide a copy of this Agreement
+> with any such Llama Materials; and (B) prominently display “Built with Llama” on a related website, user
+> interface, blogpost, about page, or product documentation. If you use the Llama Materials or any outputs or
+> results of the Llama Materials to create, train, fine tune, or otherwise improve an AI model, which is
+> distributed or made available, you shall also include “Llama” at the beginning of any such AI model name.
+
+The notice clause, section 1.b.iii:
+
+> iii. You must retain in all copies of the Llama Materials that you distribute the following attribution notice
+> within a “Notice” text file distributed as a part of such copies: “Llama 4 is licensed under the Llama 4
+> Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.”
+
+And on naming the model, section 5.a: "neither Meta nor Licensee may use any name or mark owned by or associated
+with the other or any of its affiliates, except as required for reasonable and customary use in describing and
+redistributing the Llama Materials or as set forth in this Section 5(a). Meta hereby grants you a license to use
+“Llama” (the “Mark”) solely as required to comply with the last sentence of Section 1.b.i. You will comply with
+Meta’s brand guidelines […]."
+
+**What the license says, for the site.** The assistant is a service made available to visitors that contains the
+classifier, so 1.b.i applies even though the weights never leave the server: (B) asks for the exact phrase
+“Built with Llama”, displayed prominently, on one of "a related website, user interface, blogpost, about page, or
+product documentation". Naming "Llama Prompt Guard 2" to say what the filter is falls under 5.a's "reasonable and
+customary use in describing" the materials. The last sentence of 1.b.i (a model name starting with "Llama") is
+about training a model on Llama, which zorzo doesn't do.
+
+**What it doesn't settle.**
+
+- *"Prominently":* not defined. This plan's reading: visible text on the page where the service is offered, shown
+  without any interaction (no tooltip, no collapsed block, no separate page), in the same size and color as the
+  footer's other lines, in both languages. The owner's visual check confirms it is legible at 390 px and 1440 px.
+- *"Related website":* which page isn't said. The home page, where the question box is, is the closest; the blog
+  post "How the site works" (zorzo-api corpus, `how-the-site-works-en.md` and `-pt.md`) already says "Llama Prompt
+  Guard 2 screens questions (Built with Llama)", a second display this task doesn't change.
+- *(A) for a hosted service:* "provide a copy of this Agreement with any such Llama Materials" ties the copy to the
+  materials handed over; a visitor gets none, so for the site the license asks no copy. The credit links the
+  license anyway (decision 3), which costs one link and meets the stricter reading.
+- *1.b.iii for the site:* it binds "copies of the Llama Materials that you distribute"; the site distributes none.
+  The public API image does (decision 9).
+
+### AC1
+
+**Mark:** build test, plus the owner's visual and text check (recorded in the task folder).
+
+**Scenario:**
+
+- Given the fixture site built, when the English home page is read, then its footer holds, right after the
+  free-tier paragraph (`#footPrivacy`), one line `#footCredit` whose text is exactly "Prompt injection filter: Llama
+  Prompt Guard 2, under the Llama 4 Community License. Built with Llama.", with "Llama 4 Community License" a link
+  to `https://www.llama.com/llama4/license/` opening in a new tab (`target="_blank"`, `rel="noopener"`).
+- Given the same build, when the Portuguese home page (`/pt/`) is read, then the same line says exactly "Filtro
+  contra prompt injection: Llama Prompt Guard 2, sob a Llama 4 Community License. Built with Llama.", with the same
+  link, and "Built with Llama." in English.
+- Given either home page, then "Built with Llama" appears in its text exactly once (the old bare line is gone, not
+  doubled).
+- Given a local build served (`npm run serve`), when the owner reads the footer at 1440 px in English and at 390 px
+  in Portuguese, then he approves the wording in both languages and finds the line legible, wrapping within the
+  text column like the free-tier paragraph, in the footer's color and size, the link recognizable as a link.
+
+**Planned tests:**
+
+- Build, `tests/build/site.test.mjs`, inside `describe("the fixture site")`, "the footer names the injection filter
+  next to Built with Llama in each language"
+  (`test("the footer names the injection filter next to Built with Llama in each language", …)`), for each
+  locale on `page(out, at(locale, "/"))`:
+  - `const credit = byId(html, "footCredit")` is not null, and `textOf(credit)` equals the literal sentence of
+    that locale above (literals in the test, not read from `STRINGS`, so the approved wording is pinned).
+  - `credit` contains an `<a` with `href="https://www.llama.com/llama4/license/"`, `target="_blank"` and
+    `rel="noopener"`, whose text is "Llama 4 Community License", and the `<span lang="en">Built with Llama.</span>`
+    (decision 5).
+  - In `/<footer class="foot">([\s\S]*?)<\/footer>/`, `id="footPrivacy"` comes before `id="footCredit"`, and the
+    text between the two ids holds exactly one `<p` (the credit's own), so no paragraph sits between them
+    (adjacency to the assistant's other model credits, decision 2).
+  - `textOf(html).split("Built with Llama").length - 1 === 1`.
+  - On `origin/main` it fails: there is no `#footCredit`.
+- Owner's check, recorded in `manual-check.md` in this folder (table of checks per size and language, verdict,
+  screenshots `footer-1440-en.png` and `footer-390-pt.png` taken with reduced motion), as F05-T21's records.
+
+### AC2
+
+**Mark:** document (this plan's reading of the license), backed by AC1's build test.
+
+**Scenario:** Given the clause quoted in "The license, read", when the reviewer reads the built home page in both
+languages, then the exact phrase “Built with Llama” is in it, in English, as visible text in the footer (not in an
+attribute, a `title`, a comment or a hidden element), on the website of the service that contains the classifier,
+which meets 1.b.i(B) as this plan reads "prominently" and "related website"; and the line names nothing beyond
+what 5.a allows (the model's name, to describe it). AC1's test pins the phrase and its place; the owner's visual
+check confirms it is shown.
+
+### Contract
+
+The contract doesn't change.
+
+### Contract verification
+
+None.
+
+### Decisions
+
+1. **The wording.** English: "Prompt injection filter: Llama Prompt Guard 2, under the Llama 4 Community License.
+   Built with Llama." Portuguese: "Filtro contra prompt injection: Llama Prompt Guard 2, sob a Llama 4 Community
+   License. Built with Llama." "Built with Llama." stays English in both, as the license's phrase. "Prompt
+   injection" stays English in Portuguese, as the corpus post "Como o site funciona" already says it ("bloqueia um
+   prompt injection") and as the page says "free tiers"; "contra" (not "de") so it reads as a filter against
+   injection. The license's name is a proper name and stays English. Alternatives, one line each:
+   - "Injection filter: Llama Prompt Guard 2. Built with Llama." (shorter): "injection" alone is vaguer to a
+     recruiter than "prompt injection", and the line would drop the license (decision 3).
+   - "Built with Llama: Llama Prompt Guard 2 screens questions for prompt injection." (phrase first): leading with
+     the phrase brings back the reading the task fixes, the whole site "built with" a model.
+   - "Filtro de injeção de prompt" in Portuguese: the corpus's "Como o site funciona" uses "prompt injection", and
+     one term on the site is easier to recognize.
+2. **The place: its own line in the home page's footer, right after the free-tier paragraph** (`#footPrivacy`, which
+   names the answer models' providers), so the assistant's model credits sit together, where the old line was.
+   Alternatives, one line each:
+   - Inside the free-tier paragraph (`footer.privacy`): that paragraph is the privacy notice the box's short notice
+     points to, and a license credit there blurs it; its e2e test (`privacy.spec.ts`) also matches its text.
+   - Under the question box, beside `#askPrivacy`: the hero's stack has tight fit rules on small screens
+     (`privacy.spec.ts`, "the notice fits"), and a credit there competes with the question.
+   - In every page's footer (`BlogShell`): the filter serves only the home page's assistant, and the blog footer
+     holds only the link home; one display on the service's page meets the clause.
+3. **The license's name is linked,** to Meta's address `https://www.llama.com/llama4/license/`, with
+   `target="_blank" rel="noopener"`, as the brain's credit links its CC BY-SA license (`HomePage.astro:93`). It meets
+   the stricter reading of 1.b.i(A) at the cost of one link. Meta's address, not a copy: it is the licensor's text,
+   and it still resolves (through redirects; the implementer confirms it ends at 200 before the PR). Discarded:
+   linking zorzo-api's `NOTICE` on GitHub (the owner's copy, but it ties the site to the API repository's layout).
+4. **Where the text lives.** A new string `footer.credit` in `src/i18n/en.json` and `pt.json`, the sentence up to the
+   license's name: "Prompt injection filter: Llama Prompt Guard 2, under the " / "Filtro contra prompt injection:
+   Llama Prompt Guard 2, sob a " (trailing space), after the pattern of `projects.noteBefore`. The link and "Built
+   with Llama." are fixed in `HomePage.astro`, the same in both languages, so the license's phrase can't be
+   translated by accident:
+   `<p class="foot-credit" id="footCredit">{t.footer.credit}<a href="https://www.llama.com/llama4/license/"
+   target="_blank" rel="noopener" lang="en">Llama 4 Community License</a>. <span lang="en">Built with
+   Llama.</span></p>`. The comment above the line becomes: the license's display clause (1.b.i(B)) asks for this
+   exact phrase, so it stays English in both languages; the line says what it credits (F05-T20).
+5. **`lang="en"` on the English parts** (the link and "Built with Llama."), so a screen reader on `/pt/` reads them
+   in English; on `/` it changes nothing.
+6. **Style.** `.foot .foot-credit` keeps its `margin-top: 8px` and gains `max-width: var(--measure)`, like
+   `.foot-privacy`, now that the line wraps on a phone. The link takes `.content a`'s existing style (mint,
+   underlined), since the footer sits inside `.content`; no new rule unless the owner's visual check asks for one
+   (then `color: inherit` with the underline kept, like `.credit a` but underlined).
+7. **The phrase once per home page:** the old bare `<p class="foot-credit">Built with Llama</p>` is replaced, not
+   kept beside the new line (AC1's count).
+8. **No e2e test:** the line is static HTML with no script and no state; the build test reads it as shipped, and the
+   layout is the owner's visual check. The existing e2e tests don't read `.foot-credit`.
+9. **Found while planning, outside this task: the public API image carries the classifier without the license
+   files.** zorzo-api's `infra/Dockerfile` (`api` target) bakes the Prompt Guard 2 files into `/app/models/guard`,
+   and the images are public GHCR packages (zorzo-api LLD, the deploy's "images are public GHCR packages"), so
+   anyone can pull a copy of the Llama Materials. 1.b.i(A) asks for a copy of the agreement with them and 1.b.iii
+   for the attribution notice "within a “Notice” text file distributed as a part of such copies". The repository's
+   `NOTICE` has both, but the image copies only `pyproject.toml`, `uv.lock`, `packages`, `apps`, `domains` and
+   `config`, and `download_snapshot` fetches only the five pinned model files, not the export's `LICENSE` and
+   `NOTICE`. **The owner's decision (2026-12-18):** a new zorzo-api task, F05-T24 ("The API image ships the Llama
+   license and notice": copy `NOTICE` into the image beside the models, with a test that the built image holds
+   it), high tier for the Dockerfile, kept out of this task so it stays one repository and small.
+10. **No library to weigh:** the task is page text, a link and a style line.
+11. **Left to the implementer:** the test's helper variable names and the exact regexes, within the assertions
+    above.
+
+### Files and interfaces
+
+- `src/components/HomePage.astro` (zorzo-site): the footer's credit line per decision 4, with `id="footCredit"`,
+  replacing the bare line and its comment.
+- `src/i18n/en.json`, `src/i18n/pt.json` (zorzo-site): `footer.credit` (decision 4).
+- `src/styles/styles.css` (zorzo-site): `.foot .foot-credit` gains `max-width: var(--measure)` (decision 6).
+- `tests/build/site.test.mjs` (zorzo-site): the AC1 test.
+- `docs/features/05-site-in-production/tasks/20-llama-credit-in-context/manual-check.md` and its two screenshots
+  (zorzo-api): the owner's check, in the task PR.
+
+### Existing tests that change
+
+None. `ownText` in `site.test.mjs` keeps its list (the new test asserts each language's line exactly), and no e2e
+test reads the old line.
+
+### Data change
+
+None.
+
+### Documents updated
+
+None: both LLD rows stay true (see "Size"), and the HLD records no page text.
