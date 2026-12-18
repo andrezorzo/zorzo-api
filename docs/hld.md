@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-10 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-18 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -334,7 +334,10 @@ evals) is started again by hand from GitHub; the steps are in the LLD, section "
 
 ### 6.4 Change delivery with the eval gate
 
-A pull request on `zorzo-api` runs lint, type checks and the tests, against fakes, so it spends nothing. The
+A pull request on `zorzo-api` runs lint, type checks and the tests, against fakes, so it spends nothing. A pull
+request on either repository also runs the dependency audit of its lockfiles against the public advisory
+databases, which runs every day on `main` too, so a new advisory reaches the owner as a failed run's email with no
+pull request open (LLD, section "7. Background processes"). The
 eval gate runs where a version goes live, at corpus activation (flow 6.3), and every night on the live system
 (F03); a change to prompts, model configuration or retrieval gets a full eval run by the owner before it
 merges, since an eval run per pull request would spend the model credit on every push. When the CI of a
