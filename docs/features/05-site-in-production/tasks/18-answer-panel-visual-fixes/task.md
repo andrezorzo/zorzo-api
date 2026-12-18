@@ -1,6 +1,6 @@
 # 18: The answer panel reads well on a phone and beside the steps panel
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Two visible fixes on the answer panel, moved here from F05-T17 by the owner (2026-12-17), each
 with the owner's visual check:
@@ -20,9 +20,9 @@ with the owner's visual check:
 
 **Blocked by:** none.
 
-- [ ] **AC1** · At 390 px wide, the answer's contact options and restart link are at least the size of the
+- [x] **AC1** · At 390 px wide, the answer's contact options and restart link are at least the size of the
   panel's other secondary text, checked in the browser tests and in the owner's visual check.
-- [ ] **AC2** · With the answer open on desktop, a chunk card is readable wherever it opens, checked in the owner's
+- [x] **AC2** · With the answer open on desktop, a chunk card is readable wherever it opens, checked in the owner's
   visual check (screenshots in this folder).
 
 ## Plan
