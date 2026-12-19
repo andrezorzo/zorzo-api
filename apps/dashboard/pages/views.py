@@ -20,7 +20,7 @@ from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.utils import translation
 from django.utils.dateformat import format as format_date
-from django.utils.html import format_html
+from django.utils.html import conditional_escape, format_html
 from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
 from django.utils.timesince import timeuntil
@@ -733,5 +733,6 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float, prices: estimate.Paid
         if exact is not None:
             # The amount stays in one piece (`.nw`): only "est." may sit above it at a narrow width.
             amount = format_html('<span class="nw">{}</span>', fmt.cost(fmt.half_up(exact, fmt.COST_STEP)))
-            row.estimate = mark_safe(str(_EST) % {"cost": amount})
+            # The catalog's text is escaped too: only the amount's span is markup.
+            row.estimate = mark_safe(conditional_escape(str(_EST)) % {"cost": amount})
     return row
