@@ -1,6 +1,6 @@
 # 53: The dashboard posts show the estimated cost
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading the "Reading the dashboard" posts learns what the estimated cost beside each
 real cost means, and sees it in the figures. Task 51 adds the estimate at the paid price to the trace page (its
@@ -30,11 +30,11 @@ with them; the figures live in zorzo-site (`src/content/figures/`), captured fro
 
 **Blocked by:** 51 The dashboard shows what the answers would cost at the paid price.
 
-- [ ] **AC1** · `dashboard-overview-status` and `dashboard-trace-and-sources`, in English and Portuguese, explain
+- [x] **AC1** · `dashboard-overview-status` and `dashboard-trace-and-sources`, in English and Portuguese, explain
   the estimated cost as the pages show it, and the owner approves their text (`reviewed_by_owner`).
-- [ ] **AC2** · Their figures show the estimate beside the real cost, and the figures files' alt texts in both
+- [x] **AC2** · Their figures show the estimate beside the real cost, and the figures files' alt texts in both
   languages describe it (image; site build).
-- [ ] **AC3** · The corpus change passes the local retrieval check (`golden` and `facts`, retrieval layer, the base
+- [x] **AC3** · The corpus change passes the local retrieval check (`golden` and `facts`, retrieval layer, the base
   and the branch's corpus as local candidates never activated): every case that found its expected sources on the
   base still finds them, and no language's MRR drops by more than 0.05 unless the owner accepts it; `eval-run.md`
   records it and says that the gated pre-release run and the activation are the first production ingest's
