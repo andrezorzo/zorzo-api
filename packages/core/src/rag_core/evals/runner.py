@@ -73,7 +73,7 @@ from rag_core.evals.metrics import (
     turn_failed,
     unmeasured_allowed,
 )
-from rag_core.evals.optional import NO_PICKS, OptionalPicks
+from rag_core.evals.optional import OptionalPicks
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
     Blocked,
@@ -214,6 +214,7 @@ class RunReport:
     eval_set: str
     version: int
     partial: bool  # some datasets or layers only: never stored, never a verdict
+    picks: OptionalPicks  # the optional metrics the run's domain picked (F03-T07)
     scores: list[CaseScore] = field(default_factory=list)
     results: list[EvalResultRow] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
@@ -226,7 +227,6 @@ class RunReport:
     # order.
     retried: dict[str, int] = field(default_factory=dict)
     unmeasured_max: float | None = None  # `EVAL_UNMEASURED_MAX`, in a run that gives a verdict
-    picks: OptionalPicks = NO_PICKS  # the optional metrics the run's domain picked (F03-T07)
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {
@@ -428,9 +428,9 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         degraded_reason=degraded[-1].reason if degraded else None,
         spans=() if trace is None else step_times(trace.spans),  # the last turn's
         cut=() if trace is None else tuple(trace.payload.get("cut", ())),
-        first_answer=first_answer_output(turn_calls),
-        tokens=_tokens(traces[-1]) if traced else None,
-        cost_usd=traces[-1].cost_usd if traced else None,
+        first_answer=first_answer_output(turn_calls) if wiring.picks.picked("format_adherence") else None,
+        tokens=_tokens(traces[-1]) if traced and wiring.picks.picked("tokens_per_answer") else None,
+        cost_usd=traces[-1].cost_usd if traced and wiring.picks.picked("cost_per_answer") else None,
     )
 
 
@@ -594,25 +594,22 @@ async def _generation(
     return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments)
 
 
-def _optional_scores(ending: _Ending, picks: OptionalPicks) -> dict[str, Any]:
-    """The `CaseScore` fields of the optional metrics the domain picked (F03-T07), and only those: an unpicked
-    metric is neither computed nor stored."""
+def _optional_scores(ending: _Ending, picks: OptionalPicks) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The optional metrics the domain picked (F03-T07), and only those: an unpicked metric is neither
+    computed nor stored. Returns the `CaseScore` fields, and the keys the `end_to_end` row stores (the score
+    fields but `format_miss`, which the report names and the row does not hold)."""
     scores: dict[str, Any] = {}
+    stored: dict[str, Any] = {}
     if picks.picked("format_adherence"):
         first = ending.first_answer
         ok = None if first is None else first.outcome == OK
-        scores["format_first_ok"] = ok
+        stored["format_first_ok"] = ok
         scores["format_miss"] = None if first is None or ok else (first.entry, first.outcome)
     if picks.picked("tokens_per_answer"):
-        scores["tokens"] = ending.tokens
+        stored["tokens"] = ending.tokens
     if picks.picked("cost_per_answer"):
-        scores["cost_usd"] = ending.cost_usd
-    return scores
-
-
-def _optional_stored(optional: Mapping[str, Any]) -> dict[str, Any]:
-    """The `end_to_end` row's keys for the optional metrics: the score fields a row stores."""
-    return {key: value for key, value in optional.items() if key != "format_miss"}
+        stored["cost_usd"] = ending.cost_usd
+    return {**scores, **stored}, stored
 
 
 def _direction(shown: bool) -> str:
@@ -748,9 +745,9 @@ async def _run_case(
                     "within_max_tool_calls": outcome.use.within_max_tool_calls,
                     "tool_argument_correct": outcome.use.tool_argument_correct,
                 }
-            optional = _optional_scores(ending, wiring.picks)
+            optional, optional_stored = _optional_scores(ending, wiring.picks)
             score.update(optional)
-            end_to_end = (ending, reasons, {**tool_results, **fault_results, **_optional_stored(optional)})
+            end_to_end = (ending, reasons, {**tool_results, **fault_results, **optional_stored})
         if "generation" in layers and answered:
             generation = await _generation(case, dataset, version, ending, published, wiring)
             rows["generation"] = generation.row

@@ -22,7 +22,6 @@ from rag_core.evals.datasets import (
     read_evals_file,
 )
 from rag_core.evals.metrics import case_key, missed
-from rag_core.evals.optional import OPTIONAL_METRICS
 from rag_core.evals.runner import RunReport
 from rag_core.services.alerts import Alerts
 
@@ -56,11 +55,9 @@ NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
 }
 
 
-# What a nightly subset case must be to give each optional metric a value in its language (F03-T07): an
-# answered one reads `format_adherence`, and tokens and cost are per answer. Checked for each gated pick.
-OPTIONAL_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
-    name: _expects_only("answered") for name in OPTIONAL_METRICS
-}
+# What a nightly subset case must be to give a gated optional pick a value in its language (F03-T07): an
+# answered one reads `format_adherence`, and tokens and cost are per answer.
+OPTIONAL_COVERS = _expects_only("answered")
 
 
 def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
@@ -92,8 +89,9 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
         subset[name] = frozenset(ids)
     chosen = cases(eval_set, subset=subset)
     # The gated optional picks first, so the refusal names the pick the subset can't give a value to.
-    gated = {name: OPTIONAL_COVERAGE[name] for name in eval_set.metrics.gated()}
-    for metric, covers in {**gated, **NIGHTLY_COVERAGE}.items():
+    required = [(name, OPTIONAL_COVERS) for name in eval_set.metrics.gated()]
+    required += NIGHTLY_COVERAGE.items()
+    for metric, covers in required:
         for lang in languages:
             if not any(case.lang == lang and covers(name, case) for name, case in chosen):
                 raise DomainError(f"invalid nightly subset {where}: no case covers {metric} in {lang}")

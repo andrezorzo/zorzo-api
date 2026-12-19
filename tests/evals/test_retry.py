@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from rag_core.evals.metrics import CaseScore
+from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring, RunReport, report_lines, run_eval
 from rag_core.events import Claim, Hit, Retrieval
 
@@ -125,7 +126,13 @@ def test_the_report_lists_each_retried_case_and_the_unmeasured_count() -> None:
     measured = CaseScore("golden", "pt-migracao", "pt", ("answered",), outcome="answered", answered=True)
     unmeasured = CaseScore("unanswerable", "en-rust", "en", ("abstained",), outcome="degraded")
     report = RunReport(
-        "t@0", 7, partial=False, scores=[measured, unmeasured], passed=False, unmeasured_max=0.02
+        "t@0",
+        7,
+        partial=False,
+        scores=[measured, unmeasured],
+        passed=False,
+        unmeasured_max=0.02,
+        picks=NO_PICKS,
     )
     report.retried = {"golden/pt-migracao": 1, "unanswerable/en-rust": 2}
     report.metrics = {"languages": {}, "failed_to_measure": ["unanswerable/en-rust"], "unmeasured_allowed": 0}

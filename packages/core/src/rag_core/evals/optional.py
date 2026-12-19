@@ -16,10 +16,9 @@ TARGET: Final = "target"
 
 @dataclass(frozen=True)
 class OptionalMetric:
-    """One optional metric: the layer it belongs to, whether its target is a ceiling (else a floor), and the
-    bounds a target may take (`upper` None: unbounded)."""
+    """One optional metric: whether its target is a ceiling (else a floor), and the bounds a target may take
+    (`upper` None: unbounded)."""
 
-    layer: str
     at_most: bool
     lower: float
     upper: float | None
@@ -27,9 +26,9 @@ class OptionalMetric:
 
 OPTIONAL_METRICS: Mapping[str, OptionalMetric] = MappingProxyType(
     {
-        "format_adherence": OptionalMetric("generation", at_most=False, lower=0.0, upper=1.0),
-        "tokens_per_answer": OptionalMetric("end_to_end", at_most=True, lower=0.0, upper=None),
-        "cost_per_answer": OptionalMetric("end_to_end", at_most=True, lower=0.0, upper=None),
+        "format_adherence": OptionalMetric(at_most=False, lower=0.0, upper=1.0),
+        "tokens_per_answer": OptionalMetric(at_most=True, lower=0.0, upper=None),
+        "cost_per_answer": OptionalMetric(at_most=True, lower=0.0, upper=None),
     }
 )
 

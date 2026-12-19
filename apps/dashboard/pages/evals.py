@@ -79,7 +79,6 @@ TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "De
 FIRST_LANGUAGES = TREND_LANGUAGES
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
-WHOLE_TOKENS = Decimal(1)  # a token count is shown to the whole token
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
 
 
@@ -605,7 +604,7 @@ def _share(value: float) -> str:
 
 def _tokens(value: float) -> str:
     """A token count as a whole number, rounded half up, grouped (`1,235`)."""
-    return format.count(int(format.half_up(Decimal(repr(value)), WHOLE_TOKENS)))
+    return format.count(format.whole(Decimal(repr(value))))
 
 
 def _usd(value: float) -> str:
@@ -674,12 +673,12 @@ def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
 
 def _axis_top(entry: MetricEntry, values: list[list[float | None]], target: float | None) -> float:
     """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target, and
-    a count's (or a metric outside the catalog's) at least to 1."""
+    a count's (or a metric outside the catalog's, whose unit is None) at least to 1."""
     if entry.unit == SHARE:
         return SHARE_TOP
     figures = [value for run in values for value in run if value is not None]
     top = charts.nice_max(max([*figures, target or 0], default=0))
-    return top if entry.unit in (TOKENS, USD) else max(MIN_COUNT_TOP, top)
+    return max(MIN_COUNT_TOP, top) if entry.unit in (COUNT, None) else top
 
 
 def _trend_line(

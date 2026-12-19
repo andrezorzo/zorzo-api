@@ -19,7 +19,7 @@ from rag_core.tools import ToolRegistry
 from rag_evals.__main__ import _parse, _run_options
 
 from tests.conftest import count_rows
-from tests.evals.conftest import Ingested, NoCalls, StageDomain, run_command
+from tests.evals.conftest import Ingested, StageDomain, eval_wiring, run_command
 from tests.evals.test_harness import Script
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 from tests.evals.test_runner import (
@@ -56,6 +56,7 @@ EVAL_SET = EvalSet(
     },
     version="t@0",
     judge_prompts={},
+    metrics=NO_PICKS,
 )
 
 
@@ -98,12 +99,12 @@ def _wiring(agent: AskedAgent, store: RecordingStore) -> EvalWiring:
 
     unused: Any = None
     graph: Any = agent  # what `run_agent` reads of a graph: `astream`
-    return EvalWiring(
+    return eval_wiring(
         agent=graph, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=store, judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
-        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
+        retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
 
 
@@ -166,7 +167,7 @@ TARGETED_SCORES = [
 
 
 def test_the_targeted_report_gives_each_cases_language_match_and_outcomes() -> None:
-    report = RunReport("t@0", 7, partial=True, scores=TARGETED_SCORES, targeted=True)
+    report = RunReport("t@0", 7, partial=True, scores=TARGETED_SCORES, targeted=True, picks=NO_PICKS)
     metric = {"value": 0.5, "target": 1.0, "n": 2, "passed": False}
     report.metrics = {
         "languages": {"pt": {"language_match": metric}},
@@ -192,7 +193,9 @@ def test_the_targeted_report_gives_each_cases_language_match_and_outcomes() -> N
 
 
 def test_a_run_that_isnt_targeted_has_no_targeted_summary() -> None:
-    assert "targeted" not in RunReport("t@0", 7, partial=True, scores=TARGETED_SCORES).summary()
+    assert (
+        "targeted" not in RunReport("t@0", 7, partial=True, scores=TARGETED_SCORES, picks=NO_PICKS).summary()
+    )
 
 
 TARGETED = ("--version", "1", "--case", "golden/pt-a", "--case", "facts/en-d")

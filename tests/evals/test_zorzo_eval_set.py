@@ -29,6 +29,7 @@ from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, cases, load_eval_set
 from rag_core.evals.metrics import GATED, CaseScore, FaultOutcome, aggregate
 from rag_core.evals.nightly import NIGHTLY_COVERAGE, load_nightly
+from rag_core.evals.optional import NO_PICKS
 from rag_core.models_config import STAGES, load_models
 
 from tests.conftest import CORPUS, ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
@@ -331,7 +332,7 @@ def test_zorzos_nightly_subset_gives_every_gated_metric_a_case_in_each_language(
     scores = [_scored_as_expected(name, case) for name, case in cases(eval_set, subset=subset)]
     targets = load_eval_config(ROOT / "config/evals.yaml").targets
 
-    metrics = aggregate(scores, LANGUAGES, targets, None)
+    metrics = aggregate(scores, LANGUAGES, targets, None, NO_PICKS)
 
     for lang in LANGUAGES:
         for name in GATED:
