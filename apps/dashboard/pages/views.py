@@ -20,7 +20,9 @@ from django.db.models.functions import Now
 from django.http import HttpRequest, HttpResponse
 from django.utils import translation
 from django.utils.dateformat import format as format_date
+from django.utils.html import format_html
 from django.utils.http import urlencode
+from django.utils.safestring import mark_safe
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
@@ -114,7 +116,7 @@ class _Row:
     provider: str = ""
     tokens: str = NO_VALUE
     cost: str = NO_VALUE
-    estimate: str = ""  # "est. US$ …", the span's estimated cost (F02-T51); empty when it has none
+    estimate: str = ""  # "est. US$ …" as safe HTML (the amount in a nowrap span), F02-T51; empty when none
     fallback: str = ""
     cut: bool = False
     start: str = ""  # ms after the first span's start, for the timeline's tooltip
@@ -729,5 +731,7 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float, prices: estimate.Paid
         row.cost = fmt.cost(Decimal(span.cost_usd))
         exact = prices.span(span.step, span.tokens_in, span.tokens_out) if prices is not None else None
         if exact is not None:
-            row.estimate = str(_EST) % {"cost": fmt.cost(fmt.half_up(exact, fmt.COST_STEP))}
+            # The amount stays in one piece (`.nw`): only "est." may sit above it at a narrow width.
+            amount = format_html('<span class="nw">{}</span>', fmt.cost(fmt.half_up(exact, fmt.COST_STEP)))
+            row.estimate = mark_safe(str(_EST) % {"cost": amount})
     return row
