@@ -25,10 +25,11 @@ import re
 import shutil
 import sys
 from collections import Counter
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -119,8 +120,12 @@ JUDGMENT_LAYERS = {
     CONTEXT_RELEVANCY: "retrieval",
     CORRECTNESS: "generation",
 }
+NOT_THE_CONTRACT = (
+    "Sure, here is the answer, but not in the contract's JSON."  # a draft that misses the format
+)
 GARBLED_REPLY = "Every claim looks fine to me."  # an eval judge reply that isn't the JSON it was asked for
 FAKE_TOKENS_IN, FAKE_TOKENS_OUT = 100, 20  # what the fake reports for each reply (`Reply`)
+FAKE_COST_USD = 0.000001  # the cost each agent reply reports it billed, in US$ (F03-T07)
 # AC1's low judgments: an English golden claim off the question, an English golden passage irrelevant, an
 # English `facts` answer missing its fact.
 IRRELEVANT_CLAIM_CASE = "en-experience"
@@ -217,6 +222,7 @@ class Harness:
 
     domains_dir: Path
     eval_set: EvalSet
+    name: str = HARNESS_DOMAIN  # the domain's name: another for a copy with its own `metrics.yaml`
 
     @property
     def cases(self) -> list[tuple[str, Case]]:
@@ -275,6 +281,10 @@ class Script:
     off_topic: set[str] = field(default_factory=set)  # case ids `route` sends off topic (declined)
     no_tool_calls: set[str] = field(default_factory=set)  # case ids whose tool step calls nothing
     rate_limited: set[str] = field(default_factory=set)  # case ids whose answer every entry 429s (cooling)
+    # F03-T07: case ids, and questions (one turn of a case), whose streamed draft isn't the answer contract;
+    # the contract fallback that follows answers with it.
+    malformed_first: set[str] = field(default_factory=set)
+    malformed_turns: set[str] = field(default_factory=set)
     cases: dict[str, tuple[str, Case]] = field(default_factory=dict)
     asks: Counter[str] = field(default_factory=Counter)  # how many times each question was routed: asked
 
@@ -282,16 +292,19 @@ class Script:
         for name, case in self.all_cases:
             for question in case.questions:
                 self.cases[question] = (name, case)
-        self.fake.respond("RouteResult", self._route)
-        self.fake.respond("AssessResult", lambda _: Reply(json.dumps({"sufficient": True})))
+        # Every agent reply reports its cost (F03-T07), which a paid entry bills as reported.
+        self.fake.respond("RouteResult", _reporting_cost(self._route))
+        self.fake.respond("AssessResult", _reporting_cost(lambda _: Reply(json.dumps({"sufficient": True}))))
         # Never reached by a run (assess always finds the passages enough), but asked by the probe (F02-T14).
-        self.fake.respond("ReformulateResult", lambda _: Reply(json.dumps({"query": REWRITTEN_QUERY})))
-        self.fake.respond("Verdicts", self._verdicts)
-        self.fake.respond("ToolCalls", self._tool_calls)
+        self.fake.respond(
+            "ReformulateResult", _reporting_cost(lambda _: Reply(json.dumps({"query": REWRITTEN_QUERY})))
+        )
+        self.fake.respond("Verdicts", _reporting_cost(self._verdicts))
+        self.fake.respond("ToolCalls", _reporting_cost(self._tool_calls))
         # The eval judge runs in JSON mode (no schema title in the request): answered by its model.
         self.fake.respond(EVAL_JUDGE, self._checks)
         for model in ANSWER_MODELS:
-            self.fake.respond(model, self._answer)
+            self.fake.respond(model, _reporting_cost(self._answer))
 
     def _route(self, body: dict[str, Any]) -> Behavior:
         question = json.loads(body["messages"][-1]["content"])["question"]
@@ -324,6 +337,8 @@ class Script:
             return "error"
         if case.id in self.rate_limited:
             return "rate_limited"
+        if body.get("stream") and (case.id in self.malformed_first or question in self.malformed_turns):
+            return Reply(NOT_THE_CONTRACT)
         # A `faults` case expecting an abstention gets it from its fault (`verify`), not from the answer.
         expects_abstention = case.expect.outcomes == ("abstained",) and name != FAULTS_DATASET
         abstained = expects_abstention or case.id in self.abstaining or (repair and case.id in self.rejected)
@@ -370,6 +385,16 @@ class Script:
                 payload["claims"], lambda c: _case_id(c["claim"]) not in self.irrelevant_claims
             )
         return checks_reply(payload["claims"], lambda c: _case_id(c["claim"]) not in self.unbacked)
+
+
+def _reporting_cost(respond: Callable[[dict[str, Any]], Behavior]) -> Callable[[dict[str, Any]], Behavior]:
+    """`respond`, with the cost every reply reports it billed (`FAKE_COST_USD`); a failure has none."""
+
+    def priced(body: dict[str, Any]) -> Behavior:
+        behavior = respond(body)
+        return replace(behavior, cost=FAKE_COST_USD) if isinstance(behavior, Reply) else behavior
+
+    return priced
 
 
 def _asked(content: str) -> tuple[str, bool]:
@@ -425,14 +450,15 @@ def evals(
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
     **config: object,
 ) -> Run:
-    """The eval command on the harness domain; `config` replaces keys of the test eval config."""
+    """The eval command on the harness domain (or the copy of it `harness` names); `config` replaces keys of
+    the test eval config."""
     result = run_evals(
         db,
         fake,
         tmp_path / "config",
         *args,
         evals=config,
-        domain=HARNESS_DOMAIN,
+        domain=harness.name,
         domains_dir=harness.domains_dir,
         models_file=models_file,
     )
@@ -1317,6 +1343,17 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
     assert case_id not in measured
     assert metrics["languages"][lang][prompt]["n"] == len(measured)
     assert run.summary["judge"][prompt]["failures"] == 1 + EVAL_RETRY_ROUNDS  # every attempt (F02-T48)
+    # F03-T07: the unscored case is out of the three optional metrics' `n`, though its row stores their keys.
+    end_to_end = _layer_scores(db, "end_to_end")
+    assert end_to_end[case_id].scores["tokens"] is not None
+    others = [(q, row.scores) for q, row in end_to_end.items() if row[1] == lang and row[0] != FAULTS_DATASET]
+    others = [(q, sc) for q, sc in others if q != case_id]
+    language = metrics["languages"][lang]
+    assert language["format_adherence"]["n"] == sum(sc["format_first_ok"] is not None for _, sc in others)
+    for name, key in (("tokens_per_answer", "tokens"), ("cost_per_answer", "cost_usd")):
+        assert language[name]["n"] == sum(
+            sc[key] is not None and sc["outcome"] == "answered" for _, sc in others
+        ), name
 
 
 # -- F04-T14: one failed-to-measure rule ---------------------------------------------------------------------
@@ -1939,3 +1976,238 @@ def test_a_run_whose_paid_eval_judge_has_a_zero_budget_refuses_to_start(
     assert run.code == 1, run.output
     assert f"refusing to start: the eval judge is paid and {name} is 0" in run.output
     assert fake.requests == [] and run.summary == {} and count_rows(db, "eval_runs") == 0
+
+
+# -- F03-T07 AC1: format adherence, tokens and cost per answer ----------------------------------------------
+
+OPTIONAL_METRICS = ("format_adherence", "tokens_per_answer", "cost_per_answer")
+MALFORMED_CASE = "en-aws"  # an English golden case whose first draft isn't the contract
+
+
+def _strings(content: str) -> list[str]:
+    """Every string a request's last message holds: the text itself, or each string of its JSON."""
+    try:
+        parsed = json.loads(content)
+    except ValueError:
+        return [content]
+    found: list[str] = []
+    stack = [parsed]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            found.append(item)
+        elif isinstance(item, dict):
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return found
+
+
+def _agent_requests(fake: FakeOpenRouter, script: Script) -> Counter[str]:
+    """The agent's model requests (never the eval judge's) per case id, from what the fake received."""
+    counts: Counter[str] = Counter()
+    for request in fake.requests:
+        if request.path != "/chat/completions" or request.model == EVAL_JUDGE:
+            continue
+        texts = _strings(request.body["messages"][-1]["content"])
+        owners = {
+            case.id
+            for question, (_, case) in script.cases.items()
+            if any(question == t or t.endswith(f"({case.id})") for t in texts)
+        }
+        assert len(owners) == 1, (owners, texts)
+        counts[owners.pop()] += 1
+    return counts
+
+
+def test_a_run_measures_format_adherence_and_tokens_and_cost_per_answer_without_changing_its_verdict(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    multi_turn = next(c for c in harness.eval_set.datasets["multi_turn"].cases if c.lang == "en")
+    script = Script(
+        fake,
+        harness.cases,
+        malformed_first={MALFORMED_CASE},
+        malformed_turns={multi_turn.questions[0]},
+    )
+    run = _paid_first(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["linked"] is True  # as without the three metrics
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    scores = _end_to_end_scores(db)
+    rows_by_case = _layer_scores(db, "end_to_end")
+
+    streamed = {  # the cases whose answer step gave a model output: the fake got their streamed draft
+        script.cases[r.body["messages"][-1]["content"]][1].id
+        for r in fake.requests
+        if r.body.get("stream")
+        and r.model in ANSWER_MODELS
+        and r.body["messages"][-1]["content"] in script.cases
+    }
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        for name in OPTIONAL_METRICS:
+            metric = language[name]
+            assert (metric["target"], metric["passed"]) == (None, None), (lang, name)
+            assert run.summary["metrics"]["languages"][lang][name] == metric
+        in_lang = [(n, c) for n, c in harness.cases if c.lang == lang and n != FAULTS_DATASET]
+        # `format_adherence`: English misses, Portuguese is met; the multi-turn case counts as met, since only
+        # its last turn is read.
+        assert (language["format_adherence"]["value"] < 1) is (lang == "en")
+        assert language["format_adherence"]["n"] == len({c.id for _, c in in_lang} & streamed)
+        answered = [c.id for n, c in in_lang if scores[c.id]["outcome"] == "answered"]
+        assert language["tokens_per_answer"]["n"] == len(answered) == language["cost_per_answer"]["n"]
+        for name, key in (("tokens_per_answer", "tokens"), ("cost_per_answer", "cost_usd")):
+            mean = sum(scores[c][key] for c in answered) / len(answered)
+            assert language[name]["value"] == pytest.approx(mean), (lang, name)
+    assert scores[MALFORMED_CASE]["format_first_ok"] is False
+    assert scores[multi_turn.id]["format_first_ok"] is True
+    assert {c.id for _, c in harness.cases if scores[c.id]["format_first_ok"] is False} == {MALFORMED_CASE}
+    # A reported metric is never a reason: the malformed case still passes.
+    assert rows_by_case[MALFORMED_CASE].passed is True and rows_by_case[MALFORMED_CASE].reason is None
+    # An answered golden case's tokens are the sum of its fake replies' counts, its cost their reported costs.
+    requests = _agent_requests(fake, script)
+    for case_id in ("en-experience", MALFORMED_CASE, "pt-migracao"):
+        replies = requests[case_id]
+        assert scores[case_id]["tokens"] == (FAKE_TOKENS_IN + FAKE_TOKENS_OUT) * replies, case_id
+        assert scores[case_id]["cost_usd"] == pytest.approx(FAKE_COST_USD * replies), case_id
+    # The report names the case by id, language, entry and outcome, never its question or answer.
+    line = f"format missed: golden/{MALFORMED_CASE} (en): answer:openrouter/test/answer-paid schema_miss"
+    assert line in run.output
+    assert sum("format missed:" in x for x in run.output.splitlines()) == 1
+    assert not any(t in run.output for t in (CLAIM_TEXT["en"], *multi_turn.questions))
+
+
+FAULT_MISS_CASE = "en-fault-verify"  # a `faults` case whose answer step streams a first draft
+UNSCORED_MISS_CASE = "en-experience"  # a golden case the eval judge leaves unscored
+
+
+def test_format_first_ok_is_null_on_a_faults_case_and_on_an_unscored_case_with_a_schema_miss(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """F03-T07: the key is null when the metric doesn't count the case, whatever its first draft was."""
+    version = ingest(db, tmp_path)
+    Script(
+        fake,
+        harness.cases,
+        malformed_first={FAULT_MISS_CASE, UNSCORED_MISS_CASE},
+        garbled={UNSCORED_MISS_CASE},
+    )
+    run = _paid_first(db, fake, tmp_path, harness, "--version", str(version), unmeasured_max=0.5)
+    assert run.summary, run.output
+    scores = _end_to_end_scores(db)
+    assert scores[FAULT_MISS_CASE]["format_first_ok"] is None
+    assert scores[UNSCORED_MISS_CASE]["format_first_ok"] is None
+    assert f"format missed: golden/{UNSCORED_MISS_CASE}" not in run.output
+
+
+# -- F03-T07 AC2: the domain's picks -------------------------------------------------------------------------
+
+
+def _domain_picking(harness: Harness, name: str, metrics: str | None) -> str:
+    """A copy of the harness domain, named `name`, whose `metrics.yaml` is `metrics` (None: no file), next to
+    it in the session's domains folder; the test removes it when it ends."""
+    package = harness.domains_dir / f"domain_{name}"
+    shutil.copytree(harness.domains_dir / f"domain_{HARNESS_DOMAIN}", package, ignore=_PYCACHE)
+    if metrics is None:
+        (package / "evals" / "metrics.yaml").unlink()
+    else:
+        (package / "evals" / "metrics.yaml").write_text(metrics)
+    return name
+
+
+_PYCACHE = shutil.ignore_patterns("__pycache__")
+
+
+@pytest.fixture
+def picking(harness: Harness) -> Iterator[Callable[[str | None], Harness]]:
+    """Builds a copy of the harness domain with the given `metrics.yaml`; removes the copies afterwards."""
+    made: list[str] = []
+
+    def make(metrics: str | None) -> Harness:
+        name = f"harness_picking_{len(made)}_{uuid4().hex[:8]}"
+        made.append(name)
+        return replace(harness, name=_domain_picking(harness, name, metrics))
+
+    yield make
+    for name in made:
+        shutil.rmtree(harness.domains_dir / f"domain_{name}", ignore_errors=True)
+        sys.modules.pop(f"domain_{name}", None)
+
+
+def test_a_domain_that_gates_format_adherence_fails_the_run_on_a_first_output_off_the_format(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    picking: Callable[[str | None], Harness],
+) -> None:
+    copy = picking("format_adherence: {target: 1.0}\n")
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, malformed_first={MALFORMED_CASE})
+    run = evals(db, fake, tmp_path, copy, "--version", str(version))
+    assert run.code == 1, run.output
+    assert run.summary["passed"] is False and run.summary["linked"] is False
+    [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
+    assert passed is False
+    assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
+    en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
+    assert (en["format_adherence"]["target"], en["format_adherence"]["passed"]) == (1.0, False)
+    assert (pt["format_adherence"]["target"], pt["format_adherence"]["passed"]) == (1.0, True)
+    for language in (en, pt):  # an unpicked metric is neither stored nor shown
+        assert "tokens_per_answer" not in language and "cost_per_answer" not in language
+    scores = _end_to_end_scores(db)
+    assert all("tokens" not in sc and "cost_usd" not in sc for sc in scores.values())
+    row = _layer_scores(db, "end_to_end")[MALFORMED_CASE]
+    assert row.passed is False and row.reason == "answer format missed on the first output"
+    assert [c for c, r in _layer_scores(db, "end_to_end").items() if not r.passed] == [MALFORMED_CASE]
+    assert f"format missed: golden/{MALFORMED_CASE} (en): " in run.output
+
+
+def test_a_domain_that_picks_no_optional_metric_stores_none(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    picking: Callable[[str | None], Harness],
+) -> None:
+    copy = picking("{}\n")
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, malformed_first={MALFORMED_CASE})
+    run = evals(db, fake, tmp_path, copy, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    for lang in LANGUAGES:
+        assert not set(OPTIONAL_METRICS) & set(metrics["languages"][lang])
+        assert not set(OPTIONAL_METRICS) & set(run.summary["metrics"]["languages"][lang])
+    keys = {key for sc in _end_to_end_scores(db).values() for key in sc}
+    assert not keys & {"format_first_ok", "tokens", "cost_usd"}
+    assert "format missed" not in run.output and "tokens_per_answer" not in run.output
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        (None, "missing metrics file"),
+        ("faithfulness: reported\n", "faithfulness"),
+        ("format_adherence: {target: 1.5}\n", "format_adherence"),
+    ],
+    ids=["missing", "unknown metric", "target out of bounds"],
+)
+def test_an_invalid_metrics_file_stops_the_eval_command_before_the_database_or_any_model_call(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    picking: Callable[[str | None], Harness],
+    text: str | None,
+    named: str,
+) -> None:
+    copy = picking(text)
+    run = evals(db, fake, tmp_path, copy, "--version", "1")
+    assert run.code == 1, run.output
+    assert "metrics.yaml" in run.output and named in run.output, run.output
+    assert fake.requests == [] and run.summary == {}
+    assert count_rows(db, "eval_runs") == 0

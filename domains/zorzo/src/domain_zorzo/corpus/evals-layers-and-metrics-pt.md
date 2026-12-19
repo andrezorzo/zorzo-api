@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-layers-and-metrics/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 2
@@ -33,6 +33,18 @@ alvo: aparece para ser acompanhada, e o valor dela, qualquer que seja, nunca rep
 Um caso ainda falha pelos próprios critérios: um cujo documento esperado não chega aos trechos do topo reprova a
 linha de `retrieval` dele. A maioria das metas fica em `zorzo-api/config/evals.yaml`; as outras são definidas no
 código, ao lado das métricas, que são Python puro em `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
+
+# Métricas que cada domínio escolhe
+
+As métricas desta parte valem para todo domínio. Algumas outras são opcionais: cada domínio escolhe, no seu
+`evals/metrics.yaml`, quais as rodadas dele medem e se cada uma tem meta ou não. Este site escolhe três, todas sem
+meta:
+
+- **Aderência ao formato**: das respostas que o modelo redigiu, a parte cujo primeiro rascunho já veio no formato
+  exigido, antes de qualquer nova tentativa.
+- **Tokens por resposta** e **custo por resposta**: os tokens dos modelos e o custo de cada pergunta respondida,
+  como o trace os registra, na ordem de modelos da avaliação (o modelo pago primeiro); não é o que custa a resposta
+  gratuita de um visitante.
 
 # Busca e geração
 

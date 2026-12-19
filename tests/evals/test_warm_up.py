@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 from rag_core.adapters.factory import ConfigError, provider_keys
 from rag_core.evals.config import load_eval_config
+from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import LAYERS, Layer, RunReport, run_eval
 from rag_core.models_config import ModelsConfig, Provider, load_models
 from rag_evals import __main__ as command
@@ -99,7 +100,7 @@ def _stub_command(
 
     async def run_eval(*args: Any, **kwargs: Any) -> RunReport:
         passed.update(kwargs)
-        return RunReport(eval_set="t@0", version=VERSION, partial=False, passed=True)
+        return RunReport(eval_set="t@0", version=VERSION, partial=False, passed=True, picks=NO_PICKS)
 
     async def save(*args: Any, **kwargs: Any) -> tuple[None, bool]:
         return None, False

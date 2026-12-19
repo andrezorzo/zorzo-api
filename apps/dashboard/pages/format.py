@@ -11,7 +11,7 @@ SCORE_DECIMALS = 3
 SCORE_STEP = Decimal(1).scaleb(-SCORE_DECIMALS)
 COST_DECIMALS = 6  # the cost columns' scale
 COST_STEP = Decimal(1).scaleb(-COST_DECIMALS)
-WHOLE_MS = Decimal(1)
+WHOLE = Decimal(1)
 TENTHS, HUNDREDTHS = 1, 2  # decimal places
 ONE_DECIMAL = Decimal(1).scaleb(-TENTHS)
 TWO_DECIMALS = Decimal(1).scaleb(-HUNDREDTHS)
@@ -95,9 +95,14 @@ def half_up(value: Decimal, step: Decimal) -> Decimal:
     return value.quantize(step, ROUND_HALF_UP)
 
 
+def whole(value: Decimal) -> int:
+    """A figure rounded half up to a whole number (a token count, a time in ms)."""
+    return int(half_up(value, WHOLE))
+
+
 def whole_ms(ms: Decimal) -> int:
     """A time in ms rounded half up to a whole ms (a step's mean, a span's start)."""
-    return int(half_up(ms, WHOLE_MS))
+    return whole(ms)
 
 
 def seconds(ms: int) -> Measure:

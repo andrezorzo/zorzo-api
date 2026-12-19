@@ -16,8 +16,8 @@ from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.metrics import CaseScore, StepTime
+from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import (
-    EvalWiring,
     RunReport,
     ToolExpectationError,
     report_lines,
@@ -31,7 +31,7 @@ from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolScope, ToolSession
 from structlog.testing import capture_logs
 
-from tests.evals.conftest import timed
+from tests.evals.conftest import eval_wiring, timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 from tests.fakes.agent import LIMITS, FixedLanguage
 from tests.fakes.tool import FakeTool
@@ -69,7 +69,7 @@ class RecordingStore:
 
 
 def _report(**changes: object) -> RunReport:
-    report = RunReport(eval_set="zorzo@abc", version=3, partial=False, passed=True)
+    report = RunReport(eval_set="zorzo@abc", version=3, partial=False, passed=True, picks=NO_PICKS)
     for name, value in changes.items():
         setattr(report, name, value)
     return report
@@ -301,11 +301,14 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     expect = Expect(outcomes=("answered",), sources=("faq-pt",))
     case = Case(id="pt-aws", lang="pt", question="Quais serviços da AWS?", expect=expect)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
+        datasets={"golden": Dataset(name="golden", cases=(case,))},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
     )
     vectors = MirroredVectors()
     unused: Any = None  # the retrieval layer runs no model
-    wiring = EvalWiring(
+    wiring = eval_wiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=vectors, rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
@@ -325,7 +328,10 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
     ids = ("pt-aws", "pt-azure", "pt-gcp")
     selected = tuple(Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ids)
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompts={}
+        datasets={"golden": Dataset(name="golden", cases=selected)},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
     )
     timeline: list[object] = []
 
@@ -344,7 +350,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
 
     monkeypatch.setattr(asyncio, "sleep", sleep)  # the runner calls `asyncio.sleep`
     unused: Any = None  # the retrieval layer runs no model
-    wiring = EvalWiring(
+    wiring = eval_wiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=TimedVectors(), rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
@@ -430,7 +436,10 @@ async def _generation_results(claims: Sequence[Claim], judge: RecordingJudge) ->
         id="en-tools", lang="en", question="What has he built?", expect=Expect(outcomes=("answered",))
     )
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=(case,))}, version="t@0", judge_prompts={}
+        datasets={"golden": Dataset(name="golden", cases=(case,))},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
     )
     registry = ToolRegistry([opening_tool()])
 
@@ -439,7 +448,7 @@ async def _generation_results(claims: Sequence[Claim], judge: RecordingJudge) ->
 
     unused: Any = None
     tool_agent: Any = ToolAgent(claims)  # what `run_agent` reads of a graph: `astream`
-    wiring = EvalWiring(
+    wiring = eval_wiring(
         agent=tool_agent, context=context, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
@@ -546,11 +555,14 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
         Case(id="en-bad", lang="en", question="Open it.", expect=expect),
     )
     eval_set = EvalSet(
-        datasets={"tools": Dataset(name="tools", cases=selected)}, version="t@0", judge_prompts={}
+        datasets={"tools": Dataset(name="tools", cases=selected)},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
     )
     unused: Any = None
     agent: Any = NoModelCall()
-    wiring = EvalWiring(
+    wiring = eval_wiring(
         agent=agent, context=unused, embedder=OneVector(), vectors=unused, rerankers=[],
         limits=LIMITS, store=RecordingStore(), judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
@@ -571,7 +583,10 @@ async def test_a_cases_log_lines_carry_its_case() -> None:
         Case(id=i, lang="pt", question=f"Quais serviços? ({i})", expect=expect) for i in ("a", "b")
     )
     eval_set = EvalSet(
-        datasets={"golden": Dataset(name="golden", cases=selected)}, version="t@0", judge_prompts={}
+        datasets={"golden": Dataset(name="golden", cases=selected)},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
     )
 
     class LoggingVectors(MirroredVectors):
@@ -580,7 +595,7 @@ async def test_a_cases_log_lines_carry_its_case() -> None:
             return await super().search(*args, **kwargs)
 
     unused: Any = None  # the retrieval layer runs no model
-    wiring = EvalWiring(
+    wiring = eval_wiring(
         agent=unused, context=unused, embedder=OneVector(), vectors=LoggingVectors(), rerankers=[],
         limits=LIMITS, store=MirroredStore(), judge=AllRelevant(), detector=unused, leaks=unused,
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],

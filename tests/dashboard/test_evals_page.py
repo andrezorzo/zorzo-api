@@ -428,6 +428,125 @@ def test_the_new_metrics_show_in_their_layers_with_their_sentences_as_reported(
     assert list(rows(page, generation))[-2:] == list(in_generation)
 
 
+# -- F03-T07 AC3: format adherence, tokens and cost per answer ----------------------------------------------
+
+OPTIONAL_METRICS = {
+    "format_adherence": metric(0.8, None, None, 10),
+    "tokens_per_answer": metric(1234.5, None, None, 10),  # half up: 1,235
+    "cost_per_answer": metric(0.0001225, None, None, 10),  # half up to six decimals: 0.000123
+}
+# Each metric's layer, label, sentence and stored value, in English and Portuguese, in the catalog's order.
+OPTIONAL_METRIC_ROWS = {
+    "en": {
+        "Generation": {
+            "Format adherence": (
+                "Answers whose model's first draft already had the required format, before any second try.",
+                "80% reported n = 10",
+            ),
+        },
+        "End to end": {
+            "Tokens per answer": (
+                "Model tokens read and written to produce one answer, on average.",
+                "1,235 reported n = 10",
+            ),
+            "Cost per answer": (
+                "What the models cost for one answer, on average, with the eval's model order (the paid"
+                " model first).",
+                "US$ 0.000123 reported n = 10",
+            ),
+        },
+    },
+    "pt": {
+        "Geração": {
+            "Aderência ao formato": (
+                "Respostas cujo primeiro rascunho do modelo já veio no formato exigido, antes de qualquer"
+                " nova tentativa.",
+                "80% sem meta n = 10",
+            ),
+        },
+        "De ponta a ponta": {
+            "Tokens por resposta": (
+                "Tokens lidos e escritos pelos modelos para produzir uma resposta, em média.",
+                "1.235 sem meta n = 10",
+            ),
+            "Custo por resposta": (
+                "Quanto os modelos custam por resposta, em média, na ordem de modelos da avaliação (o modelo"
+                " pago primeiro).",
+                "US$ 0,000123 sem meta n = 10",
+            ),
+        },
+    },
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_optional_metrics_show_in_their_layers_with_their_sentences_and_units(
+    client: Any, db: str, lang: str
+) -> None:
+    seed_current(db, run_metrics(**JUDGE_METRICS, **OPTIONAL_METRICS))  # with Correctness, to follow it
+
+    page = parse_tables(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables  # none of them is unknown
+    for layer, metrics in OPTIONAL_METRIC_ROWS[lang].items():
+        shown = rows(page, layer)
+        for label, (sentence, result) in metrics.items():
+            assert shown[label][0].startswith(sentence), (layer, label)
+            assert shown[label][1:] == [result, result], (layer, label)  # en, then pt
+    (generation, in_generation), (end_to_end, in_end_to_end) = OPTIONAL_METRIC_ROWS[lang].items()
+    # Format adherence follows Correctness; tokens and cost follow the first token's time, last of the layer.
+    assert list(rows(page, generation))[-2:] == [GENERATION_LAST[lang], *in_generation]
+    assert list(rows(page, end_to_end))[-3:] == [FIRST_TOKEN[lang], *in_end_to_end]
+
+
+GENERATION_LAST = {"en": "Correctness", "pt": "Correção"}  # the layer's last metric before format adherence
+FIRST_TOKEN = {"en": "First token, p95", "pt": "Primeiro token, p95"}
+
+
+def test_a_metric_the_run_didnt_store_shows_no_row(client: Any, db: str) -> None:
+    only_format = {"format_adherence": OPTIONAL_METRICS["format_adherence"]}
+    seed_current(db, run_metrics(**only_format))
+
+    page = parse_tables(open_evals(client, db).content.decode())
+
+    assert "Format adherence" in rows(page, "Generation")
+    assert not {"Tokens per answer", "Cost per answer"} & set(rows(page, "End to end"))
+    assert "Other" not in page.tables
+
+
+COST_TREND_TARGET = 0.0005
+AXIS_LABEL = re.compile(r'<text class="e-axis"[^>]*text-anchor="end"[^>]*>([^<]*)</text>')
+
+
+def test_a_gated_cost_per_answer_charts_on_its_own_scale(client: Any, db: str) -> None:
+    with psycopg.connect(db) as conn:
+        for hours, costs in enumerate(((0.0003, 0.0004), (0.0007, 0.0002))):
+            languages = {
+                lang: {"cost_per_answer": metric(cost, COST_TREND_TARGET, cost <= COST_TREND_TARGET, 12)}
+                for lang, cost in zip(("en", "pt"), costs, strict=True)
+            }
+            version = seed_version(conn, status="retired")
+            seed_run(
+                conn,
+                version,
+                {"languages": languages, "failed_to_measure": []},
+                created_at=OLDEST_RUN_AT + hours * HOUR,
+                passed=True,
+            )
+
+    html = open_evals(client, db).content.decode()
+    page = parse_tables(html)
+
+    heading = f"{TREND} / Cost per answer"
+    assert list(page.figures) == [heading]
+    assert rows(page, heading, figures=True) == {"1": ["US$ 0.0003", "US$ 0.0004"],
+                                                 "2": ["US$ 0.0007", "US$ 0.0002"]}  # fmt: skip
+    assert "Cost per answer target ≤ US$ 0.0005" in section_text(html, TREND)
+    [chart] = TREND_SVG.findall(section_html(html, TREND))
+    # `charts.nice_max` of the largest value (0.0007) or the target: US$ 0.001, not a count's floor of 1.
+    assert AXIS_LABEL.findall(chart) == ["US$ 0.001", "US$ 0"]
+
+
 # -- F04-T07 (decision 4): the attacks stopped at their expected guard layer, and at another -----------------
 
 LAYER_METRICS = {

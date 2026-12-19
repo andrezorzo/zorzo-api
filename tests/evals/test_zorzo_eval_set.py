@@ -29,6 +29,7 @@ from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, cases, load_eval_set
 from rag_core.evals.metrics import GATED, CaseScore, FaultOutcome, aggregate
 from rag_core.evals.nightly import NIGHTLY_COVERAGE, load_nightly
+from rag_core.evals.optional import NO_PICKS
 from rag_core.models_config import STAGES, load_models
 
 from tests.conftest import CORPUS, ROOT, create_migrated_database, drop_database, ingest_candidate, run_evals
@@ -331,7 +332,7 @@ def test_zorzos_nightly_subset_gives_every_gated_metric_a_case_in_each_language(
     scores = [_scored_as_expected(name, case) for name, case in cases(eval_set, subset=subset)]
     targets = load_eval_config(ROOT / "config/evals.yaml").targets
 
-    metrics = aggregate(scores, LANGUAGES, targets, None)
+    metrics = aggregate(scores, LANGUAGES, targets, None, NO_PICKS)
 
     for lang in LANGUAGES:
         for name in GATED:
@@ -372,3 +373,15 @@ def test_the_production_eval_judges_agreement_reaches_the_minimum() -> None:
 
 def test_the_production_eval_config_has_paid_first_on() -> None:
     assert load_eval_config(ROOT / "config" / "evals.yaml").paid_first is True
+
+
+def test_zorzo_picks_format_adherence_and_tokens_and_cost_per_answer_all_reported() -> None:
+    """F03-T07 AC2.5: zorzo's `metrics.yaml` picks the three optional metrics, none gated; the owner sets
+    targets once runs measure them."""
+    picks = load_eval_set("zorzo", LANGUAGES).metrics
+    assert [n for n in ("format_adherence", "tokens_per_answer", "cost_per_answer") if picks.picked(n)] == [
+        "format_adherence",
+        "tokens_per_answer",
+        "cost_per_answer",
+    ]
+    assert picks.gated() == {}

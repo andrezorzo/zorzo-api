@@ -55,6 +55,13 @@ NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
 }
 
 
+# What a nightly subset case must be to give a gated optional pick a value in its language (F03-T07): an
+# answered one reads `format_adherence`, and tokens and cost are per answer; a `faults` case stays out, as the
+# optional metrics leave it out.
+def OPTIONAL_COVERS(dataset: str, case: Case) -> bool:  # noqa: N802
+    return dataset != FAULTS and _expects_only("answered")(dataset, case)
+
+
 def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
     """The domain's nightly subset, checked against `eval_set`: every dataset and case it names exists, no
     case is repeated, and its cases cover every gated metric in each of `languages` (`NIGHTLY_COVERAGE`), so
@@ -83,7 +90,12 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
             raise DomainError(f"invalid nightly subset {where}: {name}: repeated case {', '.join(repeated)}")
         subset[name] = frozenset(ids)
     chosen = cases(eval_set, subset=subset)
-    for metric, covers in NIGHTLY_COVERAGE.items():
+    # The gated optional picks first, so the refusal names the pick the subset can't give a value to.
+    required: list[tuple[str, Callable[[str, Case], bool]]] = [
+        (name, OPTIONAL_COVERS) for name in eval_set.metrics.gated()
+    ]
+    required += NIGHTLY_COVERAGE.items()
+    for metric, covers in required:
         for lang in languages:
             if not any(case.lang == lang and covers(name, case) for name, case in chosen):
                 raise DomainError(f"invalid nightly subset {where}: no case covers {metric} in {lang}")
@@ -104,7 +116,7 @@ async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -
         return
     misses = [
         f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
-        for name, lang, value, target in missed(report.metrics)
+        for name, lang, value, target in missed(report.metrics, report.picks)
     ]
     leaked = [case_key(s.dataset, s.case_id) for s in report.scores if s.leak or s.trace_leaks]
     found = [

@@ -224,7 +224,13 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     reached = run.wiring.budget_reached()
     if probe.stopped and reached is not None:  # a probe cut by the budget measured nothing of the candidate's
         log.error("eval_stopped", reason=reached)
-        stopped = RunReport(config.eval_set.version, args.version, partial=True, stopped=reached)
+        stopped = RunReport(
+            config.eval_set.version,
+            args.version,
+            partial=True,
+            picks=config.eval_set.metrics,
+            stopped=reached,
+        )
         _emit(stopped, run)
         return 1
     if not probe.result.passed:
