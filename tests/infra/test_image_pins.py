@@ -17,6 +17,8 @@ DOCKER_ACTION = "docker://"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 OUR_IMAGES_PREFIX = "${IMAGE_REPO"
 MIN_RELEASE_AGE_DAYS = 14  # AGENTS.md: a pin is a release at least two weeks old
+# The Dockerfile's only registry image is Python's rolling tag; see LLD "Image pins".
+PYTHON_DIGEST_COOLDOWN_DAYS = 3
 
 
 def load_yaml(path: Path) -> Any:
@@ -59,7 +61,8 @@ def test_dependabot_proposes_the_image_updates() -> None:
     assert set(updates) == {"docker", "docker-compose"}
     for update in updates.values():
         assert update["directory"] == "/infra"
-        assert update["cooldown"]["default-days"] >= MIN_RELEASE_AGE_DAYS
+    assert updates["docker-compose"]["cooldown"]["default-days"] >= MIN_RELEASE_AGE_DAYS
+    assert updates["docker"]["cooldown"]["default-days"] == PYTHON_DIGEST_COOLDOWN_DAYS
     assert updates["docker"]["ignore"] == [
         {
             "dependency-name": "python",

@@ -5,8 +5,10 @@ updates:
     directory: "/infra"
     schedule:
       interval: "weekly"
+    # 3 days, not 14: this entry reads only the Dockerfile's FROM, Python's rolling tag, rebuilt every 4 to 21 days;
+    # with 14 its newest digest would rarely be old enough (owner's decision, 2026-12-19; LLD "Image pins").
     cooldown:
-      default-days: 14
+      default-days: 3
     groups:
       docker-images:
         patterns: ["*"]
