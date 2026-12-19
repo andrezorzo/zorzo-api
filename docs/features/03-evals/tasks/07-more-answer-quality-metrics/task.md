@@ -1,6 +1,6 @@
 # 07: More answer quality metrics, chosen per domain
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval run can also measure the answer qualities it doesn't measure yet, and each domain picks which
 metrics it runs and which ones gate. The code is meant to serve other domains, where these qualities can matter more
@@ -34,11 +34,11 @@ The metrics that are missing or only partly covered:
 
 **Blocked by:** none.
 
-- [ ] **AC1** · An eval run measures each metric the plan builds, per language, and stores it with the run's
+- [x] **AC1** · An eval run measures each metric the plan builds, per language, and stores it with the run's
   metrics; a judge failure leaves the case unscored, as for faithfulness.
-- [ ] **AC2** · A domain's configuration picks which metrics run and which ones gate; a metric it doesn't pick is
+- [x] **AC2** · A domain's configuration picks which metrics run and which ones gate; a metric it doesn't pick is
   neither measured nor shown, and the zorzo domain's choice is recorded.
-- [ ] **AC3** · The evals page shows the new metrics in their layers with their plain sentences.
-- [ ] **AC4** · The task records what a full run then costs in time and in the eval judge's calls and spend.
-- [ ] **AC5** · LLD "6.12 Eval run" and section 1 ("Evals") record the metrics, the per-domain choice and the library
+- [x] **AC3** · The evals page shows the new metrics in their layers with their plain sentences.
+- [x] **AC4** · The task records what a full run then costs in time and in the eval judge's calls and spend.
+- [x] **AC5** · LLD "6.12 Eval run" and section 1 ("Evals") record the metrics, the per-domain choice and the library
   verdict.
