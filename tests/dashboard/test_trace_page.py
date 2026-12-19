@@ -315,7 +315,8 @@ def test_the_trace_of_each_outcome_renders(
 
     assert response.status_code == 200
     assert response["Content-Type"] == "text/html; charset=utf-8"
-    text = visible_text(response.content.decode())
+    html = response.content.decode()
+    text = visible_text(html)
     assert f"Trace of one answer {label}" in text
     shows_the_trace(text, trace, stream)
     if note is not None:
@@ -325,7 +326,7 @@ def test_the_trace_of_each_outcome_renders(
         called = [s for s in trace["spans"] if s["model"] is not None]
         assert called  # route at least: its cost shows as a cost, zero
         for span in called:
-            assert f"{span['tokens_in']} / {span['tokens_out']} US$ 0" in timeline(text)
+            assert f"{span['tokens_in']} / {span['tokens_out']} US$ 0" in timeline(html)
 
 
 def test_the_trace_of_an_error_renders(api: TestClient, pages: Any, corpus_database: str) -> None:
@@ -419,8 +420,11 @@ def test_a_step_whose_first_call_fell_back_shows_its_fallback_and_counts_in_the_
 # -- AC2: cut steps; costs of zero are checked on the answered and cached outcomes above ---------------------
 
 
-def timeline(text: str) -> str:
-    return text[text.index("Timeline of the steps") : text.index("Sources found")]
+def timeline(html: str) -> str:
+    """The timeline's visible text, from its heading up to the note under it about the estimated cost
+    (F02-T51), cut by the note's element and not by its wording."""
+    start = html.index('<h2 id="h-steps"')
+    return visible_text(html[start : html.index('<p class="found-legend estimate-note">', start)])
 
 
 def test_a_cut_step_shows_as_cut(
@@ -432,7 +436,7 @@ def test_a_cut_step_shows_as_cut(
     assert trace["payload"]["cut"] == ["answer"]
     assert "answer" not in [s["step"] for s in trace["spans"]]
 
-    steps = timeline(visible_text(open_trace(pages, trace["id"]).content.decode()))
+    steps = timeline(open_trace(pages, trace["id"]).content.decode())
 
     # Listed after the steps that ended, with no time, model, tokens or cost.
     assert steps.rstrip().endswith(f"answer {CUT_MARK} cut: started and never ended cut — — —")
@@ -1224,7 +1228,7 @@ def test_every_tool_status_shows_its_label(api: TestClient, pages: Any, corpus_d
     html = open_trace(pages, trace_id, "en").content.decode()
     text = visible_text(html)
 
-    steps = timeline(text)
+    steps = timeline(html)
     assert "tool 31 ms search_corpus · faq · nothing found " in steps
     assert "tool 42 ms get_document · <b> · unavailable " in steps
     assert "tool 0 ms refused call · — · refused " in steps
@@ -1378,7 +1382,7 @@ def test_a_tool_span_that_starts_with_its_tools_span_sorts_after_it(pages: Any, 
             {"id": trace_id, "at": SAME_INSTANT},
         )
 
-    steps = timeline(visible_text(open_trace(pages, trace_id, "en").content.decode()))
+    steps = timeline(open_trace(pages, trace_id, "en").content.decode())
 
     order = ["guard 9 ms", "tools 52 ms", "tool 31 ms search_corpus · faq · ok", "assess 23 ms"]
     at = [steps.index(step) for step in order]
@@ -1411,7 +1415,7 @@ def test_the_tool_entry_of_cut_adds_no_row(pages: Any, corpus_database: str) -> 
     with psycopg.connect(corpus_database) as conn:
         trace_id = seed_stored_trace(conn, "error", 2000, payload)
 
-    steps = timeline(visible_text(open_trace(pages, trace_id, "en").content.decode()))
+    steps = timeline(open_trace(pages, trace_id, "en").content.decode())
 
     assert steps.count(CUT_MARK) == 2  # the cut `tools` step and the cut call, nothing more
     assert f"tools {CUT_MARK} cut: started and never ended cut — — —" in steps

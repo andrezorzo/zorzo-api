@@ -217,6 +217,9 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .wf-model { font-family: var(--mono); font-size: calc(11.5 * var(--px)); color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
 .wf-reason { display: block; color: var(--amber); font-family: var(--sans); font-size: calc(11 * var(--px)); }
 .wf-row .mono { font-size: calc(12 * var(--px)); }
+/* A model row's estimated cost (F02-T51), under its real cost; "est." may wrap above the amount, the amount never splits */
+.wf-est { display: block; font-size: calc(11 * var(--px)); color: var(--text-faint); }
+.wf-est .nw { white-space: nowrap; }
 /* A tool call (F04-T04): indented under the `tools` row and set apart from the steps; a status other than
    ok in amber */
 .step-tool { --step-color: var(--text-dim); }
@@ -514,6 +517,10 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
 /* Daily spending: one series, the day's spending, under the cap's dashed line */
 .seg.series-spent { fill: var(--blue); }
+/* The estimated cost (F02-T51): an outlined, unfilled column beside the real one, and its legend swatch */
+.plot .est { fill: none; stroke: var(--blue); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.swatch.series-spent { background: var(--blue); }
+.swatch.series-estimated { background: none; border: 1px solid var(--blue); box-sizing: border-box; }
 .plot .cap { stroke: var(--amber); stroke-dasharray: 5 4; stroke-width: 1.2; }
 
 /* Recent questions */

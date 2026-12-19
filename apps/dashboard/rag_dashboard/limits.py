@@ -5,13 +5,13 @@ The file's owner and full validator is the core, which the dashboard never impor
 takes only the names it is given and checks each one.
 """
 
-import math
 from collections.abc import Iterable
 from pathlib import Path
 
 import yaml
 
 from rag_dashboard.bounds import Bounds
+from rag_dashboard.numbers import is_finite_number
 
 RETENTION_FLOOR_S = 86400  # one day
 SESSION_TTL_FLOOR_S = 60
@@ -47,7 +47,7 @@ def read_limits(path: Path, names: Iterable[str]) -> dict[str, float]:
     found: dict[str, float] = {}
     for name in names:
         value = values.get(name)
-        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        if not is_finite_number(value):
             raise LimitsError(f"{name} must be a number")
         bounds = BOUNDS.get(name, ABOVE_ZERO)
         if not bounds.admits(value):

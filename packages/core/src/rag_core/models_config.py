@@ -29,9 +29,10 @@ _VARIABLE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}")
 
 
 class Price(BaseModel):
-    model_config = _STRICT
-    input_per_mtok: float = Field(ge=0)  # US$ per million tokens
-    output_per_mtok: float = Field(ge=0)
+    # A finite number, never text or a bool: the dashboard's reader refuses anything else (F02-T51).
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    input_per_mtok: float = Field(ge=0, allow_inf_nan=False)  # US$ per million tokens
+    output_per_mtok: float = Field(ge=0, allow_inf_nan=False)
 
 
 class EntryParams(BaseModel):

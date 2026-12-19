@@ -76,6 +76,7 @@ function oracle(expected) {
     ms: (date, step) => steps.get(date)?.ms[step] ?? null,
     counts: (date) => questions.get(date)?.counts ?? zero,
     cost: (date) => spend.get(date)?.cost ?? "0",
+    estimated: (date) => spend.get(date)?.estimated ?? null, // null: no estimate (F02-T51)
   };
 }
 
@@ -169,10 +170,11 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
   for (let i = 0; i < n; i++) {
     const date = dates[i];
     const figuresWanted = kind === "daily" ? want.counts(date) : { spent: micro(want.cost(date)) };
-    const { segments, hits } = await targets.nth(i).evaluate((g) => ({
+    const { segments, hits, outlines } = await targets.nth(i).evaluate((g) => ({
       segments: [...g.querySelectorAll("rect.seg")].map((r) => ({ series: [...r.classList].find((c) => c.startsWith("series-"))?.slice(7),
         x: Number(r.getAttribute("x")), y: Number(r.getAttribute("y")), height: Number(r.getAttribute("height")) })),
       hits: g.querySelectorAll("rect.hit").length,
+      outlines: [...g.querySelectorAll("rect.est")].map((r) => Number(r.getAttribute("height"))),
     }));
     if (hits !== 1) problems.push(`column ${i + 1}: ${hits} rect.hit, not 1`);
     const drawn = segments.length > 0;
@@ -186,6 +188,13 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       const unit = kind === "daily" ? figuresWanted[key] : figuresWanted.spent / 1e6;
       if (!(unit > 0)) problems.push(`column ${i + 1}: a ${key} segment for a figure of ${unit ?? "none"}`);
       else scales.push([height / unit, height, label(date, lang)]);
+    }
+    // The estimate's outline (F02-T51): one per day with an estimate above 0, none on the others, at the one scale.
+    if (kind === "spend") {
+      const estimated = want.estimated(date);
+      const wantedOutlines = estimated !== null && micro(estimated) > 0 ? 1 : 0;
+      if (outlines.length !== wantedOutlines) problems.push(`column ${i + 1} (${label(date, lang)}): ${outlines.length} rect.est, the oracle's estimate is ${estimated ?? "none"}`);
+      for (const height of outlines) scales.push([height / (micro(estimated) / 1e6), height, label(date, lang)]);
     }
     // The stack: each segment sits on the one below it (the first on the chart's baseline), all in one column.
     segments.forEach((seg, j) => {
@@ -217,8 +226,12 @@ export async function checkColumns({ page, lang, expected, helpers, kind }) {
       const expectedRow = [...series.map((s) => counts[s]), counts.total];
       const got = figures.map((f) => (f === null ? null : parseCount(f, lang)));
       if (JSON.stringify(got) !== JSON.stringify(expectedRow)) problems.push(`${day}: ${JSON.stringify(got)} != ${JSON.stringify(expectedRow)} (${series.join(",")},total)`);
-    } else if (!(figures.length === 1 && figures[0] !== null && parseCost(figures[0], lang) === micro(want.cost(date)))) {
-      problems.push(`${day}: ${figures.join(",")} != US$ ${want.cost(date)}`);
+    } else {
+      // The spending, then the estimate (the table's second column) when the oracle has one.
+      const estimated = want.estimated(date);
+      const wantedFigures = [micro(want.cost(date)), ...(estimated !== null ? [micro(estimated)] : [])];
+      const got = figures.map((f) => (f === null ? null : parseCost(f, lang)));
+      if (JSON.stringify(got) !== JSON.stringify(wantedFigures)) problems.push(`${day}: ${figures.join(",")} != US$ ${want.cost(date)}${estimated !== null ? `, est. US$ ${estimated}` : ""}`);
     }
   }
   if (segmentsDrawn !== segmentsWanted) problems.push(`${segmentsDrawn} rect.seg drawn, the oracle has ${segmentsWanted} figures above 0`);

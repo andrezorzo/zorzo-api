@@ -243,3 +243,152 @@ def test_an_empty_budget_renders_both_panels(pages: Any, db: str, limits: Path) 
     spend = section(html, "p-spend")
     assert spend_rows(spend) == expected_rows({})
     assert 'class="cap"' in spend
+
+
+# -- F02-T51 AC2: the estimated cost beside the real one ----------------------------------------------------
+
+PAID_PRICES = ROOT / "config/models.yaml"  # US$ 0.10 per Mtok in and 0.50 out, on every stage
+Span = tuple[str, int, int]  # (step, tokens in, tokens out)
+SPAN_LATENCY_MS = 5
+# Per language: the labels the page writes, and how it writes a cost.
+ESTIMATE_TEXT = {
+    "en": {
+        "per_answer": "estimated cost per answer",
+        "real": "average cost per answer",
+        "column": "estimated",
+        "legend": "spending estimated",
+        "gauge": "today US$ 0.03 of US$ 0.1",
+        "mark": ".",
+    },
+    "pt": {
+        "per_answer": "custo estimado por resposta",
+        "real": "custo médio por resposta",
+        "column": "estimado",
+        "legend": "gasto estimado",
+        "gauge": "hoje US$ 0,03 de US$ 0,1",
+        "mark": ",",
+    },
+}
+
+
+def seed_spans(url: str, trace_id: Any, started_at: datetime, spans: list[Span]) -> None:
+    with psycopg.connect(url) as conn:
+        for step, tokens_in, tokens_out in spans:
+            conn.execute(
+                "INSERT INTO trace_spans (trace_id, step, started_at, latency_ms, model, provider, "
+                "tokens_in, tokens_out) VALUES (%s, %s, %s, %s, 'm', 'p', %s, %s)",
+                (trace_id, step, started_at, SPAN_LATENCY_MS, tokens_in, tokens_out),
+            )
+
+
+def seed_estimated_trace(
+    url: str,
+    created_at: datetime,
+    spans: list[Span],
+    *,
+    outcome: str = "answered",
+    cost: str = "0",
+    expired: bool = False,
+    removed: bool = False,
+) -> None:
+    now = datetime.now(UTC)
+    with psycopg.connect(url) as conn:
+        trace_id = insert_public_trace(
+            conn,
+            created_at=created_at,
+            expires_at=now - EDGE if expired else now + TRACE_LIFE,
+            outcome=outcome,
+            intent=None,
+            lang=None,
+            latency_ms=None,
+            public_ok=not removed,
+            removed_at=now if removed else None,
+            cost_usd=Decimal(cost),
+            payload={},
+        )
+    seed_spans(url, trace_id, created_at, spans)
+
+
+def seed_estimate_week(url: str) -> None:
+    """Traces of known tokens at US$ 0.10 / 0.50 per Mtok: today's estimate, US$ 0.286, is above the cap
+    (0.10) while the real spending, US$ 0.03, is below the cutoff (0.08)."""
+    now = datetime.now(UTC)
+    day = timedelta(days=1)
+    seed_day(url, today(), "0.03")
+    seed_estimated_trace(
+        url, now - EDGE, [("route", 1_000_000, 100_000), ("answer", 500_000, 50_000)], cost="0.000004"
+    )  # 0.15 + 0.075
+    seed_estimated_trace(url, now - EDGE, [("route", 300_000, 20_000)], outcome="cached")  # 0.04
+    seed_estimated_trace(url, now - EDGE, [("route", 100_000, 10_000)], outcome="abstained")  # 0.015
+    seed_estimated_trace(url, now - EDGE, [("verify", 40_000, 4_000)], removed=True)  # 0.006, hidden, removed
+    seed_estimated_trace(url, now - EDGE, [("route", 5_000_000, 0)], expired=True)  # not counted
+    seed_estimated_trace(url, now - 3 * day, [("answer", 200_000, 20_000)])  # 0.03
+    seed_estimated_trace(url, now - 10 * day, [("route", 100_000, 0)])  # 0.01
+    seed_estimated_trace(url, now - 20 * day, [("route", 700_000, 0)])  # 0.07, outside the 14 days
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_overview_shows_the_estimated_cost_beside_the_real_one_and_the_gauge_stays_the_real_spending(
+    pages: Any, db: str, limits: Path, lang: str
+) -> None:
+    from django.test import override_settings
+
+    seed_estimate_week(db)
+    text = ESTIMATE_TEXT[lang]
+
+    def shown(number: str) -> str:
+        return f"US$ {number}".replace(".", text["mark"])
+
+    with override_settings(MODELS_FILE=PAID_PRICES):
+        week = open_dash(pages, window="7", lang=lang)
+        month = open_dash(pages, window="30", lang=lang)
+
+    # (0.225 + 0.04 + 0.006 + 0.03) / 4 answers, and with the 10 and 20 days back (0.01, 0.07) over 6
+    for html, real, estimated in ((week, "0.000001", "0.07525"), (month, "0.000001", "0.0635")):
+        budget_text = visible_text(section(html, "p-budget"))
+        assert f"{text['real']} {shown(real)} {text['per_answer']} {shown(estimated)}" in budget_text
+        assert text["gauge"] in budget_text
+        gauge = re.search(r'class="gauge-fill" d="([^"]+)"', section(html, "p-budget"))
+        assert gauge is not None
+        assert [float(n) for n in gauge.group(1).split()[-2:]] == pytest.approx(FILL_END["0.03"], abs=0.01)
+        assert re.search(r'<text class="mark-label"[^>]*>80%</text>', section(html, "p-budget"))
+
+    spend = section(week, "p-spend")
+    spent = {0: ("0.03", "0.286"), 3: ("0", "0.03"), 10: ("0", "0.01")}  # days back: (spent, estimated)
+    header, *rows = parse_tables(spend).figures["Daily spending" if lang == "en" else "Gasto diário"]
+    assert header[-1] == text["column"]
+    assert len(rows) == SPEND_DAYS
+    for index, row in enumerate(rows):
+        back = SPEND_DAYS - 1 - index
+        real, estimated = spent.get(back, ("0", "0"))
+        assert row[1:] == [shown(real), shown(estimated)]
+    assert text["legend"] in visible_text(spend)
+    plot = re.search(r'<svg class="plot"[^>]*>(.*?)</svg>', spend, re.S)
+    assert plot is not None
+    outlines = re.findall(r'<rect class="est"[^>]*height="([^"]+)"', plot.group(1))
+    # the axis tops out at 0.5, so 0.01, 0.03 and 0.286 are 4, 12 and 114.4 of its 200 units
+    assert [float(height) for height in outlines] == pytest.approx([4.0, 12.0, 114.4])
+    assert 'class="cap"' in plot.group(1)
+
+
+def test_the_overview_shows_no_estimate_when_a_stage_has_no_paid_price(
+    pages: Any, db: str, limits: Path
+) -> None:
+    from django.test import override_settings
+
+    seed_estimate_week(db)
+
+    with override_settings(MODELS_FILE=ROOT / "config/models.local.yaml"):
+        html = open_dash(pages, window="7")
+
+    budget_text = visible_text(section(html, "p-budget"))
+    assert (
+        "estimated cost per answer — No estimate: the models file has no paid price for every stage."
+        in budget_text
+    )
+    spend = section(html, "p-spend")
+    assert [row[0] for row in parse_tables(spend).figures[SPEND_TABLE]][:1] == ["day"]
+    assert all(len(row) == 2 for row in parse_tables(spend).figures[SPEND_TABLE])  # no "estimated" column
+    assert "estimated" not in visible_text(spend)
+    assert 'class="est"' not in spend
+    assert spend_rows(spend)[-1] == (day_label(today()), "US$ 0.03")

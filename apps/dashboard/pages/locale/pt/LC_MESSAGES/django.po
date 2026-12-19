@@ -1108,3 +1108,27 @@ msgstr "detectado em %(date)s"
 
 msgid "There are no live results yet."
 msgstr "Ainda não há resultados ao vivo."
+
+msgid "Estimated cost"
+msgstr "Custo estimado"
+
+msgid "No estimate: the models file has no paid price for every stage."
+msgstr "Sem estimativa: o arquivo de modelos não tem preço pago para todas as etapas."
+
+#, python-format
+msgid "est. %(cost)s"
+msgstr "est. %(cost)s"
+
+#, python-format
+msgid "%(input)s per million input tokens, %(output)s per million output tokens"
+msgstr "%(input)s por milhão de tokens de entrada, %(output)s por milhão de tokens de saída"
+
+#, python-format
+msgid "Estimated cost: the stored tokens at the paid model's price in the models file now (%(prices)s). It assumes no free model answered, so it is not money spent."
+msgstr "Custo estimado: os tokens guardados ao preço do modelo pago no arquivo de modelos agora (%(prices)s). Supõe que nenhum modelo gratuito respondeu, então não é dinheiro gasto."
+
+msgid "estimated cost per answer"
+msgstr "custo estimado por resposta"
+
+msgid "estimated"
+msgstr "estimado"

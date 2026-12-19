@@ -145,8 +145,8 @@ async function preflight() {
   for (const id of ["daily-1", "daily-14", "spend-1"]) if (!dash.includes(`data-tip="${id}"`)) missing.push(id);
   if (![...table.matchAll(/data-ms="([\d.]+)"/g)].some((m) => Number(m[1]) > 0)) missing.push("no time per step cell above 0 ms");
   for (const kind of ["daily", "spend"]) {
-    // Each day's segments (`rect.seg`), after its hit area (`rect.hit`, F02-T35).
-    const days = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?(?:<rect class="hit"[^>]*>)?((?:<rect class="seg[^>]*>)*)</g>`, "g"))];
+    // Each day's segments (`rect.seg`), after its hit area (`rect.hit`, F02-T35); the estimate outline (`rect.est`) after them is not spend.
+    const days = [...dash.matchAll(new RegExp(`data-tip="${kind}-\\d+">(?:<title>[^<]*</title>)?(?:<rect class="hit"[^>]*>)?((?:<rect class="seg[^>]*>)*)(?:<rect class="est[^>]*>)*</g>`, "g"))];
     const heights = days.flatMap((m) => [...m[1].matchAll(/height="([\d.]+)"/g)].map((h) => Number(h[1])));
     if (!heights.some((h) => h > 0)) missing.push(`no ${kind} column segment with a height`);
     if (!days.some((m) => m[1] === "")) missing.push(`no ${kind} day without segments`);
