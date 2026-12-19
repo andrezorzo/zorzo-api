@@ -28,6 +28,7 @@ from rag_core.domain import DomainError
 from rag_core.evals.agreement import load_judge_sample
 from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set
 from rag_core.evals.nightly import load_nightly
+from rag_core.evals.optional import OptionalPicks
 from rag_core.events import GuardLayer
 
 from tests.conftest import DomainFactory
@@ -105,6 +106,7 @@ def _eval_files(**replaced: str) -> dict[str, str]:
         for name in EXPECTED_DATASETS
     }
     files.update({f"evals__prompts__{prompt}.md": f"Judge for {prompt}." for prompt in JUDGE_PROMPTS})
+    files["evals__metrics.yaml"] = "{}\n"  # picks no optional metric
     return {**files, **{f"evals__{name}.yaml": text for name, text in replaced.items()}}
 
 
@@ -622,3 +624,64 @@ def test_an_unlabeled_draft_reads_but_doesnt_load(make_domain: DomainFactory) ->
 def test_a_missing_judge_sample_stops_the_command(make_domain: DomainFactory) -> None:
     with pytest.raises(DomainError, match=r"missing judge sample .*judge_sample\.yaml"):
         load_judge_sample(make_domain("sample_missing"), LANGUAGES)
+
+
+def test_a_metrics_file_picks_optional_metrics_reported_or_gated(make_domain: DomainFactory) -> None:
+    text = "format_adherence: {target: 0.9}\ntokens_per_answer: reported\ncost_per_answer: {target: 0.0005}\n"
+    name = make_domain("evals_metrics_ok", _eval_files(metrics=text))
+    picks = load_eval_set(name, LANGUAGES).metrics
+    assert isinstance(picks, OptionalPicks)
+    assert [n for n in ("format_adherence", "tokens_per_answer", "cost_per_answer") if picks.picked(n)] == [
+        "format_adherence",
+        "tokens_per_answer",
+        "cost_per_answer",
+    ]
+    assert picks.gated() == {"format_adherence": 0.9, "cost_per_answer": 0.0005}
+
+
+@pytest.mark.parametrize("text", ["", "{}", "\n# nothing picked\n"], ids=["empty", "braces", "comment"])
+def test_an_empty_metrics_file_picks_none(make_domain: DomainFactory, text: str) -> None:
+    name = make_domain("evals_metrics_none", _eval_files(metrics=text))
+    picks = load_eval_set(name, LANGUAGES).metrics
+    assert not picks.picked("format_adherence") and picks.gated() == {}
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        ("[format_adherence]", "mapping"),
+        ("faithfulness: reported", "faithfulness"),
+        ("format_adherence: gated", "format_adherence"),
+        ("format_adherence: {target: 1.0, floor: 2}", "format_adherence"),
+        ("format_adherence: {}", "format_adherence"),
+        ("format_adherence: {target: high}", "format_adherence"),
+        ("format_adherence: {target: 1.5}", "format_adherence"),
+        ("format_adherence: {target: -0.1}", "format_adherence"),
+        ("tokens_per_answer: {target: -1}", "tokens_per_answer"),
+        ("cost_per_answer: {target: -0.01}", "cost_per_answer"),
+        ("format_adherence: {target: true}", "format_adherence"),
+        ("format_adherence: [", "while parsing"),
+    ],
+)
+def test_an_invalid_metrics_file_stops_the_eval_sets_load(
+    make_domain: DomainFactory, text: str, problem: str
+) -> None:
+    name = make_domain("evals_metrics_bad", _eval_files(metrics=text))
+    with pytest.raises(DomainError, match=rf"metrics\.yaml.*{problem}"):
+        load_eval_set(name, LANGUAGES)
+
+
+def test_a_missing_metrics_file_stops_the_eval_sets_load(make_domain: DomainFactory) -> None:
+    files = _eval_files()
+    del files["evals__metrics.yaml"]
+    name = make_domain("evals_metrics_missing", files)
+    with pytest.raises(DomainError, match=r"missing .*metrics\.yaml"):
+        load_eval_set(name, LANGUAGES)
+
+
+def test_the_metrics_file_is_not_part_of_the_eval_set_version(make_domain: DomainFactory) -> None:
+    none = load_eval_set(make_domain("evals_metrics_v_a", _eval_files()), LANGUAGES)
+    picked = load_eval_set(
+        make_domain("evals_metrics_v_b", _eval_files(metrics="tokens_per_answer: reported\n")), LANGUAGES
+    )
+    assert none.version.split("@")[1] == picked.version.split("@")[1]

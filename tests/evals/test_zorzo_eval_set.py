@@ -372,3 +372,15 @@ def test_the_production_eval_judges_agreement_reaches_the_minimum() -> None:
 
 def test_the_production_eval_config_has_paid_first_on() -> None:
     assert load_eval_config(ROOT / "config" / "evals.yaml").paid_first is True
+
+
+def test_zorzo_picks_format_adherence_and_tokens_and_cost_per_answer_all_reported() -> None:
+    """F03-T07 AC2.5: zorzo's `metrics.yaml` picks the three optional metrics, none gated; the owner sets
+    targets once runs measure them."""
+    picks = load_eval_set("zorzo", LANGUAGES).metrics
+    assert [n for n in ("format_adherence", "tokens_per_answer", "cost_per_answer") if picks.picked(n)] == [
+        "format_adherence",
+        "tokens_per_answer",
+        "cost_per_answer",
+    ]
+    assert picks.gated() == {}

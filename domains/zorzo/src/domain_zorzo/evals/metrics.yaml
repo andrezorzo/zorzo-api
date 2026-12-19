@@ -1,0 +1,6 @@
+# The optional answer quality metrics zorzo's eval runs measure (F03-T07; LLD "6.12 Eval run", "Optional
+# metrics"). Each is `reported`, or `{target: <number>}` to gate the run on it. Not part of the eval set
+# version: a pick changes what a run reports, not the ruler. The owner sets targets once runs measure these.
+format_adherence: reported
+tokens_per_answer: reported
+cost_per_answer: reported

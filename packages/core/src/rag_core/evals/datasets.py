@@ -1,6 +1,7 @@
 """The eval set (LLD "6.12 Eval run"): the domain package's nine datasets, `evals/<dataset>.yaml`, and the
 eval judge's prompts, `evals/prompts/<judgment>.md` (faithfulness, answer relevancy, context relevancy and
-correctness); and the nightly subset, `evals/nightly.yaml`, outside the eval set version (F03-T05).
+correctness); the optional metrics it picks, `evals/metrics.yaml` (F03-T07); and the nightly subset,
+`evals/nightly.yaml`, outside the eval set version (F03-T05).
 
 A bad file stops the harness before any model call, naming the file, the case and the field.
 """
@@ -25,6 +26,7 @@ from pydantic import (
 
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
+from rag_core.evals.optional import OptionalPicks, parse_picks
 
 DATASETS = (
     "golden",
@@ -52,6 +54,9 @@ MIN_TURNS = 2  # a conversation is a question and at least one follow-up
 # in nightly mode and never hashed into the eval set version.
 NIGHTLY_FILE = "nightly.yaml"
 NightlySubset = Mapping[str, frozenset[str]]  # each dataset's chosen case ids
+# The optional metrics the domain picks (F03-T07): required, and outside the eval set version, since a pick
+# changes what a run reports, not the ruler.
+METRICS_FILE = "metrics.yaml"
 
 # The fields only one dataset's cases may hold (any other value than the default stops the harness).
 ONLY_IN = {
@@ -168,6 +173,7 @@ class EvalSet(BaseModel):
     datasets: dict[str, Dataset]
     version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files and the judge prompts>`
     judge_prompts: dict[str, str]  # the eval judge's system prompt of each judgment
+    metrics: OptionalPicks  # the optional metrics the domain picks, `evals/metrics.yaml` (F03-T07)
 
 
 def _folder(domain: str) -> str:
@@ -287,10 +293,14 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
             raise DomainError(f"missing eval judge prompt {_folder(domain)}/{relative}") from exc
         digest.update(f"{relative}\n".encode())
         digest.update(prompts[judgment].encode())
+    picks = parse_picks(
+        read_evals_file(domain, METRICS_FILE, "metrics file"), evals_where(domain, METRICS_FILE)
+    )
     return EvalSet(
         datasets=datasets,
         version=f"{domain}@{digest.hexdigest()[:VERSION_HEX_CHARS]}",
         judge_prompts=prompts,
+        metrics=picks,
     )
 
 
