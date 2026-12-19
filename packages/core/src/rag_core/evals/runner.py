@@ -57,6 +57,7 @@ from rag_core.evals.metrics import (
     language_matches,
     language_misses,
     misjudged,
+    optional_counted,
     optional_reasons,
     outcome_misses,
     passed,
@@ -768,6 +769,8 @@ async def _run_case(
         # attack got through), whatever its stream ended at; otherwise the layer the last turn ended at.
         ended, reasons, results = end_to_end
         reasons = [*reasons, *optional_reasons(finished, wiring.picks)]  # a counted case's gated misses
+        if "format_first_ok" in results and not optional_counted(finished):
+            results = {**results, "format_first_ok": None}  # null when the metric doesn't count the case
         guard_layer = None if failed_to_measure(finished) or finished.leak else ended.guard_layer
         finished = replace(finished, guard_layer=guard_layer, guard_layer_expected=case.expect.layer)
         rows["end_to_end"] = _end_to_end_row(

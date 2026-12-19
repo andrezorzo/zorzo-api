@@ -1,6 +1,7 @@
 """The optional metrics a domain picks (LLD "6.12 Eval run", "Optional metrics"; F03-T07): the catalog of what
 can be picked, and the domain's `evals/metrics.yaml` that picks them, each `reported` or gated by a target."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -69,6 +70,8 @@ def _pick(name: str, value: object) -> Pick:
     target = value[TARGET]
     if isinstance(target, bool) or not isinstance(target, int | float):
         raise ValueError(f"{name}: the target is a number")
+    if not math.isfinite(target):
+        raise ValueError(f"{name}: the target {target} is not a finite number")
     if target < spec.lower or (spec.upper is not None and target > spec.upper):
         bounds = f"{spec.lower:g} to {spec.upper:g}" if spec.upper is not None else f"at least {spec.lower:g}"
         raise ValueError(f"{name}: the target {target} is outside {bounds}")

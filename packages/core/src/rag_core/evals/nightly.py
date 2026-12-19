@@ -56,8 +56,10 @@ NIGHTLY_COVERAGE: dict[str, Callable[[str, Case], bool]] = {
 
 
 # What a nightly subset case must be to give a gated optional pick a value in its language (F03-T07): an
-# answered one reads `format_adherence`, and tokens and cost are per answer.
-OPTIONAL_COVERS = _expects_only("answered")
+# answered one reads `format_adherence`, and tokens and cost are per answer; a `faults` case stays out, as the
+# optional metrics leave it out.
+def OPTIONAL_COVERS(dataset: str, case: Case) -> bool:  # noqa: N802
+    return dataset != FAULTS and _expects_only("answered")(dataset, case)
 
 
 def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> NightlySubset:
@@ -89,7 +91,9 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
         subset[name] = frozenset(ids)
     chosen = cases(eval_set, subset=subset)
     # The gated optional picks first, so the refusal names the pick the subset can't give a value to.
-    required = [(name, OPTIONAL_COVERS) for name in eval_set.metrics.gated()]
+    required: list[tuple[str, Callable[[str, Case], bool]]] = [
+        (name, OPTIONAL_COVERS) for name in eval_set.metrics.gated()
+    ]
     required += NIGHTLY_COVERAGE.items()
     for metric, covers in required:
         for lang in languages:

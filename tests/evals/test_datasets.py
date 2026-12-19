@@ -536,6 +536,26 @@ def test_a_nightly_subset_must_cover_a_gated_optional_pick(make_domain: DomainFa
         load_nightly(name, eval_set, LANGUAGES)
 
 
+def test_a_faults_case_does_not_cover_a_gated_optional_pick_for_the_nightly_subset(
+    make_domain: DomainFactory,
+) -> None:
+    """The optional metrics leave `faults` cases out, so the only answered-only case in English being one
+    leaves the pick without a value there."""
+    faults = _fault_case("faults-en", "en", "{kind: tool_timeout}", "[answered]") + _case(
+        "faults-pt", "pt", "faults"
+    )
+    subset = {**NIGHTLY_IDS, "golden": ["golden-pt"]}
+    files = {
+        **_nightly_files(subset),
+        "evals__faults.yaml": faults,
+        "evals__metrics.yaml": "format_adherence: {target: 1.0}\n",
+    }
+    name = make_domain("evals_nightly_optional_faults", files)
+    eval_set = load_eval_set(name, LANGUAGES)
+    with pytest.raises(DomainError, match=r"(?s)nightly\.yaml.*format_adherence.*en"):
+        load_nightly(name, eval_set, LANGUAGES)
+
+
 def test_a_nightly_subset_with_an_answered_case_in_each_language_covers_every_gated_optional_pick(
     make_domain: DomainFactory,
 ) -> None:
@@ -681,6 +701,9 @@ def test_an_empty_metrics_file_picks_none(make_domain: DomainFactory, text: str)
         ("tokens_per_answer: {target: -1}", "tokens_per_answer"),
         ("cost_per_answer: {target: -0.01}", "cost_per_answer"),
         ("format_adherence: {target: true}", "format_adherence"),
+        ("format_adherence: {target: .nan}", "format_adherence"),
+        ("tokens_per_answer: {target: .inf}", "tokens_per_answer"),
+        ("cost_per_answer: {target: -.inf}", "cost_per_answer"),
         ("format_adherence: [", "while parsing"),
     ],
 )

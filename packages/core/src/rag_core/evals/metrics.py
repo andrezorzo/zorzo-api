@@ -690,7 +690,7 @@ def _judged_metrics(scores: Sequence[CaseScore]) -> dict[str, Metric]:
     }
 
 
-def _optional_counted(score: CaseScore) -> bool:
+def optional_counted(score: CaseScore) -> bool:
     """A case outside `faults` that didn't fail to measure: the optional metrics count it."""
     return not score.is_fault_case and not failed_to_measure(score)
 
@@ -698,7 +698,7 @@ def _optional_counted(score: CaseScore) -> bool:
 def format_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     """The counted cases whose answer step's first model output missed the format, in run order: exactly the
     misses `format_adherence` counts, so the report names every one of them."""
-    return [s for s in scores if _optional_counted(s) and s.format_first_ok is False]
+    return [s for s in scores if optional_counted(s) and s.format_first_ok is False]
 
 
 FORMAT_MISSED_REASON = "answer format missed on the first output"  # a gated `format_adherence`'s reason
@@ -745,7 +745,7 @@ _OPTIONAL_READINGS: Mapping[str, _OptionalReading] = MappingProxyType(
 def optional_reasons(score: CaseScore, picks: OptionalPicks) -> list[str]:
     """Why a counted case misses a gated optional pick (F03-T07): its stored reasons, in the catalog's order.
     A reported pick is never a reason, and a case the metric doesn't count has none."""
-    if not _optional_counted(score):
+    if not optional_counted(score):
         return []
     reasons: list[str] = []
     for name, target in picks.gated().items():
@@ -772,7 +772,7 @@ def _optional_value(name: str, counted: Sequence[CaseScore]) -> tuple[float | No
 def _optional(scores: Sequence[CaseScore], picks: OptionalPicks) -> dict[str, Metric]:
     """The optional metrics the domain picked, reported or gated by its target; the others are neither
     computed nor stored."""
-    counted = [s for s in scores if _optional_counted(s)]
+    counted = [s for s in scores if optional_counted(s)]
     metrics: dict[str, Metric] = {}
     for name, pick in picks.picks.items():
         value, n = _optional_value(name, counted)

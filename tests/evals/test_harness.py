@@ -2079,6 +2079,29 @@ def test_a_run_measures_format_adherence_and_tokens_and_cost_per_answer_without_
     assert not any(t in run.output for t in (CLAIM_TEXT["en"], *multi_turn.questions))
 
 
+FAULT_MISS_CASE = "en-fault-verify"  # a `faults` case whose answer step streams a first draft
+UNSCORED_MISS_CASE = "en-experience"  # a golden case the eval judge leaves unscored
+
+
+def test_format_first_ok_is_null_on_a_faults_case_and_on_an_unscored_case_with_a_schema_miss(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """F03-T07: the key is null when the metric doesn't count the case, whatever its first draft was."""
+    version = ingest(db, tmp_path)
+    Script(
+        fake,
+        harness.cases,
+        malformed_first={FAULT_MISS_CASE, UNSCORED_MISS_CASE},
+        garbled={UNSCORED_MISS_CASE},
+    )
+    run = _paid_first(db, fake, tmp_path, harness, "--version", str(version), unmeasured_max=0.5)
+    assert run.summary, run.output
+    scores = _end_to_end_scores(db)
+    assert scores[FAULT_MISS_CASE]["format_first_ok"] is None
+    assert scores[UNSCORED_MISS_CASE]["format_first_ok"] is None
+    assert f"format missed: golden/{UNSCORED_MISS_CASE}" not in run.output
+
+
 # -- F03-T07 AC2: the domain's picks -------------------------------------------------------------------------
 
 
