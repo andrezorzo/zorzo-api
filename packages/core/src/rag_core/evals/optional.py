@@ -87,7 +87,7 @@ def parse_picks(text: str, where: str) -> OptionalPicks:
     `{target: <number>}`; empty picks none. Raises `DomainError` naming the file and the problem."""
     try:
         raw = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
+    except (yaml.YAMLError, ValueError) as exc:  # ValueError: a number past int()'s digit limit
         raise DomainError(f"invalid metrics file {where}: {exc}") from exc
     if raw is None:
         raw = {}
