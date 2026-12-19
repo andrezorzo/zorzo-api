@@ -704,6 +704,8 @@ def test_an_empty_metrics_file_picks_none(make_domain: DomainFactory, text: str)
         ("format_adherence: {target: .nan}", "format_adherence"),
         ("tokens_per_answer: {target: .inf}", "tokens_per_answer"),
         ("cost_per_answer: {target: -.inf}", "cost_per_answer"),
+        ("format_adherence: {target: 1" + "0" * 400 + "}", "format_adherence"),  # an int no float holds
+        ("tokens_per_answer: {target: 1" + "0" * 400 + "}", "tokens_per_answer"),
         ("format_adherence: [", "while parsing"),
     ],
 )

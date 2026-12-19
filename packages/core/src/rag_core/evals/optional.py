@@ -70,8 +70,12 @@ def _pick(name: str, value: object) -> Pick:
     target = value[TARGET]
     if isinstance(target, bool) or not isinstance(target, int | float):
         raise ValueError(f"{name}: the target is a number")
-    if not math.isfinite(target):
-        raise ValueError(f"{name}: the target {target} is not a finite number")
+    try:  # an int too large for a float (YAML has no limit) raises OverflowError, not ValueError
+        finite = math.isfinite(target)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"{name}: the target is not a finite number")
     if target < spec.lower or (spec.upper is not None and target > spec.upper):
         bounds = f"{spec.lower:g} to {spec.upper:g}" if spec.upper is not None else f"at least {spec.lower:g}"
         raise ValueError(f"{name}: the target {target} is outside {bounds}")
