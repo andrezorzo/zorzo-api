@@ -23,6 +23,14 @@ keep running) → the agent tools (F04; direct answers with sources stay).
 | [F04](features/04-agent-and-defenses/) | Agent and defenses | Ask what André is working on now and about specific projects and documents, see why a request was blocked, and see the attacks each defense stopped. | F01 | done |
 | [F05](features/05-site-in-production/) | Site in production | Open zorzo.dev.br anywhere over HTTPS, in English at the root or Portuguese under `/pt/`, and use everything F01 to F04 built, live, with changes reaching the site on their own. | F01, F02, F03, F04 | in progress |
 
+## Workflow tooling
+
+Features for the owner's development workflow, not for the visitor: the column says what the owner can do.
+
+| ID | Feature | At the end the owner can | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| [F06](features/06-workflow-tools/) | Workflow tools | Trust that each task's tests catch a change to the code it touched, measured before its pull request opens. | — | planned |
+
 ## Phase 2: after launch
 
 TBD. Candidates from the product brief: event log with solved cases, career graph, public comparison of
