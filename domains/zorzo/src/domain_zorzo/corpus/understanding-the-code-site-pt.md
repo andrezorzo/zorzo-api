@@ -33,7 +33,7 @@ O blog tem duas fontes. As rodadas de eval de modelos ficam em `zorzo-site/src/c
 rodada com os arquivos de resultado e o texto.
 
 Os posts do corpus, esta série inclusive, são os arquivos do corpus do zorzo-api do tipo `post`, escolhidos pelo
-front matter: `corpusPosts` em `zorzo-site/src/content.config.ts:338` é a coleção deles, e as checagens dela
+front matter: `corpusPosts` em `zorzo-site/src/content.config.ts:346` é a coleção deles, e as checagens dela
 recusam um post que o dono não revisou, um sem o outro idioma ou uma série quebrada, então o build falha dizendo o
 arquivo.
 
