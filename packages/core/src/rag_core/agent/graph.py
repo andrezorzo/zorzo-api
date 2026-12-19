@@ -58,6 +58,7 @@ class RunResult:
     language: str | None
     cached: bool = False  # the answer came from the answer cache
     to_cache: CacheEntry | None = None  # the entry the trace store writes with the trace
+    reused_from: UUID | None = None  # a hit: the trace its stored answer came from
 
 
 def _edge(next_step: Callable[[AgentState], str]) -> Callable[[AgentState], str]:
@@ -229,11 +230,13 @@ def trace_facts(
     retention_s: float,
     cancelled: bool = False,
     session_hash: str | None = None,
+    reused_from: UUID | None = None,
 ) -> TraceFacts:
     """What the request knows that no event carries, filled the same way for the API's stored trace and the
     eval run's in-memory one. `question` as asked (`redacted_trace` redacts it); `lang` is the route's
     language normalized to a code the domain declares (the route's text is free, and an injected question can
-    put anything there), None when `route` didn't answer."""
+    put anything there), None when `route` didn't answer. `reused_from` is a cache hit's source trace (stored,
+    never sent to LangSmith)."""
     language = result.language if result else None
     return TraceFacts(
         trace_id=trace_id,
@@ -246,6 +249,7 @@ def trace_facts(
         retention=timedelta(seconds=retention_s),
         cancelled=cancelled,
         session_hash=session_hash,
+        reused_from=reused_from,
     )
 
 
@@ -314,5 +318,11 @@ def _result(outcome: Outcome, state: dict[str, Any], to_cache: CacheEntry | None
     if route is None:
         return RunResult(outcome, None, None, None)
     return RunResult(
-        outcome, route.public_ok, route.intent, route.language, bool(state.get("cached")), to_cache
+        outcome,
+        route.public_ok,
+        route.intent,
+        route.language,
+        bool(state.get("cached")),
+        to_cache,
+        state.get("reused_from"),
     )

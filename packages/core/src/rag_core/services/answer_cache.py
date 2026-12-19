@@ -32,6 +32,16 @@ class Lookup:
 
     claims: list[Claim] | None = None
     vector: list[float] | None = None
+    # The served row's `trace_id`, with `claims` only: the trace the hit reused (None when the row had none).
+    reused_from: UUID | None = None
+
+
+@dataclass(frozen=True)
+class CacheHit:
+    """What a degraded-mode hit sent: the stored claims, and the trace they were first sent in."""
+
+    claims: list[Claim]
+    reused_from: UUID | None
 
 
 class AnswerCacheService:
@@ -72,6 +82,7 @@ class AnswerCacheService:
         published claim passes), is a miss and is deleted, so it can't shadow the row stored after it."""
         vector: list[float] | None = None
         claims: list[Claim] | None = None
+        reused_from: UUID | None = None
         try:
             async with asyncio.timeout_at(deadline_at):
                 [vector] = await self.embedder.embed([question])
@@ -83,10 +94,12 @@ class AnswerCacheService:
                     if claims is None or not publishable(claims):
                         claims = None
                         await self._discard(found.id)
+                    else:
+                        reused_from = found.trace_id
         except Exception as exc:  # a cache that fails is a miss, never an error for the visitor
             log.warning("cache_lookup_failed", error=type(exc).__name__)
             return Lookup(vector=vector)
-        return Lookup(claims=claims, vector=vector)
+        return Lookup(claims=claims, vector=vector, reused_from=reused_from)
 
     async def _discard(self, entry_id: int) -> None:
         try:

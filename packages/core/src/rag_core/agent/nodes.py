@@ -246,7 +246,13 @@ async def cache_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]
     # `error`. Their text is remembered as the turn's, as a fresh answer's is.
     shown = remembered_text(found.claims, ctx.redactor.text)
     remembered = with_claims(_conversation(state), shown).model_dump()
-    return {"cached": True, "outcome": "answered", "hit_claims": found.claims, "conversation": remembered}
+    return {
+        "cached": True,
+        "outcome": "answered",
+        "hit_claims": found.claims,
+        "reused_from": found.reused_from,
+        "conversation": remembered,
+    }
 
 
 def _evidence(merged: Sequence[Passage], ctx: AgentContext) -> dict[str, Any]:

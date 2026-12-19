@@ -172,6 +172,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
             result: RunResult | None = None
             cancelled = False
             degraded_turn: tuple[Conversation, list[Claim] | None] | None = None
+            reused_from: UUID | None = None
             try:
                 try:
                     if reason is not None:  # a degraded mode: the cache or search-only, with no model call
@@ -195,8 +196,13 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                             contact=state.domain.contact,
                             languages=tuple(state.domain.languages),
                         )
+                        claims = hit.claims if hit else None
+                        reused_from = hit.reused_from if hit else None
                         if conversation is not None:  # unreadable: the turns are unknown, nothing is written
-                            degraded_turn = (conversation, hit)  # written after the trace, in the background
+                            degraded_turn = (
+                                conversation,
+                                claims,
+                            )  # written after the trace, in the background
                     else:
                         context = _agent_context(state, sink, corpus.version, deadline_at, trace_uuid)
                         result = await run_agent(
@@ -225,6 +231,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                     retention_s=state.limits.retention_public_traces,
                     cancelled=cancelled,
                     session_hash=hashed_session(body.session, state.session_key),
+                    reused_from=result.reused_from if result else reused_from,
                 )
                 to_cache = result.to_cache if result else None
                 write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts, to_cache))

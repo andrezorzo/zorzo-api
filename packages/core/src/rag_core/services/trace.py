@@ -151,13 +151,18 @@ class TraceRecorder:
             # `trace_id` and `outcome` have columns of their own.
             "done": self._done.model_dump(mode="json", exclude={"trace_id", "outcome"}),
         }
+        payload: dict[str, Any] = {"question": facts.question, **redactor.walk(events)}
+        if self._done.cached:
+            # An id from the database, never visitor text: outside the redactor, whose number detectors could
+            # rewrite a UUID.
+            payload["reused_from"] = None if facts.reused_from is None else str(facts.reused_from)
         return StoredTrace(
             facts=facts,
             outcome=self._done.stored_outcome,
             latency_ms=round((self._done_at - self._started_at).total_seconds() * MS_PER_S),
             cost_usd=self._cost,
             expires_at=self._clock() + facts.retention,
-            payload={"question": facts.question, **redactor.walk(events)},
+            payload=payload,
             spans=self._spans,
         )
 
