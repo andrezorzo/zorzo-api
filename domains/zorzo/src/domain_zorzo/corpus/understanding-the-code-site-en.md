@@ -33,7 +33,7 @@ The blog has two sources. The model eval rounds live in `zorzo-site/src/content/
 its results files and its text.
 
 The corpus posts, this series included, are zorzo-api's corpus files of kind `post`, picked by their front matter:
-`corpusPosts` at `zorzo-site/src/content.config.ts:338` is their collection, and its checks refuse a post the owner
+`corpusPosts` at `zorzo-site/src/content.config.ts:346` is their collection, and its checks refuse a post the owner
 hasn't reviewed, one missing its other language, or a broken series, so the build fails naming the file.
 
 The Markdown rules are remark plugins in `zorzo-site/src/markdown/`:

@@ -185,7 +185,7 @@ REFS = [
     Ref(SITE, "zorzo-site/src/lib/zorzo-api.mjs"),
     Ref(SITE, "zorzo-site/public/assets/fonts/"),
     Ref(SITE, "zorzo-site/src/content/rounds/"),
-    Ref(SITE, "zorzo-site/src/content.config.ts:338", "const corpusPosts"),
+    Ref(SITE, "zorzo-site/src/content.config.ts:346", "const corpusPosts"),
     Ref(SITE, "zorzo-site/src/markdown/"),
     Ref(SITE, "zorzo-site/src/lib/blog.mjs"),
     Ref(SITE, "zorzo-site/src/scripts/main.js"),
