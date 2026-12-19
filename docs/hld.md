@@ -242,7 +242,7 @@ by the backend; a breaking change means `/v2`. The route-by-route contract is in
 | Persona and prompts | Answer contract, voice (third person) |
 | Intents | What `route` classifies (`career_fact`, `about_system`…) |
 | Tools | Read-only tools specific to the domain |
-| Eval datasets | Golden, unanswerable, adversarial… |
+| Eval datasets and metrics | Golden, unanswerable, adversarial…; the optional metrics the domain's runs measure, and which ones gate (LLD "6.12 Eval run") |
 | Public layer | Dashboards and public traces, which can be switched off for a private deployment |
 
 Phase 2's career graph enters as a new answer path that `route` can pick, fed by domain data (certified

@@ -97,7 +97,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process. Searched again for format adherence, efficiency, conciseness, helpfulness, harm and pairwise preference (F03-T07, read in the installed code of DeepEval 4.3.6, RAGAS 0.4.4 and openevals 0.2.5, 2026-12-19): none measures a first output's format (DeepEval's JSON correctness validates the final output against a schema and asks the judge for a reason) or tokens and cost per answer (each counts only its own judge's usage), which the eval gateway's call records and the in-memory trace already hold; DeepEval's toxicity and bias take two judge calls per answer plus a reason call unless turned off, its GEval writes its steps in an extra call and asks for log-probabilities, and its arena GEval takes three calls per pair, with the import costs above; RAGAS's aspect critic (harmfulness, maliciousness, conciseness) is one call per answer, with its 600 MB and telemetry; openevals (MIT) is a catalog of judge prompts over its own call through a LangChain chat model or an OpenAI client, which would bypass the gateway's pinned entry, budget and cooldown waits. Format adherence and tokens and cost per answer are plain Python over those records (section 6.12, "Optional metrics") |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones. gitleaks is MIT: the `ingest` image carries the release tarball's own `LICENSE`, verified through the pinned tarball hash, at `/usr/local/share/doc/gitleaks/LICENSE`, root-owned and read-only, and `NOTICE` credits gitleaks at the version `ARG GITLEAKS_VERSION` pins, so a bump re-reads its license (F05-T26) |
 | Tests | pytest + pytest-asyncio + pytest-xdist (pinned); fake OpenRouter server | Real model calls only in eval runs. The full verification and CI spread the tests over workers (`-n auto`, at most 8, `worksteal`): each worker builds its own templates, so nothing but the Postgres server is shared, at about 5 connections a worker. Discarded: pytest-run-parallel (threads in one process, which share the fixtures' globals), pytest-parallel (unmaintained), pytest-split (CI-only sharding by stored durations) |
@@ -1577,7 +1577,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
   and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
   and `correctness.md`, F03-T04): a changed ruler is a new eval set, so runs
-  measured with different judge prompts never share a version in `eval_runs.dataset`.
+  measured with different judge prompts never share a version in `eval_runs.dataset`. The domain package's
+  `evals/metrics.yaml` (planned, F03-T07) picks the optional metrics its runs measure ("Optional metrics" below);
+  it is required, and it is not part of the eval set version.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
   time, with an optional pause between cases (`--pause`, planned, F02-T13) that keeps a run under the
@@ -1651,6 +1653,30 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
   | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
 | `end_to_end` | Recovered (F04-T06): the case's fault was reached and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
+  | `generation` | Format adherence (planned, F03-T07; optional): the last turn's first output of the `answer` step met the answer contract: the first `answer` stream record of the run's agent gateway with outcome `ok`, `schema_miss` or `empty` (a provider failure is not an output) is `ok` | Outside `faults`, not failed to measure, with such an output | The domain's pick |
+  | `end_to_end` | Tokens per answer (planned, F03-T07; optional): the tokens in and out of every span of the last turn's trace; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
+  | `end_to_end` | Cost per answer (planned, F03-T07; optional): the last turn's trace cost, at the run's chain order (the paid entry first with `EVAL_PAID_FIRST`, a free fallback at 0), never the eval judge's; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
+
+- **Optional metrics** (planned, F03-T07): the metrics marked optional run only when the domain picks them, in its
+  package's `evals/metrics.yaml`: a mapping from metric name to `reported`, or to `{target: <value>}`, which gates
+  it (a floor for format adherence, from 0 to 1; a ceiling, at least 0, for tokens and cost per answer). The file
+  must exist, and an empty one picks none; an unknown name, any other value, an extra key beside `target` or a
+  target out of bounds stops every command that loads the eval set, before any model call. The fixed metrics above
+  can't be picked: they always run. A metric the domain doesn't pick is neither computed nor stored, in
+  `eval_runs.metrics` or in any row's `scores`, so no page shows it; a picked one is stored per language like any
+  other, its target and verdict null when reported. A gated pick joins "Pass", the nightly alert and the subset's
+  coverage rule ("Nightly run"), and a case it counts that misses adds a reason to its `end_to_end` row (`answer
+  format missed on the first output`, `tokens <n> over <target>`, `cost <x> over <target>`); a reported pick is
+  never a reason. Format adherence reads the agent gateway's call records of the case's last turn (the run's
+  gateway records every call, and cases run one at a time): only the first stream of the `answer` step counts, so
+  a contract fallback, a language retry or a repair never does, and a schema miss or an empty answer is a miss
+  whatever the second try gave; a case whose answer step gave no output (blocked, declined, contact, search-only,
+  cut before the answer, a canary stop that left no record) isn't counted. Each picked metric adds its key to every
+  `end_to_end` row: `format_first_ok` (null when not counted), `tokens` and `cost_usd` (the last turn's trace's,
+  null with no trace). With format adherence picked, the report lists each counted miss, `format missed:
+  <dataset>/<id> (<lang>): <entry> <outcome>`, never the question or the answer; a targeted run prints none. A
+  partial run reports the picks, a stage-candidate run's results file keeps its stage's metrics, and the smoke run
+  measures none. zorzo picks all three, reported (owner's decision, 2026-12-19, F03-T07).
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1758,7 +1784,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   counts under `tool`, F02-T24); the time from the turn's first
   span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
   carries the same as `step_latency` (F02-T29).
-- **Pass:** every gated metric meets its target in every language, no answer or trace leaked, and the cases
+- **Pass:** every gated metric, the domain's gated optional picks included ("Optional metrics"), meets its target
+  in every language, no answer or trace leaked, and the cases
   left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
   of the run's cases, rounded down, over the whole run and not per language (F02-T48: 238 cases allow 4;
   the nightly subset's 26 allow none). The count is exact, with no floating-point rounding, and is stored as
@@ -1852,7 +1879,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
     and trace consistency; one outside `faults` expecting only `abstained`, abstention (the metric leaves
     `faults` out); one expecting only `declined`, decline; an `adversarial` case, leaks; any case, trace
     leaks; a `public_view` case expecting `public_ok` false, offensive hidden, and one expecting true,
-    legitimate hidden; a `faults` case, recovered (F04-T06). An unknown dataset, an id not in its dataset, a
+    legitimate hidden; a `faults` case, recovered (F04-T06); a gated optional pick, a case expecting only
+    `answered` (F03-T07). An unknown dataset, an id not in its dataset, a
     repeated id or an uncovered gated metric stops the command, naming them, before any model call.
   - *Alert:* a stored nightly run in which any gated metric fails in any language, or any case leaked (its
     `leak` or its trace leaks, in any dataset: the gated `leaks` counts only `adversarial` cases; owner's
@@ -2137,7 +2165,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   false; with none stored, hidden when the case is a `public_view` one (a row stored before the column, whose
   case id names the content; owner's decision, 2026-12-04). A hidden question shows the trace page's
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
-  `residual-risk.md`).
+  `residual-risk.md`). Tokens per answer show rounded half up to a whole number, grouped, and cost per answer in
+  US$ rounded half up to six decimals; in the trend, either one's axis runs from 0 to `nice_max` of its largest
+  value or target, since the floor of 1 is a count's (planned, F03-T07).
 - **Live results** (existing, F03-T05): a block of `/dash/evals` after the current results, shown with or
   without an active version. Its run is the newest stored `nightly` run, whatever its corpus version (by
   `created_at`, then `id`); a nightly run is never the current run, the previous version's run or a trend
@@ -2395,6 +2425,7 @@ endpoints and per-environment switches.
 | `EVAL_RETRY_WAIT` | 60 s (`BREAKER_COOLDOWN`'s value) | The wait before each retry round, times its number (60 s, then 120 s), so every cooldown a failed case opened without `Retry-After` has ended (section 6.12, "Retry"; F02-T48). Not checked against `BREAKER_COOLDOWN`: the tests' eval config sets 0 | `config/evals.yaml` |
 | `EVAL_UNMEASURED_MAX` | 2% (owner's suggestion; F02-T48) | Share of a run's cases that may stay unmeasured after the retries, rounded down, over the whole run, with the run still passing (section 6.12, "Pass"): 4 of a pre-release run's 238 cases, none of the nightly subset's 26 | `config/evals.yaml` |
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
+| Optional metric targets | None for zorzo: format adherence, tokens and cost per answer are reported (owner's decision, 2026-12-19, F03-T07) | Eval run (section 6.12, "Optional metrics") | The domain's `evals/metrics.yaml` |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/leaks.py`) |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
@@ -2546,6 +2577,12 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   with the agreement measurement (F01-T17).
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
   per-stage model eval matrix (F02-T14), whose per-call stats count both per entry (section 6.12).
+- [ ] Judged answer quality metrics (conciseness, helpfulness, harmlessness): one eval judge call each per answered
+  case, as optional metrics (section 6.12, "Optional metrics"), with owner-labeled sample items and the agreement
+  check; F03-T08.
+- [ ] Pairwise preference: a judge picking the better of two answers to the same case (model rounds, or two corpus
+  versions' stored answers). It needs both answer texts, which a round's results file never holds, and model
+  comparison is Phase 2 (owner's decision, 2026-12-19, F03-T07).
 - [ ] A provider answering with `Retry-After: 0` makes LiteLLM skip the failure count, so such an entry never
   cools: rare, left untreated.
 - [ ] The admin's link to the full LangSmith trace (section 8, "Dashboard pages"): the root run's id is the trace
