@@ -1,6 +1,6 @@
 # 26: The images ship their tools' licenses
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Two binaries in the public images ship without their license text. `base` copies `/uv` from
 `ghcr.io/astral-sh/uv` into every image (uv is MIT or Apache-2.0, `LICENSE-MIT` and `LICENSE-APACHE` in its
@@ -21,6 +21,6 @@ of the images' notices.
 
 **Blocked by:** 25 The images ship their models' licenses.
 
-- [ ] **AC1** · Each published image holds the license text and copyright notice of every third-party binary it
+- [x] **AC1** · Each published image holds the license text and copyright notice of every third-party binary it
   carries outside its Python and Debian packages (gitleaks in the `ingest` image; uv, which only the build runs, is
   mounted for `uv sync`, and no image carries it), checked by a test.
