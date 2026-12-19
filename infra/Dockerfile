@@ -1,6 +1,5 @@
 # One image definition, one target per app (ADR 0012).
 FROM python:3.13-slim AS base
-COPY --from=ghcr.io/astral-sh/uv:0.12.7 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -8,7 +7,8 @@ COPY packages packages
 COPY apps apps
 COPY domains domains
 COPY config config
-RUN uv sync --frozen --no-dev
+# uv only builds the image, so none carries it (F05-T26): it is mounted for this one step.
+RUN --mount=from=ghcr.io/astral-sh/uv:0.12.7,source=/uv,target=/usr/local/bin/uv uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 # Run as an unprivileged user, so a bug in the app cannot act as root inside the container.
 RUN useradd --system --uid 10001 --no-create-home app
@@ -50,6 +50,7 @@ CMD ["python", "-m", "rag_api"]
 
 FROM base AS ingest
 # gitleaks, pinned by version and by the tarball hash below (the owner of both values).
+# The release's own license (MIT) travels with the binary (F05-T26).
 ARG GITLEAKS_VERSION=8.30.1
 # The tarball's SHA-256, fixed here: a checksums file from the same release can't vouch for a tampered one.
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -57,7 +58,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && cd /tmp \
  && curl -sSLO https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz \
  && echo "${GITLEAKS_SHA256}  gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | sha256sum -c - \
- && tar -xzf gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz -C /usr/local/bin gitleaks \
+ && tar -xzf gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz --no-same-owner -C /usr/local/bin gitleaks \
+ && mkdir -p /usr/local/share/doc/gitleaks \
+ && tar -xzf gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz --no-same-owner -C /usr/local/share/doc/gitleaks LICENSE \
+ && chmod 444 /usr/local/share/doc/gitleaks/LICENSE \
  && rm -f gitleaks_* && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* \
  && mkdir /data && chown app /data
 USER app

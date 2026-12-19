@@ -16,6 +16,10 @@ unmodified inside the package fast-langdetect 1.2.0 and licensed under CC BY-SA 
 (https://creativecommons.org/licenses/by-sa/3.0/), used as the local language detector of the answer cache in
 degraded mode. Every image carries it.
 
+This product includes gitleaks 8.30.1 (https://github.com/gitleaks/gitleaks), Copyright (c) 2019 Zachary Rice,
+licensed under the MIT License, shipped unmodified as the ingest gate's secret scanner in the ingest image. The
+release's license text is at /usr/local/share/doc/gitleaks/LICENSE in that image.
+
 Built with Llama.
 
 Llama 4 is licensed under the Llama 4 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.

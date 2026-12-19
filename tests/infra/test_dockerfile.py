@@ -1,4 +1,4 @@
-"""The images' Dockerfile and their third-party notices (F05-T24 AC1, F05-T25 AC1)."""
+"""The images' Dockerfile and their third-party notices (F05-T24 AC1, F05-T25 AC1, F05-T26 AC1)."""
 
 import hashlib
 import importlib.metadata
@@ -37,6 +37,28 @@ ATTRIBUTION = (
 AGREEMENT_TITLE = "LLAMA 4 COMMUNITY LICENSE AGREEMENT"
 # The export's LICENSE at the pinned revision, read 2026-12-18.
 EXPORT_LICENSE_SHA256 = "90ae4807183070953bd8da5d7be81c4494920fb54c74359383c8a4536bf003c3"
+GITLEAKS_STAGE = "ingest"
+UV_MOUNT_PREFIX = "RUN --mount=from=ghcr.io/astral-sh/uv:"
+UV_MOUNT_SUFFIX = ",source=/uv,target=/usr/local/bin/uv"
+UV_SYNC = "uv sync --frozen --no-dev"
+GITLEAKS_TARBALL = "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+GITLEAKS_LICENSE_DIR = "/usr/local/share/doc/gitleaks"
+GITLEAKS_LICENSE = f"{GITLEAKS_LICENSE_DIR}/LICENSE"
+# In the order the one download `RUN` must run them (F05-T26 decision 6).
+GITLEAKS_RUN_STEPS = (
+    "sha256sum -c",
+    f"tar -xzf {GITLEAKS_TARBALL} --no-same-owner -C /usr/local/bin gitleaks",
+    f"tar -xzf {GITLEAKS_TARBALL} --no-same-owner -C {GITLEAKS_LICENSE_DIR} LICENSE",
+    f"chmod 444 {GITLEAKS_LICENSE}",
+    "rm -f gitleaks_*",
+)
+GITLEAKS_CREDITS = (
+    "Copyright (c) 2019 Zachary Rice",
+    "MIT License",
+    "https://github.com/gitleaks/gitleaks",
+    GITLEAKS_LICENSE,
+)
+COPY_FROM = "COPY --from="
 
 
 def dockerfile_lines() -> list[str]:
@@ -129,3 +151,47 @@ def test_the_notice_credits_the_rerank_model() -> None:
 
 def test_the_notice_credits_fasttext() -> None:
     assert_in_notice(*FASTTEXT_CREDITS, f"fast-langdetect {importlib.metadata.version('fast-langdetect')}")
+
+
+def stage_names() -> list[str]:
+    """The names of the `FROM … AS <name>` stages, in file order."""
+    return [line.split()[-1] for line in dockerfile_lines() if line.startswith("FROM ") and " AS " in line]
+
+
+def test_no_stage_copies_from_another_image() -> None:
+    for position, name in enumerate(stage_names()):
+        earlier = stage_names()[:position]
+        for instruction in stage_instructions(name):
+            if instruction.startswith(COPY_FROM):
+                source = instruction.removeprefix(COPY_FROM).split()[0]
+                assert source in earlier, f"{name} copies from {source}, not an earlier stage"
+
+
+def test_uv_is_mounted_only_to_sync() -> None:
+    syncs = [i for i in stage_instructions(BASE_STAGE) if UV_SYNC in i]
+    assert len(syncs) == 1
+    assert syncs[0].startswith(UV_MOUNT_PREFIX)
+    assert syncs[0].split()[1].endswith(UV_MOUNT_SUFFIX)
+
+
+def test_the_ingest_image_carries_the_gitleaks_license() -> None:
+    runs = [i for i in stage_instructions(GITLEAKS_STAGE) if i.startswith("RUN ") and "sha256sum -c" in i]
+    assert len(runs) == 1
+    position = 0
+    for step in GITLEAKS_RUN_STEPS:
+        assert runs[0].count(step) == 1, step
+        found = runs[0].index(step)
+        assert found >= position, f"{step} is out of order"
+        position = found
+
+
+def dockerfile_arg(name: str) -> str:
+    """The value of an `ARG <name>=<value>` line, the form `ci.yml`'s `sed` reads."""
+    prefix = f"ARG {name}="
+    values = [line.removeprefix(prefix) for line in dockerfile_lines() if line.startswith(prefix)]
+    assert len(values) == 1, f"expected one {prefix} line"
+    return values[0]
+
+
+def test_the_notice_credits_gitleaks() -> None:
+    assert_in_notice(f"gitleaks {dockerfile_arg('GITLEAKS_VERSION')}", *GITLEAKS_CREDITS)
