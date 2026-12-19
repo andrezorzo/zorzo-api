@@ -1,6 +1,6 @@
 # 52: A trace served from the answer cache says so
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor who opens the trace of an answer served from the answer cache sees plainly that it was
 reused, and why the trace looks short. Today the page shows only a small "reused answer" mark in its title
@@ -30,7 +30,7 @@ What the page gains:
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The trace of a cached answer, in English and in Portuguese, says it was reused and which steps did
+- [x] **AC1** · The trace of a cached answer, in English and in Portuguese, says it was reused and which steps did
   not run, and its sources section lists the chunks its claims cite (page test).
-- [ ] **AC2** · It links to the trace of the answer it reused while that trace is public, and shows no link when
+- [x] **AC2** · It links to the trace of the answer it reused while that trace is public, and shows no link when
   that trace was removed, expired or never public (page test).

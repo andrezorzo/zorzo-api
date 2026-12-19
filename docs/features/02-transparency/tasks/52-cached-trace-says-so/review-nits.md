@@ -15,3 +15,6 @@ Findings from the review loop that were not applied. None of them changes behavi
   the payload in the same shape as `hits`. The plan fixed the payload, so this is a possible follow-up.
 - Altitude: the trace-store adapter imports the answer-cache adapter for the co-written entry. The single
   transaction is plan-fixed.
+- Security review: `reused_passages` reads `claim["sources"]` by index, so a stored claim without the key would
+  fail the page. `sources` is required on the core's `Claim`, and the same page already reads it this way in
+  `views.py` (`_claim_refs`, `_numbered_claims`); a `.get` belongs to all three at once, if ever.
