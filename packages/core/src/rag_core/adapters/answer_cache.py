@@ -3,6 +3,7 @@
 import json
 
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from rag_core.adapters.pgvector_store import to_vector
 from rag_core.adapters.postgres import Database
@@ -22,15 +23,15 @@ WITH nearest AS (
 UPDATE answer_cache SET hits = hits + 1
 FROM nearest
 WHERE answer_cache.id = nearest.id AND nearest.similarity >= :min_similarity
-RETURNING answer_cache.id, answer_cache.answer, nearest.similarity
+RETURNING answer_cache.id, answer_cache.answer, answer_cache.trace_id, nearest.similarity
 """)
 
 # `statement_timestamp()`, the clock of `created_at`'s default, so `expires_at` is exactly the TTL after it.
 INSERT = text("""
 INSERT INTO answer_cache (question_scrubbed, lang, corpus_version, model_config_version, answer, embedding,
-                          expires_at)
+                          expires_at, trace_id)
 VALUES (:question, :lang, :corpus_version, :model_config_version, CAST(:answer AS jsonb),
-        CAST(:vector AS vector), statement_timestamp() + make_interval(secs => :ttl_s))
+        CAST(:vector AS vector), statement_timestamp() + make_interval(secs => :ttl_s), :trace_id)
 """)
 
 DELETE = text("DELETE FROM answer_cache WHERE id = :id")
@@ -68,23 +69,28 @@ class PgAnswerCache:
             return None
         # The claims as stored, unchecked: the service validates them (LLD "6.9 Answer cache").
         claims = row.answer.get("claims") if isinstance(row.answer, dict) else None
-        return CachedAnswer(id=int(row.id), claims=claims, similarity=float(row.similarity))
+        return CachedAnswer(
+            id=int(row.id), claims=claims, similarity=float(row.similarity), trace_id=row.trace_id
+        )
 
     async def delete(self, entry_id: int) -> None:
         async with self.db.short_transaction() as conn:
             await conn.execute(DELETE, {"id": entry_id})
 
-    async def store(self, entry: CacheEntry, ttl_s: float) -> None:
-        async with self.db.short_transaction() as conn:
-            await conn.execute(
-                INSERT,
-                {
-                    "question": entry.question,
-                    "lang": entry.lang,
-                    "corpus_version": entry.corpus_version,
-                    "model_config_version": entry.model_config_version,
-                    "answer": json.dumps({"claims": entry.claims}, ensure_ascii=False),
-                    "vector": to_vector(entry.vector),
-                    "ttl_s": ttl_s,
-                },
-            )
+
+async def insert_entry(conn: AsyncConnection, entry: CacheEntry, trace_id: str | None) -> None:
+    """One row, in the caller's transaction (the trace store's, after the trace row it points to);
+    `expires_at` is `entry.ttl_s` after now, by the database clock."""
+    await conn.execute(
+        INSERT,
+        {
+            "question": entry.question,
+            "lang": entry.lang,
+            "corpus_version": entry.corpus_version,
+            "model_config_version": entry.model_config_version,
+            "answer": json.dumps({"claims": entry.claims}, ensure_ascii=False),
+            "vector": to_vector(entry.vector),
+            "ttl_s": entry.ttl_s,
+            "trace_id": trace_id,
+        },
+    )

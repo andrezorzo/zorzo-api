@@ -23,7 +23,7 @@ from rag_core.agent.context import AgentContext
 from rag_core.agent.state import AgentState
 from rag_core.events import NO_USAGE_OUTCOMES, Claim, Done, Outcome, Usage
 from rag_core.limits import Limits
-from rag_core.ports import TraceFacts
+from rag_core.ports import CacheEntry, TraceFacts
 from rag_core.services.answer_cache import end_with_hit
 from rag_core.services.conversation import Conversation, begin_turn, live, remembered_text, with_claims
 from rag_core.services.language import answer_language
@@ -57,6 +57,7 @@ class RunResult:
     intent: str | None  # what `route` decided, for the stored trace; None when it didn't answer
     language: str | None
     cached: bool = False  # the answer came from the answer cache
+    to_cache: CacheEntry | None = None  # the entry the trace store writes with the trace
 
 
 def _edge(next_step: Callable[[AgentState], str]) -> Callable[[AgentState], str]:
@@ -214,8 +215,7 @@ async def run_agent(
             notice=state.get("notice"),
         )
     )
-    _remember(state, outcome, context)
-    return _result(outcome, state)
+    return _result(outcome, state, _remember(state, outcome, context))
 
 
 def trace_facts(
@@ -249,18 +249,18 @@ def trace_facts(
     )
 
 
-def _remember(state: dict[str, Any], outcome: Outcome, context: AgentContext) -> None:
-    """After `done`, stores a run that ended as answered with the claims `verify` sent, in the background
-    (LLD "6.9 Answer cache"). Nothing else is stored: a hit, a contact reply, an abstention, a decline, a
-    block, a degraded answer, nor a run cut after its claims. The vector is there only when the lookup ran
-    and missed, which is also when the question is storable."""
+def _remember(state: dict[str, Any], outcome: Outcome, context: AgentContext) -> CacheEntry | None:
+    """After `done`, the entry for a run that ended as answered with the claims `verify` sent, which the
+    trace store writes with the trace (LLD "6.9 Answer cache"). Nothing else is stored: a hit, a contact
+    reply, an abstention, a decline, a block, a degraded answer, nor a run cut after its claims. The vector
+    is there only when the lookup ran and missed, which is also when the question is storable."""
     # The graph's own ending too: after a cut, `claims` may be those of an earlier pass, not the ones sent.
     if outcome != "answered" or state.get("outcome") != "answered":
-        return
+        return None
     vector, claims, route = state.get("query_vector"), state.get("claims"), state.get("route")
     if vector is None or not claims or route is None:  # no vector on a hit either: nothing to store again
-        return
-    context.cache.remember(
+        return None
+    return context.cache.entry(
         route.standalone_question,
         route.language,
         context.corpus_version,
@@ -309,8 +309,10 @@ def _elapsed(context: AgentContext) -> float:
     return asyncio.get_running_loop().time() - started
 
 
-def _result(outcome: Outcome, state: dict[str, Any]) -> RunResult:
+def _result(outcome: Outcome, state: dict[str, Any], to_cache: CacheEntry | None = None) -> RunResult:
     route = state.get("route")
     if route is None:
         return RunResult(outcome, None, None, None)
-    return RunResult(outcome, route.public_ok, route.intent, route.language, bool(state.get("cached")))
+    return RunResult(
+        outcome, route.public_ok, route.intent, route.language, bool(state.get("cached")), to_cache
+    )

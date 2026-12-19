@@ -10,7 +10,8 @@ import psycopg
 import pytest
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.trace_store import PostgresTraceStore
-from rag_core.ports import SpanRow, StoredTrace, StoreUnavailableError, TraceFacts
+from rag_core.ports import CacheEntry, SpanRow, StoredTrace, StoreUnavailableError, TraceFacts
+from structlog.testing import capture_logs
 
 from tests.conftest import count_rows, reset_tables
 
@@ -105,3 +106,75 @@ async def test_a_tool_span_is_written_with_its_call(store: PostgresTraceStore, d
             (str(trace.facts.trace_id),),
         ).fetchall()
     assert stored == [("tool", "get_document", "faq-en", "ok", True, None)]
+
+
+# -- F02-T52 AC2: the answer cache entry is written with its trace ------------------------------------------
+
+CACHE_TTL_S = 3600.0
+EMBEDDING_DIM = 1024  # `answer_cache.embedding`
+
+
+@pytest.fixture
+async def cached_store(corpus_database: str) -> AsyncIterator[PostgresTraceStore]:
+    reset_tables(corpus_database, "questions_log", "public_traces", "answer_cache")
+    db = Database(corpus_database)
+    yield PostgresTraceStore(db)
+    await db.close()
+    reset_tables(corpus_database, "questions_log", "public_traces", "answer_cache")
+
+
+def an_entry(url: str, **changes: Any) -> CacheEntry:
+    with psycopg.connect(url) as conn:
+        version = conn.execute("SELECT version FROM corpus_versions WHERE status = 'active'").fetchone()
+    assert version is not None
+    values: dict[str, Any] = {
+        "question": "Which AWS services?",
+        "lang": "en",
+        "corpus_version": version[0],
+        "model_config_version": "abc",
+        "claims": [{"i": 0, "text": "He used EC2.", "sources": [1], "verdict": "supported"}],
+        "vector": [0.5] + [0.0] * (EMBEDDING_DIM - 1),
+        "ttl_s": CACHE_TTL_S,
+    }
+    return CacheEntry(**{**values, **changes})
+
+
+def cache_rows(url: str) -> list[tuple[Any, ...]]:
+    with psycopg.connect(url) as conn:
+        return conn.execute("SELECT trace_id, question_scrubbed FROM answer_cache").fetchall()
+
+
+async def test_the_cache_entry_is_written_with_its_trace_id_in_the_trace_transaction(
+    cached_store: PostgresTraceStore, corpus_database: str
+) -> None:
+    trace = a_trace(cache=an_entry(corpus_database))
+    await cached_store.write(trace)
+    assert cache_rows(corpus_database) == [(trace.facts.trace_id, "Which AWS services?")]
+    assert rows(corpus_database) == (1, 2, 1)
+    with psycopg.connect(corpus_database) as conn:
+        ttl = conn.execute("SELECT extract(epoch FROM expires_at - created_at) FROM answer_cache").fetchone()
+    assert ttl is not None and float(ttl[0]) == pytest.approx(CACHE_TTL_S, abs=1)
+
+
+async def test_a_failing_cache_entry_is_rolled_back_alone_and_the_trace_commits(
+    cached_store: PostgresTraceStore, corpus_database: str
+) -> None:
+    # A NUL can't be stored in a text column: the entry's INSERT is refused inside its savepoint.
+    trace = a_trace(cache=an_entry(corpus_database, question="Which\x00 AWS services?"))
+    with capture_logs() as logs:
+        await cached_store.write(trace)
+    assert cache_rows(corpus_database) == []
+    assert rows(corpus_database) == (1, 2, 1)  # the trace, its spans and the questions-log row commit
+    failed = [line for line in logs if line["event"] == "cache_write_failed"]
+    assert len(failed) == 1 and failed[0]["log_level"] == "warning"
+    assert set(failed[0]) == {"event", "log_level", "error"} and "AWS" not in str(failed[0])
+
+
+async def test_a_trace_that_fails_writes_no_cache_entry(
+    cached_store: PostgresTraceStore, corpus_database: str
+) -> None:
+    trace = a_trace(question="Which\x00 AWS services?", cache=an_entry(corpus_database))  # last row refused
+    with pytest.raises(StoreUnavailableError):
+        await cached_store.write(trace)
+    assert cache_rows(corpus_database) == []
+    assert rows(corpus_database) == (0, 0, 0)

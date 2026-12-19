@@ -98,7 +98,7 @@ def test_an_answered_question_stores_its_claims(
     assert row["question_scrubbed"] == STANDALONE and row["lang"] == "en"
     assert row["answer"] == {"claims": claims(first)}  # as the stream sent them
     assert row["model_config_version"] == client.app.state.model_config_version  # type: ignore[attr-defined]
-    assert row["trace_id"] is None and row["hits"] == 0
+    assert str(row["trace_id"]) == first.only("done")[0].data["trace_id"] and row["hits"] == 0
     with psycopg.connect(corpus_database) as conn:
         active = conn.execute("SELECT version FROM corpus_versions WHERE status = 'active'").fetchone()
     assert active is not None and row["corpus_version"] == active[0]
@@ -234,7 +234,7 @@ def test_a_question_with_only_an_allowlisted_address_is_cached(
 
 
 def test_a_failing_cache_store_is_a_miss(
-    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stored_run(client, fake)
     cache = client.app.state.answer_cache.store  # type: ignore[attr-defined]
@@ -242,7 +242,10 @@ def test_a_failing_cache_store_is_a_miss(
     async def broken(*_: Any, **__: Any) -> Any:
         raise RuntimeError("the cache table is gone, with the question in its message")
 
-    cache.lookup, cache.store = broken, broken
+    cache.lookup = broken
+    monkeypatch.setattr(
+        "rag_core.adapters.trace_store.insert_entry", broken
+    )  # the insert in the trace's transaction
     script(fake)
     with capture_logs() as logs:
         stream = ask_and_wait(client)
@@ -253,6 +256,11 @@ def test_a_failing_cache_store_is_a_miss(
     assert all(w["log_level"] == "warning" and w["error"] == "RuntimeError" for w in warnings)
     assert "question" not in str(warnings)
     assert len(rows(corpus_database)) == 1  # only the first run's row
+    with psycopg.connect(corpus_database) as conn:  # the second run's trace is stored all the same
+        stored = conn.execute(
+            "SELECT count(*) FROM public_traces WHERE id = %s", (stream.only("done")[0].data["trace_id"],)
+        ).fetchone()
+    assert stored == (1,)
 
 
 # -- AC2: a hit ----------------------------------------------------------------------------------------------

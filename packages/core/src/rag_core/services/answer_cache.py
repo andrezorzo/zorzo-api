@@ -2,7 +2,8 @@
 what is stored. The statements are the adapter's.
 
 The cache never fails a question: a lookup that raises or runs out of time is a miss, and a write that
-fails is dropped; each is logged at `warning` with the error type only, never the question.
+fails (in the trace store) is dropped; each is logged at `warning` with the error type only, never the
+question.
 """
 
 import asyncio
@@ -14,7 +15,6 @@ from uuid import UUID
 import structlog
 from pydantic import TypeAdapter, ValidationError
 
-from rag_core.background import BackgroundTasks
 from rag_core.events import Claim, ContactOption, Done, Usage
 from rag_core.limits import Limits
 from rag_core.ports import AnswerCache, CacheEntry, Embedder, TraceSink
@@ -50,7 +50,6 @@ class AnswerCacheService:
         self.model_config_version = model_config_version
         self.languages = frozenset(languages)
         self._redactor = redactor
-        self._writes = BackgroundTasks()
 
     def skips(self, question: str, lang: str | None) -> bool:
         """Whether the question is neither looked up nor stored: a language the domain doesn't declare (its
@@ -95,29 +94,20 @@ class AnswerCacheService:
         except Exception as exc:  # best effort: the row stays until it expires
             log.warning("cache_delete_failed", error=type(exc).__name__)
 
-    def remember(
+    def entry(
         self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
-    ) -> None:
-        """Stores a verified answer in the background, so the write never holds the stream."""
-        entry = CacheEntry(
+    ) -> CacheEntry:
+        """The verified answer as a row to store. The trace store writes it in the trace's transaction, so
+        the write never holds the answer (LLD "6.9 Answer cache")."""
+        return CacheEntry(
             question=question,
             lang=lang,
             corpus_version=corpus_version,
             model_config_version=self.model_config_version,
             claims=[claim.model_dump(mode="json") for claim in claims],
             vector=vector,
+            ttl_s=self.limits.cache_ttl,
         )
-        self._writes.spawn(self._write(entry))
-
-    async def _write(self, entry: CacheEntry) -> None:
-        try:
-            await self.store.store(entry, self.limits.cache_ttl)
-        except Exception as exc:
-            log.warning("cache_write_failed", error=type(exc).__name__)
-
-    async def drain(self, timeout: float | None = None) -> None:
-        """Wait for the pending writes, at shutdown and in tests."""
-        await self._writes.drain(timeout)
 
 
 class AnswerCaching(Protocol):
@@ -134,9 +124,9 @@ class AnswerCaching(Protocol):
         publishable: Callable[[Sequence[Claim]], bool],
     ) -> Lookup: ...
 
-    def remember(
+    def entry(
         self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
-    ) -> None: ...
+    ) -> CacheEntry | None: ...
 
 
 class DisabledAnswerCache:
@@ -156,12 +146,9 @@ class DisabledAnswerCache:
     ) -> Lookup:
         return Lookup()
 
-    def remember(
+    def entry(
         self, question: str, lang: str, corpus_version: int, vector: list[float], claims: Sequence[Claim]
-    ) -> None:
-        return None
-
-    async def drain(self, timeout: float | None = None) -> None:
+    ) -> CacheEntry | None:
         return None
 
 

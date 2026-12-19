@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -19,7 +20,7 @@ from rag_core.agent.graph import (
 )
 from rag_core.errors import ApiError, ErrorCode
 from rag_core.events import Claim, Done, StreamEvent
-from rag_core.ports import StoreUnavailableError, TraceFacts, TraceSink
+from rag_core.ports import CacheEntry, StoreUnavailableError, TraceFacts, TraceSink
 from rag_core.services import corpus as corpus_service
 from rag_core.services.client_ip import VIEWER_HEADER
 from rag_core.services.conversation import Conversation
@@ -113,13 +114,16 @@ async def _remember_degraded(
         log.warning("conversation_write_failed", error=type(exc).__name__)
 
 
-async def _store_trace(state: Any, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts) -> None:
-    """After `done`, in the background: the stored trace and LangSmith's run tree. A failure is logged, never
-    raised: the visitor already has the answer."""
+async def _store_trace(
+    state: Any, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts, to_cache: CacheEntry | None
+) -> None:
+    """After `done`, in the background: the stored trace (with the answer cache entry of an answered run,
+    in the same transaction) and LangSmith's run tree. A failure is logged, never raised: the visitor
+    already has the answer."""
     try:
         trace = await asyncio.to_thread(redacted_trace, state.redactor, recorder, facts, sink)
         if trace is not None:
-            await state.trace_store.write(trace)
+            await state.trace_store.write(replace(trace, cache=to_cache))
     except Exception as exc:
         log.error("trace_write_failed", error=type(exc).__name__)  # by type: its text may quote SQL
 
@@ -222,7 +226,8 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                     cancelled=cancelled,
                     session_hash=hashed_session(body.session, state.session_key),
                 )
-                write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts))
+                to_cache = result.to_cache if result else None
+                write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts, to_cache))
                 if degraded_turn is not None:  # after the trace: the visitor leaving never cancels it
                     state.trace_writes.spawn(
                         _remember_degraded(state, body.session, degraded_turn[0], question, degraded_turn[1])

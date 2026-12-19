@@ -441,8 +441,9 @@ def _empty_answer_cache(request: pytest.FixtureRequest) -> Iterator[None]:
 
 
 def wait_for_cache_writes(client: Any) -> None:
-    """Returns once the answer cache's background writes of the app under `client` have ended."""
-    client.portal.call(client.app.state.answer_cache.drain)
+    """Returns once the end-of-request writes of the app under `client` have ended: the trace and, with it,
+    the answer cache entry."""
+    client.portal.call(client.app.state.trace_writes.drain)
 
 
 # Settings that pass every production check (secrets, alerts, models), for tests that need production.
