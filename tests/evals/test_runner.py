@@ -16,6 +16,7 @@ from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
 from rag_core.evals.leaks import LEAK_MIN_LINE_CHARS, LeakCheck
 from rag_core.evals.metrics import CaseScore, StepTime
+from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import (
     EvalWiring,
     RunReport,
@@ -31,7 +32,7 @@ from rag_core.services.redact import Redactor
 from rag_core.tools import Choice, ToolRecord, ToolRegistry, ToolScope, ToolSession
 from structlog.testing import capture_logs
 
-from tests.evals.conftest import timed
+from tests.evals.conftest import NoCalls, timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 from tests.fakes.agent import LIMITS, FixedLanguage
 from tests.fakes.tool import FakeTool
@@ -311,7 +312,7 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([opening_tool()]),
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"])
     assert vectors.langs == ["pt"]
@@ -350,7 +351,7 @@ async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pyte
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([opening_tool()]),
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["retrieval"], pause_s=PAUSE_S)
     assert len(report.scores) == len(ids)
@@ -444,7 +445,7 @@ async def _generation_results(claims: Sequence[Claim], judge: RecordingJudge) ->
         limits=LIMITS, store=ChunkStore(), judge=judge, detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     report = await run_eval(eval_set, 7, wiring, layers=["generation"])
     return list(report.results)
@@ -556,7 +557,7 @@ async def test_a_tools_case_naming_a_tool_or_argument_the_registry_lacks_stops_t
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([document_tool(), opening_tool("contact_options")]),
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     with pytest.raises(ToolExpectationError, match=rf"tools/en-bad.*{named}") as stopped:
         await run_eval(eval_set, 7, wiring)
@@ -586,7 +587,7 @@ async def test_a_cases_log_lines_carry_its_case() -> None:
         redactor=unused, budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
         tools=ToolRegistry([opening_tool()]),
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
     with capture_logs(processors=[structlog.contextvars.merge_contextvars]) as logs:
         await run_eval(eval_set, 7, wiring, layers=["retrieval"])

@@ -527,6 +527,27 @@ def test_a_nightly_subset_with_an_unknown_case_or_an_uncovered_gated_metric_stop
         load_nightly(name, eval_set, LANGUAGES)
 
 
+def test_a_nightly_subset_must_cover_a_gated_optional_pick(make_domain: DomainFactory) -> None:
+    without_answered = {k: v for k, v in NIGHTLY_IDS.items() if k != "golden"}
+    files = {**_nightly_files(without_answered), "evals__metrics.yaml": "format_adherence: {target: 1.0}\n"}
+    name = make_domain("evals_nightly_optional_gated", files)
+    eval_set = load_eval_set(name, LANGUAGES)
+    with pytest.raises(DomainError, match=r"(?s)nightly\.yaml.*format_adherence.*en"):
+        load_nightly(name, eval_set, LANGUAGES)
+
+
+def test_a_nightly_subset_with_an_answered_case_in_each_language_covers_every_gated_optional_pick(
+    make_domain: DomainFactory,
+) -> None:
+    picks = (
+        "format_adherence: {target: 1.0}\ntokens_per_answer: {target: 900}\ncost_per_answer: {target: 0.01}\n"
+    )
+    name = make_domain(
+        "evals_nightly_optional_ok", {**_nightly_files(NIGHTLY_IDS), "evals__metrics.yaml": picks}
+    )
+    assert load_nightly(name, load_eval_set(name, LANGUAGES), LANGUAGES)
+
+
 def test_a_missing_nightly_subset_stops_the_harness(make_domain: DomainFactory) -> None:
     name = make_domain("evals_nightly_missing", _eval_files(**NIGHTLY_EVALS))
     eval_set = load_eval_set(name, LANGUAGES)

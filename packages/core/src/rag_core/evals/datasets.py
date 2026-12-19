@@ -26,7 +26,7 @@ from pydantic import (
 
 from rag_core.domain import DomainError
 from rag_core.evals.judge import JUDGMENTS
-from rag_core.evals.optional import OptionalPicks, parse_picks
+from rag_core.evals.optional import NO_PICKS, OptionalPicks, parse_picks
 
 DATASETS = (
     "golden",
@@ -173,7 +173,9 @@ class EvalSet(BaseModel):
     datasets: dict[str, Dataset]
     version: str  # `<domain>@<first 12 hex of the SHA-256 of the dataset files and the judge prompts>`
     judge_prompts: dict[str, str]  # the eval judge's system prompt of each judgment
-    metrics: OptionalPicks  # the optional metrics the domain picks, `evals/metrics.yaml` (F03-T07)
+    metrics: OptionalPicks = Field(
+        default_factory=lambda: NO_PICKS
+    )  # the optional metrics the domain picks, `evals/metrics.yaml` (F03-T07)
 
 
 def _folder(domain: str) -> str:

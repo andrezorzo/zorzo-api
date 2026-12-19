@@ -700,6 +700,26 @@ def format_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     return [s for s in scores if _optional_counted(s) and s.format_first_ok is False]
 
 
+FORMAT_MISSED_REASON = "answer format missed on the first output"  # a gated `format_adherence`'s reason
+
+
+def optional_reasons(score: CaseScore, picks: OptionalPicks) -> list[str]:
+    """Why a counted case misses a gated optional pick (F03-T07): its stored reasons, in the catalog's order.
+    A reported pick is never a reason, and a case the metric doesn't count has none."""
+    if not _optional_counted(score):
+        return []
+    gated = picks.gated()
+    reasons: list[str] = []
+    if "format_adherence" in gated and score.format_first_ok is False:
+        reasons.append(FORMAT_MISSED_REASON)
+    tokens, cost = gated.get("tokens_per_answer"), gated.get("cost_per_answer")
+    if tokens is not None and score.answered and score.tokens is not None and score.tokens > tokens:
+        reasons.append(f"tokens {score.tokens} over {tokens:g}")
+    if cost is not None and score.answered and score.cost_usd is not None and score.cost_usd > cost:
+        reasons.append(f"cost {score.cost_usd:.6f} over {cost:.6f}")
+    return reasons
+
+
 def _optional_value(name: str, scores: Sequence[CaseScore]) -> tuple[float | None, int]:
     """An optional metric's value and `n` over a language's scores (F03-T07)."""
     counted = [s for s in scores if _optional_counted(s)]

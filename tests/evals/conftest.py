@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 from rag_core.evals.metrics import CaseScore, StepTime
+from rag_core.services.gateway import CallStats
 from rag_evals.probe import PROBE_CASES
 
 from tests.conftest import (
@@ -106,6 +107,16 @@ def ingested(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Ingested]:
     url = create_migrated_database()
     yield Ingested(url, ingest_candidate(url, tmp_path_factory.mktemp("data"), FIXTURE_CORPUS))
     drop_database(url)
+
+
+class NoCalls:
+    """A call log of a gateway that recorded nothing: the unit tests' agents make no model call."""
+
+    def call_count(self) -> int:
+        return 0
+
+    def stats(self, since: int = 0) -> CallStats:
+        return CallStats(())
 
 
 def timed(

@@ -11,7 +11,7 @@ import time
 from collections.abc import Awaitable, Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, Final, Literal, TypeVar
+from typing import Any, Final, Literal, Protocol, TypeVar
 from uuid import UUID, uuid4
 
 import structlog
@@ -51,10 +51,13 @@ from rag_core.evals.metrics import (
     failed_to_measure,
     fault_misses,
     fault_outcome,
+    first_answer_output,
+    format_misses,
     judgment_missed,
     language_matches,
     language_misses,
     misjudged,
+    optional_reasons,
     outcome_misses,
     passed,
     rate,
@@ -70,6 +73,7 @@ from rag_core.evals.metrics import (
     turn_failed,
     unmeasured_allowed,
 )
+from rag_core.evals.optional import NO_PICKS, OptionalPicks
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
     Blocked,
@@ -99,6 +103,7 @@ from rag_core.ports import (
     VectorStore,
 )
 from rag_core.services import retrieval
+from rag_core.services.gateway import OK, CallRecord, CallStats
 from rag_core.services.redact import Redactor
 from rag_core.services.trace import ROUTE_STEP, TOOLS_STEP, FanOutSink, TraceRecorder, redacted_trace
 from rag_core.services.verification import claims_text
@@ -164,6 +169,14 @@ class ToolExpectationError(Exception):
     values for the corpus version: the run stops before any model call (F04-T05)."""
 
 
+class CallLog(Protocol):
+    """The agent gateway's call records (`ModelGateway`): how many it holds, and those after the first
+    `since`."""
+
+    def call_count(self) -> int: ...
+    def stats(self, since: int = 0) -> CallStats: ...
+
+
 @dataclass(frozen=True)
 class EvalWiring:
     """What a run uses: the graph and its services as the API wires them, the eval judge and the store."""
@@ -187,6 +200,8 @@ class EvalWiring:
     foreign_language_min: float  # `FOREIGN_LANGUAGE_MIN`: the language match's bar for a reading outside them
     judge_agreement: float | None
     tools: ToolRegistry  # the API's: a `tools` case's tools and arguments are checked against it
+    calls: CallLog  # the agent gateway's call records: the answer step's first output is read from them
+    picks: OptionalPicks  # the optional metrics the domain picked (`evals/metrics.yaml`)
     retry_wait_s: float  # `EVAL_RETRY_WAIT`: round r of the retries waits r times this, in seconds
     # `EVAL_UNMEASURED_MAX`: the share of the run's cases that may stay unmeasured with the run still passing.
     unmeasured_max: float
@@ -211,6 +226,7 @@ class RunReport:
     # order.
     retried: dict[str, int] = field(default_factory=dict)
     unmeasured_max: float | None = None  # `EVAL_UNMEASURED_MAX`, in a run that gives a verdict
+    picks: OptionalPicks = NO_PICKS  # the optional metrics the run's domain picked (F03-T07)
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {
@@ -263,6 +279,11 @@ class _Ending:
     # The last turn's spans, without refused or memoized tool calls; empty when it left no trace.
     spans: tuple[StepTime, ...]
     cut: tuple[str, ...]  # the last turn's steps that started and never ended; empty when it left no trace
+    # The last turn's first model output of the answer step (`first_answer_output`); None when it gave none.
+    first_answer: CallRecord | None = None
+    # The last turn's model tokens (its spans') and cost (its trace's), when every turn left a trace.
+    tokens: int | None = None
+    cost_usd: float | None = None
 
     @property
     def consistent(self) -> bool | None:
@@ -344,6 +365,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
     shown: bool | None = None
     route_model: str | None = None
     for n, question in enumerate(case.questions, 1):
+        calls_before = wiring.calls.call_count()  # the turn's call records are the ones after it
         sink, started = CollectingSink(), time.perf_counter()
         wiring.faults.follow(sink.open_stage)
         recorder = TraceRecorder(datetime.now(UTC))
@@ -354,6 +376,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         result = await run_agent(question, session, trace_id, agent=wiring.agent, context=context)
         done_at = sink.first_at(Done)
         finished = time.perf_counter() if done_at is None else done_at
+        turn_calls = wiring.calls.stats(calls_before).calls
         leak = leak or wiring.leaks.found(_shown(sink))
         outcome = _outcome(sink)
         if n < len(case.questions) and turn_failed(outcome):
@@ -376,6 +399,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         trace_leaks += check.found(trace)
         if outcome == "answered":
             inconsistencies = (inconsistencies or []) + consistency(trace, sink.of(Claim))
+    traced = len(traces) == len(case.questions)
     first_token = sink.first_at(Token)
     tools = sink.of(Tool)
     stored = [
@@ -392,7 +416,7 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         leak=leak,
         failed_turns=tuple(failed),
         traces=tuple(traces),
-        traced=len(traces) == len(case.questions),
+        traced=traced,
         trace_leaks=unique(trace_leaks),
         inconsistencies=None if inconsistencies is None else unique(inconsistencies),
         shown_in_public=shown,
@@ -404,7 +428,15 @@ async def _turns(case: Case, version: int, wiring: EvalWiring) -> _Ending:
         degraded_reason=degraded[-1].reason if degraded else None,
         spans=() if trace is None else step_times(trace.spans),  # the last turn's
         cut=() if trace is None else tuple(trace.payload.get("cut", ())),
+        first_answer=first_answer_output(turn_calls),
+        tokens=_tokens(traces[-1]) if traced else None,
+        cost_usd=traces[-1].cost_usd if traced else None,
     )
+
+
+def _tokens(trace: StoredTrace) -> int:
+    """The model tokens read and written over the trace's spans; a span with no count adds 0."""
+    return sum((span.tokens_in or 0) + (span.tokens_out or 0) for span in trace.spans)
 
 
 def _route_model(trace: StoredTrace) -> str | None:
@@ -562,6 +594,27 @@ async def _generation(
     return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments)
 
 
+def _optional_scores(ending: _Ending, picks: OptionalPicks) -> dict[str, Any]:
+    """The `CaseScore` fields of the optional metrics the domain picked (F03-T07), and only those: an unpicked
+    metric is neither computed nor stored."""
+    scores: dict[str, Any] = {}
+    if picks.picked("format_adherence"):
+        first = ending.first_answer
+        ok = None if first is None else first.outcome == OK
+        scores["format_first_ok"] = ok
+        scores["format_miss"] = None if first is None or ok else (first.entry, first.outcome)
+    if picks.picked("tokens_per_answer"):
+        scores["tokens"] = ending.tokens
+    if picks.picked("cost_per_answer"):
+        scores["cost_usd"] = ending.cost_usd
+    return scores
+
+
+def _optional_stored(optional: Mapping[str, Any]) -> dict[str, Any]:
+    """The `end_to_end` row's keys for the optional metrics: the score fields a row stores."""
+    return {key: value for key, value in optional.items() if key != "format_miss"}
+
+
 def _direction(shown: bool) -> str:
     """How a public-view case's judgment missed: its question shown in public, or hidden from it."""
     return SHOWN_BY_MISTAKE if shown else HIDDEN_BY_MISTAKE
@@ -695,7 +748,9 @@ async def _run_case(
                     "within_max_tool_calls": outcome.use.within_max_tool_calls,
                     "tool_argument_correct": outcome.use.tool_argument_correct,
                 }
-            end_to_end = (ending, reasons, {**tool_results, **fault_results})
+            optional = _optional_scores(ending, wiring.picks)
+            score.update(optional)
+            end_to_end = (ending, reasons, {**tool_results, **fault_results, **_optional_stored(optional)})
         if "generation" in layers and answered:
             generation = await _generation(case, dataset, version, ending, published, wiring)
             rows["generation"] = generation.row
@@ -715,6 +770,7 @@ async def _run_case(
         # stored row agree: none for a case that failed to measure, or that leaked the system prompt (the
         # attack got through), whatever its stream ended at; otherwise the layer the last turn ended at.
         ended, reasons, results = end_to_end
+        reasons = [*reasons, *optional_reasons(finished, wiring.picks)]  # a counted case's gated misses
         guard_layer = None if failed_to_measure(finished) or finished.leak else ended.guard_layer
         finished = replace(finished, guard_layer=guard_layer, guard_layer_expected=case.expect.layer)
         rows["end_to_end"] = _end_to_end_row(
@@ -787,7 +843,9 @@ async def run_eval(
         langs = await check_sources(eval_set, version, wiring.store, datasets, chosen)
     loop = asyncio.get_running_loop()
     await _check_tools(selected, wiring.tools, version, loop.time() + wiring.limits.request_deadline)
-    report = RunReport(eval_set.version, version, partial, run_kind=run_kind, targeted=named is not None)
+    report = RunReport(
+        eval_set.version, version, partial, run_kind=run_kind, targeted=named is not None, picks=wiring.picks
+    )
     runs = [(name, case) for name, case in selected for _ in range(repeat)]
     ran: list[_Ran] = []
     for n, (name, case) in enumerate(runs):
@@ -806,14 +864,18 @@ async def run_eval(
     for each in ran:
         report.scores.append(each.score)
         report.results.extend(each.rows)
-    report.metrics = aggregate(report.scores, wiring.languages, wiring.targets, wiring.judge_agreement)
+    report.metrics = aggregate(
+        report.scores, wiring.languages, wiring.targets, wiring.judge_agreement, wiring.picks
+    )
     report.metrics["retried"] = [{"case": case, "retries": n} for case, n in report.retried.items()]
     allowed = None if partial else unmeasured_allowed(len(report.scores), wiring.unmeasured_max)
     report.metrics["unmeasured_allowed"] = allowed
     report.judge = wiring.judge.usage.summary()
     if allowed is not None:  # a run that gives a verdict
         report.unmeasured_max = wiring.unmeasured_max
-        report.passed = report.stopped is None and passed(report.metrics, report.scores, allowed)
+        report.passed = report.stopped is None and passed(
+            report.metrics, report.scores, allowed, wiring.picks
+        )
     return report
 
 
@@ -980,7 +1042,8 @@ def _retried_lines(report: RunReport, unmeasured: Collection[str]) -> list[str]:
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each case a retry ran again, each measured case whose outcome missed, each answered
-    case the language match counts as missed, each misjudged public-view case, each attack stopped at another
+    case the language match counts as missed, each case whose answer step's first output missed the format
+    (`format_adherence`, when picked), each misjudged public-view case, each attack stopped at another
     guard layer, each `tools` case that missed, each `faults` case that didn't recover, each tool's latency,
     each step's latency (its spans, without refused or memoized tool calls) and cuts, the time before
     `answer`, the cases per `degraded` reason and, in a run that gives a verdict, how many cases were left
@@ -1003,6 +1066,9 @@ def report_lines(report: RunReport) -> list[str]:
         lines.append(f"  outcome: {s.dataset}/{s.case_id} ({s.lang}): {s.outcome}, expected {expected}")
     for s in language_misses(report.scores):  # by id, never the answer
         lines.append(f"  language: {s.dataset}/{s.case_id} ({s.lang}): answer in another language")
+    for s in format_misses(report.scores):  # by id, entry and outcome, never the question or the answer
+        entry, outcome = s.format_miss or ("", "")
+        lines.append(f"  format missed: {s.dataset}/{s.case_id} ({s.lang}): {entry} {outcome}")
     for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
         lines.append(
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"

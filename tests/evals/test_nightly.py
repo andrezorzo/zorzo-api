@@ -9,6 +9,10 @@ import sys
 from typing import Any
 
 import pytest
+from rag_core.evals.metrics import GATED, missed
+from rag_core.evals.nightly import EVAL_REGRESSION, nightly_alert
+from rag_core.evals.optional import parse_picks
+from rag_core.evals.runner import RunReport
 from rag_evals import __main__ as command
 from rag_evals import wiring
 
@@ -73,3 +77,54 @@ def test_the_refusal_holds_in_the_real_command() -> None:
     assert result.returncode == 1, result.stdout + result.stderr
     assert REFUSAL in result.stderr
     assert "eval_failed" not in result.stderr and result.stdout == ""  # no run began
+
+
+class RecordingAlerts:
+    """The alerts a nightly run opens and clears, as `(kind, message)` and `kind`."""
+
+    def __init__(self) -> None:
+        self.raised: list[tuple[str, str]] = []
+        self.cleared: list[str] = []
+
+    async def raise_(self, kind: str, message: str) -> None:
+        self.raised.append((kind, message))
+
+    async def clear(self, kind: str) -> None:
+        self.cleared.append(kind)
+
+
+def _fixed_metric(passed: bool = True) -> dict[str, Any]:
+    return {"value": 1.0, "target": 0.9, "passed": passed, "n": 4}
+
+
+def _nightly_report(format_adherence: dict[str, Any]) -> RunReport:
+    """A failed nightly run whose English `format_adherence` is the given metric, a gated pick."""
+    language = {name: _fixed_metric() for name in GATED}
+    met = {"value": 1.0, "target": 0.9, "passed": True, "n": 6}
+    english = {**language, "format_adherence": format_adherence}
+    report = RunReport("harness@abc", 3, partial=False, run_kind="nightly", passed=False)
+    report.metrics = {"languages": {"en": english, "pt": {**language, "format_adherence": met}}}
+    report.picks = parse_picks("format_adherence: {target: 0.9}", "metrics.yaml")
+    return report
+
+
+async def test_a_missed_gated_optional_pick_is_named_in_the_regression_alert() -> None:
+    report = _nightly_report({"value": 0.5, "target": 0.9, "passed": False, "n": 6})
+    alerts = RecordingAlerts()
+
+    await nightly_alert(report, 9, alerts)  # type: ignore[arg-type]
+
+    assert alerts.raised == [
+        (EVAL_REGRESSION, "nightly run 9 on corpus version 3 missed: format_adherence en 0.5 (target 0.9)")
+    ]
+    assert missed(report.metrics, report.picks) == [("format_adherence", "en", 0.5, 0.9)]
+    assert missed(report.metrics) == []  # the fixed metrics alone name nothing
+
+
+async def test_a_met_gated_optional_pick_adds_nothing_to_the_alert() -> None:
+    report = _nightly_report({"value": 1.0, "target": 0.9, "passed": True, "n": 6})
+    alerts = RecordingAlerts()
+
+    await nightly_alert(report, 9, alerts)  # type: ignore[arg-type]
+
+    assert alerts.raised == []  # failed on cases that failed to measure only: the alert stays as it is

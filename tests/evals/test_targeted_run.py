@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect, named_cases
 from rag_core.evals.metrics import CaseScore
+from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring, RunReport, report_lines, run_eval, save
 from rag_core.events import Claim, Hit, Retrieval
 from rag_core.ports import TraceSink
@@ -18,7 +19,7 @@ from rag_core.tools import ToolRegistry
 from rag_evals.__main__ import _parse, _run_options
 
 from tests.conftest import count_rows
-from tests.evals.conftest import Ingested, StageDomain, run_command
+from tests.evals.conftest import Ingested, NoCalls, StageDomain, run_command
 from tests.evals.test_harness import Script
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 from tests.evals.test_runner import (
@@ -102,7 +103,7 @@ def _wiring(agent: AskedAgent, store: RecordingStore) -> EvalWiring:
         limits=LIMITS, store=store, judge=AllRelevant(), detector=ENGLISH, leaks=_leaks(),
         redactor=Redactor(), budget_reached=lambda: None, targets=TARGETS, languages=["en", "pt"],
         foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None, tools=registry,
-        retry_wait_s=0, unmeasured_max=0,
+        calls=NoCalls(), picks=NO_PICKS, retry_wait_s=0, unmeasured_max=0,
     )  # fmt: skip
 
 
