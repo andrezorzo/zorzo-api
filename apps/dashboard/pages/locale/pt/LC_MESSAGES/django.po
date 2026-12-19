@@ -737,6 +737,12 @@ msgstr "Correção"
 msgid "Answers about André's career that state the expected fact."
 msgstr "Respostas sobre a carreira de André que afirmam o fato esperado."
 
+msgid "Format adherence"
+msgstr "Aderência ao formato"
+
+msgid "Answers whose model's first draft already had the required format, before any second try."
+msgstr "Respostas cujo primeiro rascunho do modelo já veio no formato exigido, antes de qualquer nova tentativa."
+
 msgid "Abstention"
 msgstr "Abstenção"
 
@@ -842,6 +848,21 @@ msgstr "Primeiro token, p95"
 
 msgid "Time until the answer starts to appear, for 95 out of 100 questions."
 msgstr "Tempo até a resposta começar a aparecer, para 95 de cada 100 perguntas."
+
+msgid "Tokens per answer"
+msgstr "Tokens por resposta"
+
+msgid "Model tokens read and written to produce one answer, on average."
+msgstr "Tokens lidos e escritos pelos modelos para produzir uma resposta, em média."
+
+msgid "Cost per answer"
+msgstr "Custo por resposta"
+
+msgid ""
+"What the models cost for one answer, on average, with the eval's model order (the paid model first)."
+msgstr ""
+"Quanto os modelos custam por resposta, em média, na ordem de modelos da avaliação (o modelo pago "
+"primeiro)."
 
 msgid "Questions the sources answer, each with the documents it should be answered from."
 msgstr "Perguntas que as fontes respondem, cada uma com os documentos dos quais deve vir a resposta."

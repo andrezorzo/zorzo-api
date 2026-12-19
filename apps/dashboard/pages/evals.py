@@ -36,6 +36,8 @@ from pages.eval_catalog import (
     MS,
     REPO_URL,
     SHARE,
+    TOKENS,
+    USD,
     MetricEntry,
     dataset_url,
     unknown_metric,
@@ -77,6 +79,7 @@ TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "De
 FIRST_LANGUAGES = TREND_LANGUAGES
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
+WHOLE_TOKENS = Decimal(1)  # a token count is shown to the whole token
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
 
 
@@ -593,11 +596,21 @@ def _figure(value: Any, entry: MetricEntry) -> str:
 
 
 def _formatter(unit: str) -> Callable[[float], str]:
-    return {SHARE: _share, COUNT: format.count, MS: _ms}[unit]
+    return {SHARE: _share, COUNT: format.count, MS: _ms, TOKENS: _tokens, USD: _usd}[unit]
 
 
 def _share(value: float) -> str:
     return str(format.percent(value))
+
+
+def _tokens(value: float) -> str:
+    """A token count as a whole number, rounded half up, grouped (`1,235`)."""
+    return format.count(int(format.half_up(Decimal(repr(value)), WHOLE_TOKENS)))
+
+
+def _usd(value: float) -> str:
+    """A cost in US$, rounded half up to the cost columns' six decimals (`US$ 0.000123`)."""
+    return format.cost(format.half_up(Decimal(repr(value)), format.COST_STEP))
 
 
 def _ms(value: float) -> str:
@@ -660,12 +673,13 @@ def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
 
 
 def _axis_top(entry: MetricEntry, values: list[list[float | None]], target: float | None) -> float:
-    """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target,
-    1 at least."""
+    """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target, and
+    a count's (or a metric outside the catalog's) at least to 1."""
     if entry.unit == SHARE:
         return SHARE_TOP
     figures = [value for run in values for value in run if value is not None]
-    return max(MIN_COUNT_TOP, charts.nice_max(max([*figures, target or 0], default=0)))
+    top = charts.nice_max(max([*figures, target or 0], default=0))
+    return top if entry.unit in (TOKENS, USD) else max(MIN_COUNT_TOP, top)
 
 
 def _trend_line(

@@ -23,7 +23,7 @@ LAYERS: dict[str, Promise] = {
     "end_to_end": _("End to end"),
     OTHER: _("Other"),
 }
-SHARE, COUNT, MS = "share", "count", "ms"
+SHARE, COUNT, MS, TOKENS, USD = "share", "count", "ms", "tokens", "usd"
 
 
 @dataclass(frozen=True)
@@ -95,6 +95,12 @@ METRICS: dict[str, MetricEntry] = {
         "generation",
         SHARE,
         _("Answers about André's career that state the expected fact."),
+    ),
+    "format_adherence": MetricEntry(
+        _("Format adherence"),
+        "generation",
+        SHARE,
+        _("Answers whose model's first draft already had the required format, before any second try."),
     ),
     "abstention": MetricEntry(
         _("Abstention"),
@@ -212,6 +218,23 @@ METRICS: dict[str, MetricEntry] = {
         "end_to_end",
         MS,
         _("Time until the answer starts to appear, for 95 out of 100 questions."),
+    ),
+    "tokens_per_answer": MetricEntry(
+        _("Tokens per answer"),
+        "end_to_end",
+        TOKENS,
+        _("Model tokens read and written to produce one answer, on average."),
+        at_most=True,
+    ),
+    "cost_per_answer": MetricEntry(
+        _("Cost per answer"),
+        "end_to_end",
+        USD,
+        _(
+            "What the models cost for one answer, on average, with the eval's model order (the paid model"
+            " first)."
+        ),
+        at_most=True,
     ),
 }
 
