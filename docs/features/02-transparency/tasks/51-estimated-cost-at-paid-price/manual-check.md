@@ -54,4 +54,4 @@ real-finger touch). Database dropped and server stopped afterwards.
 
 ## Owner's verdict
 
-pending
+Approved by the owner on 2026-12-19, after viewing the captures in `screens/`.
