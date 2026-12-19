@@ -1,6 +1,6 @@
 # 52: A trace served from the answer cache says so
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor who opens the trace of an answer served from the answer cache sees plainly that it was
 reused, and why the trace looks short. Today the page shows only a small "reused answer" mark in its title
