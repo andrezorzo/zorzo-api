@@ -63,6 +63,8 @@ COPY_FROM = "COPY --from="
 # `<image>:<tag>@sha256:<index digest>`: the tag says what the pin follows, the digest fixes the bytes.
 PINNED_IMAGE = re.compile(r"^[^@\s]+:[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}$")
 MOUNT_OPTION = "--mount="
+COPY_FROM_OPTION = "--from="
+STAGE_NAME_TOKENS = 3  # `<image> AS <name>`
 
 
 def dockerfile_lines() -> list[str]:
@@ -82,9 +84,14 @@ def stage_instructions(name: str) -> list[str]:
         if line.startswith("FROM "):
             break
         stage.append(line)
+    return joined_instructions(stage)
+
+
+def joined_instructions(lines: list[str]) -> list[str]:
+    """Comments and blank lines dropped, `\\` continuations joined, whitespace runs read as one space."""
     instructions: list[str] = []
     pending = ""
-    for line in stage:
+    for line in lines:
         if not pending and (not line.strip() or line.lstrip().startswith("#")):
             continue
         if line.rstrip().endswith("\\"):
@@ -203,28 +210,26 @@ def test_the_notice_credits_gitleaks() -> None:
 
 
 def dockerfile_image_references() -> list[str]:
-    """Every image a `FROM`, `COPY --from=` or `--mount=…from=` takes, minus the earlier stages' names."""
+    """Every image a `FROM`, `COPY … --from=` or `--mount=…from=` takes, in every stage, named or not,
+    minus the earlier stages (by name or index). Docker reads instructions and `AS` in any case, so this
+    does too."""
     references: list[str] = []
     earlier: list[str] = []
-    for line in dockerfile_lines():
-        if not line.startswith("FROM "):
-            continue
-        tokens = line.split()[1:]
-        source = next(token for token in tokens if not token.startswith("--"))
-        if source not in earlier:
-            references.append(source)
-        if " AS " in line:
-            name = line.split()[-1]
-            earlier.append(name)
-            for instruction in stage_instructions(name):
-                sources = []
-                if instruction.startswith(COPY_FROM):
-                    sources.append(instruction.removeprefix(COPY_FROM).split()[0])
-                for token in instruction.split():
-                    if token.startswith(MOUNT_OPTION):
-                        pairs = token.removeprefix(MOUNT_OPTION).split(",")
-                        sources += [pair.removeprefix("from=") for pair in pairs if pair.startswith("from=")]
-                references += [source for source in sources if source not in earlier]
+    for instruction in joined_instructions(dockerfile_lines()):
+        keyword, *tokens = instruction.split()
+        keyword = keyword.upper()
+        sources = []
+        if keyword == "FROM":
+            sources.append(next(token for token in tokens if not token.startswith("--")))
+        for token in tokens:
+            if keyword == "COPY" and token.startswith(COPY_FROM_OPTION):
+                sources.append(token.removeprefix(COPY_FROM_OPTION))
+            if token.startswith(MOUNT_OPTION):
+                pairs = token.removeprefix(MOUNT_OPTION).split(",")
+                sources += [pair.removeprefix("from=") for pair in pairs if pair.startswith("from=")]
+        references += [source for source in sources if source.lower() not in earlier and not source.isdigit()]
+        if keyword == "FROM" and len(tokens) >= STAGE_NAME_TOKENS and tokens[-2].upper() == "AS":
+            earlier.append(tokens[-1].lower())
     return references
 
 

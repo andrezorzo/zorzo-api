@@ -10,8 +10,10 @@ from tests.conftest import ROOT
 from tests.infra.test_compose import COMPOSE
 from tests.infra.test_dockerfile import PINNED_IMAGE
 
-COMPOSE_FILES = sorted((ROOT / "infra").glob("compose*.yaml"))
-WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
+# Both extensions: Docker Compose, GitHub and Dependabot read either.
+COMPOSE_FILES = sorted((ROOT / "infra").glob("compose*.y*ml"))
+WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
+DOCKER_ACTION = "docker://"
 CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
 OUR_IMAGES_PREFIX = "${IMAGE_REPO"
 MIN_RELEASE_AGE_DAYS = 14  # AGENTS.md: a pin is a release at least two weeks old
@@ -39,6 +41,8 @@ def test_every_image_a_workflow_runs_is_pinned_by_digest() -> None:
             if container is not None:
                 images.append(container if isinstance(container, str) else container["image"])
             images += [service["image"] for service in job.get("services", {}).values()]
+            uses = [step.get("uses", "") for step in job.get("steps", [])]
+            images += [use.removeprefix(DOCKER_ACTION) for use in uses if use.startswith(DOCKER_ACTION)]
     assert images
     for image in images:
         assert PINNED_IMAGE.match(image), f"{image} is not pinned by digest"
