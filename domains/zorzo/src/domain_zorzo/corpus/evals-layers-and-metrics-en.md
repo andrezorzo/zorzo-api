@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-layers-and-metrics/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 2
@@ -32,6 +32,17 @@ no target yet: it is shown so it can be watched, and its value, whatever it is, 
 A case still fails on its own terms: one whose expected document doesn't reach the top passages fails its
 `retrieval` row. Most gated targets live in `zorzo-api/config/evals.yaml`; the rest are set in code beside the
 metrics, which are plain Python in `zorzo-api/packages/core/src/rag_core/evals/metrics.py`.
+
+# Metrics each domain picks
+
+The metrics in this part run for every domain. A few more are optional: each domain picks, in its
+`evals/metrics.yaml`, which ones its runs measure and whether each is gated or reported. This site picks three, all
+reported:
+
+- **Format adherence**: of the answers the model drafted, the share whose first draft already had the required
+  format, before any second try.
+- **Tokens per answer** and **cost per answer**: the model tokens and the cost of each answered question, as its
+  trace records them, with the eval's model order (the paid model first), so not what a visitor's free answer costs.
 
 # Retrieval and generation
 
