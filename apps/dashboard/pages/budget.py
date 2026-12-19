@@ -14,7 +14,7 @@ from decimal import Decimal
 
 from data.models import BudgetDay, PublicTrace, TraceSpan
 from django.conf import settings
-from django.db.models import Avg, Sum
+from django.db.models import Avg, QuerySet, Sum
 from django.db.models.functions import Now, TruncDate
 from rag_dashboard.limits import BUDGET_NAMES, read_limits
 
@@ -39,14 +39,19 @@ class SpendDay:
 
 
 @dataclass(frozen=True)
+class Estimate:
+    """The estimated cost at the paid price (F02-T51)."""
+
+    per_answer: Decimal | None  # the window's mean per answer; None with no answer
+    days: list[Decimal]  # each day's, parallel to `Budget.days`
+
+
+@dataclass(frozen=True)
 class Budget:
     limits: BudgetLimits
     days: list[SpendDay]  # the last SPEND_DAYS UTC days, oldest first, today the last
     per_answer: Decimal | None  # None with no answer in the window
-    # The estimated cost at the paid price (F02-T51): the window's mean per answer and each day's, parallel to
-    # `days`. `estimated_days` is None when the estimate is unavailable; the mean also with no answer.
-    estimated_per_answer: Decimal | None = None
-    estimated_days: list[Decimal] | None = None
+    estimate: Estimate | None = None  # None when the estimate is unavailable
 
     @property
     def today(self) -> Decimal:
@@ -77,30 +82,33 @@ def budget(
     spent = dict(BudgetDay.objects.filter(day__range=(first, today)).values_list("day", "cost_usd"))
     days = [SpendDay(day, spent.get(day, Decimal(0))) for day in day_range(first, SPEND_DAYS)]
     start = window_start(window, now)
-    return Budget(
-        limits=limits,
-        days=days,
-        per_answer=_per_answer(start),
-        estimated_per_answer=_estimated_per_answer(start, prices) if prices else None,
-        estimated_days=_estimated_days([day.day for day in days], prices) if prices else None,
+    estimate = None
+    if prices:
+        estimate = Estimate(
+            per_answer=_estimated_per_answer(start, prices),
+            days=_estimated_days(window_start(SPEND_DAYS, now), [day.day for day in days], prices),
+        )
+    return Budget(limits=limits, days=days, per_answer=_per_answer(start), estimate=estimate)
+
+
+def _answers(start: datetime) -> QuerySet[PublicTrace]:
+    """The window's answers: the traces from `start`, not expired, whose outcome is an answer."""
+    return PublicTrace.objects.filter(
+        created_at__gte=start, expires_at__gt=Now(), outcome__in=ANSWER_OUTCOMES
     )
 
 
 def _per_answer(start: datetime) -> Decimal | None:
     """The mean `cost_usd` of the window's answers (LLD "Activity figures" rows), rounded half up to the
     cost columns' scale."""
-    mean = PublicTrace.objects.filter(
-        created_at__gte=start, expires_at__gt=Now(), outcome__in=ANSWER_OUTCOMES
-    ).aggregate(mean=Avg("cost_usd"))["mean"]
+    mean = _answers(start).aggregate(mean=Avg("cost_usd"))["mean"]
     return None if mean is None else fmt.half_up(Decimal(mean), fmt.COST_STEP)
 
 
 def _estimated_per_answer(start: datetime, prices: PaidPrices) -> Decimal | None:
     """The mean estimate of the window's answers (the traces `_per_answer` averages), rounded half up once;
     None with no answer."""
-    answers = PublicTrace.objects.filter(
-        created_at__gte=start, expires_at__gt=Now(), outcome__in=ANSWER_OUTCOMES
-    )
+    answers = _answers(start)
     count = answers.count()
     if count == 0:
         return None
@@ -109,10 +117,9 @@ def _estimated_per_answer(start: datetime, prices: PaidPrices) -> Decimal | None
     return fmt.half_up(prices.total(tokens) / count, fmt.COST_STEP)
 
 
-def _estimated_days(days: list[date], prices: PaidPrices) -> list[Decimal]:
+def _estimated_days(first: datetime, days: list[date], prices: PaidPrices) -> list[Decimal]:
     """Each UTC day's estimate: the traces created that day, whatever their outcome, removed ones included,
     not expired; rounded half up once per day."""
-    first = datetime.combine(days[0], datetime.min.time(), UTC)
     spans = TraceSpan.objects.filter(
         trace__created_at__gte=first, trace__expires_at__gt=Now(), model__isnull=False
     )

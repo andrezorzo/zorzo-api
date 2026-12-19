@@ -8,13 +8,14 @@ with its state.
 """
 
 import hashlib
-import math
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from rag_dashboard.numbers import is_finite_number
 
 
 class ModelsFileError(Exception):
@@ -109,11 +110,6 @@ def _price(name: str, price: Any) -> Price:
 
 def _per_mtok(name: str, price: dict[str, Any], key: str) -> Decimal:
     value = price.get(key)
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not math.isfinite(value)
-        or value < 0
-    ):
+    if not is_finite_number(value) or value < 0:
         raise ModelsFileError(f"stage {name}: price.{key} must be a finite number, 0 or more")
     return Decimal(repr(value))
