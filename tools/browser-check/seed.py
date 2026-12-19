@@ -236,9 +236,10 @@ def first(cursor: Any) -> Any:
     return row[0]
 
 
-def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
+def expected(ledger: Ledger, now: datetime, sums: dict[date, Decimal] | None) -> dict[str, Any]:
     """The figures the dashboard should show for these rows at `now`: rows past `expires_at` left out, hidden
-    ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too."""
+    ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too. `sums` are the
+    days' estimated costs (`estimate_sums`), None when a stage has no paid price."""
     today = now.date()
     step_days = last_days(today, DAYS_OF_SPANS)
     latencies: dict[tuple[date, str], list[int]] = defaultdict(list)
@@ -263,9 +264,12 @@ def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
         counts[day][series] += 1
         totals[day] += 1
 
-    sums = estimate_sums(ledger, now, chains)
-    # null on every day when a stage has no paid price (docs/lld.md "Estimated cost")
-    estimated = {day: str(total.quantize(COST_STEP, ROUND_HALF_UP)) for day, total in (sums or {}).items()}
+    # empty, so null on every day, when a stage has no paid price (docs/lld.md "Estimated cost")
+    estimated = (
+        {}
+        if sums is None
+        else {day: str(total.quantize(COST_STEP, ROUND_HALF_UP)) for day, total in sums.items()}
+    )
 
     def dated(day: date) -> dict[str, Any]:
         return {"offset": (day - today).days, "date": day.isoformat()}
@@ -292,10 +296,11 @@ def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
     }
 
 
-def estimate_sums(ledger: Ledger, now: datetime, chains: Chains) -> dict[date, Decimal] | None:
+def estimate_sums(
+    ledger: Ledger, now: datetime, prices: dict[str, tuple[Decimal, Decimal]] | None
+) -> dict[date, Decimal] | None:
     """Each of the last DAYS_OF_SPANS days' estimated cost, unrounded: the stored tokens of the model spans
-    not yet expired, at the paid prices; None unless every stage of `PRICED_STAGES` has a paid price."""
-    prices = paid_prices(chains)
+    not yet expired, at the paid `prices` (`paid_prices`); None when they are None."""
     if prices is None:
         return None
     sums = {day: Decimal(0) for day in last_days(now.date(), DAYS_OF_SPANS)}
@@ -564,14 +569,15 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
     return str(trace_id)
 
 
-def share(text: str) -> Decimal:
-    """`--paid-share`'s value: a number from 0 to 1."""
+def paid_share_value(text: str) -> Decimal:
+    """`--paid-share`'s value: a number from 0 to 1 (NaN and Infinity are not)."""
+    message = f"{text!r} is not a number from 0 to 1"
     try:
         value = Decimal(text)
     except InvalidOperation:
-        value = Decimal("NaN")
+        raise argparse.ArgumentTypeError(message) from None
     if not value.is_finite() or not 0 <= value <= 1:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number from 0 to 1")
+        raise argparse.ArgumentTypeError(message)
     return value
 
 
@@ -598,7 +604,7 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument(
         "--paid-share",
-        type=share,
+        type=paid_share_value,
         help="each budget day's spending is this share of its estimated cost (F02-T53, for the figures)",
     )
     args = parser.parse_args(argv)
@@ -607,7 +613,8 @@ def main(argv: list[str]) -> int:
     except ModelsFileError as exc:
         print(f"models file: {exc}", file=sys.stderr)
         return 2
-    if args.paid_share is not None and paid_prices(chains) is None:
+    prices = paid_prices(chains)
+    if args.paid_share is not None and prices is None:
         print("--paid-share needs a paid price for every stage in the models file", file=sys.stderr)
         return 2
     rng = random.Random(SEED)
@@ -634,9 +641,12 @@ def main(argv: list[str]) -> int:
         trace_id = seed_trace(conn, now, chains, ledger)
         if args.evals:
             seed_evals(conn, now, TRACE_CORPUS, chains.sha256)
+        sums = estimate_sums(ledger, now, prices)
         if args.paid_share is not None:
-            apply_paid_share(conn, ledger, args.paid_share, estimate_sums(ledger, now, chains) or {})
-        values = expected(ledger, now, chains)
+            if sums is None:  # the check before the connection rules this out
+                raise RuntimeError("--paid-share without paid prices")
+            apply_paid_share(conn, ledger, args.paid_share, sums)
+        values = expected(ledger, now, sums)
         edge = small_step_at_an_end(values)
         if edge:
             conn.rollback()
