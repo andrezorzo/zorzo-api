@@ -408,7 +408,7 @@ def test_a_case_a_judge_metric_couldnt_measure_is_left_out_and_fails_the_run() -
     assert passed(metrics, scores, NONE_ALLOWED) is False
 
 
-def _shared(value: float, n: int) -> dict[str, object]:
+def _shared(value: Any, n: int) -> dict[str, object]:
     """A layer share as stored: reported, with no target or verdict."""
     return {"value": value, "target": None, "passed": None, "n": n}
 

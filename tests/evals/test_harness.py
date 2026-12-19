@@ -222,6 +222,7 @@ class Harness:
 
     domains_dir: Path
     eval_set: EvalSet
+    name: str = HARNESS_DOMAIN  # the domain's name: another for a copy with its own `metrics.yaml`
 
     @property
     def cases(self) -> list[tuple[str, Case]]:
@@ -447,10 +448,9 @@ def evals(
     harness: Harness,
     *args: str,
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
-    domain: str = HARNESS_DOMAIN,
     **config: object,
 ) -> Run:
-    """The eval command on the harness domain (or another copy of it, `domain`); `config` replaces keys of
+    """The eval command on the harness domain (or the copy of it `harness` names); `config` replaces keys of
     the test eval config."""
     result = run_evals(
         db,
@@ -458,7 +458,7 @@ def evals(
         tmp_path / "config",
         *args,
         evals=config,
-        domain=domain,
+        domain=harness.name,
         domains_dir=harness.domains_dir,
         models_file=models_file,
     )
@@ -2098,14 +2098,14 @@ _PYCACHE = shutil.ignore_patterns("__pycache__")
 
 
 @pytest.fixture
-def picking(harness: Harness) -> Iterator[Callable[[str | None], str]]:
+def picking(harness: Harness) -> Iterator[Callable[[str | None], Harness]]:
     """Builds a copy of the harness domain with the given `metrics.yaml`; removes the copies afterwards."""
     made: list[str] = []
 
-    def make(metrics: str | None) -> str:
+    def make(metrics: str | None) -> Harness:
         name = f"harness_picking_{len(made)}_{uuid4().hex[:8]}"
         made.append(name)
-        return _domain_picking(harness, name, metrics)
+        return replace(harness, name=_domain_picking(harness, name, metrics))
 
     yield make
     for name in made:
@@ -2118,12 +2118,12 @@ def test_a_domain_that_gates_format_adherence_fails_the_run_on_a_first_output_of
     fake: FakeOpenRouter,
     tmp_path: Path,
     harness: Harness,
-    picking: Callable[[str | None], str],
+    picking: Callable[[str | None], Harness],
 ) -> None:
-    domain = picking("format_adherence: {target: 1.0}\n")
+    copy = picking("format_adherence: {target: 1.0}\n")
     version = ingest(db, tmp_path)
     Script(fake, harness.cases, malformed_first={MALFORMED_CASE})
-    run = evals(db, fake, tmp_path, harness, "--version", str(version), domain=domain)
+    run = evals(db, fake, tmp_path, copy, "--version", str(version))
     assert run.code == 1, run.output
     assert run.summary["passed"] is False and run.summary["linked"] is False
     [(metrics, passed)] = rows(db, "SELECT metrics, passed FROM eval_runs")
@@ -2147,12 +2147,12 @@ def test_a_domain_that_picks_no_optional_metric_stores_none(
     fake: FakeOpenRouter,
     tmp_path: Path,
     harness: Harness,
-    picking: Callable[[str | None], str],
+    picking: Callable[[str | None], Harness],
 ) -> None:
-    domain = picking("{}\n")
+    copy = picking("{}\n")
     version = ingest(db, tmp_path)
     Script(fake, harness.cases, malformed_first={MALFORMED_CASE})
-    run = evals(db, fake, tmp_path, harness, "--version", str(version), domain=domain)
+    run = evals(db, fake, tmp_path, copy, "--version", str(version))
     assert run.code == 0, run.output
     assert run.summary["passed"] is True
     [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
@@ -2178,12 +2178,12 @@ def test_an_invalid_metrics_file_stops_the_eval_command_before_the_database_or_a
     fake: FakeOpenRouter,
     tmp_path: Path,
     harness: Harness,
-    picking: Callable[[str | None], str],
+    picking: Callable[[str | None], Harness],
     text: str | None,
     named: str,
 ) -> None:
-    domain = picking(text)
-    run = evals(db, fake, tmp_path, harness, "--version", "1", domain=domain)
+    copy = picking(text)
+    run = evals(db, fake, tmp_path, copy, "--version", "1")
     assert run.code == 1, run.output
     assert "metrics.yaml" in run.output and named in run.output, run.output
     assert fake.requests == [] and run.summary == {}
