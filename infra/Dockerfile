@@ -1,5 +1,7 @@
 # One image definition, one target per app (ADR 0012).
-FROM python:3.13-slim AS base
+# Every image is pinned by tag and index digest, so a build takes the same bytes until the pin moves. Dependabot
+# proposes the updates (.github/dependabot.yml), except uv, bumped by hand with ci.yml's setup-uv version (F05-T27).
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
@@ -8,7 +10,7 @@ COPY apps apps
 COPY domains domains
 COPY config config
 # uv only builds the image, so none carries it (F05-T26): it is mounted for this one step.
-RUN --mount=from=ghcr.io/astral-sh/uv:0.12.7,source=/uv,target=/usr/local/bin/uv uv sync --frozen --no-dev
+RUN --mount=from=ghcr.io/astral-sh/uv:0.12.7@sha256:95f2aa1fe59274951cfe9b0cbc7972e879ff1004bc8945d130a32eb0dbd85945,source=/uv,target=/usr/local/bin/uv uv sync --frozen --no-dev
 ENV PATH="/app/.venv/bin:$PATH"
 # Run as an unprivileged user, so a bug in the app cannot act as root inside the container.
 RUN useradd --system --uid 10001 --no-create-home app

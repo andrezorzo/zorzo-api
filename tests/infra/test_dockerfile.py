@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.metadata
+import re
 
 from rag_core.adapters.local_reranker import MODEL as RERANK_MODEL
 from rag_core.adapters.local_reranker import MODEL_REVISION as RERANK_REVISION
@@ -59,6 +60,9 @@ GITLEAKS_CREDITS = (
     GITLEAKS_LICENSE,
 )
 COPY_FROM = "COPY --from="
+# `<image>:<tag>@sha256:<index digest>`: the tag says what the pin follows, the digest fixes the bytes.
+PINNED_IMAGE = re.compile(r"^[^@\s]+:[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}$")
+MOUNT_OPTION = "--mount="
 
 
 def dockerfile_lines() -> list[str]:
@@ -196,3 +200,37 @@ def dockerfile_arg(name: str) -> str:
 
 def test_the_notice_credits_gitleaks() -> None:
     assert_in_notice(f"gitleaks {dockerfile_arg('GITLEAKS_VERSION')}", *GITLEAKS_CREDITS)
+
+
+def dockerfile_image_references() -> list[str]:
+    """Every image a `FROM`, `COPY --from=` or `--mount=…from=` takes, minus the earlier stages' names."""
+    references: list[str] = []
+    earlier: list[str] = []
+    for line in dockerfile_lines():
+        if not line.startswith("FROM "):
+            continue
+        tokens = line.split()[1:]
+        source = next(token for token in tokens if not token.startswith("--"))
+        if source not in earlier:
+            references.append(source)
+        if " AS " in line:
+            name = line.split()[-1]
+            earlier.append(name)
+            for instruction in stage_instructions(name):
+                sources = []
+                if instruction.startswith(COPY_FROM):
+                    sources.append(instruction.removeprefix(COPY_FROM).split()[0])
+                for token in instruction.split():
+                    if token.startswith(MOUNT_OPTION):
+                        pairs = token.removeprefix(MOUNT_OPTION).split(",")
+                        sources += [pair.removeprefix("from=") for pair in pairs if pair.startswith("from=")]
+                references += [source for source in sources if source not in earlier]
+    return references
+
+
+def test_every_image_the_dockerfile_takes_is_pinned_by_digest() -> None:
+    references = dockerfile_image_references()
+    assert any(reference.startswith("python:") for reference in references)
+    assert any(reference.startswith("ghcr.io/astral-sh/uv:") for reference in references)
+    for reference in references:
+        assert PINNED_IMAGE.match(reference), f"{reference} is not <image>:<tag>@sha256:<digest>"
