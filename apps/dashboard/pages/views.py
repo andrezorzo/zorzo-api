@@ -24,11 +24,11 @@ from django.utils.http import urlencode
 from django.utils.timesince import timeuntil
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import pgettext_lazy
-from rag_dashboard.models_file import Entry
+from rag_dashboard.models_file import Entry, Price
 
 from pages import activity as figures
 from pages import budget as spending
-from pages import charts, trace_tools
+from pages import charts, estimate, trace_tools
 from pages import format as fmt
 from pages import status as gateway_status
 from pages.defense_catalog import category_label
@@ -84,6 +84,13 @@ MODE_REASONS = {
 }
 CLOCK_FORMAT = "H:i:s"  # a time of the status panel, always in UTC
 STATUS_DAY_FORMAT = pgettext_lazy("date format of a status time not today's", "m/d")
+NO_ESTIMATE = _("No estimate: the models file has no paid price for every stage.")
+_EST = _("est. %(cost)s")
+_PRICE_PAIR = _("%(input)s per million input tokens, %(output)s per million output tokens")
+_ESTIMATE_NOTE = _(
+    "Estimated cost: the stored tokens at the paid model's price in the models file now (%(prices)s). It "
+    "assumes no free model answered, so it is not money spent."
+)
 NOTICES = {
     STATUS_EXPIRED: (
         _("Trace expired"),
@@ -106,6 +113,7 @@ class _Row:
     provider: str = ""
     tokens: str = NO_VALUE
     cost: str = NO_VALUE
+    estimate: str = ""  # "est. US$ …", the span's estimated cost (F02-T51); empty when it has none
     fallback: str = ""
     cut: bool = False
     start: str = ""  # ms after the first span's start, for the timeline's tooltip
@@ -175,7 +183,7 @@ def trace_page(request: HttpRequest, trace_id: str) -> HttpResponse:
         return render_public(request, "pages/notice.html", notice, status=status)
     max_age = min(settings.DASH_CACHE_TTL, _seconds_left(trace, now))
     with translation.override(page_language(request)):
-        context = _trace_context(trace, now)
+        context = _trace_context(trace, now, estimate.read_paid_prices(settings.MODELS_FILE))
     return render_public(request, "pages/trace.html", context, max_age=max_age)
 
 
@@ -499,13 +507,14 @@ def _timeline_order(span: TraceSpan) -> tuple[datetime, bool, int]:
     return span.started_at, span.step == TOOL_STEP, span.id
 
 
-def _trace_context(trace: PublicTrace, now: datetime) -> dict[str, Any]:
+def _trace_context(trace: PublicTrace, now: datetime, prices: estimate.PaidPrices | None) -> dict[str, Any]:
     payload: dict[str, Any] = trace.payload
     events: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     for event in payload.get("events", []):
         events[event["kind"]].append(event)
     hits = events["retrieval"][-1]["hits"] if events["retrieval"] else []  # the passages the claims cite
-    rows = _timeline(sorted(trace.tracespan_set.all(), key=_timeline_order), trace.latency_ms)
+    spans = sorted(trace.tracespan_set.all(), key=_timeline_order)
+    rows = _timeline(spans, trace.latency_ms, prices)
     # A cut call gets its own row, drawn from the `tool` events below: the `tool` entry of `cut` adds none.
     rows += [_Row(step=step, cut=True) for step in payload.get("cut", []) if step != TOOL_STEP]
     rows += [
@@ -529,6 +538,8 @@ def _trace_context(trace: PublicTrace, now: datetime) -> dict[str, Any]:
         "question": payload.get("question", "") if trace.public_ok else None,
         "total_time": total_time,
         "total_cost": fmt.cost(Decimal(trace.cost_usd)),
+        "estimated_cost": _estimated_total(spans, prices),
+        "estimate_note": _estimate_note(prices),
         "expires_in": _expires_in(trace.expires_at, now),
         "rows": rows,
         "step_count": len(rows) - tool_count,
@@ -621,7 +632,38 @@ def _tool_labels(tool: str | None, argument: str | None) -> tuple[str, str]:
     )
 
 
-def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
+def _estimated_total(spans: list[TraceSpan], prices: estimate.PaidPrices | None) -> str:
+    """The header's estimated cost: the exact sum of the model spans' estimates, rounded once; "—" when the
+    estimate is unavailable."""
+    if prices is None:
+        return NO_VALUE
+    exact = prices.total(
+        (span.step, span.tokens_in, span.tokens_out) for span in spans if span.model is not None
+    )
+    return fmt.cost(fmt.half_up(exact, fmt.COST_STEP))
+
+
+def _estimate_note(prices: estimate.PaidPrices | None) -> str:
+    """The line under an estimate: its prices and that it is not money spent, or why there is none."""
+    if prices is None:
+        return str(NO_ESTIMATE)
+    shared = prices.shared()
+    if shared is not None:
+        priced = str(_PRICE_PAIR) % _pair(shared)
+    else:
+        priced = "; ".join(
+            f"{stage} {str(_PRICE_PAIR) % _pair(prices.by_stage[stage])}" for stage in estimate.PRICED_STAGES
+        )
+    return str(_ESTIMATE_NOTE) % {"prices": priced}
+
+
+def _pair(price: Price) -> dict[str, str]:
+    return {"input": fmt.cost(price.input_per_mtok), "output": fmt.cost(price.output_per_mtok)}
+
+
+def _timeline(
+    spans: list[TraceSpan], latency_ms: int | None, prices: estimate.PaidPrices | None
+) -> list[_Row]:
     """One row per span, its bar placed at its start after the first span's and as wide as its time, on a
     scale of the request's time (F02-T01, "The timeline")."""
     if not spans:
@@ -630,10 +672,10 @@ def _timeline(spans: list[TraceSpan], latency_ms: int | None) -> list[_Row]:
     starts = [Decimal((span.started_at - origin) // ONE_US) / US_PER_MS for span in spans]  # in ms
     ends = [start + span.latency_ms for start, span in zip(starts, spans, strict=True)]
     scale = float(max([Decimal(latency_ms or 0), *ends])) or 1
-    return [_row(span, start, scale) for start, span in zip(starts, spans, strict=True)]
+    return [_row(span, start, scale, prices) for start, span in zip(starts, spans, strict=True)]
 
 
-def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
+def _row(span: TraceSpan, start_ms: Decimal, scale: float, prices: estimate.PaidPrices | None) -> _Row:
     start = float(start_ms)
     x = min(start / scale * TIMELINE_WIDTH, TIMELINE_WIDTH - MIN_BAR_WIDTH)
     width = max(span.latency_ms / scale * TIMELINE_WIDTH, MIN_BAR_WIDTH)
@@ -653,4 +695,7 @@ def _row(span: TraceSpan, start_ms: Decimal, scale: float) -> _Row:
         row.model, row.provider = span.model, span.provider or ""
         row.tokens = f"{fmt.count(span.tokens_in or 0)} / {fmt.count(span.tokens_out or 0)}"
         row.cost = fmt.cost(Decimal(span.cost_usd))
+        exact = prices.span(span.step, span.tokens_in, span.tokens_out) if prices is not None else None
+        if exact is not None:
+            row.estimate = str(_EST) % {"cost": fmt.cost(fmt.half_up(exact, fmt.COST_STEP))}
     return row

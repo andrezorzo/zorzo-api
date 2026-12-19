@@ -420,7 +420,9 @@ def test_a_step_whose_first_call_fell_back_shows_its_fallback_and_counts_in_the_
 
 
 def timeline(text: str) -> str:
-    return text[text.index("Timeline of the steps") : text.index("Sources found")]
+    """The timeline's rows, without the line under it about the estimated cost (F02-T51)."""
+    rows = text[text.index("Timeline of the steps") : text.index("Sources found")]
+    return re.split(r" (?:No estimate:|Estimated cost:)", rows)[0]
 
 
 def test_a_cut_step_shows_as_cut(

@@ -20,6 +20,7 @@
     <dl class="facts">
       <div><dt>{% translate "Total time" %}</dt><dd class="mono">{{ total_time }}</dd></div>
       <div><dt>{% translate "Total cost" %}</dt><dd class="mono">{{ total_cost }}</dd></div>
+      <div><dt>{% translate "Estimated cost" %}</dt><dd class="mono">{{ estimated_cost }}</dd></div>
       <div><dt>{% translate "Language" %}</dt><dd class="mono">{{ trace.lang|default:"—" }}</dd></div>
       <div><dt>{% translate "Intent" %}</dt><dd class="mono">{{ trace.intent|default:"—" }}</dd></div>
       <div><dt>{% translate "Corpus version" %}</dt><dd class="mono">{{ trace.corpus_version|default_if_none:"—" }}</dd></div>
@@ -82,7 +83,7 @@
           {% if row.is_tool %}<span class="wf-model">{{ row.detail }}{% if not row.cut %} · <span class="wf-status wf-status--{{ row.status }}">{{ row.status_label }}</span>{% if row.cache_hit %} · {% translate "cache hit" %}{% endif %}{% endif %}</span>
           {% else %}<span class="wf-model">{% if row.model %}{{ row.model }} <span class="dim">· {{ row.provider }}</span>{% elif row.cut %}—{% else %}<span class="dim">{% translate "no model call" %}</span>{% endif %}{% if row.fallback %}<span class="wf-reason">{% translate "fallback:" %} {{ row.fallback }}</span>{% endif %}</span>{% endif %}
           <span class="wf-tokens r mono dim">{{ row.tokens }}</span>
-          <span class="wf-cost r mono">{{ row.cost }}</span>
+          <span class="wf-cost r mono">{{ row.cost }}{% if row.estimate %}<span class="wf-est">{{ row.estimate }}</span>{% endif %}</span>
           {% if not row.cut %}
           {% comment %}The start is in the row's text too, so assistive technology and a page without JavaScript get it; the template is the tooltip's.{% endcomment %}
           <span class="sr">{{ row.started }}</span>
@@ -93,6 +94,7 @@
         {% endfor %}
       </ol>
     </div>
+    <p class="found-legend">{{ estimate_note }}</p>
   </section>
 
   <section class="panel t-sources" aria-labelledby="h-sources">

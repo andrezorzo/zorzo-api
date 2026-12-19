@@ -217,6 +217,8 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 .wf-model { font-family: var(--mono); font-size: calc(11.5 * var(--px)); color: var(--text-dim); min-width: 0; overflow-wrap: anywhere; }
 .wf-reason { display: block; color: var(--amber); font-family: var(--sans); font-size: calc(11 * var(--px)); }
 .wf-row .mono { font-size: calc(12 * var(--px)); }
+/* A model row's estimated cost (F02-T51), under its real cost; it may wrap in the narrow column */
+.wf-est { display: block; font-size: calc(11 * var(--px)); color: var(--text-faint); overflow-wrap: anywhere; }
 /* A tool call (F04-T04): indented under the `tools` row and set apart from the steps; a status other than
    ok in amber */
 .step-tool { --step-color: var(--text-dim); }
