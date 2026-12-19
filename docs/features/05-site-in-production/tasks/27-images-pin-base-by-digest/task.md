@@ -22,5 +22,6 @@ registered by the owner's decision (2026-12-19).
 - [ ] **AC1** · Every image `infra/Dockerfile` builds from or mounts is pinned by digest, checked by a test.
 - [ ] **AC2** · Every image `infra/compose*.yaml` or a CI workflow runs from a registry is pinned by digest, CI's
   Postgres is the local stack's, checked by a test.
-- [ ] **AC3** · Dependabot proposes the pinned images' updates, each at least two weeks old, its configuration
+- [ ] **AC3** · Dependabot proposes the pinned images' updates, each at least two weeks old (the Dockerfile's
+  Python digest: 3 days, by the owner's decision of 2026-12-19, `docs/lld.md` "Image pins"), its configuration
   checked by a test.
