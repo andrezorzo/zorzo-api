@@ -71,4 +71,4 @@ The gunicorn (8001) stopped; `zorzo_t53_check` dropped.
 
 ## Owner's verdict
 
-**André's verdict:** pending (AC2's visual check).
+**André's verdict:** approved on 2026-12-19 (AC2's visual check): the eight figures and the paragraph splits.
