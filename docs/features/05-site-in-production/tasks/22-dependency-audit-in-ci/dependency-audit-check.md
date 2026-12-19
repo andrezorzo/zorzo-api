@@ -28,5 +28,9 @@ for the failed run arrived (owner step 2).
 
 | Repository | Scheduled run | Rehearsal run | Email arrived (owner) |
 | --- | --- | --- | --- |
-| zorzo-api | | | |
-| zorzo-site | | | |
+| zorzo-api | [success](https://github.com/andrezorzo/zorzo-api/actions/runs/50502524364), 2026-12-19 15:04 UTC | [failed as intended](https://github.com/andrezorzo/zorzo-api/actions/runs/50394756361) | yes, 2026-12-18 |
+| zorzo-site | [success](https://github.com/andrezorzo/zorzo-site/actions/runs/50502383863), 2026-12-19 15:02 UTC | [failed as intended](https://github.com/andrezorzo/zorzo-site/actions/runs/50394761227) | yes, 2026-12-18 |
+
+The schedule asks for 09:23 UTC; GitHub started both runs about five and a half hours late, which its docs allow
+for scheduled workflows under load. A passing scheduled run sends no email; the rehearsal runs proved the failure
+path and its email.

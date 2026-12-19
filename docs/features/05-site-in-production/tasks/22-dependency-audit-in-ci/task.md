@@ -1,6 +1,6 @@
 # 22: CI flags dependencies with known vulnerabilities
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Neither repository checks its dependencies for known vulnerabilities: zorzo-api's CI runs
 gitleaks for secrets but no `pip-audit`, zorzo-site's runs no `npm audit`, and neither has Dependabot. A CVE in a
@@ -22,4 +22,4 @@ security classifications the review flow leaves out.
 
 - [x] **AC1** · Each repository's CI fails on a dependency with a known vulnerability at or above the plan's
   threshold, and passes on today's lockfiles (or with each accepted advisory recorded with its reason).
-- [ ] **AC2** · A new advisory against a locked dependency reaches the owner without a pull request being opened.
+- [x] **AC2** · A new advisory against a locked dependency reaches the owner without a pull request being opened.
