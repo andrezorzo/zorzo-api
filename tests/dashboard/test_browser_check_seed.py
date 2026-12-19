@@ -15,7 +15,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -256,3 +256,76 @@ def test_the_oracles_estimate_is_null_without_a_paid_price_for_every_stage(tmp_p
     url, days = seed_oracle(tmp_path)  # the default file, config/models.local.yaml
     drop_database(url)
     assert [day["estimated"] for day in days] == [None] * len(days)
+
+
+def seed_with_flags(
+    tmp_path: Path, models: Path, *flags: str
+) -> tuple[str, subprocess.CompletedProcess[str]]:
+    """A fresh seeded database, the seed run with `models` and `flags` (whatever its exit code)."""
+    url = create_migrated_database()
+    return url, run_seed(url, tmp_path / "expected.json", str(models), *flags)
+
+
+def budget_rows(url: str) -> dict[str, Decimal]:
+    with psycopg.connect(url) as conn:
+        return {str(day): cost for day, cost in conn.execute("SELECT day, cost_usd FROM budget_daily")}
+
+
+def test_with_a_paid_share_each_days_spending_is_that_share_of_its_estimate(tmp_path: Path) -> None:
+    """F02-T53 D3: each row is 0.25 of the oracle's estimate, rounded half up to six decimals; the empty day
+    has no row and the oracle's spend is the rows."""
+    url, done = seed_with_flags(tmp_path, ROOT / "config/models.yaml", "--paid-share", "0.25")
+    try:
+        assert done.returncode == 0, done.stderr
+        rows = budget_rows(url)
+    finally:
+        drop_database(url)
+    days = json.loads((tmp_path / "expected.json").read_text())["spend_days"]
+    expected_rows = {
+        d["date"]: (Decimal(d["estimated"]) * Decimal("0.25")).quantize(Decimal("0.000001"), ROUND_HALF_UP)
+        for d in days
+        if d["date"] in rows
+    }
+    assert rows == expected_rows
+    assert len(rows) == len(days) - 1  # the day with no row
+    assert all(Decimal(d["cost"]) == rows.get(d["date"], Decimal(0)) for d in days)
+    assert any(cost > 0 for cost in rows.values())
+
+
+def test_a_paid_share_needs_a_paid_price_for_every_stage(tmp_path: Path) -> None:
+    url, done = seed_with_flags(tmp_path, ROOT / "config/models.local.yaml", "--paid-share", "0.25")
+    try:
+        rows = budget_rows(url)
+    finally:
+        drop_database(url)
+    assert done.returncode == 2
+    assert "paid price" in done.stderr
+    assert rows == {}  # nothing written
+
+
+@pytest.mark.parametrize("share", ["-0.1", "1.5", "abc"])
+def test_a_paid_share_outside_0_to_1_is_refused(tmp_path: Path, share: str) -> None:
+    url, done = seed_with_flags(tmp_path, ROOT / "config/models.yaml", "--paid-share", share)
+    try:
+        rows = budget_rows(url)
+    finally:
+        drop_database(url)
+    assert done.returncode == 2
+    assert rows == {}
+
+
+def test_a_paid_share_of_zero_writes_zero_rows_and_without_it_nothing_changes(tmp_path: Path) -> None:
+    models = ROOT / "config/models.yaml"
+    url, done = seed_with_flags(tmp_path, models, "--paid-share", "0")
+    try:
+        zero = budget_rows(url)
+    finally:
+        drop_database(url)
+    assert done.returncode == 0, done.stderr
+    assert zero and set(zero.values()) == {Decimal(0)}
+    url, done = seed_with_flags(tmp_path, models)
+    try:
+        plain = budget_rows(url)
+    finally:
+        drop_database(url)
+    assert any(cost >= Decimal("0.01") for cost in plain.values())  # the random draws of US$ 0.01 to 0.07
