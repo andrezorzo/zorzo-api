@@ -49,6 +49,7 @@ BAR_DECIMALS = 1  # a bar's place and width on the timeline, in viewBox units
 STATUS_EXPIRED = 404
 STATUS_REMOVED = 410
 TOOL_STEP = "tool"  # a tool call's span (F04-T04)
+CACHED = "cached"  # the outcome of an answer served from the answer cache (F02-T52)
 
 VERDICTS = {
     "supported": pgettext_lazy("verdict", "supported"),
@@ -557,8 +558,12 @@ def _trace_context(trace: PublicTrace, now: datetime, prices: estimate.PaidPrice
             _tool_labels(c.tool, c.argument) for c in trace_tools.cut_calls(events["tool"])
         )
     ]
-    passages, marks = trace_tools.tool_passages(events["tool"], hits, events["claim"])
-    sources = _sources(hits, events["claim"], passages, marks)
+    reused = trace.outcome == CACHED
+    if reused:  # no retrieval and no tool events: the sources are what the stored claims cite
+        sources = _sources([], events["claim"], trace_tools.reused_passages(events["claim"]), {})
+    else:
+        passages, marks = trace_tools.tool_passages(events["tool"], hits, events["claim"])
+        sources = _sources(hits, events["claim"], passages, marks)
     claims = _claims(events["claim"], sources)
     tool_count = sum(1 for row in rows if row.is_tool)
     blocked = events["blocked"][0] if events["blocked"] else None
@@ -580,9 +585,12 @@ def _trace_context(trace: PublicTrace, now: datetime, prices: estimate.PaidPrice
         "tool_count": tool_count,
         "fallback_count": sum(1 for row in rows if row.fallback),
         "sources": sources,
-        "has_marks": any(source.marks for source in sources),
-        # A trace stored before F02-T12 has no excerpt: it keeps the single score table.
-        "detailed_sources": bool(sources) and all(hit.get("excerpt") is not None for hit in hits),
+        "reused": reused,
+        "reused_trace": _reused_trace(payload) if reused else None,
+        "has_marks": not reused and any(source.marks for source in sources),
+        # A trace stored before F02-T12 has no excerpt: it keeps the single score table. A reused answer's
+        # sources always list the excerpt, with no scores.
+        "detailed_sources": bool(sources) and (reused or all(hit.get("excerpt") is not None for hit in hits)),
         "claims": claims,
         "supported_count": sum(1 for claim in claims if claim.verdict == "supported"),
         "blocked": blocked,
@@ -591,6 +599,21 @@ def _trace_context(trace: PublicTrace, now: datetime, prices: estimate.PaidPrice
         "guard_passed": bool(guards) and all(action == "pass" for action in guards),
         "guard_failed": "error" in guards,
     }
+
+
+def _reused_trace(payload: dict[str, Any]) -> uuid.UUID | None:
+    """The trace a cached trace reused, when the page may link it: its `reused_from` is an id and that trace
+    is public (`public_ok`), not removed and not expired, on the database's clock as `_find`. None in every
+    other case (no key, null, not an id, no row, hidden, removed, expired), which the page doesn't tell
+    apart, so a removal or a hidden question isn't disclosed."""
+    try:
+        key = uuid.UUID(str(payload.get("reused_from")))
+    except ValueError:
+        return None
+    public = PublicTrace.objects.filter(
+        id=key, public_ok=True, removed_at__isnull=True, expires_at__gt=Now()
+    ).exists()
+    return key if public else None
 
 
 def _sources(
@@ -638,8 +661,8 @@ def _citation_numbers(claims: list[dict[str, Any]]) -> dict[int | str, int]:
 
 def _claims(claims: list[dict[str, Any]], sources: list[trace_tools.Source]) -> list[_Claim]:
     """Each claim with its verdict and the numbers of its sources, its chunks first, then its tool sources; a
-    source not listed (a cached answer has no hits, a tool source whose call isn't in the trace) shows as its
-    chunk id ("#<id>") or its passage id."""
+    source not listed (a tool source whose call isn't in the trace) shows as its chunk id ("#<id>") or its
+    passage id. A cached answer lists every source it cites, so none shows so."""
     numbers = {source.key: source.number for source in sources}
     shown = []
     for claim in claims:

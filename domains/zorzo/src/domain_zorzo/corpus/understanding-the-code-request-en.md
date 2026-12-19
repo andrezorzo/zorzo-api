@@ -33,7 +33,7 @@ The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/ap
 validates the settings, loads the domain and wires the adapters into the core's services, so a bad setting stops it
 before it serves.
 
-`POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:128`. It runs the gate first, so a refusal is
+`POST /api/v1/ask` is `ask` at `zorzo-api/apps/api/src/rag_api/ask.py:133`. It runs the gate first, so a refusal is
 a plain HTTP error, and only then opens the stream: Server-Sent Events through sse-starlette, which brings the
 heartbeat, the disconnect and the framing (ADR 0005).
 
@@ -47,7 +47,7 @@ and LangSmith.
 The agent is a bounded LangGraph state machine in `zorzo-api/packages/core/src/rag_core/agent/` (ADR 0006): fixed
 steps, fixed edges and a cap on every loop, never a loop where the model picks the next step.
 
-`build_graph` at `zorzo-api/packages/core/src/rag_core/agent/graph.py:97` wires them: guard, route, cache,
+`build_graph` at `zorzo-api/packages/core/src/rag_core/agent/graph.py:99` wires them: guard, route, cache,
 retrieve, the tool step when the intent declares tools, assess, an optional reformulate, answer, verify and an
 optional repair, with exits to abstain, decline, contact and a search-only answer.
 
@@ -99,7 +99,7 @@ A judge model then labels each claim against the passages it cites, and only tho
 removed, so is a claim linking outside the allowed hosts, and a canary hidden in the prompt blocks an answer that
 leaks it; a repair step may rewrite a failed answer.
 
-`AnswerCacheService` at `zorzo-api/packages/core/src/rag_core/services/answer_cache.py:37` replays the verified
+`AnswerCacheService` at `zorzo-api/packages/core/src/rag_core/services/answer_cache.py:47` replays the verified
 claims of a close enough earlier question: a nearest-neighbour search in Postgres filtered by language, corpus
 version and models config in one query (ADR 0014), so new data never replays an old answer. A cache failure is a
 miss, never a failed question.

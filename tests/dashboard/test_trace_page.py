@@ -188,6 +188,8 @@ def shows_the_trace(text: str, trace: dict[str, Any], stream: Stream | None = No
     claims = [e for e in events if e["kind"] == "claim"]
     cited = {source for claim in claims for source in claim["sources"]}
     ids = [h["id"] for h in hits]
+    if trace["outcome"] == "cached":  # no hits: the listed sources are the chunks the claims cite (F02-T52)
+        ids = list(dict.fromkeys(source for claim in claims for source in claim["sources"]))
     numbers = site_numbers(claims, ids)
     for hit in hits:
         number = numbers[hit["id"]]
@@ -291,7 +293,7 @@ OUTCOMES = [
         "search only",
         "Search only: no answer was written because the day's budget",
     ),
-    (a_cached_answer, "cached", "reused answer", None),
+    (a_cached_answer, "cached", "reused answer", "Reused answer: this question matched an earlier one"),
 ]
 
 
@@ -1504,3 +1506,193 @@ def test_a_tool_source_on_the_site_opens_by_its_path(pages: Any, corpus_database
 
     assert '<a href="/?lang=en#projects" target="_blank" rel="noopener">/?lang=en#projects</a>' in html
     assert "https://zorzo.dev.br/?lang=en#projects" not in html
+
+
+# -- F02-T52: the trace of a cached answer says so ---------------------------------------------------------
+
+REUSED_TEXT = {
+    "en": {
+        "note": (
+            "Reused answer: this question matched an earlier one closely enough that the earlier answer was "
+            "reused from the answer cache. The steps after cache (retrieval, the answer and its check) did "
+            "not run, so the timeline ends there; the claims below are the stored ones, checked when they "
+            "were first made."
+        ),
+        "heading": "Sources of the reused answer",
+        "legend": (
+            "Nothing was searched for this question: these are the passages the reused claims cite, read "
+            "from the corpus, and the tool passages with the call (its tool and argument) that returned "
+            "them for the earlier answer. Their scores came from the earlier search and weren't kept, so "
+            "they show —."
+        ),
+        "empty": "The reused claims cite no source.",
+        "link": "See the trace of the earlier answer.",
+        "no_link": "The trace of the earlier answer isn't available.",
+        "none_retrieved": "No sources were retrieved for this question.",
+    },
+    "pt": {
+        "note": (
+            "Resposta reaproveitada: esta pergunta é próxima o bastante de uma anterior para a resposta "
+            "anterior ser reaproveitada do cache de respostas. Os passos depois de cache (a busca, a "
+            "resposta e a checagem dela) não rodaram, então a linha do tempo para ali; as claims abaixo são "
+            "as guardadas, checadas quando foram feitas."
+        ),
+        "heading": "Fontes da resposta reaproveitada",
+        "legend": (
+            "Nada foi buscado para esta pergunta: estes são os trechos que as claims reaproveitadas citam, "
+            "lidos do corpus, e as passagens de ferramenta com a chamada (a ferramenta e o argumento) que as "
+            "trouxe para a resposta anterior. As notas vieram da busca anterior e não foram guardadas, por "
+            "isso aparecem como —."
+        ),
+        "empty": "As claims reaproveitadas não citam nenhuma fonte.",
+        "link": "Ver o trace da resposta anterior.",
+        "no_link": "O trace da resposta anterior não está disponível.",
+        "none_retrieved": "Nenhuma fonte foi encontrada para esta pergunta.",
+    },
+}
+TOOL_LEGEND_EN = "A mark names the tool call (the tool and its argument) that returned the passage."
+GONE_CHUNK = 999_000_123  # a chunk id no corpus holds
+
+
+def ask_twice(api: TestClient, fake: FakeOpenRouter) -> tuple[Stream, Stream]:
+    """A question answered and stored, then asked again: the second is served from the answer cache."""
+    script(fake)
+    first = ask(api)
+    wait_for_cache_writes(api)
+    script(fake)
+    second = ask(api)
+    wait_for_cache_writes(api)
+    assert second.only("done")[0].data["cached"] is True
+    return first, second
+
+
+def reused_part(text: str, lang: str) -> str:
+    return text[text.index(REUSED_TEXT[lang]["heading"]) :]
+
+
+def cached_payload(claims: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    return {
+        "question": "What has he built?",
+        "events": [{"kind": "claim", **claim} for claim in claims],
+        "cut": [],
+        "done": {"cached": True, "contact": []},
+        **extra,
+    }
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_trace_of_a_cached_answer_says_it_was_reused_and_lists_the_chunks_its_claims_cite(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, lang: str
+) -> None:
+    _, second = ask_twice(api, fake)
+    trace = stored(corpus_database, second)
+    claims = [e for e in trace["payload"]["events"] if e["kind"] == "claim"]
+    cited = list(dict.fromkeys(source for claim in claims for source in claim["sources"]))
+    assert len(cited) >= 2  # the scenario's premise: several chunks, one number each
+
+    html = open_trace(pages, trace["id"], lang).content.decode()
+    text = visible_text(html)
+    words = REUSED_TEXT[lang]
+
+    assert words["note"] in text
+    assert text.index(words["note"]) < text.index(words["heading"])
+    assert words["legend"] in text
+    assert words["none_retrieved"] not in text and not re.search(r"#\d+", text)  # no `#<id>` anywhere
+    numbers = site_numbers(claims, cited)
+    contents = chunk_rows(corpus_database, cited)
+    listed = reused_part(text, lang)
+    rows = []
+    for chunk in cited:
+        title, content = contents[chunk]
+        rows.append(f"[{numbers[chunk]}] {title} {excerpt(content)} — —")
+    positions = [listed.index(row) for row in rows]
+    assert positions == sorted(positions)  # in citation-number order, each once
+    assert all(listed.count(f"[{numbers[chunk]}] ") == 1 for chunk in cited)
+    for claim in claims:
+        refs = " ".join(f"[{numbers[source]}]" for source in claim["sources"])
+        assert refs in text
+    if lang == "en":
+        assert TOOL_LEGEND_EN not in text  # the tool-mark legend isn't shown on a cached trace
+
+
+def open_cached(pages: Any, corpus_database: str, claim: dict[str, Any], lang: str) -> str:
+    """The page of a cached trace storing the one claim, as html."""
+    with psycopg.connect(corpus_database) as conn:
+        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim]))
+    return str(open_trace(pages, trace_id, lang).content.decode())
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_a_reused_source_no_longer_in_the_corpus_keeps_its_id(
+    pages: Any, corpus_database: str, lang: str
+) -> None:
+    claim = {"i": 0, "text": "He built it.", "sources": [GONE_CHUNK], "verdict": "supported"}
+    text = visible_text(open_cached(pages, corpus_database, claim, lang))
+    assert f"[1] #{GONE_CHUNK} — — —" in reused_part(text, lang)
+    assert "He built it." in text and f"#{GONE_CHUNK} [1]" not in text
+
+
+def test_a_reused_tool_source_is_listed_with_its_call(pages: Any, corpus_database: str) -> None:
+    claim = {"i": 0, "text": "He built zorzo-api.", "sources": [], "tool_sources": [LIST_PROJECTS],
+             "verdict": "supported"}  # fmt: skip
+    html = open_cached(pages, corpus_database, claim, "en")
+    text = visible_text(html)
+    assert f"[1] {SITE_URL} list_projects — — —" in reused_part(text, "en")
+    assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
+    assert "He built zorzo-api. supported [1]" in text
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_reused_claims_that_cite_nothing_say_so(pages: Any, corpus_database: str, lang: str) -> None:
+    claim = {"i": 0, "text": "The sources don't say.", "sources": [], "verdict": "gap"}
+    text = visible_text(open_cached(pages, corpus_database, claim, lang))
+    assert REUSED_TEXT[lang]["empty"] in reused_part(text, lang)
+    assert REUSED_TEXT[lang]["none_retrieved"] not in text
+
+
+# -- F02-T52 AC2: the link to the reused trace, only while that trace is public ---------------------------
+
+
+# What each case does to the reused trace's `public_traces` row (None: nothing).
+LINK_CASES: dict[str, str | None] = {
+    "public": None,
+    "removed": "UPDATE public_traces SET removed_at = now() WHERE id = %s",
+    "expired": "UPDATE public_traces SET expires_at = now() - interval '1 second' WHERE id = %s",
+    "hidden": "UPDATE public_traces SET public_ok = false WHERE id = %s",
+    "deleted": "DELETE FROM public_traces WHERE id = %s",  # the cache row's trace_id: NULL
+}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+@pytest.mark.parametrize("case", list(LINK_CASES))
+def test_a_cached_trace_links_to_the_trace_it_reused_only_while_that_trace_is_public(
+    api: TestClient, fake: FakeOpenRouter, pages: Any, corpus_database: str, case: str, lang: str
+) -> None:
+    first, second = ask_twice(api, fake)
+    reused_id = first.only("done")[0].data["trace_id"]
+    if (change := LINK_CASES[case]) is not None:
+        with psycopg.connect(corpus_database) as conn:
+            conn.execute(change, (reused_id,))
+    html = open_trace(pages, second.only("done")[0].data["trace_id"], lang).content.decode()
+    text = visible_text(html)
+    words = REUSED_TEXT[lang]
+    if case == "public":
+        assert f'<a href="/dash/t/{reused_id}?lang={lang}">{words["link"]}</a>' in html
+        assert words["no_link"] not in text
+    else:
+        assert str(reused_id) not in html and words["link"] not in text
+        assert words["no_link"] in text
+    assert words["note"] in text  # the note stands whatever became of the earlier trace
+
+
+@pytest.mark.parametrize("payload_extra", [{"reused_from": None}, {}, {"reused_from": "not-a-uuid"}],
+                         ids=["null", "no-key", "not-a-uuid"])  # fmt: skip
+def test_a_cached_trace_that_names_no_trace_shows_no_link(
+    pages: Any, corpus_database: str, payload_extra: dict[str, Any]
+) -> None:
+    """Stored before F02-T52 (no key), a row with no trace (null), or a value that isn't an id."""
+    claim = {"i": 0, "text": "He built it.", "sources": [], "verdict": "gap"}
+    with psycopg.connect(corpus_database) as conn:
+        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim], **payload_extra))
+    html = open_trace(pages, trace_id, "en").content.decode()
+    assert REUSED_TEXT["en"]["no_link"] in visible_text(html) and "/dash/t/" not in html

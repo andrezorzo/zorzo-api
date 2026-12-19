@@ -1,7 +1,7 @@
 """The recorder keeps what the stored trace needs; the steps a request left open are named once."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from rag_core.events import Done, Model, Stage, Tool
@@ -61,6 +61,30 @@ def test_ended_tool_calls_leave_cut_empty() -> None:
     trace = recorder.build(TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1)), Redactor())
     assert trace is not None
     assert trace.payload["cut"] == []
+
+
+REUSED = UUID("3f2b8c1e-9a4d-4c55-8e0a-6d1b7c2f9a10")
+
+
+@pytest.mark.parametrize(
+    ("cached", "reused_from", "stored"),
+    [(True, REUSED, str(REUSED)), (True, None, None), (False, REUSED, "absent")],
+)
+def test_reused_from_is_kept_only_on_a_cached_trace_and_never_redacted(
+    cached: bool, reused_from: UUID | None, stored: str | None
+) -> None:
+    """F02-T52 AC2: the reused trace's id is stored as it is (a UUID that a number detector could rewrite), on
+    a cached trace only."""
+    recorder = TraceRecorder(datetime.now(UTC))
+    recorder.record(Done(trace_id=uuid4(), outcome="answered", cached=cached, suggestion=None))
+    facts = TraceFacts(uuid4(), "q", None, None, None, 1, "v", timedelta(days=1), reused_from=reused_from)
+    trace = recorder.build(facts, Redactor())
+    assert trace is not None
+    if stored == "absent":
+        assert "reused_from" not in trace.payload
+    else:
+        assert trace.payload["reused_from"] == stored
+    assert set(trace.payload) - {"reused_from"} == {"question", "events", "cut", "done"}
 
 
 @pytest.mark.parametrize(

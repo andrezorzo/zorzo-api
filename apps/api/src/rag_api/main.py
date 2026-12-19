@@ -121,14 +121,14 @@ async def _close_traces(app: FastAPI) -> None:
 
 async def _shut_down(app: FastAPI) -> None:
     """The independent closes, at once: the bot check's client, the gateway's background work (budget
-    settles, alerts), the pending defense rows, the answer cache's writes and the traces. Each failure is
-    logged, never stops the rest; the whole takes about `SHUTDOWN_DRAIN_S`, within Docker's 10 s."""
+    settles, alerts), the pending defense rows and the traces (which carry the answer cache's entries).
+    Each failure is logged, never stops the rest; the whole takes about `SHUTDOWN_DRAIN_S`, within Docker's
+    10 s."""
     closing = {
         "bot_check": app.state.gate.bot_check.close(),
         "gateway": app.state.gateway.close(),
         "defenses": app.state.defenses.drain(SHUTDOWN_DRAIN_S),
         "traces": _close_traces(app),
-        "answer_cache": app.state.answer_cache.drain(SHUTDOWN_DRAIN_S),
     }
     results = await asyncio.gather(*closing.values(), return_exceptions=True)
     for name, result in zip(closing, results, strict=True):

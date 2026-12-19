@@ -80,6 +80,9 @@ class CachedAnswer:
     id: int
     claims: object
     similarity: float
+    trace_id: UUID | None = (
+        None  # the trace of the run that stored the row; None before F02-T52 or once deleted
+    )
 
 
 @dataclass(frozen=True)
@@ -92,6 +95,7 @@ class CacheEntry:
     model_config_version: str
     claims: list[dict[str, Any]]  # the `claim` payloads as sent, in order
     vector: list[float]  # the question's embedding
+    ttl_s: float  # how long the row lives; `expires_at` is this long after the insert
 
 
 class AnswerCache(Protocol):
@@ -107,9 +111,6 @@ class AnswerCache(Protocol):
     ) -> CachedAnswer | None:
         """The nearest entry with the same language and versions that hasn't expired, when its similarity
         reaches `min_similarity`; its `hits` goes up by one. One statement."""
-
-    async def store(self, entry: CacheEntry, ttl_s: float) -> None:
-        """One row; `expires_at` is `ttl_s` after now, by the database clock."""
 
     async def delete(self, entry_id: int) -> None:
         """The row, so a row that can't be served stops shadowing the one stored after it."""
@@ -590,6 +591,9 @@ class TraceFacts:
     # HMAC-SHA256(SALT_SEED, session), so `/dash/` counts conversations; None when nothing stores it (the eval
     # run). Stored only, never sent to LangSmith (LLD "4. Data", `public_traces`).
     session_hash: str | None = None
+    # The `trace_id` of the cache row a hit served (None when the row had none); only on a cached run. Stored
+    # in the payload by the recorder, never sent to LangSmith.
+    reused_from: UUID | None = None
 
     @property
     def shown_in_public(self) -> bool:
@@ -632,6 +636,7 @@ class StoredTrace:
     expires_at: datetime
     payload: dict[str, Any]
     spans: list[SpanRow]
+    cache: CacheEntry | None = None  # the answer cache entry written with the trace, in its transaction
 
 
 class TraceSink(Protocol):
@@ -650,8 +655,9 @@ class TraceStore(Protocol):
     """Writes the trace of a finished request (LLD "Transactions")."""
 
     async def write(self, trace: StoredTrace) -> None:
-        """The public trace, its spans and the questions-log row in one transaction; a store that fails
-        raises `StoreUnavailableError`."""
+        """The public trace, its spans, the answer cache entry (in a savepoint: its failure is logged and
+        dropped, never the trace's) and the questions-log row in one transaction; a store that fails raises
+        `StoreUnavailableError`."""
 
 
 class DataPublisher(Protocol):

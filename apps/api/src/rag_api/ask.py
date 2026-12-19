@@ -1,7 +1,8 @@
 """`POST /api/v1/ask` (LLD "HTTP routes"): checks run before the stream opens, then the stream events."""
 
 import asyncio
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -18,9 +19,10 @@ from rag_core.agent.graph import (
     trace_facts,
 )
 from rag_core.errors import ApiError, ErrorCode
-from rag_core.events import Claim, Done, StreamEvent
-from rag_core.ports import StoreUnavailableError, TraceFacts, TraceSink
+from rag_core.events import Done, StreamEvent
+from rag_core.ports import CacheEntry, StoreUnavailableError, TraceFacts, TraceSink
 from rag_core.services import corpus as corpus_service
+from rag_core.services.answer_cache import CacheHit
 from rag_core.services.client_ip import VIEWER_HEADER
 from rag_core.services.conversation import Conversation
 from rag_core.services.gate import Asker
@@ -93,7 +95,7 @@ async def _load(state: Any, session: UUID, deadline_at: float) -> Conversation |
 
 
 async def _remember_degraded(
-    state: Any, session: UUID, conversation: Conversation, question: str, hit: Sequence[Claim] | None
+    state: Any, session: UUID, conversation: Conversation, question: str, hit: CacheHit | None
 ) -> None:
     """Best effort, after the ending was sent: a failure or a timeout is logged with the error type only and
     never changes what the visitor got."""
@@ -104,7 +106,7 @@ async def _remember_degraded(
                 session,
                 conversation,
                 question,
-                hit,
+                hit.claims if hit else None,
                 now=state.clock(),
                 limits=state.limits,
                 redact=state.redactor.text,
@@ -113,13 +115,16 @@ async def _remember_degraded(
         log.warning("conversation_write_failed", error=type(exc).__name__)
 
 
-async def _store_trace(state: Any, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts) -> None:
-    """After `done`, in the background: the stored trace and LangSmith's run tree. A failure is logged, never
-    raised: the visitor already has the answer."""
+async def _store_trace(
+    state: Any, sink: FanOutSink, recorder: TraceRecorder, facts: TraceFacts, to_cache: CacheEntry | None
+) -> None:
+    """After `done`, in the background: the stored trace (with the answer cache entry of an answered run,
+    in the same transaction) and LangSmith's run tree. A failure is logged, never raised: the visitor
+    already has the answer."""
     try:
         trace = await asyncio.to_thread(redacted_trace, state.redactor, recorder, facts, sink)
         if trace is not None:
-            await state.trace_store.write(trace)
+            await state.trace_store.write(replace(trace, cache=to_cache))
     except Exception as exc:
         log.error("trace_write_failed", error=type(exc).__name__)  # by type: its text may quote SQL
 
@@ -167,7 +172,8 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
         with structlog.contextvars.bound_contextvars(trace_id=trace_id):
             result: RunResult | None = None
             cancelled = False
-            degraded_turn: tuple[Conversation, list[Claim] | None] | None = None
+            hit: CacheHit | None = None  # a degraded mode's cache hit
+            degraded_conversation: Conversation | None = None
             try:
                 try:
                     if reason is not None:  # a degraded mode: the cache or search-only, with no model call
@@ -192,7 +198,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                             languages=tuple(state.domain.languages),
                         )
                         if conversation is not None:  # unreadable: the turns are unknown, nothing is written
-                            degraded_turn = (conversation, hit)  # written after the trace, in the background
+                            degraded_conversation = conversation  # written after the trace, in the background
                     else:
                         context = _agent_context(state, sink, corpus.version, deadline_at, trace_uuid)
                         result = await run_agent(
@@ -221,11 +227,13 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                     retention_s=state.limits.retention_public_traces,
                     cancelled=cancelled,
                     session_hash=hashed_session(body.session, state.session_key),
+                    reused_from=result.reused_from if result else hit.reused_from if hit else None,
                 )
-                write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts))
-                if degraded_turn is not None:  # after the trace: the visitor leaving never cancels it
+                to_cache = result.to_cache if result else None
+                write = state.trace_writes.spawn(_store_trace(state, sink, recorder, facts, to_cache))
+                if degraded_conversation is not None:  # after the trace: the visitor leaving never cancels it
                     state.trace_writes.spawn(
-                        _remember_degraded(state, body.session, degraded_turn[0], question, degraded_turn[1])
+                        _remember_degraded(state, body.session, degraded_conversation, question, hit)
                     )
             # The stream closes once the trace exists (the trace `done` names is there when the visitor
             # follows it); never while events are still being sent. Shielded: a visitor who leaves now

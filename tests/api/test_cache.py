@@ -98,7 +98,7 @@ def test_an_answered_question_stores_its_claims(
     assert row["question_scrubbed"] == STANDALONE and row["lang"] == "en"
     assert row["answer"] == {"claims": claims(first)}  # as the stream sent them
     assert row["model_config_version"] == client.app.state.model_config_version  # type: ignore[attr-defined]
-    assert row["trace_id"] is None and row["hits"] == 0
+    assert str(row["trace_id"]) == first.only("done")[0].data["trace_id"] and row["hits"] == 0
     with psycopg.connect(corpus_database) as conn:
         active = conn.execute("SELECT version FROM corpus_versions WHERE status = 'active'").fetchone()
     assert active is not None and row["corpus_version"] == active[0]
@@ -234,7 +234,7 @@ def test_a_question_with_only_an_allowlisted_address_is_cached(
 
 
 def test_a_failing_cache_store_is_a_miss(
-    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stored_run(client, fake)
     cache = client.app.state.answer_cache.store  # type: ignore[attr-defined]
@@ -242,7 +242,10 @@ def test_a_failing_cache_store_is_a_miss(
     async def broken(*_: Any, **__: Any) -> Any:
         raise RuntimeError("the cache table is gone, with the question in its message")
 
-    cache.lookup, cache.store = broken, broken
+    cache.lookup = broken
+    monkeypatch.setattr(
+        "rag_core.adapters.trace_store.insert_entry", broken
+    )  # the insert in the trace's transaction
     script(fake)
     with capture_logs() as logs:
         stream = ask_and_wait(client)
@@ -253,6 +256,11 @@ def test_a_failing_cache_store_is_a_miss(
     assert all(w["log_level"] == "warning" and w["error"] == "RuntimeError" for w in warnings)
     assert "question" not in str(warnings)
     assert len(rows(corpus_database)) == 1  # only the first run's row
+    with psycopg.connect(corpus_database) as conn:  # the second run's trace is stored all the same
+        stored = conn.execute(
+            "SELECT count(*) FROM public_traces WHERE id = %s", (stream.only("done")[0].data["trace_id"],)
+        ).fetchone()
+    assert stored == (1,)
 
 
 # -- AC2: a hit ----------------------------------------------------------------------------------------------
@@ -275,6 +283,40 @@ def test_a_hit_replays_the_verified_claims_with_no_token(client: TestClient, fak
     # Only `route` ran: no `assess`, `answer` or judge call, and no remote rerank.
     new_calls = fake.requests[before:]
     assert [r.path for r in new_calls] == ["/chat/completions"] and new_calls[0].model == ROUTE_MODEL
+
+
+def stored_payload(url: str, trace_id: str) -> dict[str, Any]:
+    with psycopg.connect(url) as conn:
+        row = conn.execute("SELECT payload FROM public_traces WHERE id = %s", (trace_id,)).fetchone()
+    assert row is not None
+    payload: dict[str, Any] = row[0]
+    return payload
+
+
+def test_a_hits_trace_names_the_trace_whose_answer_it_reused(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    """F02-T52 AC2: the stored trace of a hit keeps the served row's `trace_id`; others have no key."""
+    first = stored_run(client, fake)
+    first_id = first.only("done")[0].data["trace_id"]
+    script(fake)
+    hit = ask_and_wait(client)
+    hit_payload = stored_payload(corpus_database, hit.only("done")[0].data["trace_id"])
+    assert hit_payload["done"]["cached"] is True and hit_payload["reused_from"] == first_id
+    assert "reused_from" not in stored_payload(corpus_database, first_id)
+    assert "reused_from" not in str(hit.only("done")[0].data)  # never streamed
+
+
+def test_a_hit_on_a_row_with_no_trace_stores_reused_from_null(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    stored_run(client, fake)
+    with psycopg.connect(corpus_database) as conn:
+        conn.execute("UPDATE answer_cache SET trace_id = NULL")
+    script(fake)
+    hit = ask_and_wait(client)
+    payload = stored_payload(corpus_database, hit.only("done")[0].data["trace_id"])
+    assert payload["done"]["cached"] is True and payload["reused_from"] is None
 
 
 def test_a_cached_answer_replays_its_tool_sources(client: TestClient, fake: FakeOpenRouter) -> None:
@@ -348,6 +390,9 @@ def test_degraded_mode_serves_a_first_question_from_the_cache(
     done = stream.only("done")[0].data
     assert done["cached"] is True and done["outcome"] == "answered" and done["suggestion"] is None
     assert len(fake.requests) == before  # no model call at all
+    first_id = first.only("done")[0].data["trace_id"]
+    payload = stored_payload(corpus_database, done["trace_id"])
+    assert payload["reused_from"] == first_id  # the degraded path keeps it too
 
 
 @pytest.mark.parametrize(

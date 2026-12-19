@@ -15,7 +15,7 @@ from rag_core.events import Claim, ContactOption, DegradedReason, Done, Usage
 from rag_core.limits import Limits
 from rag_core.ports import ActiveCorpus, Embedder, LanguageDetector, Reranker, TraceSink, VectorStore
 from rag_core.services import retrieval
-from rag_core.services.answer_cache import AnswerCacheService, end_with_hit
+from rag_core.services.answer_cache import AnswerCacheService, CacheHit, end_with_hit
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.language import answer_language, detected_language
 from rag_core.services.stream import emit_degraded, end_with_error, stage
@@ -81,22 +81,23 @@ async def run_degraded(
     canary: CanaryWatch,
     contact: Sequence[ContactOption] = (),
     languages: Sequence[str],
-) -> list[Claim] | None:
+) -> CacheHit | None:
     """A question asked in a degraded mode (LLD "6.9 Answer cache", in degraded mode): the first question of
     a conversation is looked up in the answer cache with no model call, and a hit is served as a cached
     answer; everything else, a miss included, is search-only, searched in the detected language, or in the
     default one when the detector's code isn't in `languages` (the domain's languages; LLD "6.3 Agent run",
-    "Mirrored documents"). Never raises. Returns the claims of a hit, or None."""
+    "Mirrored documents"). Never raises. Returns the hit (its claims and the trace they came from), or
+    None."""
     started = asyncio.get_running_loop().time()
     vectors: dict[str, list[float]] = {}
     # Once, for the lookup and the search; a short question is often misread, so a low score is no language.
     lang = detected_language(detector, question, limits.language_detect_min)  # (LLD "6.9 Answer cache")
     if first_question:
         publishable_now = functools.partial(publishable, link_hosts=link_hosts, canary=canary)
-        served, vector, hit = await _served_from_cache(
+        vector, hit = await _served_from_cache(
             question, lang, corpus, trace_id, cache, sink, deadline_at, contact, started, publishable_now
         )
-        if served:
+        if hit is not None:
             return hit
         if vector is not None:
             vectors[question] = vector  # the lookup embedded it: retrieval doesn't again
@@ -131,22 +132,22 @@ async def _served_from_cache(
     contact: Sequence[ContactOption],
     started: float,
     publishable_now: Callable[[Sequence[Claim]], bool],
-) -> tuple[bool, list[float] | None, list[Claim] | None]:
-    """Looks the raw question up and, on a hit, sends the whole stream. Returns whether it did, and the
+) -> tuple[list[float] | None, CacheHit | None]:
+    """Looks the raw question up and, on a hit, sends the whole stream. Returns the
     question's vector when the lookup embedded it (a miss, with nothing sent but the `cache` stage), and the
-    claims sent.
+    hit sent (None on a miss).
     Everything that can fail runs before the first `claim`, so a failure is a miss."""
     try:
         if lang is None or cache.skips(question, lang):
-            return False, None, None
+            return None, None
         with stage(sink, "cache"):
             found = await cache.lookup(question, lang, corpus.version, deadline_at, publishable_now)
     except Exception as exc:
         log.warning("cache_lookup_failed", error=type(exc).__name__)
-        return False, None, None
+        return None, None
     if found.claims is None:
-        return False, found.vector, None
+        return found.vector, None
     latency = round((asyncio.get_running_loop().time() - started) * MS_PER_S)
     usage = Usage(tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=latency)
     end_with_hit(sink, found.claims, usage, trace_id, contact)
-    return True, None, found.claims
+    return None, CacheHit(found.claims, found.reused_from)

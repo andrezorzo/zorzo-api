@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import psycopg
 import pytest
-from rag_core.adapters.answer_cache import PgAnswerCache
+from rag_core.adapters.answer_cache import PgAnswerCache, insert_entry
 from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.postgres import Database
 from rag_core.limits import load_limits
@@ -56,8 +56,15 @@ async def entry(url: str, question: str = QUESTION, **changes: Any) -> CacheEntr
         "model_config_version": VERSION,
         "claims": CLAIMS,
         "vector": await vector_of(question),
+        "ttl_s": TTL_S,
     }
     return CacheEntry(**{**values, **changes})
+
+
+async def store_entry(cache: PgAnswerCache, entry: CacheEntry, trace_id: str | None = None) -> None:
+    """Seeds a row as the trace store writes it: in a transaction of its own."""
+    async with cache.db.short_transaction() as conn:
+        await insert_entry(conn, entry, trace_id)
 
 
 async def lookup(cache: PgAnswerCache, url: str, question: str = QUESTION, **changes: Any) -> Any:
@@ -87,7 +94,7 @@ def hits(url: str) -> list[int]:
 
 
 async def test_a_hit_needs_the_same_language_and_versions(cache: PgAnswerCache, corpus_database: str) -> None:
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     found = await lookup(cache, corpus_database)
     assert found is not None and found.claims == CLAIMS and found.similarity >= SIMILARITY
     # Each of the three differs alone from the stored row, and none matches.
@@ -99,13 +106,13 @@ async def test_a_hit_needs_the_same_language_and_versions(cache: PgAnswerCache, 
 async def test_a_similar_enough_question_hits_and_a_farther_one_misses(
     cache: PgAnswerCache, corpus_database: str
 ) -> None:
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     assert await lookup(cache, corpus_database, "which AWS services has he used?") is not None
     assert await lookup(cache, corpus_database, QUESTION + " in production") is None
 
 
 async def test_an_expired_entry_never_matches(cache: PgAnswerCache, corpus_database: str) -> None:
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     with psycopg.connect(corpus_database) as conn:
         conn.execute("UPDATE answer_cache SET expires_at = now() - interval '1 second'")
     assert await lookup(cache, corpus_database) is None
@@ -115,17 +122,17 @@ async def test_an_expired_entry_never_matches(cache: PgAnswerCache, corpus_datab
 async def test_the_nearest_entry_wins_and_counts_the_hit(cache: PgAnswerCache, corpus_database: str) -> None:
     nearer = "Which AWS services has he used"
     farther = "Which AWS services has he used before"  # similar enough to match too
-    await cache.store(
-        await entry(corpus_database, farther, claims=[{**CLAIMS[0], "text": "Farther."}]), TTL_S
+    await store_entry(
+        cache, await entry(corpus_database, farther, claims=[{**CLAIMS[0], "text": "Farther."}])
     )
-    await cache.store(await entry(corpus_database, nearer, claims=[{**CLAIMS[0], "text": "Nearer."}]), TTL_S)
+    await store_entry(cache, await entry(corpus_database, nearer, claims=[{**CLAIMS[0], "text": "Nearer."}]))
     found = await cache.lookup(await vector_of(nearer), "en", active_version(corpus_database), VERSION, 0.5)
     assert found is not None and found.claims == [{**CLAIMS[0], "text": "Nearer."}]
     assert hits(corpus_database) == [0, 1]  # only the nearest counts it
 
 
 async def test_a_stored_row_has_what_the_writer_sets(cache: PgAnswerCache, corpus_database: str) -> None:
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     with psycopg.connect(corpus_database) as conn:
         row = conn.execute(
             "SELECT question_scrubbed, lang, model_config_version, answer, expires_at - created_at, "
@@ -142,14 +149,14 @@ async def test_a_row_the_service_refuses_is_deleted_and_never_shadows_a_new_one(
     service = cache_service(cache)
     version = active_version(corpus_database)
     # An unreadable row (a claim without its `verdict`), then a good one for the same question.
-    await cache.store(await entry(corpus_database, claims=[{"i": 0, "text": "x", "sources": []}]), TTL_S)
+    await store_entry(cache, await entry(corpus_database, claims=[{"i": 0, "text": "x", "sources": []}]))
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: True)
     assert found.claims is None and found.vector is not None
     assert hits(corpus_database) == []  # deleted: it never counts as a hit
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: False)  # refused by the checks
     assert found.claims is None and hits(corpus_database) == []
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     found = await service.lookup(QUESTION, "en", version, 1e12, lambda _: True)
     assert found.claims is not None and hits(corpus_database) == [1]
 
@@ -163,7 +170,7 @@ async def test_a_row_whose_claims_are_not_a_list_is_a_miss_and_deleted(
     cache: PgAnswerCache, corpus_database: str, answer: str
 ) -> None:
     service = cache_service(cache)
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     with psycopg.connect(corpus_database) as conn:
         conn.execute("UPDATE answer_cache SET answer = CAST(%s AS jsonb)", (answer,))
     with capture_logs() as logs:
@@ -182,7 +189,7 @@ async def test_a_failing_delete_of_a_refused_row_is_logged_and_the_lookup_misses
 ) -> None:
     failing = FailingDelete(cache.db)
     service = cache_service(failing)
-    await cache.store(await entry(corpus_database), TTL_S)
+    await store_entry(cache, await entry(corpus_database))
     with capture_logs() as logs:
         found = await service.lookup(QUESTION, "en", active_version(corpus_database), 1e12, lambda _: False)
     assert found.claims is None and found.vector is not None  # a miss that keeps the vector, nothing raised
@@ -196,8 +203,7 @@ async def test_a_disabled_cache_looks_nothing_up_and_stores_nothing() -> None:
     assert cache.skips(QUESTION, "en") is True
     found = await cache.lookup(QUESTION, "en", 1, deadline_at=float("inf"), publishable=lambda _: True)
     assert (found.claims, found.vector) == (None, None)
-    cache.remember(QUESTION, "en", 1, [0.1], [])
-    await cache.drain()
+    assert cache.entry(QUESTION, "en", 1, [0.1], []) is None
 
 
 @pytest.mark.parametrize(

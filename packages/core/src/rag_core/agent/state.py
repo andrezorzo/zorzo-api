@@ -6,6 +6,7 @@ same rule unless it is meant to persist.
 """
 
 from typing import Annotated, Any, TypedDict
+from uuid import UUID
 
 from langgraph.channels.untracked_value import UntrackedValue
 
@@ -49,6 +50,8 @@ class AgentState(TypedDict, total=False):
     cached: Annotated[bool, UntrackedValue]
     # What the hit found, already held to the publish checks.
     hit_claims: Annotated[list[Claim], UntrackedValue]
+    # The trace the hit's row came from (None when it had none); `run_agent` hands it to the stored trace.
+    reused_from: Annotated[UUID | None, UntrackedValue]
     notice: Annotated[Notice, UntrackedValue]  # an edge question, sent in `done`
     # The session's conversation (`rag_core.services.conversation.Conversation` as plain types): stored.
     conversation: dict[str, Any]

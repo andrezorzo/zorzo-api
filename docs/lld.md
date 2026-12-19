@@ -179,14 +179,13 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | ModelRouter | `complete` / `stream` / `rerank` / `strike` / `cooldowns` | One entry's id, its messages or rerank input, timeout | Result with usage and the provider-reported cost; active cooldowns (entry, status, start, length) | The LiteLLM adapter, one entry per call; counts each of the entry's failures toward its cooldown once (`strike` counts a cut the gateway made at the entry's own time limit); no network call at import; never chains LiteLLM's exception (its text can quote the request) |
 | Embedder | `embed` | Texts | Vectors + model tag | Always the pinned tag |
 | Reranker | `rerank` (async) | Query, candidates, k | Ordered candidates + level used | A level may raise; the retrieval service falls to the next level, then to the fused order (ADR 0009) |
-| AnswerCache | `lookup` | Query vector, language, corpus version, model config version, minimum similarity | The nearest entry's claims and similarity, or none | Filters and nearest neighbour in one query (ADR 0014); expired rows never match; a hit adds one to its `hits` |
-| AnswerCache | `store` | Question, language, versions, claims, vector, TTL | — | One row; `expires_at` from the database clock |
+| AnswerCache | `lookup` | Query vector, language, corpus version, model config version, minimum similarity | The nearest entry's claims, similarity and `trace_id` (the trace that stored it; null when it has none), or none | Filters and nearest neighbour in one query (ADR 0014); expired rows never match; a hit adds one to its `hits` |
 | LanguageDetector | `detect` | Text, optional confidence floor | ISO 639-1 code, or none (also below the floor) | Local, no network call |
 | BotCheck | `verify` | Token | Pass or fail | Fails closed when the provider errors |
 | InjectionClassifier | `score` (async) | Text | Probability that the text is an attack, 0 to 1 | Runs on CPU in a thread, with no network call; may raise (section 3 "Security", guard layers) |
 | DefenseLog | `record` | Layer, category, action, trace id | — | One `defense_events` row, written in the background; never blocks the caller; never receives the question |
 | TraceSink | `record` (and an optional `finish`) | Step event; after the request, the facts no event carries | — | One fan-out per request feeds the SSE stream, the trace recorder and LangSmith's sink (a no-op without `LANGSMITH_API_KEY`); never blocks: a sink only keeps what it receives, and LangSmith's runs are built and put on the SDK's in-memory queue (which drops a run when full) in the background by `finish`; a failing extra sink is logged and skipped, for `record` and for `finish` |
-| TraceStore | `write` | A finished request's trace: the public trace, its spans and the questions-log row | — | One transaction (section 3 "Transactions"); a store that fails raises "unavailable" |
+| TraceStore | `write` | A finished request's trace: the public trace, its spans, the questions-log row and, for a run the answer cache stores, its entry (question, language, versions, claims, vector, TTL) | — | One transaction (section 3 "Transactions"); the cache entry in a savepoint, with the trace's id and `expires_at` from the database clock, so its failure is logged and the trace still commits; a store that fails raises "unavailable" |
 | Alerter | `send` | Alert kind, message | — | Delivers one message; the alerts service decides when to send (section 6.10) |
 | EventLog | `write` | Level, component, event, fields | — | One `log_events` row, written in the background; never blocks the caller |
 | StatusStore | `write` | The gateway state: process id, sequence, time taken, fresh until, mode, reason, cooldowns, models file hash | — | The one `gateway_states` row, by the conditional write of section 3 "Concurrency and idempotency"; a failure raises "unavailable" |
@@ -388,8 +387,11 @@ domain pieces, not ports (section 6.5).
   exists once the stream ends. The write is a task of the app's own, awaited through a shield: a visitor who
   leaves after `done` doesn't cut it. A request that never reached `done` (the visitor left, so the run was cancelled) and a request the
   gate refused leave no trace. A failed write is logged at `error` with the trace id; the visitor already
-  has the answer. A row that names the trace (an answer cache entry with its `trace_id`) is written in this
-  transaction, after the trace row, so its foreign key always holds.
+  has the answer. A row that names the trace (an answer cache entry with its `trace_id`, F02-T52) is written in this
+  transaction, after the trace row and its spans and before the questions-log row, so its foreign key always
+  holds and a failed trace write leaves no entry. It runs inside a savepoint: a failed entry is rolled back
+  alone, logged `cache_write_failed` at `warning` with the error type only, and the trace still commits
+  (section 6.9).
 - **Trace removal:** the admin action takes the selected traces that have no `removed_at` yet, locked
   (`SELECT … FOR UPDATE`), and in one transaction sets their `removed_at` and adds one `trace_removals` row
   each, with `removed_by` the admin user's name; both times are the transaction's start time, set explicitly
@@ -621,7 +623,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `corpus_versions` | existing | Status per section 6.1; at most one `active` (unique partial index) |
 | `documents` | existing | Metadata from the document front matter; `kind` and `lang` are among the domain's. `status` (F04-T02): a project's status, `active`, `maintained`, `paused` or `archived` (a `CHECK` Django writes, since the values are the core's, not a domain's), null for a document that isn't a project (section 6.1) |
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
-| `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9); `expires_at` is indexed (`answer_cache_expires_at`) for the retention step (section 6.11), and the lookup still goes through the embedding's index |
+| `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9); `expires_at` is indexed (`answer_cache_expires_at`) for the retention step (section 6.11), and the lookup still goes through the embedding's index; `trace_id` is the trace of the run that stored the row, written in that trace's transaction (section 3 "Transactions"; F02-T52), null on rows written before it and once its trace is deleted (`SET NULL`) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
 | `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and the step's first fallback reason: the first non-null reason among its model calls, in order, whatever the later calls did (a call's reason is why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason), so a step with several calls (the tool step's, the language retry, the contract fallback) counts as fallen back when any of them fell back, and the reason is null only when every call was answered by the first entry tried (F02-T50; before it, the last call's reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
@@ -642,7 +644,10 @@ cut, done}`. `question` is the scrubbed question; `events` holds, in stream orde
 "Security"), every stream event except `stage`, `model`, `token`, `usage` and `done`, each as `{kind, …its
 payload}` (the `tool` events too, with the chunk ids each call returned); `cut` names the steps that started and never ended (a deadline or a failure inside them), and `tool` once when a tool call started and never ended (its `start` has no end; F02-T24); `done`
 is `done`'s payload without `trace_id` and `outcome` (which have their columns), redacted, so every optional
-field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. Every string is the redactor's
+field it carries (`suggestion`, `cached`, `contact`, `notice`) is kept as sent. A `cached` trace also holds
+`reused_from`: the `trace_id` of the cache row it served (section 6.9), as a UUID string, null when the row had
+none; it is absent from every other outcome and from cached traces written before F02-T52. It is an id from the
+database, so it is stored without the redactor, and it is never streamed nor sent to LangSmith. Every string is the redactor's
 canonical text, so HTML entities are stored decoded. Steps, models, tokens and
 cost are in `trace_spans`, not in the payload; span strings (step, model, provider, fallback reason) are stored
 as the code writes them, without the redactor, because they come from the code and the models file, never from
@@ -1417,6 +1422,8 @@ gateway walks the chain.
   stores.
 - **Hit:** similarity ≥ `CACHE_SIMILARITY` (cosine), same language, same `corpus_version` and
   `model_config_version`, not expired; the nearest such entry is served, and its `hits` count goes up by one.
+  The hit's stored trace keeps the row's `trace_id` as `reused_from` (section 4, "Stored trace"; F02-T52), so
+  the trace page can link to the trace whose answer it reused.
 - **A hit passes the publish checks:** before anything is sent, the stored claims are held to the link
   allowlist and the canary check of section 6.4, as a fresh answer is (the allowlist or the canary may have
   changed since the row was written). A row refused by them, or that no longer reads as the stream's claims,
@@ -1428,7 +1435,9 @@ gateway walks the chain.
   `judge` call (section 5 "Stream events").
 - **Stored:** only a run that ended as `answered` after verification, with the claims it sent; never
   abstentions, declines, blocks, contact replies, degraded answers, a hit, or a run cut after its claims were
-  sent. The row is written in the background after `done`, so it never holds the stream. A lookup or a write
+  sent. The row is written after `done`, in the end-of-request transaction with the run's trace (section 3
+  "Transactions"), its `trace_id` that trace's id (F02-T52), so it never holds the answer; a trace whose write
+  fails stores no row. A lookup or a write
   that fails is a miss, logged at `warning`, never an error for the visitor.
 - **Concurrent identical questions** that all miss may each store a row: there is no unique key, by choice.
   Their hits split among the rows until they expire, which costs only a little storage and the `hits` count.
@@ -2034,7 +2043,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
 | `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
-| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
+| `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) and a reused answer's cited chunks; the `public_traces` row a cached trace's `reused_from` names (F02-T52) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); a cached answer's note, its cited sources and the link to the trace it reused ("Reused answer on the trace" below; F02-T52); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06), `nightly` separately and the stale notice (F03-T05, "Live results" below) |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
 | `/dash/sources` | Public | `documents` of the active version | Each document with its title, kind, language and date (`updated`), and the number of documents; the title links to the document's `source_url` only when it is `http` or `https`, so the FAQ and career narrative link to their sections on the site, a link to the site's own pages on the page's origin (section 5, "Published data"; F05-T10); each row is the target of `#<doc_key>`; with no active version, a page saying there are no sources right now | existing |
@@ -2267,6 +2276,27 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   cites, the retrieval hits in their order, then the tool passages. The sources table lists them in number
   order. A cited source the table doesn't list ("Tool calls on the trace", *Tool passages*) still takes its
   number, so the listed ones keep the site's, and its reference stays its id.
+- **Reused answer on the trace** (F02-T52): what `/dash/t/<id>` shows of a trace with outcome `cached`:
+  - *Note:* under the title, it says the answer was reused from the answer cache, that the steps after `cache`
+    (retrieval, the answer and its check) did not run, so the timeline ends there, and that the claims are the
+    stored ones, checked when they were first made.
+  - *Link:* the note links to `/dash/t/<reused_from>?lang=<page lang>` only when `reused_from` (section 4,
+    "Stored trace") is a UUID naming a `public_traces` row with `public_ok` true, no `removed_at` and
+    `expires_at` after the database's `now()`; otherwise (no key, null, no row, hidden, removed, expired) it says
+    the earlier answer's trace isn't available, without saying why. The cached trace's own `public_ok` doesn't
+    change this (owner, 2026-12-19). The page never reads `answer_cache`, whose row may be gone (`CACHE_TTL`, a
+    refused row). A removal or expiry of the reused trace shows within `DASH_CACHE_TTL`, as on the recent
+    questions.
+  - *Sources:* headed as the reused answer's, they are each chunk the stored claims cite, then each tool source
+    they cite, each once, numbered as in "Citation numbers on the trace" (all of them cited). A chunk is read
+    from `chunks` and `documents` by id, as a tool passage is (the excerpt rule of "Tool calls on the trace",
+    *Tool passages*; corpus text, not redacted), and a chunk no longer there shows its id. A tool source shows
+    its call (`<tool> · <argument>`) and its link, a link only when `http` or `https`, and a link to the site's
+    own pages on the page's origin. Similarity and rerank show "—", since the earlier search's scores aren't
+    stored. One legend says nothing was searched for this question and where the passages come from; with
+    nothing cited, the section says the reused claims cite no source.
+  - The activity figures and the recent questions don't change: they already count `cached` as answered and
+    label it "reused answer".
 - **Rule values of the pages:** the served pages read `DAILY_BUDGET_USD` and `BUDGET_PAID_CUTOFF` from
   `limits.yaml` (`LIMITS_FILE`) with the dashboard's own reader (section 6.11, "Runner"), once, when the served
   process starts: a missing or invalid value (the cap below 0, the cutoff outside (0, 1], as the core
@@ -2395,7 +2425,7 @@ endpoints and per-environment switches.
 | `STATUS_REFRESH` / `STATUS_STALE_AFTER` | 15 s / 60 s | How often the API rewrites the gateway state with nothing changing, and how long after it was taken the row still counts (`fresh_until`); the refresh must be shorter, checked by a test (section 6.6). Code, not `limits.yaml`, whose every change empties the answer cache | Code (`services/status.py`) |
 | `SHORT_STATEMENT_TIMEOUT` / `POOL_WAIT` | 2 s / 5 s | Database bounds (section 3 "Configuration") | Code (`adapters/postgres.py`) |
 | `CHECKPOINT_SETUP` | 60 s | The checkpointer's schema and migrations at startup, as a whole (section 4 "Data", conventions) | Code (`rag_api/main.py`) |
-| `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes, answer cache writes and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
+| `SHUTDOWN_DRAIN` | 6 s | Gateway background work, trace writes (the answer cache entries with them, F02-T52) and the LangSmith queue at shutdown | Code (`services/gateway.py`) |
 | `SNAPSHOT_INTERVAL` | 15 min | Snapshot pull timer, on the quarter hour (UTC) | systemd timer |
 | `SNAPSHOT_TIMEOUT` | 5 s | Each phase (connect, write, read, pool) of a snapshot pull's HTTP call; the unit's `TimeoutStartSec` bounds the whole run | Code (`data/snapshots.py`) |
 | `LANGSMITH_STATS_WINDOW` | 14 days | The window of the LangSmith project stats the pull asks for: LangSmith keeps traces 14 days on its free plan (HLD "7. Data"), so a longer one would count deleted runs (F03-T06) | Code (`data/snapshots.py`) |

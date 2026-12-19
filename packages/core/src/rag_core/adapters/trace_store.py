@@ -3,10 +3,15 @@
 import json
 from dataclasses import asdict
 
+import structlog
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from rag_core.adapters.answer_cache import insert_entry
 from rag_core.adapters.postgres import Database
-from rag_core.ports import StoredTrace
+from rag_core.ports import CacheEntry, StoredTrace
+
+log = structlog.get_logger()
 
 INSERT_TRACE = text("""
 INSERT INTO public_traces (id, expires_at, outcome, intent, lang, corpus_version, model_config_version,
@@ -31,8 +36,9 @@ class PostgresTraceStore:
         self.db = db
 
     async def write(self, trace: StoredTrace) -> None:
-        """The trace, its spans and its questions-log row in one transaction: all or none. A failing
-        database raises `StoreUnavailableError`."""
+        """The trace, its spans, its answer cache entry and its questions-log row in one transaction: all or
+        none, except the entry, which is dropped alone when it fails (LLD "6.9 Answer cache": a write that
+        fails is a miss). A failing database raises `StoreUnavailableError`."""
         facts = trace.facts
         trace_id = str(facts.trace_id)
         async with self.db.short_transaction() as conn:
@@ -57,6 +63,8 @@ class PostgresTraceStore:
                 await conn.execute(
                     INSERT_SPAN, [{**asdict(span), "trace_id": trace_id} for span in trace.spans]
                 )
+            if trace.cache is not None:
+                await self._cache_entry(conn, trace.cache, trace_id)
             # Last: the row the log keeps after the trace expires, so its failure leaves nothing behind.
             await conn.execute(
                 INSERT_QUESTION,
@@ -67,3 +75,13 @@ class PostgresTraceStore:
                     "outcome": trace.outcome,
                 },
             )
+
+    @staticmethod
+    async def _cache_entry(conn: AsyncConnection, entry: CacheEntry, trace_id: str) -> None:
+        """The answer cache entry, pointing at the trace row just inserted, inside a savepoint: its failure
+        rolls back the savepoint only and is logged by type, since its text may quote the question."""
+        try:
+            async with conn.begin_nested():
+                await insert_entry(conn, entry, trace_id)
+        except Exception as exc:
+            log.warning("cache_write_failed", error=type(exc).__name__)
