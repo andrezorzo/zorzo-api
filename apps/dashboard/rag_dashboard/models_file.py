@@ -1,13 +1,16 @@
 """The chains of the models file, for the active chain panel of `/dash/` (F02-T07; LLD "Dashboard pages").
 
 The file's owner and full validator is the core, which the dashboard never imports (ADR 0015); this reader
-takes only `stages.<name>.chain[]` with `provider`, `model` and `paid`, checks each, and ignores everything
-else (base URLs, keys' names, prices). It also returns the SHA-256 of the file's bytes, which the page
-compares with the one the API wrote with its state.
+takes only `stages.<name>.chain[]` with `provider`, `model` and `paid` (and, on a paid entry, its `price`, for
+the estimated cost, F02-T51), checks each, and ignores everything else (base URLs, keys' names, a free entry's
+price). It also returns the SHA-256 of the file's bytes, which the page compares with the one the API wrote
+with its state.
 """
 
 import hashlib
+import math
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +22,19 @@ class ModelsFileError(Exception):
 
 
 @dataclass(frozen=True)
+class Price:
+    """A paid entry's price, in US$ per million tokens."""
+
+    input_per_mtok: Decimal
+    output_per_mtok: Decimal
+
+
+@dataclass(frozen=True)
 class Entry:
     provider: str
     model: str
     paid: bool
+    price: Price | None = None  # set on paid entries only
 
 
 @dataclass(frozen=True)
@@ -86,4 +98,22 @@ def _entry(name: str, item: Any) -> Entry:
         raise ModelsFileError(f"stage {name}: an entry needs a provider and a model")
     if not isinstance(paid, bool):
         raise ModelsFileError(f"stage {name}: paid must be true or false")
-    return Entry(provider, model, paid)
+    return Entry(provider, model, paid, _price(name, item.get("price")) if paid else None)
+
+
+def _price(name: str, price: Any) -> Price:
+    if not isinstance(price, dict):
+        raise ModelsFileError(f"stage {name}: a paid entry needs a price mapping")
+    return Price(_per_mtok(name, price, "input_per_mtok"), _per_mtok(name, price, "output_per_mtok"))
+
+
+def _per_mtok(name: str, price: dict[str, Any], key: str) -> Decimal:
+    value = price.get(key)
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        raise ModelsFileError(f"stage {name}: price.{key} must be a finite number, 0 or more")
+    return Decimal(repr(value))

@@ -6,10 +6,11 @@ validator is the file's owner (ADR 0015).
 """
 
 import hashlib
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from rag_dashboard.models_file import Entry, ModelsFileError, StageChain, read_chains
+from rag_dashboard.models_file import Entry, ModelsFileError, Price, StageChain, read_chains
 
 from tests.dashboard.conftest import run_dashboard
 
@@ -47,7 +48,12 @@ def test_the_reader_takes_only_the_chains_in_the_files_order(tmp_path: Path) -> 
             "answer",
             [
                 Entry("groq", "llama-3.3-70b", paid=False),
-                Entry("openrouter", "openai/gpt-4o-mini", paid=True),
+                Entry(
+                    "openrouter",
+                    "openai/gpt-4o-mini",
+                    paid=True,
+                    price=Price(Decimal("0.15"), Decimal("0.6")),
+                ),
             ],
         ),
     ]
@@ -71,6 +77,37 @@ def test_the_hash_is_of_the_files_bytes() -> None:
         pytest.param(
             "stages: {answer: {chain: [{provider: groq, model: m, paid: 'yes'}]}}", id="paid not a bool"
         ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true}]}}", id="paid without a price"
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true, price: 3}]}}",
+            id="price not a mapping",
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true, price: {input_per_mtok: 1}}]}}",
+            id="price missing a key",
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true,"
+            " price: {input_per_mtok: true, output_per_mtok: 1}}]}}",
+            id="price a bool",
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true,"
+            " price: {input_per_mtok: -1, output_per_mtok: 1}}]}}",
+            id="price negative",
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true,"
+            " price: {input_per_mtok: .inf, output_per_mtok: 1}}]}}",
+            id="price not finite",
+        ),
+        pytest.param(
+            "stages: {answer: {chain: [{provider: p, model: m, paid: true,"
+            " price: {input_per_mtok: '1', output_per_mtok: 1}}]}}",
+            id="price a string",
+        ),
     ],
 )
 def test_the_reader_refuses_a_malformed_file(tmp_path: Path, text: str) -> None:
@@ -78,6 +115,14 @@ def test_the_reader_refuses_a_malformed_file(tmp_path: Path, text: str) -> None:
     path.write_text(text)
     with pytest.raises(ModelsFileError):
         read_chains(path)
+
+
+def test_a_free_entrys_price_is_not_read(tmp_path: Path) -> None:
+    path = tmp_path / "models.yaml"
+    path.write_text(
+        "stages: {sort: {chain: [{provider: p, model: m, price: {input_per_mtok: 1, output_per_mtok: 1}}]}}"
+    )
+    assert read_chains(path).stages[0].entries == [Entry("p", "m", paid=False)]
 
 
 def test_the_reader_refuses_a_missing_file(tmp_path: Path) -> None:
