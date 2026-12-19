@@ -1,6 +1,6 @@
 # 51: The dashboard shows what the answers would cost at the paid price
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** A visitor reading the dashboard sees an estimated cost beside the real one. Today every cost
 figure reads US$ 0, since the free tier charges nothing (`public_traces.cost_usd`, `budget_daily`): true, but it

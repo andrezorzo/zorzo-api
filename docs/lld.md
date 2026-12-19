@@ -479,7 +479,9 @@ domain pieces, not ports (section 6.5).
   The paid entry sorts by `throughput` because its cheapest providers made F02-T15's first eval run end answers
   degraded for time. Only `rerank` may have an empty
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
-  calls of the graph map onto these stages (`assess` and `reformulate` to `route`, `repair` to `answer`).
+  calls of the graph map onto these stages (`assess`, `reformulate` and the tool step's call to `route`, `repair`
+  to `answer`, `verify` to `judge`); the dashboard's estimated cost prices each step by this map (section 8,
+  "Estimated cost").
   The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
 - **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
@@ -976,6 +978,9 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - Per-request ceiling `REQUEST_COST_CAP_USD`: before each model call, if the estimate doesn't fit in what the
   request has left, the agent answers with what it has.
 - Free calls cost 0 in this table; their limit is the provider's (section 6.8).
+- The dashboard's estimated cost (section 8, "Estimated cost"; F02-T51) is a figure of the pages only: it is never
+  written to this table and never read by the reservation, the settle, the paid cutoff, degraded mode or the gauge,
+  which stay the real spending.
 
 ### 6.3 Agent run
 
@@ -2062,7 +2067,9 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   order, the paid entry marked, an entry in the state's cooldowns marked paused, an empty chain as having no
   remote entries. The dashboard reads `MODELS_FILE` (the API's default rule, section 3 "Configuration"; a
   relative path from the repository root, where the API runs, since gunicorn serves from `apps/dashboard`)
-  with its own reader, again only when the file changes, which takes only each chain's `provider`, `model` and `paid`, as the retention command reads
+  with its own reader, again only when the file changes, which takes only each chain's `provider`, `model` and `paid`, and a paid entry's `price` for the
+  estimated cost ("Estimated cost" below; F02-T51: a paid entry without a price of two finite numbers at or above 0
+  makes the file unreadable, as the core refuses it), as the retention command reads
   `limits.yaml` (ADR 0015). The chain is shown only when the file's SHA-256 equals the row's `models_sha256`
   (the file the last API process loaded), otherwise as unknown; an unreadable file shows it as unavailable,
   logged at `error`, and never fails the page.
@@ -2074,7 +2081,35 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `SPEND_DAYS`, today included, with the cap as a line. Neither follows `window`. The average cost per answer
   is the mean `cost_usd` of the window's traces (the rows of "Activity figures") with outcome `answered` or
   `cached`, rounded half up to six decimals, "—" with none; it is the traces' cost, so a paid call that settled
-  without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes").
+  without a reply to the agent (section 6.2) is in the budget and not in the average (F02 spec, "Notes"). The
+  daily spending and the average cost per answer show their estimate beside them; the gauge shows only the real
+  spending ("Estimated cost" below; F02-T51).
+- **Estimated cost** (F02-T51): what the model calls would have cost had each run on its stage's paid entry, shown
+  beside the real cost and always labelled as estimated, never as spending. A span's estimate is
+  `tokens_in × input_per_mtok / 10⁶ + tokens_out × output_per_mtok / 10⁶` (a null count is 0), at the `price` of
+  the paid entry of the stage its step calls (section 3 "Configuration", "Models config"); the dashboard keeps that
+  step-to-stage map in its own catalog, held by a test to the core's steps, and a span with no model (the other
+  steps, the tool spans), or whose step the map doesn't know, adds nothing. The price is the dashboard's models
+  file as it reads it at render, whatever the trace's `model_config_version` or the state's `models_sha256`: a
+  past trace is priced at today's price, and a changed price re-prices every estimate within `DASH_CACHE_TTL`
+  (owner's decision, 2026-12-19). The estimate exists only when `route`, `answer` and `judge` each have a paid
+  entry with a price (owner's decision, 2026-12-19); otherwise, or with the file unreadable (`/dash/` reads it
+  once, with the status; `/dash/t/<id>` logs it at `error`), every estimate shows "—" with a line saying the
+  models file has no paid price for every stage, and the daily spending is drawn as without it. Each figure is
+  computed in decimal from the exact value and rounded half up to six decimals once.
+  - *Trace:* the header's "Estimated cost" is the sum of its stored spans' estimates; each row with a model adds
+    its own estimate to its cost cell, marked "est.", so the rows may differ from the total by the rounding. A
+    cached answer's trace prices only its own calls, not those of the answer it reused. A line under the
+    timeline gives the price (one pair per stage when the stages' prices differ) and says the estimate assumes no
+    free model answered and is not money spent.
+  - *Overview:* the estimated cost per answer is the sum of the estimates of the average's traces (outcome
+    `answered` or `cached`, the rows of "Activity figures") over their count, "—" with none. The daily spending
+    adds, per UTC day of the last `SPEND_DAYS`, the estimate of the traces created that day (every outcome,
+    hidden and removed included, not past `expires_at`), in a column of the chart's table, which its tooltip
+    reads, and as an outlined column over the real one on the chart's one scale, whose top covers both and the
+    cap (owner's decision, 2026-12-19); a legend names both. A request that crosses 00:00 UTC can fall on another
+    day than its `budget_daily` reservation (accepted).
+  - It is never spending (section 6.2 "Daily budget"): nothing the API runs reads it.
 - **Evals figures** (F03-T01): the current run is the active version's linked run
   (`corpus_versions.eval_run_id`), the run that let it go live; a newer unlinked run of the same version is
   not current. A local activation without a linked run shows the newest `pre_release` run of the active corpus

@@ -60,6 +60,11 @@ _Avoid_: offline mode, fallback mode
 **Budget cap**:
 The daily spending limit on models; reaching it triggers degraded mode, never extra spending.
 
+**Estimated cost**:
+What an **Answer**'s model calls would have cost had each run on the paid model, at its price now; shown
+beside the real cost, never counted as spending or against the **Budget cap**.
+_Avoid_: projected spend, cost (alone)
+
 **Trace**:
 The public, redacted record of how one reply was produced. Not an analytics log of the visitor.
 _Avoid_: log
