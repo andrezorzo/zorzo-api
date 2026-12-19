@@ -64,8 +64,10 @@ COPY_FROM = "COPY --from="
 PINNED_IMAGE = re.compile(r"^[^@\s]+:[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}$")
 MOUNT_OPTION = "--mount="
 COPY_FROM_OPTION = "--from="
-# A heredoc opener (`<<EOF`, `<<-"EOF"`): its body lines are not instructions.
-HEREDOC = re.compile(r"<<-?[\"']?(\w+)[\"']?")
+# A heredoc opener (`<<EOF`, `<<-"END-SCRIPT"`) at the start of a word in RUN, COPY or ADD: its body lines are
+# not instructions.
+HEREDOC = re.compile(r"(?:^|\s)<<-?([\"']?)([^\s<\"']+)\1")
+HEREDOC_INSTRUCTIONS = ("RUN", "COPY", "ADD")
 STAGE_NAME_TOKENS = 3  # `<image> AS <name>`
 
 
@@ -108,8 +110,12 @@ def joined_instructions(lines: list[str]) -> list[str]:
         instruction = " ".join((pending + line).split())
         instructions.append(instruction)
         pending = ""
-        heredoc = HEREDOC.search(instruction)
-        heredoc_end = heredoc.group(1) if heredoc else None
+        heredoc = (
+            HEREDOC.search(instruction) if instruction.split()[0].upper() in HEREDOC_INSTRUCTIONS else None
+        )
+        heredoc_end = heredoc.group(2) if heredoc else None
+    # Fail closed: a heredoc read wrong would otherwise hide every instruction after it.
+    assert heredoc_end is None, f"heredoc {heredoc_end} never closes"
     if pending.strip():
         instructions.append(" ".join(pending.split()))
     return instructions
