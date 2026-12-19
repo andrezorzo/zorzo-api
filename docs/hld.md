@@ -338,8 +338,8 @@ A pull request on `zorzo-api` runs lint, type checks and the tests, against fake
 request on either repository also runs the dependency audit of its lockfiles against the public advisory
 databases, which runs every day on `main` too, so a new advisory reaches the owner as a failed run's email with no
 pull request open (LLD, section "7. Background processes"). Every image the builds and the stacks take from a
-registry is pinned by digest, and Dependabot proposes their updates as pull requests, each release at least two
-weeks old (LLD, section "1. Code structure", "Image pins"). The
+registry is pinned by digest, and Dependabot proposes their updates as pull requests after a cooldown (LLD,
+section "1. Code structure", "Image pins"). The
 eval gate runs where a version goes live, at corpus activation (flow 6.3), and every night on the live system
 (F03); a change to prompts, model configuration or retrieval gets a full eval run by the owner before it
 merges, since an eval run per pull request would spend the model credit on every push. When the CI of a
