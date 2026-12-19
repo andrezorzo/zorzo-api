@@ -26,7 +26,8 @@ FASTTEXT_CREDITS = (
     "https://creativecommons.org/licenses/by-sa/3.0/",
     "https://fasttext.cc/docs/en/language-identification.html",
 )
-REQUIRED_STAGES = {API_STAGE, "dashboard", "ingest"}
+INGEST_STAGE = "ingest"
+REQUIRED_STAGES = {API_STAGE, "dashboard", INGEST_STAGE}
 NOTICE_COPY = "COPY NOTICE /app/models/guard/NOTICE"
 GUARD_ENV = "GUARD_CACHE_DIR=/app/models/guard"
 CHMOD = "chmod -R a-w,a+rX /app/models"
@@ -37,7 +38,6 @@ ATTRIBUTION = (
 AGREEMENT_TITLE = "LLAMA 4 COMMUNITY LICENSE AGREEMENT"
 # The export's LICENSE at the pinned revision, read 2026-12-18.
 EXPORT_LICENSE_SHA256 = "90ae4807183070953bd8da5d7be81c4494920fb54c74359383c8a4536bf003c3"
-GITLEAKS_STAGE = "ingest"
 UV_MOUNT_PREFIX = "RUN --mount=from=ghcr.io/astral-sh/uv:"
 UV_MOUNT_SUFFIX = ",source=/uv,target=/usr/local/bin/uv"
 UV_SYNC = "uv sync --frozen --no-dev"
@@ -159,8 +159,9 @@ def stage_names() -> list[str]:
 
 
 def test_no_stage_copies_from_another_image() -> None:
-    for position, name in enumerate(stage_names()):
-        earlier = stage_names()[:position]
+    names = stage_names()
+    for position, name in enumerate(names):
+        earlier = names[:position]
         for instruction in stage_instructions(name):
             if instruction.startswith(COPY_FROM):
                 source = instruction.removeprefix(COPY_FROM).split()[0]
@@ -175,7 +176,7 @@ def test_uv_is_mounted_only_to_sync() -> None:
 
 
 def test_the_ingest_image_carries_the_gitleaks_license() -> None:
-    runs = [i for i in stage_instructions(GITLEAKS_STAGE) if i.startswith("RUN ") and "sha256sum -c" in i]
+    runs = [i for i in stage_instructions(INGEST_STAGE) if i.startswith("RUN ") and "sha256sum -c" in i]
     assert len(runs) == 1
     position = 0
     for step in GITLEAKS_RUN_STEPS:
