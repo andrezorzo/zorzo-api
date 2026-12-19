@@ -14,16 +14,22 @@ Portuguese at 390, 820 and 1536 px, with `config/models.yaml`.
 
 ## check.mjs result
 
-`node check.mjs http://127.0.0.1:8751 <trace-id> --expected <file>` exited 1 in its preflight, before any check ran:
+First run (before the fixes): `node check.mjs ... --expected <file>` exited 1 in its preflight ("no spend column
+segment with a height; no spend day without segments"): the daily spending's `col-day` groups now hold a
+`<rect class="est">` after the `rect.seg` ones, and the preflight regex did not allow it.
 
-```
-seed missing or different (run seed.py on a fresh database): no spend column segment with a height; no spend day without segments
-```
+Fixes made:
 
-Cause seen in the served HTML: the daily spending's `col-day` groups now hold a `<rect class="est">` after the
-`rect.seg` ones (and a day with no spend holds only the `est` rect), and the preflight's regex in `check.mjs`
-(`data-tip="spend-N">...(rect.seg)*</g>`) does not allow it, so no spend day matches. The seed itself is fine (14
-spend days, the page serves 200). Not fixed here (the task's code is out of this step's scope).
+1. `tools/browser-check/check.mjs`: the preflight regex now allows `rect.est` after the `rect.seg` rects, and still
+   counts only `rect.seg` for the spend (a day is "without segments" when it has none, whatever `est` rects follow).
+   `values.mjs` already read only `rect.seg`; unchanged.
+2. The trace timeline's "est." line: the amount is wrapped in a `<span class="nw">` (`white-space: nowrap`, in
+   `styles.css`; no inline style), so "est." may sit above the amount but "US$ 0,00021" never splits. Now two
+   lines at 390 px ("est." / "US$ 0,00021") instead of three.
+
+Rerun after the fixes, on a fresh database `zorzo_t51fix_check`, `MODELS_FILE=config/models.yaml`, the same file
+passed to the seed (trace `29bad68e-b02d-40ce-aa71-4c2a80455866`): exit 0, `57 PASS, 0 FAIL` (one row MANUAL:
+real-finger touch). Database dropped and server stopped afterwards.
 
 ## Screenshots (`screens/`)
 
@@ -36,12 +42,14 @@ spend days, the page serves 200). Not fixed here (the task's code is out of this
 
 ## What to look at
 
-1. The "est." line in the timeline's cost column at 390 px: it wraps to "est. US$" / "0,00021" (three lines in
-   the cost cell with "US$ 0"), and the row's height grows; check it stays readable and aligned.
-2. No sideways scroll at 360 and 390 px: measured `scrollWidth - clientWidth` = 0 on the overview and the trace,
-   en and pt, at both widths.
-3. The outline columns and the legend in the daily spending: the "estimated" columns are outlined, over the
-   spent ones; on the day with no spend (12/10) only the small outline shows. Check the legend swatches match.
+1. The "est." line in the timeline's cost column at 390 px: now "est." above "US$ 0,00021" (en and pt), the
+   amount in one piece; rows keep their height and alignment. At 820 and 1536 px the same two lines are tight but
+   readable.
+2. No sideways scroll at 360 and 390 px (measured earlier: `scrollWidth - clientWidth` = 0 on the overview and the
+   trace, en and pt); the fix only shortens the cost cell.
+3. In the daily spending the estimate outline is only seen on the day with no spend (12/10); on the other days it
+   coincides with the spent column's edge, so it is not told apart. At 1536 px the chart is short (about 220 px
+   tall). Nothing overlaps or clips in any of the 24 images.
 4. The Portuguese number format: decimal comma ("US$ 0,00021", "US$ 0,075") and the thousands dot ("2.780 ms").
 
 ## Owner's verdict
