@@ -89,6 +89,36 @@ def tool_passages(
     return _chunk_passages(marks, hits) + _source_passages(_ends(events), claims), marks
 
 
+def reused_passages(claims: list[dict[str, Any]]) -> list[Source]:
+    """The sources of a trace served from the answer cache (F02-T52), which has no retrieval and no tool
+    events: the chunks its stored claims cite, each once in citation order, read from the corpus by id
+    ("#<id>" and no excerpt for one that is gone), then the tool sources they cite, each once, with its call
+    and link, listed from the claim itself (the earlier run made the call). No scores: the cache doesn't keep
+    them."""
+    chunks = list(dict.fromkeys(chunk for claim in claims for chunk in claim["sources"]))
+    rows = _chunk_rows(chunks)
+    found = [
+        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1], cut=rows[chunk][2]))
+        if chunk in rows
+        else Source(chunk, f"#{chunk}", None)
+        for chunk in chunks
+    ]
+    tools: dict[str, Source] = {}
+    for claim in claims:
+        for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
+            tools.setdefault(
+                source["id"],
+                Source(
+                    source["id"],
+                    source["id"],
+                    None,
+                    [mark(source["tool"], source["argument"])],
+                    fmt.web_link(source.get("url")),
+                ),
+            )
+    return [*found, *tools.values()]
+
+
 def chunk_marks(events: Iterable[dict[str, Any]]) -> dict[int, list[str]]:
     """Each chunk the calls returned, in the order they returned them, with the marks of the calls that
     returned it: a tool passage's, and a retrieval hit's that a tool also returned."""

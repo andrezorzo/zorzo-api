@@ -1153,3 +1153,21 @@ msgstr "custo estimado por resposta"
 
 msgid "estimated"
 msgstr "estimado"
+
+msgid "<b>Reused answer:</b> this question matched an earlier one closely enough that the earlier answer was reused from the answer cache. The steps after <code>cache</code> (retrieval, the answer and its check) did not run, so the timeline ends there; the claims below are the stored ones, checked when they were first made."
+msgstr "<b>Resposta reaproveitada:</b> esta pergunta é próxima o bastante de uma anterior para a resposta anterior ser reaproveitada do cache de respostas. Os passos depois de <code>cache</code> (a busca, a resposta e a checagem dela) não rodaram, então a linha do tempo para ali; as claims abaixo são as guardadas, checadas quando foram feitas."
+
+msgid "See the trace of the earlier answer."
+msgstr "Ver o trace da resposta anterior."
+
+msgid "The trace of the earlier answer isn't available."
+msgstr "O trace da resposta anterior não está disponível."
+
+msgid "Sources of the reused answer"
+msgstr "Fontes da resposta reaproveitada"
+
+msgid "Nothing was searched for this question: these are the passages the reused claims cite, read from the corpus, and the tool passages with the call (its tool and argument) that returned them for the earlier answer. Their scores came from the earlier search and weren't kept, so they show —."
+msgstr "Nada foi buscado para esta pergunta: estes são os trechos que as claims reaproveitadas citam, lidos do corpus, e as passagens de ferramenta com a chamada (a ferramenta e o argumento) que as trouxe para a resposta anterior. As notas vieram da busca anterior e não foram guardadas, por isso aparecem como —."
+
+msgid "The reused claims cite no source."
+msgstr "As claims reaproveitadas não citam nenhuma fonte."
