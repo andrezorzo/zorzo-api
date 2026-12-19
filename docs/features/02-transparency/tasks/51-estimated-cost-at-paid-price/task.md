@@ -1,6 +1,6 @@
 # 51: The dashboard shows what the answers would cost at the paid price
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** A visitor reading the dashboard sees an estimated cost beside the real one. Today every cost
 figure reads US$ 0, since the free tier charges nothing (`public_traces.cost_usd`, `budget_daily`): true, but it
@@ -29,8 +29,8 @@ prices to keep, and one number with a plain meaning).
 
 **Blocked by:** none.
 
-- [ ] **AC1** · A trace whose calls ran on free entries shows a real cost of US$ 0 and an estimated cost equal to
+- [x] **AC1** · A trace whose calls ran on free entries shows a real cost of US$ 0 and an estimated cost equal to
   its spans' tokens at the paid entry's price (unit test with known token counts; page test).
-- [ ] **AC2** · The overview's average cost per answer and the daily spending show the estimate beside the real
+- [x] **AC2** · The overview's average cost per answer and the daily spending show the estimate beside the real
   figure, labelled as estimated in both languages, and the gauge and the cutoff still read the real spending
   (page test).
