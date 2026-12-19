@@ -323,6 +323,6 @@ def _result(outcome: Outcome, state: dict[str, Any], to_cache: CacheEntry | None
         route.intent,
         route.language,
         bool(state.get("cached")),
-        to_cache,
-        state.get("reused_from"),
+        to_cache=to_cache,
+        reused_from=state.get("reused_from"),
     )

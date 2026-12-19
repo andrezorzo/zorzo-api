@@ -11,7 +11,7 @@ A tool passage, and a retrieval hit a tool also returned, is marked by the calls
 `fetched_at` is never read: it is reserved and always null (LLD "4. Data").
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -96,27 +96,7 @@ def reused_passages(claims: list[dict[str, Any]]) -> list[Source]:
     and link, listed from the claim itself (the earlier run made the call). No scores: the cache doesn't keep
     them."""
     chunks = list(dict.fromkeys(chunk for claim in claims for chunk in claim["sources"]))
-    rows = _chunk_rows(chunks)
-    found = [
-        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1], cut=rows[chunk][2]))
-        if chunk in rows
-        else Source(chunk, f"#{chunk}", None)
-        for chunk in chunks
-    ]
-    tools: dict[str, Source] = {}
-    for claim in claims:
-        for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
-            tools.setdefault(
-                source["id"],
-                Source(
-                    source["id"],
-                    source["id"],
-                    None,
-                    [mark(source["tool"], source["argument"])],
-                    fmt.web_link(source.get("url")),
-                ),
-            )
-    return [*found, *tools.values()]
+    return [*_chunk_sources(chunks, {}), *_tool_sources(claims, lambda source: True).values()]
 
 
 def chunk_marks(events: Iterable[dict[str, Any]]) -> dict[int, list[str]]:
@@ -138,28 +118,42 @@ def _ends(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 def _chunk_passages(marks: dict[int, list[str]], hits: list[dict[str, Any]]) -> list[Source]:
     """The chunks the calls returned that aren't among the hits, with their title and excerpt."""
     hit_ids = {hit["id"] for hit in hits}
-    new = {chunk: shown for chunk, shown in marks.items() if chunk not in hit_ids}
-    rows = _chunk_rows(list(new))
+    return _chunk_sources([chunk for chunk in marks if chunk not in hit_ids], marks)
+
+
+def _chunk_sources(chunks: list[int], marks: dict[int, list[str]]) -> list[Source]:
+    """The chunks as sources, read from the corpus by id: title and excerpt, or "#<id>" and no excerpt for
+    one that is gone. `marks` gives each chunk's calls (none when it has no entry)."""
+    rows = _chunk_rows(chunks)
     return [
-        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1], cut=rows[chunk][2]), shown)
+        Source(chunk, rows[chunk][0], fmt.excerpt(rows[chunk][1], cut=rows[chunk][2]), marks.get(chunk, []))
         if chunk in rows
-        else Source(chunk, f"#{chunk}", None, shown)
-        for chunk, shown in new.items()
+        else Source(chunk, f"#{chunk}", None, marks.get(chunk, []))
+        for chunk in chunks
     ]
 
 
 def _source_passages(ends: list[dict[str, Any]], claims: list[dict[str, Any]]) -> list[Source]:
     """The tool sources the claims cite, in citation order, each once, when their call ended `ok`."""
     ok = {(end.get("name"), end.get("argument")) for end in ends if end["status"] == "ok"}
+    return list(_tool_sources(claims, lambda source: (source["tool"], source["argument"]) in ok).values())
+
+
+def _tool_sources(
+    claims: list[dict[str, Any]], accepted: Callable[[dict[str, Any]], bool]
+) -> dict[str, Source]:
+    """The tool sources the claims cite that `accepted` takes, each once, in citation order, with the call
+    and link."""
     passages: dict[str, Source] = {}
     for claim in claims:
         for source in claim.get("tool_sources", []):  # a claim stored before F04-T02 has none
-            if source["id"] in passages or (source["tool"], source["argument"]) not in ok:
+            if source["id"] in passages or not accepted(source):
                 continue
             call = mark(source["tool"], source["argument"])
-            link = fmt.web_link(source.get("url"))
-            passages[source["id"]] = Source(source["id"], source["id"], None, [call], link)
-    return list(passages.values())
+            passages[source["id"]] = Source(
+                source["id"], source["id"], None, [call], fmt.web_link(source.get("url"))
+            )
+    return passages
 
 
 def _chunk_rows(ids: list[int]) -> dict[int, tuple[str, str, bool]]:

@@ -1615,14 +1615,19 @@ def test_the_trace_of_a_cached_answer_says_it_was_reused_and_lists_the_chunks_it
         assert TOOL_LEGEND_EN not in text  # the tool-mark legend isn't shown on a cached trace
 
 
+def open_cached(pages: Any, corpus_database: str, claim: dict[str, Any], lang: str) -> str:
+    """The page of a cached trace storing the one claim, as html."""
+    with psycopg.connect(corpus_database) as conn:
+        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim]))
+    return str(open_trace(pages, trace_id, lang).content.decode())
+
+
 @pytest.mark.parametrize("lang", ["en", "pt"])
 def test_a_reused_source_no_longer_in_the_corpus_keeps_its_id(
     pages: Any, corpus_database: str, lang: str
 ) -> None:
     claim = {"i": 0, "text": "He built it.", "sources": [GONE_CHUNK], "verdict": "supported"}
-    with psycopg.connect(corpus_database) as conn:
-        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim]))
-    text = visible_text(open_trace(pages, trace_id, lang).content.decode())
+    text = visible_text(open_cached(pages, corpus_database, claim, lang))
     assert f"[1] #{GONE_CHUNK} — — —" in reused_part(text, lang)
     assert "He built it." in text and f"#{GONE_CHUNK} [1]" not in text
 
@@ -1630,9 +1635,7 @@ def test_a_reused_source_no_longer_in_the_corpus_keeps_its_id(
 def test_a_reused_tool_source_is_listed_with_its_call(pages: Any, corpus_database: str) -> None:
     claim = {"i": 0, "text": "He built zorzo-api.", "sources": [], "tool_sources": [LIST_PROJECTS],
              "verdict": "supported"}  # fmt: skip
-    with psycopg.connect(corpus_database) as conn:
-        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim]))
-    html = open_trace(pages, trace_id, "en").content.decode()
+    html = open_cached(pages, corpus_database, claim, "en")
     text = visible_text(html)
     assert f"[1] {SITE_URL} list_projects — — —" in reused_part(text, "en")
     assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
@@ -1642,9 +1645,7 @@ def test_a_reused_tool_source_is_listed_with_its_call(pages: Any, corpus_databas
 @pytest.mark.parametrize("lang", ["en", "pt"])
 def test_reused_claims_that_cite_nothing_say_so(pages: Any, corpus_database: str, lang: str) -> None:
     claim = {"i": 0, "text": "The sources don't say.", "sources": [], "verdict": "gap"}
-    with psycopg.connect(corpus_database) as conn:
-        trace_id = seed_stored_trace(conn, "cached", 5, cached_payload([claim]))
-    text = visible_text(open_trace(pages, trace_id, lang).content.decode())
+    text = visible_text(open_cached(pages, corpus_database, claim, lang))
     assert REUSED_TEXT[lang]["empty"] in reused_part(text, lang)
     assert REUSED_TEXT[lang]["none_retrieved"] not in text
 
@@ -1652,30 +1653,13 @@ def test_reused_claims_that_cite_nothing_say_so(pages: Any, corpus_database: str
 # -- F02-T52 AC2: the link to the reused trace, only while that trace is public ---------------------------
 
 
-def hide(conn: psycopg.Connection, trace_id: object) -> None:
-    conn.execute("UPDATE public_traces SET public_ok = false WHERE id = %s", (trace_id,))
-
-
-def remove(conn: psycopg.Connection, trace_id: object) -> None:
-    conn.execute("UPDATE public_traces SET removed_at = now() WHERE id = %s", (trace_id,))
-
-
-def expire(conn: psycopg.Connection, trace_id: object) -> None:
-    conn.execute(
-        "UPDATE public_traces SET expires_at = now() - interval '1 second' WHERE id = %s", (trace_id,)
-    )
-
-
-def delete(conn: psycopg.Connection, trace_id: object) -> None:
-    conn.execute("DELETE FROM public_traces WHERE id = %s", (trace_id,))  # the cache row's trace_id: NULL
-
-
-LINK_CASES: dict[str, Callable[[psycopg.Connection, object], None] | None] = {
+# What each case does to the reused trace's `public_traces` row (None: nothing).
+LINK_CASES: dict[str, str | None] = {
     "public": None,
-    "removed": remove,
-    "expired": expire,
-    "hidden": hide,
-    "deleted": delete,
+    "removed": "UPDATE public_traces SET removed_at = now() WHERE id = %s",
+    "expired": "UPDATE public_traces SET expires_at = now() - interval '1 second' WHERE id = %s",
+    "hidden": "UPDATE public_traces SET public_ok = false WHERE id = %s",
+    "deleted": "DELETE FROM public_traces WHERE id = %s",  # the cache row's trace_id: NULL
 }
 
 
@@ -1686,10 +1670,9 @@ def test_a_cached_trace_links_to_the_trace_it_reused_only_while_that_trace_is_pu
 ) -> None:
     first, second = ask_twice(api, fake)
     reused_id = first.only("done")[0].data["trace_id"]
-    change = LINK_CASES[case]
-    if change is not None:
+    if (change := LINK_CASES[case]) is not None:
         with psycopg.connect(corpus_database) as conn:
-            change(conn, reused_id)
+            conn.execute(change, (reused_id,))
     html = open_trace(pages, second.only("done")[0].data["trace_id"], lang).content.decode()
     text = visible_text(html)
     words = REUSED_TEXT[lang]

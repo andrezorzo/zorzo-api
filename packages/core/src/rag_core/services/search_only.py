@@ -94,10 +94,10 @@ async def run_degraded(
     lang = detected_language(detector, question, limits.language_detect_min)  # (LLD "6.9 Answer cache")
     if first_question:
         publishable_now = functools.partial(publishable, link_hosts=link_hosts, canary=canary)
-        served, vector, hit = await _served_from_cache(
+        vector, hit = await _served_from_cache(
             question, lang, corpus, trace_id, cache, sink, deadline_at, contact, started, publishable_now
         )
-        if served:
+        if hit is not None:
             return hit
         if vector is not None:
             vectors[question] = vector  # the lookup embedded it: retrieval doesn't again
@@ -132,22 +132,22 @@ async def _served_from_cache(
     contact: Sequence[ContactOption],
     started: float,
     publishable_now: Callable[[Sequence[Claim]], bool],
-) -> tuple[bool, list[float] | None, CacheHit | None]:
-    """Looks the raw question up and, on a hit, sends the whole stream. Returns whether it did, and the
+) -> tuple[list[float] | None, CacheHit | None]:
+    """Looks the raw question up and, on a hit, sends the whole stream. Returns the
     question's vector when the lookup embedded it (a miss, with nothing sent but the `cache` stage), and the
-    hit sent.
+    hit sent (None on a miss).
     Everything that can fail runs before the first `claim`, so a failure is a miss."""
     try:
         if lang is None or cache.skips(question, lang):
-            return False, None, None
+            return None, None
         with stage(sink, "cache"):
             found = await cache.lookup(question, lang, corpus.version, deadline_at, publishable_now)
     except Exception as exc:
         log.warning("cache_lookup_failed", error=type(exc).__name__)
-        return False, None, None
+        return None, None
     if found.claims is None:
-        return False, found.vector, None
+        return found.vector, None
     latency = round((asyncio.get_running_loop().time() - started) * MS_PER_S)
     usage = Usage(tokens_in=0, tokens_out=0, cost_usd=0.0, latency_ms=latency)
     end_with_hit(sink, found.claims, usage, trace_id, contact)
-    return True, None, CacheHit(found.claims, found.reused_from)
+    return None, CacheHit(found.claims, found.reused_from)
