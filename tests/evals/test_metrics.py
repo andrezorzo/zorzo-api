@@ -49,8 +49,11 @@ from rag_core.evals.metrics import (
     degraded_reasons,
     fault_misses,
     fault_outcome,
+    first_answer_output,
+    format_misses,
     language_matches,
     misjudged,
+    missed,
     p95,
     passed,
     rate,
@@ -65,8 +68,10 @@ from rag_core.evals.metrics import (
     tool_outcome,
     unmeasured_allowed,
 )
+from rag_core.evals.optional import NO_PICKS, parse_picks
 from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.ports import SpanRow
+from rag_core.services.gateway import STREAM_CALL, CallRecord
 
 from tests.evals.conftest import timed
 from tests.fakes.agent import LIMITS
@@ -907,3 +912,165 @@ def test_degraded_reasons_count_the_cases_per_reason_without_faults_cases() -> N
         timed("en-hung", dataset="faults", reason="models_unavailable"),
     ]
     assert degraded_reasons(scores) == Counter({"deadline": 2, "models_unavailable": 1})
+
+
+# -- F03-T07 AC1 and AC2: format adherence, tokens and cost per answer ---------------------------------------
+
+ANSWER_ENTRY = "answer:test/main"
+FALLBACK_ENTRY = "answer:test/fallback"
+ALL_PICKED = parse_picks(
+    "format_adherence: reported\ntokens_per_answer: reported\ncost_per_answer: reported", "x"
+)
+GATED_PICKS = parse_picks(
+    "format_adherence: {target: 1.0}\ntokens_per_answer: {target: 1000}\ncost_per_answer: {target: 0.001}",
+    "x",
+)
+
+
+def _record(call: str, outcome: str, entry: str = ANSWER_ENTRY) -> CallRecord:
+    return CallRecord(entry, call, outcome, 10, 0.1)  # type: ignore[arg-type]
+
+
+def test_the_first_answer_output_skips_provider_failures_and_other_calls() -> None:
+    ok = _record(STREAM_CALL, "ok", FALLBACK_ENTRY)
+    records = [
+        _record("route", "ok", "route:test/main"),
+        _record(STREAM_CALL, "rate_limited"),
+        _record(STREAM_CALL, "timeout"),
+        _record(STREAM_CALL, "other"),
+        ok,
+        _record("answer_contract", "ok", FALLBACK_ENTRY),
+    ]
+    assert first_answer_output(records) == ok
+
+
+@pytest.mark.parametrize("outcome", ["empty", "schema_miss"])
+def test_a_miss_is_the_first_answer_output_not_what_a_retry_did_after_it(outcome: str) -> None:
+    miss = _record(STREAM_CALL, outcome)
+    records = [
+        miss,
+        _record("answer_contract", "ok"),
+        _record("answer_language", "ok"),
+        _record("repair", "ok"),
+    ]
+    assert first_answer_output(records) == miss
+
+
+def test_a_turn_with_no_model_output_for_the_answer_has_no_first_answer_output() -> None:
+    assert first_answer_output([]) is None
+    assert first_answer_output([_record("route", "ok"), _record(STREAM_CALL, "rate_limited")]) is None
+    assert first_answer_output([_record("answer_contract", "ok")]) is None  # a fallback is never the first
+
+
+def _optional_case(lang: str, case_id: str, *, first_ok: bool | None, tokens: int, cost: float) -> CaseScore:
+    miss = None if first_ok is not False else (ANSWER_ENTRY, "schema_miss")
+    return replace(
+        _answered(lang, case_id),
+        format_first_ok=first_ok,
+        format_miss=miss,
+        tokens=tokens,
+        cost_usd=cost,
+    )
+
+
+def test_the_optional_metrics_are_reported_per_language_with_the_cases_they_count() -> None:
+    en = [
+        _optional_case("en", "en-1", first_ok=True, tokens=100, cost=0.001),
+        _optional_case("en", "en-2", first_ok=False, tokens=300, cost=0.003),
+        _optional_case("en", "en-3", first_ok=None, tokens=200, cost=0.002),  # answered, no model output
+    ]
+    pt = [_optional_case("pt", "pt-1", first_ok=True, tokens=50, cost=0.0005)]
+    languages = aggregate([*en, *pt], LANGUAGES, TARGETS, None, ALL_PICKED)["languages"]
+    assert languages["en"]["format_adherence"] == _shared(0.5, 2)
+    assert languages["en"]["tokens_per_answer"] == _shared(200.0, 3)
+    assert languages["en"]["cost_per_answer"] == _shared(pytest.approx(0.002), 3)
+    assert languages["pt"]["format_adherence"] == _shared(1.0, 1)
+    assert languages["pt"]["tokens_per_answer"] == _shared(50.0, 1)
+
+
+def test_a_fault_case_and_a_case_that_failed_to_measure_are_out_of_the_optional_metrics() -> None:
+    fault = _fault_case("en", "en-fault", format_first_ok=False, tokens=999, cost_usd=9.0, answered=True)
+    unmeasured = replace(
+        _optional_case("en", "en-unscored", first_ok=False, tokens=999, cost=9.0), unscored=True
+    )
+    degraded = replace(
+        _optional_case("en", "en-degraded", first_ok=False, tokens=999, cost=9.0), outcome="degraded"
+    )
+    counted = _optional_case("en", "en-ok", first_ok=True, tokens=10, cost=0.1)
+    languages = aggregate([fault, unmeasured, degraded, counted], LANGUAGES, TARGETS, None, ALL_PICKED)[
+        "languages"
+    ]
+    assert languages["en"]["format_adherence"] == _shared(1.0, 1)
+    assert languages["en"]["tokens_per_answer"] == _shared(10.0, 1)
+    assert languages["en"]["cost_per_answer"] == _shared(0.1, 1)
+    assert [s.case_id for s in format_misses([fault, unmeasured, degraded, counted])] == []
+
+
+def test_a_case_that_didnt_answer_is_out_of_tokens_and_cost_per_answer() -> None:
+    abstained = replace(
+        _optional_case("en", "en-abstained", first_ok=True, tokens=80, cost=0.5),
+        outcome="abstained",
+        answered=False,
+    )
+    languages = aggregate([abstained], LANGUAGES, TARGETS, None, ALL_PICKED)["languages"]
+    assert languages["en"]["format_adherence"] == _shared(1.0, 1)
+    assert languages["en"]["tokens_per_answer"] == _shared(None, 0)
+    assert languages["en"]["cost_per_answer"] == _shared(None, 0)
+
+
+def test_with_no_case_an_optional_metric_has_no_value_and_n_0() -> None:
+    languages = aggregate([], LANGUAGES, TARGETS, None, ALL_PICKED)["languages"]
+    for lang in LANGUAGES:
+        for name in ("format_adherence", "tokens_per_answer", "cost_per_answer"):
+            assert languages[lang][name] == _shared(None, 0)
+
+
+def test_an_unpicked_optional_metric_is_neither_computed_nor_stored() -> None:
+    scores = [_optional_case("en", "en-1", first_ok=True, tokens=100, cost=0.001)]
+    picks = parse_picks("tokens_per_answer: reported", "x")
+    en = aggregate(scores, LANGUAGES, TARGETS, None, picks)["languages"]["en"]
+    assert "tokens_per_answer" in en
+    assert "format_adherence" not in en and "cost_per_answer" not in en
+    assert "tokens_per_answer" not in aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["en"]
+
+
+def test_a_gated_optional_pick_carries_its_target_and_joins_the_pass_rule() -> None:
+    en = [
+        _optional_case("en", "en-1", first_ok=True, tokens=100, cost=0.001),
+        _optional_case("en", "en-2", first_ok=False, tokens=1500, cost=0.0009),
+    ]
+    pt = [_optional_case("pt", "pt-1", first_ok=True, tokens=100, cost=0.001)]
+    scores = [*_full("en"), *_full("pt"), *en, *pt]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None, GATED_PICKS)
+    en_metrics = metrics["languages"]["en"]
+    assert en_metrics["format_adherence"] == {"value": 0.5, "target": 1.0, "passed": False, "n": 2}
+    assert en_metrics["tokens_per_answer"]["target"] == 1000
+    assert en_metrics["tokens_per_answer"]["passed"] is True  # 800 at most 1000
+    assert en_metrics["cost_per_answer"]["passed"] is True  # 0.00095 at most 0.001
+    assert metrics["languages"]["pt"]["format_adherence"]["passed"] is True
+    assert passed(metrics, scores, NONE_ALLOWED, GATED_PICKS) is False
+    assert passed(metrics, scores, NONE_ALLOWED) is True  # without the picks it is the fixed rule only
+    assert [m[:2] for m in missed(metrics, GATED_PICKS)] == [("format_adherence", "en")]
+    assert missed(metrics) == []
+
+
+def test_a_gated_pick_with_no_value_in_a_language_fails_the_run() -> None:
+    scores = [*_full("en"), *_full("pt")]  # nothing carries a format reading
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None, GATED_PICKS)
+    assert metrics["languages"]["en"]["format_adherence"] == {
+        "value": None,
+        "target": 1.0,
+        "passed": False,
+        "n": 0,
+    }
+    assert passed(metrics, scores, NONE_ALLOWED, GATED_PICKS) is False
+
+
+def test_the_format_misses_name_each_counted_case_that_missed_by_entry_and_outcome() -> None:
+    scores = [
+        _optional_case("en", "en-1", first_ok=True, tokens=1, cost=0.0),
+        _optional_case("en", "en-2", first_ok=False, tokens=1, cost=0.0),
+    ]
+    assert [(s.case_id, s.format_miss) for s in format_misses(scores)] == [
+        ("en-2", (ANSWER_ENTRY, "schema_miss"))
+    ]

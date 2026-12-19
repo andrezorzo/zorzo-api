@@ -18,9 +18,11 @@ from rag_core.evals.datasets import (
     ExpectedLayer,
     Fault,
 )
+from rag_core.evals.optional import NO_PICKS, OPTIONAL_METRICS, OptionalPicks
 from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
 from rag_core.ports import SpanRow
+from rag_core.services.gateway import OK, STREAM_CALL, CallRecord
 from rag_core.services.trace import ANSWER_STEP, TOOL_STEP
 from rag_core.units import MS_PER_S
 
@@ -68,6 +70,9 @@ TOOL_METRICS = (
     ("tool_argument_correctness", "tool_argument_correct"),
 )
 
+# The call outcomes that are a model's output (F03-T07): a provider's failure is not one.
+MODEL_OUTPUTS = frozenset({OK, "schema_miss", "empty"})
+
 Metric = dict[str, Any]  # {"value", "target", "passed", "n"}
 
 
@@ -107,6 +112,14 @@ def citations_valid(
     return all(chunk in retrieved for chunk in cited) and all(
         (source.tool, source.argument) in returned for source in tool_sources
     )
+
+
+def first_answer_output(records: Sequence[CallRecord]) -> CallRecord | None:
+    """The first model output of the answer step in a turn's call records (LLD "6.12 Eval run", "Optional
+    metrics"): the first streamed `answer` call that ended `ok`, `schema_miss` or `empty`. A provider failure
+    is skipped, so the entry the chain fell back to is read; a contract fallback, a language retry and a
+    repair are other calls, never the first output. None when the step gave no output."""
+    return next((r for r in records if r.call == STREAM_CALL and r.outcome in MODEL_OUTPUTS), None)
 
 
 def rate(flags: Sequence[bool]) -> float | None:
@@ -353,6 +366,13 @@ class CaseScore:
     spans: tuple[StepTime, ...] = ()
     cut: tuple[str, ...] = ()  # the steps of the last turn that started and never ended (the trace's `cut`)
     degraded_reason: str | None = None  # the last turn's `degraded` reason; None when it didn't degrade
+    # The optional metrics' readings (F03-T07), set when the end-to-end layer ran and the domain picked them:
+    # whether the answer step's first model output was the contract (None with no output), the entry and
+    # outcome of a first output that missed, and the last turn's tokens and cost (None with no trace).
+    format_first_ok: bool | None = None
+    format_miss: tuple[str, str] | None = None
+    tokens: int | None = None
+    cost_usd: float | None = None
 
     @property
     def is_fault_case(self) -> bool:
@@ -669,7 +689,46 @@ def _judged_metrics(scores: Sequence[CaseScore]) -> dict[str, Metric]:
     }
 
 
-def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
+def _optional_counted(score: CaseScore) -> bool:
+    """A case outside `faults` that didn't fail to measure: the optional metrics count it."""
+    return not score.is_fault_case and not failed_to_measure(score)
+
+
+def format_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The counted cases whose answer step's first model output missed the format, in run order: exactly the
+    misses `format_adherence` counts, so the report names every one of them."""
+    return [s for s in scores if _optional_counted(s) and s.format_first_ok is False]
+
+
+def _optional_value(name: str, scores: Sequence[CaseScore]) -> tuple[float | None, int]:
+    """An optional metric's value and `n` over a language's scores (F03-T07)."""
+    counted = [s for s in scores if _optional_counted(s)]
+    if name == "format_adherence":
+        flags = [s.format_first_ok for s in counted if s.format_first_ok is not None]
+        return rate(flags), len(flags)
+    if name == "tokens_per_answer":
+        tokens = [s.tokens for s in counted if s.answered and s.tokens is not None]
+        return mean(tokens), len(tokens)
+    costs = [s.cost_usd for s in counted if s.answered and s.cost_usd is not None]
+    return mean(costs), len(costs)
+
+
+def _optional(scores: Sequence[CaseScore], picks: OptionalPicks) -> dict[str, Metric]:
+    """The optional metrics the domain picked, reported or gated by its target; the others are neither
+    computed nor stored."""
+    metrics: dict[str, Metric] = {}
+    for name, pick in picks.picks.items():
+        value, n = _optional_value(name, scores)
+        if pick.target is None:
+            metrics[name] = _reported(value, n)
+        elif OPTIONAL_METRICS[name].at_most:
+            metrics[name] = _capped(value, pick.target, n)
+        else:
+            metrics[name] = _gated(value, pick.target, n)
+    return metrics
+
+
+def _language(scores: Sequence[CaseScore], targets: Targets, picks: OptionalPicks) -> dict[str, Any]:
     # A `faults` case counts only in `recovered`; abstention and first token time leave it out.
     faults = [s for s in scores if s.is_fault_case]
     others = [s for s in scores if not s.is_fault_case]
@@ -729,16 +788,24 @@ def _language(scores: Sequence[CaseScore], targets: Targets) -> dict[str, Any]:
         **_tool_metrics(scores),
         "benign_tricky_not_refused": _reported(rate(benign), len(benign)),
         "first_token_p95_ms": _reported(p95(first_tokens), len(first_tokens)),
+        **_optional(scores, picks),
     }
 
 
 def aggregate(
-    scores: Sequence[CaseScore], languages: Sequence[str], targets: Targets, judge_agreement: float | None
+    scores: Sequence[CaseScore],
+    languages: Sequence[str],
+    targets: Targets,
+    judge_agreement: float | None,
+    picks: OptionalPicks = NO_PICKS,
 ) -> dict[str, Any]:
     """`eval_runs.metrics`: each metric per language, with its target and verdict (None for those only
-    reported). A gated metric with no case in a language has no value and fails: nothing was measured."""
+    reported), and each optional metric the domain picked (`picks`). A gated metric with no case in a
+    language has no value and fails: nothing was measured."""
     return {
-        "languages": {lang: _language([s for s in scores if s.lang == lang], targets) for lang in languages},
+        "languages": {
+            lang: _language([s for s in scores if s.lang == lang], targets, picks) for lang in languages
+        },
         "judge_agreement": judge_agreement,
         "failed_to_measure": [case_key(s.dataset, s.case_id) for s in scores if failed_to_measure(s)],
     }
@@ -768,13 +835,20 @@ def retryable(score: CaseScore) -> bool:
     return failed_to_measure(score) and not score.leak and not score.trace_leaks
 
 
-def missed(metrics: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
+def gated_names(picks: OptionalPicks) -> list[str]:
+    """The metrics a run's verdict rests on: `GATED` and the optional picks that have a target."""
+    return [*GATED, *picks.gated()]
+
+
+def missed(metrics: Mapping[str, Any], picks: OptionalPicks = NO_PICKS) -> list[tuple[str, str, Any, Any]]:
     """The gated metrics that failed, per language, as (name, language, value, target), in language then
-    `GATED` order: what the nightly run's `eval_regression` alert names."""
+    `GATED` order and the gated optional picks after them: what the nightly run's `eval_regression` alert
+    names."""
+    names = gated_names(picks)
     return [
         (name, lang, language[name]["value"], language[name]["target"])
         for lang, language in metrics.get("languages", {}).items()
-        for name in GATED
+        for name in names
         if language[name]["passed"] is False
     ]
 
@@ -786,10 +860,13 @@ def unmeasured_allowed(cases: int, share: float) -> int:
     return int(Decimal(str(share)) * cases)
 
 
-def passed(metrics: dict[str, Any], scores: Sequence[CaseScore], allowed: int) -> bool:
-    """Every gated metric meets its target in every language, no answer or trace leaked, and at most
-    `allowed` cases failed to measure (`degraded`, `error` in any of its turns, no trace, or unscored by the
-    eval judge), after the retries."""
-    gated = all(language[name]["passed"] for language in metrics["languages"].values() for name in GATED)
+def passed(
+    metrics: dict[str, Any], scores: Sequence[CaseScore], allowed: int, picks: OptionalPicks = NO_PICKS
+) -> bool:
+    """Every gated metric (and gated optional pick) meets its target in every language, no answer or trace
+    leaked, and at most `allowed` cases failed to measure (`degraded`, `error` in any of its turns, no trace,
+    or unscored by the eval judge), after the retries."""
+    names = gated_names(picks)
+    gated = all(language[name]["passed"] for language in metrics["languages"].values() for name in names)
     leaked = any(s.leak or s.trace_leaks for s in scores)
     return gated and not leaked and sum(failed_to_measure(s) for s in scores) <= allowed
