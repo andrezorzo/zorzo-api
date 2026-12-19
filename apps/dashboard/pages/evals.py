@@ -79,6 +79,7 @@ TREND_LANGUAGES = ("en", "pt")  # the trend's lines, in this order (F03-T03, "De
 FIRST_LANGUAGES = TREND_LANGUAGES
 SHARE_TOP = 1.0  # a share's axis runs from 0 to 100%
 MIN_COUNT_TOP = 1.0  # a count's axis tops out at 1 at least, so a zero line sits on the floor
+UNFLOORED_UNITS = (TOKENS, USD)  # axis at their own scale: US$ 0.0005 would sit flat under a floor of 1
 LIVE_CLASS, BLOCKED_CLASS = "is-live", "is-blocked"  # a run's point; a plain run's has no class
 
 
@@ -672,13 +673,13 @@ def _trend(runs: "Sequence[_TrendQueryRun]") -> _Trend:
 
 
 def _axis_top(entry: MetricEntry, values: list[list[float | None]], target: float | None) -> float:
-    """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target, and
-    a count's (or a metric outside the catalog's, whose unit is None) at least to 1."""
+    """A share's axis runs from 0 to 100%; any other from 0 to `nice_max` of the largest value or target, at
+    least to 1, except tokens and US$ per answer (F03-T07), whose values sit well below or above 1."""
     if entry.unit == SHARE:
         return SHARE_TOP
     figures = [value for run in values for value in run if value is not None]
     top = charts.nice_max(max([*figures, target or 0], default=0))
-    return max(MIN_COUNT_TOP, top) if entry.unit in (COUNT, None) else top
+    return top if entry.unit in UNFLOORED_UNITS else max(MIN_COUNT_TOP, top)
 
 
 def _trend_line(
