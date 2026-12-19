@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/dashboard-overview-status/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Lendo o painel
 part: 3
@@ -61,6 +61,9 @@ as gratuitas continuam respondendo. No teto, toda pergunta é respondida no modo
 Chamadas gratuitas custam zero nessa tabela. O teto e o corte são lidos do arquivo de limites da API quando o painel
 inicia.
 
+O custo estimado que o painel mostra ao lado do custo médio por resposta nunca entra nessa tabela. Nem o
+medidor nem o corte do pago o leem, então uma estimativa acima do teto não para nada.
+
 # Gasto diário
 
 Uma coluna por dia UTC dos últimos 14, hoje incluído, com o teto como uma linha que atravessa o gráfico. Um dia sem
@@ -68,12 +71,45 @@ linha na tabela não gastou nada. O gráfico não segue a janela, e um teto alte
 o novo, já que a tabela não guarda o teto de cada dia. Uma coluna perto da linha indica um dia em que o modelo pago
 foi muito necessário.
 
+Cada dia tem também uma coluna só com contorno, na mesma escala, que cresce para cabê-la: o que as perguntas
+daquele dia teriam custado ao preço pago, e uma legenda nomeia gasto e estimado. Ela conta toda pergunta feita
+naquele dia, incluídas as ocultas e as removidas. Um dia em que só modelos gratuitos responderam tem o contorno
+e nenhuma coluna. Sem preço pago para todos os stages no arquivo de modelos, o gráfico mostra só o gasto.
+
 # Custo médio por resposta
 
 O custo médio das respostas da janela, como os traces o guardam: as perguntas que terminaram respondidas ou como
 resposta reaproveitada, na janela escolhida para os números de atividade. Mostra um traço quando não há resposta
 na janela.
 
+Ao lado dela, o custo estimado por resposta é a média, sobre as mesmas respostas, do que cada uma teria custado
+ao preço pago, então as duas se comparam uma a uma. Uma resposta reaproveitada conta só as próprias chamadas,
+como a do router. Mostra um traço quando não há resposta na janela, ou quando falta preço pago para algum
+stage.
+
 A média e o orçamento podem discordar. Uma chamada paga que foi acertada sem resposta, como uma que estourou o
 tempo depois que o provedor pode tê-la cobrado, entra no orçamento mas não no custo de nenhuma resposta. Então o
 orçamento pode crescer num dia em que a média não se mexe.
+
+# Custo estimado
+
+O agente responde com modelos gratuitos primeiro, então a maior parte dos custos reais do painel mostra US$0. O custo
+estimado mostra, ao lado deles, quanto as mesmas chamadas de modelo teriam custado se cada uma tivesse rodado no
+modelo pago.
+
+Ele pega os tokens de entrada e de saída guardados de cada passo e os precifica pela entrada paga do stage que o passo
+chama: o stage route para `route`, `tools`, `assess` e `reformulate`, o stage answer para `answer` e `repair`, e o
+stage judge para `verify`.
+
+O preço é o que o arquivo de modelos lido pelo painel dá agora, o máximo que a entrada paga
+pode cobrar, então a estimativa tende a ficar alta, e uma resposta antiga é precificada pelo preço de hoje. A linha
+embaixo de cada estimativa diz esse preço.
+
+A estimativa é um número só das páginas. Ela nunca é gasto: nunca entra na tabela `budget_daily`, no medidor,
+no corte do pago ou no teto, e nada que a API roda a lê. Ela conta só as chamadas de modelo que um trace
+guardou, então um passo que o prazo do pedido cortou não soma nada.
+
+Ela precisa de um preço pago para cada um dos stages route, answer e judge. Quando falta um, ou o arquivo de
+modelos não pode ser lido, toda estimativa mostra um traço, com a linha "Sem estimativa: o arquivo de modelos
+não tem preço pago para todas as etapas." Um preço nunca é emprestado de outro stage, então uma estimativa
+mostrada sempre cobre toda chamada de modelo guardada.

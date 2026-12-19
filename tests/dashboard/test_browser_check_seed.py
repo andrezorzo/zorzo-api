@@ -15,7 +15,8 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
-from decimal import Decimal
+from contextlib import contextmanager
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -31,6 +32,7 @@ from tests.dashboard.conftest import dashboard_client, open_page, parse_tables, 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "tools" / "browser-check" / "seed.py"
 SEED_TIMEOUT_S = 120
+PAID_MODELS = ROOT / "config" / "models.yaml"
 BLOCKS = "Blocks per layer"
 TREND = "Trend across versions"
 EXAMPLES = "Attack examples"
@@ -256,3 +258,78 @@ def test_the_oracles_estimate_is_null_without_a_paid_price_for_every_stage(tmp_p
     url, days = seed_oracle(tmp_path)  # the default file, config/models.local.yaml
     drop_database(url)
     assert [day["estimated"] for day in days] == [None] * len(days)
+
+
+UNREACHABLE_URL = "postgresql://nobody:nothing@127.0.0.1:1/zorzo_unreachable"  # nothing listens on port 1
+
+
+@contextmanager
+def seeded_with_flags(
+    tmp_path: Path, *flags: str
+) -> Iterator[tuple[subprocess.CompletedProcess[str], Path, dict[str, Decimal]]]:
+    """A fresh migrated database seeded with `flags` (config/models.yaml as the models file, whatever the
+    seed's exit code): the run, its oracle file and the `budget_daily` rows read back; dropped on exit."""
+    url = create_migrated_database()
+    out = tmp_path / "expected.json"
+    try:
+        done = run_seed(url, out, str(PAID_MODELS), *flags)
+        yield done, out, budget_rows(url)
+    finally:
+        drop_database(url)
+
+
+def budget_rows(url: str) -> dict[str, Decimal]:
+    with psycopg.connect(url) as conn:
+        return {str(day): cost for day, cost in conn.execute("SELECT day, cost_usd FROM budget_daily")}
+
+
+def test_with_a_paid_share_each_days_spending_is_that_share_of_its_estimate(tmp_path: Path) -> None:
+    """F02-T53 D3: each row is 0.25 of the oracle's estimate, rounded half up to six decimals; the empty day
+    has no row and the oracle's spend is the rows."""
+    with seeded_with_flags(tmp_path, "--paid-share", "0.25") as (done, out, rows):
+        assert done.returncode == 0, done.stderr
+    days = json.loads(out.read_text())["spend_days"]
+    no_row = {d["date"] for d in days} - rows.keys()
+    assert len(no_row) == 1  # the day with no row
+    expected_spending = {
+        d["date"]: Decimal(0)
+        if d["date"] in no_row
+        else (Decimal(d["estimated"]) * Decimal("0.25")).quantize(Decimal("0.000001"), ROUND_HALF_UP)
+        for d in days
+    }
+    assert {d["date"]: rows.get(d["date"], Decimal(0)) for d in days} == expected_spending
+    assert all(
+        Decimal(d["cost"]) == expected_spending[d["date"]] for d in days
+    )  # the oracle's spend is the rows
+    assert any(cost > 0 for cost in rows.values())
+
+
+def test_a_paid_share_needs_a_paid_price_for_every_stage(tmp_path: Path) -> None:
+    # The refusal comes before the connection, so a database nobody can reach shows nothing was written.
+    done = run_seed(
+        UNREACHABLE_URL,
+        tmp_path / "expected.json",
+        str(ROOT / "config/models.local.yaml"),
+        "--paid-share",
+        "0.25",
+    )
+    assert done.returncode == 2
+    assert "paid price" in done.stderr
+
+
+@pytest.mark.parametrize("share", ["-0.1", "1.5", "abc", "NaN", "Infinity"])
+def test_a_paid_share_outside_0_to_1_is_refused(tmp_path: Path, share: str) -> None:
+    # Same: argparse refuses the value before the seed connects, so the unreachable database stays untouched.
+    done = run_seed(UNREACHABLE_URL, tmp_path / "expected.json", str(PAID_MODELS), "--paid-share", share)
+    assert done.returncode == 2
+    assert "is not a number from 0 to 1" in done.stderr
+
+
+def test_a_paid_share_of_zero_writes_zero_rows_and_without_it_nothing_changes(
+    tmp_path: Path, without_evals: str
+) -> None:
+    with seeded_with_flags(tmp_path, "--paid-share", "0") as (done, _, zero):
+        assert done.returncode == 0, done.stderr
+    assert zero and set(zero.values()) == {Decimal(0)}
+    plain = budget_rows(without_evals)  # the plain seed of the module's fixture
+    assert any(cost >= Decimal("0.01") for cost in plain.values())  # the random draws of US$ 0.01 to 0.07

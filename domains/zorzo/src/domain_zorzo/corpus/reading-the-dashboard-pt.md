@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/reading-the-dashboard/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Lendo o painel
 part: 1
@@ -56,7 +56,8 @@ O que cada página lê:
 
 - **Visão geral:** os traces públicos e seus spans, o orçamento diário, os snapshots de uptime, o estado do gateway
   que a API grava, o arquivo de modelos e os chunks e documentos do corpus por trás das fontes mais citadas.
-- **Trace:** um trace público e seus spans, mais os chunks e documentos do corpus que uma ferramenta devolveu.
+- **Trace:** um trace público e seus spans, o arquivo de modelos para o preço do custo estimado, e os chunks e
+  documentos do corpus que uma ferramenta devolveu ou que uma resposta reaproveitada cita.
 - **Avaliações:** as rodadas de evals, os resultados por caso e os snapshots do LangSmith.
 - **Defesas:** os eventos de defesa e a rodada de evals atual.
 - **Fontes:** os documentos da versão ativa do corpus.

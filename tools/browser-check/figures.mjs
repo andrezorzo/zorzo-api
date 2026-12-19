@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Captures the dashboard's figures of the blog posts (F02-T38; F05-T12 added the new crops and the languages)
-   from a running dashboard seeded by seed.py (next to this file) with --evals and config/models.yaml, and
-   served with MODELS_FILE=config/models.yaml so the chain shows. A manual tool, not CI; it only reads the
+   from a running dashboard seeded by seed.py (next to this file) with --evals, config/models.yaml and, for the
+   figures with a cost (F02-T53), --paid-share 0.25,
+   and served with MODELS_FILE=config/models.yaml so the chain shows. A manual tool, not CI; it only reads the
    pages. Each figure is a crop of real panels in the language given, written `<name>-<lang>.png`:
 
    F02-T38's four, their crops kept:

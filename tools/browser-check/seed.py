@@ -11,12 +11,17 @@ It prints that trace's id (the second argument of check.mjs) and the path of a J
 dashboard should plot (check.mjs's `--expected`), computed here from the rows written, following docs/lld.md
 "Dashboard pages" (time per step, activity figures, budget figures), not by the dashboard's code.
 
+With --paid-share (F02-T53) each budget_daily row is that share of its day's estimated cost (the oracle's), so
+the figures' spending sits under the estimate, as when most answers come from free models; it needs a models
+file with a paid price for every stage (config/models.yaml), and without it nothing changes.
+
 With --evals (F05-T12) it also writes example eval runs and defense events (seed_evals.py, next to this
 file), for the figures of the evals and defenses pages; the browser check runs without it, so its oracle
 doesn't move.
 
 Usage: uv run python tools/browser-check/seed.py <database-url> [models-file] [--force-database-name]
                                                 [--expected-out <file>] [--evals]
+                                                [--paid-share <0 to 1>]
 (models-file defaults to config/models.local.yaml). It refuses a database that already holds traces, budget
 rows or a gateway state (with --evals, also corpus versions, eval runs or defense events), and one whose name
 isn't lowercase letters, digits and underscores ending in "_check" (zorzo_check) unless --force-database-name
@@ -33,7 +38,7 @@ import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -231,9 +236,10 @@ def first(cursor: Any) -> Any:
     return row[0]
 
 
-def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
+def expected(ledger: Ledger, now: datetime, sums: dict[date, Decimal] | None) -> dict[str, Any]:
     """The figures the dashboard should show for these rows at `now`: rows past `expires_at` left out, hidden
-    ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too."""
+    ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too. `sums` are the
+    days' estimated costs (`estimate_sums`), None when a stage has no paid price."""
     today = now.date()
     step_days = last_days(today, DAYS_OF_SPANS)
     latencies: dict[tuple[date, str], list[int]] = defaultdict(list)
@@ -258,15 +264,12 @@ def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
         counts[day][series] += 1
         totals[day] += 1
 
-    prices = paid_prices(chains)
-    estimated: dict[date, str] = {}
-    if prices is not None:  # null on every day when a stage has no paid price (docs/lld.md "Estimated cost")
-        sums = {day: Decimal(0) for day in last_days(today, DAYS_OF_SPANS)}
-        for day, expires, step, tokens_in, tokens_out in ledger.model_spans:
-            if day in sums and expires > now:
-                price_in, price_out = prices[STAGE_OF[step]]
-                sums[day] += (tokens_in * price_in + tokens_out * price_out) / MILLION
-        estimated = {day: str(total.quantize(COST_STEP, ROUND_HALF_UP)) for day, total in sums.items()}
+    # empty, so null on every day, when a stage has no paid price (docs/lld.md "Estimated cost")
+    estimated = (
+        {}
+        if sums is None
+        else {day: str(total.quantize(COST_STEP, ROUND_HALF_UP)) for day, total in sums.items()}
+    )
 
     def dated(day: date) -> dict[str, Any]:
         return {"offset": (day - today).days, "date": day.isoformat()}
@@ -291,6 +294,31 @@ def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
             for day in last_days(today, DAYS_OF_SPANS)
         ],
     }
+
+
+def estimate_sums(
+    ledger: Ledger, now: datetime, prices: dict[str, tuple[Decimal, Decimal]] | None
+) -> dict[date, Decimal] | None:
+    """Each of the last DAYS_OF_SPANS days' estimated cost, unrounded: the stored tokens of the model spans
+    not yet expired, at the paid `prices` (`paid_prices`); None when they are None."""
+    if prices is None:
+        return None
+    sums = {day: Decimal(0) for day in last_days(now.date(), DAYS_OF_SPANS)}
+    for day, expires, step, tokens_in, tokens_out in ledger.model_spans:
+        if day in sums and expires > now:
+            price_in, price_out = prices[STAGE_OF[step]]
+            sums[day] += (tokens_in * price_in + tokens_out * price_out) / MILLION
+    return sums
+
+
+def apply_paid_share(
+    conn: psycopg.Connection, ledger: Ledger, share: Decimal, sums: dict[date, Decimal]
+) -> None:
+    """Each `budget_daily` row's cost becomes `share` of its day's estimate, rounded half up (F02-T53 D3);
+    `requests` stays, and the ledger's budget takes the new values."""
+    for day in ledger.budget:
+        ledger.budget[day] = (share * sums[day]).quantize(COST_STEP, ROUND_HALF_UP)
+        conn.execute("UPDATE budget_daily SET cost_usd = %s WHERE day = %s", (ledger.budget[day], day))
 
 
 def small_step_share() -> float:
@@ -541,6 +569,18 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
     return str(trace_id)
 
 
+def paid_share_value(text: str) -> Decimal:
+    """`--paid-share`'s value: a number from 0 to 1 (NaN and Infinity are not)."""
+    message = f"{text!r} is not a number from 0 to 1"
+    try:
+        value = Decimal(text)
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError(message) from None
+    if not value.is_finite() or not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(message)
+    return value
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         description="Seed a throwaway database for tools/browser-check.", allow_abbrev=False
@@ -562,11 +602,20 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="also write example eval runs and defense events, for the figures (not the browser check)",
     )
+    parser.add_argument(
+        "--paid-share",
+        type=paid_share_value,
+        help="each budget day's spending is this share of its estimated cost (F02-T53, for the figures)",
+    )
     args = parser.parse_args(argv)
     try:
         chains = read_chains(args.models_file)
     except ModelsFileError as exc:
         print(f"models file: {exc}", file=sys.stderr)
+        return 2
+    prices = paid_prices(chains)
+    if args.paid_share is not None and prices is None:
+        print("--paid-share needs a paid price for every stage in the models file", file=sys.stderr)
         return 2
     rng = random.Random(SEED)
     now = datetime.now(UTC)
@@ -592,7 +641,12 @@ def main(argv: list[str]) -> int:
         trace_id = seed_trace(conn, now, chains, ledger)
         if args.evals:
             seed_evals(conn, now, TRACE_CORPUS, chains.sha256)
-        values = expected(ledger, now, chains)
+        sums = estimate_sums(ledger, now, prices)
+        if args.paid_share is not None:
+            if sums is None:  # the check before the connection rules this out
+                raise RuntimeError("--paid-share without paid prices")
+            apply_paid_share(conn, ledger, args.paid_share, sums)
+        values = expected(ledger, now, sums)
         edge = small_step_at_an_end(values)
         if edge:
             conn.rollback()

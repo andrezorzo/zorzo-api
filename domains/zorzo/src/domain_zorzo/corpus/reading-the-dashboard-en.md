@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/reading-the-dashboard/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 1
@@ -55,7 +55,8 @@ What each page reads:
 
 - **Overview:** the public traces and their spans, the daily budget, the uptime snapshots, the gateway state the API
   writes, the models file, and the corpus chunks and documents behind the most cited sources.
-- **Trace:** one public trace and its spans, plus the corpus chunks and documents a tool returned.
+- **Trace:** one public trace and its spans, the models file for the estimated cost's price, and the corpus
+  chunks and documents a tool returned or a reused answer cites.
 - **Evals:** the eval runs, their per-case results, and the LangSmith snapshots.
 - **Defenses:** the defense events, and the current eval run.
 - **Sources:** the documents of the active corpus version.
