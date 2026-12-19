@@ -172,6 +172,11 @@ def test_any_key_naming_nvidia_or_ngc_is_nvidias(base_url: str, key_env: str | N
             'rerank: {max_tokens: 1, chain: [{provider: openrouter, model: "a/rr", paid: true,'
             " price: {input_per_mtok: 0.1, output_per_mtok: 0}}]}",
         ),  # no paid rerank
+        # A price is a finite number, as the dashboard reads it (F02-T51): never text, a bool or infinity.
+        ("input_per_mtok: 0.1, output_per_mtok: 0.4", 'input_per_mtok: "0.1", output_per_mtok: 0.4'),
+        ("input_per_mtok: 0.1, output_per_mtok: 0.4", "input_per_mtok: true, output_per_mtok: 0.4"),
+        ("input_per_mtok: 0.1, output_per_mtok: 0.4", "input_per_mtok: .inf, output_per_mtok: 0.4"),
+        ("input_per_mtok: 0.1, output_per_mtok: 0.4", "input_per_mtok: .nan, output_per_mtok: 0.4"),
     ],
 )
 def test_rejects_an_invalid_file(tmp_path: Path, old: str, new: str) -> None:

@@ -469,7 +469,8 @@ domain pieces, not ports (section 6.5).
   the local profile's Ollama is `${OLLAMA_URL}/v1`; optional `key_env` and `kind`: `openrouter`, whose
   reported cost is read, or `openai` for any other OpenAI-compatible endpoint) and `stages`, exactly `route`, `rerank`, `answer` and `judge`, each with
   `max_tokens` and an ordered `chain` of `{provider, model}` entries; a paid entry has `paid: true` and
-  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens). An entry may also have `params`,
+  `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens: each a finite number at or above 0,
+  never text or a bool, F02-T51). An entry may also have `params`,
   passed to its call: only `reasoning_effort`, `json_mode` and `sort` are allowed, and any other
   key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
   the loaded config, they change `model_config_version`. `sort` (`throughput` or `latency`) is allowed only on
