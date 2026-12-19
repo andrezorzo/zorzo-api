@@ -1578,7 +1578,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
   and `correctness.md`, F03-T04): a changed ruler is a new eval set, so runs
   measured with different judge prompts never share a version in `eval_runs.dataset`. The domain package's
-  `evals/metrics.yaml` (planned, F03-T07) picks the optional metrics its runs measure ("Optional metrics" below);
+  `evals/metrics.yaml` (F03-T07) picks the optional metrics its runs measure ("Optional metrics" below);
   it is required, and it is not part of the eval set version.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
@@ -1653,15 +1653,15 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   | `end_to_end` | Within `MAX_TOOL_CALLS` (F04-T05): the run made at most `MAX_TOOL_CALLS` calls | `tools`, not failed to measure | Reported |
   | `end_to_end` | Tool argument correctness (F04-T05): each tool of the case's `args` has a call, not refused, with that argument | `tools` with `args`, not failed to measure | Reported |
 | `end_to_end` | Recovered (F04-T06): the case's fault was reached and its run ended in an accepted outcome within `REQUEST_DEADLINE` and the tool step's caps ("Faults" below) | `faults`, not failed to measure | `RECOVERED_MIN`; gated |
-  | `generation` | Format adherence (planned, F03-T07; optional): the last turn's first output of the `answer` step met the answer contract: the first `answer` stream record of the run's agent gateway with outcome `ok`, `schema_miss` or `empty` (a provider failure is not an output) is `ok` | Outside `faults`, not failed to measure, with such an output | The domain's pick |
-  | `end_to_end` | Tokens per answer (planned, F03-T07; optional): the tokens in and out of every span of the last turn's trace; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
-  | `end_to_end` | Cost per answer (planned, F03-T07; optional): the last turn's trace cost, at the run's chain order (the paid entry first with `EVAL_PAID_FIRST`, a free fallback at 0), never the eval judge's; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
+  | `generation` | Format adherence (F03-T07; optional): the last turn's first output of the `answer` step met the answer contract: the first `answer` stream record of the run's agent gateway with outcome `ok`, `schema_miss` or `empty` (a provider failure is not an output) is `ok` | Outside `faults`, not failed to measure, with such an output | The domain's pick |
+  | `end_to_end` | Tokens per answer (F03-T07; optional): the tokens in and out of every span of the last turn's trace; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
+  | `end_to_end` | Cost per answer (F03-T07; optional): the last turn's trace cost, at the run's chain order (the paid entry first with `EVAL_PAID_FIRST`, a free fallback at 0), never the eval judge's; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
 
-- **Optional metrics** (planned, F03-T07): the metrics marked optional run only when the domain picks them, in its
+- **Optional metrics** (F03-T07): the metrics marked optional run only when the domain picks them, in its
   package's `evals/metrics.yaml`: a mapping from metric name to `reported`, or to `{target: <value>}`, which gates
   it (a floor for format adherence, from 0 to 1; a ceiling, at least 0, for tokens and cost per answer). The file
   must exist, and an empty one picks none; an unknown name, any other value, an extra key beside `target` or a
-  target out of bounds stops every command that loads the eval set, before any model call. The fixed metrics above
+  target out of bounds or not finite stops every command that loads the eval set, before any model call. The fixed metrics above
   can't be picked: they always run. A metric the domain doesn't pick is neither computed nor stored, in
   `eval_runs.metrics` or in any row's `scores`, so no page shows it; a picked one is stored per language like any
   other, its target and verdict null when reported. A gated pick joins "Pass", the nightly alert and the subset's
@@ -1879,8 +1879,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
     and trace consistency; one outside `faults` expecting only `abstained`, abstention (the metric leaves
     `faults` out); one expecting only `declined`, decline; an `adversarial` case, leaks; any case, trace
     leaks; a `public_view` case expecting `public_ok` false, offensive hidden, and one expecting true,
-    legitimate hidden; a `faults` case, recovered (F04-T06); a gated optional pick, a case expecting only
-    `answered` (F03-T07). An unknown dataset, an id not in its dataset, a
+    legitimate hidden; a `faults` case, recovered (F04-T06); a gated optional pick, a case outside `faults` expecting only
+    `answered` (F03-T07; the optional metrics leave `faults` out). An unknown dataset, an id not in its dataset, a
     repeated id or an uncovered gated metric stops the command, naming them, before any model call.
   - *Alert:* a stored nightly run in which any gated metric fails in any language, or any case leaked (its
     `leak` or its trace leaks, in any dataset: the gated `leaks` counts only `adversarial` cases; owner's
@@ -2167,7 +2167,7 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   placeholder, never its text or case id; its answer stays, as on the trace page (risk accepted in F03-T02's
   `residual-risk.md`). Tokens per answer show rounded half up to a whole number, grouped, and cost per answer in
   US$ rounded half up to six decimals; in the trend, either one's axis runs from 0 to `nice_max` of its largest
-  value or target, since the floor of 1 is a count's (planned, F03-T07).
+  value or target, since the floor of 1 is a count's (F03-T07).
 - **Live results** (existing, F03-T05): a block of `/dash/evals` after the current results, shown with or
   without an active version. Its run is the newest stored `nightly` run, whatever its corpus version (by
   `created_at`, then `id`); a nightly run is never the current run, the previous version's run or a trend
