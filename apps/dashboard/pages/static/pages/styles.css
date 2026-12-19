@@ -516,6 +516,10 @@ a:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
 
 /* Daily spending: one series, the day's spending, under the cap's dashed line */
 .seg.series-spent { fill: var(--blue); }
+/* The estimated cost (F02-T51): an outlined, unfilled column beside the real one, and its legend swatch */
+.plot .est { fill: none; stroke: var(--blue); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.swatch.series-spent { background: var(--blue); }
+.swatch.series-estimated { background: none; border: 1px solid var(--blue); box-sizing: border-box; }
 .plot .cap { stroke: var(--amber); stroke-dasharray: 5 4; stroke-width: 1.2; }
 
 /* Recent questions */

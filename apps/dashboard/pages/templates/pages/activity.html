@@ -167,16 +167,19 @@
     <dl class="budget-facts">
       <div><dt>{% translate "paid cutoff" %}</dt><dd class="mono amber">{{ budget.cutoff }}</dd></div>
       <div><dt>{% translate "average cost per answer" %}</dt><dd class="mono">{{ budget.per_answer }}</dd></div>
+      <div><dt>{% translate "estimated cost per answer" %}</dt><dd class="mono">{{ budget.estimated_per_answer }}</dd></div>
     </dl>
+    <p class="found-legend">{{ budget.estimate_note }}</p>
   </section>
 
   <section class="panel p-spend" aria-labelledby="h-spend">
-    <div class="panel-head"><h2 id="h-spend">{% translate "Daily spending" %}</h2><span class="hint mono">{% blocktranslate with cap=budget.cap %}cap {{ cap }}{% endblocktranslate %}</span></div>
+    <div class="panel-head"><h2 id="h-spend">{% translate "Daily spending" %}</h2><span class="hint mono">{% blocktranslate with cap=budget.cap %}cap {{ cap }}{% endblocktranslate %}</span>{% if budget.has_estimate %}
+      <ul class="legend"><li><i class="swatch series-spent" aria-hidden="true"></i>{% translate "spending" %}</li><li><i class="swatch series-estimated" aria-hidden="true"></i>{% translate "estimated" %}</li></ul>{% endif %}</div>
     <div class="columns">
       <div class="y-axis mono" aria-hidden="true">{% for tick in budget.ticks %}<span>{{ tick }}</span>{% endfor %}</div>
       <svg class="plot" viewBox="{{ chart_frame.columns_box }}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
         <g class="grid">{% for y in budget.gridlines %}<line x1="0" x2="{{ chart_frame.columns_width }}" y1="{{ y|unlocalize }}" y2="{{ y|unlocalize }}" vector-effect="non-scaling-stroke"/>{% endfor %}</g>
-        {% for day in budget.days %}<g class="col-day" data-tip="spend-{{ forloop.counter }}"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title><rect class="hit" x="{{ day.column.slot_x|unlocalize }}" width="{{ day.column.slot_width|unlocalize }}" height="{{ chart_frame.columns_height }}"/>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}</g>
+        {% for day in budget.days %}<g class="col-day" data-tip="spend-{{ forloop.counter }}"><title>{{ day.day|date:day_format }} · {{ day.cost }}</title><rect class="hit" x="{{ day.column.slot_x|unlocalize }}" width="{{ day.column.slot_width|unlocalize }}" height="{{ chart_frame.columns_height }}"/>{% for segment in day.column.segments %}<rect class="seg series-{{ segment.series }}" x="{{ day.column.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.column.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}{% if day.outline %}{% for segment in day.outline.segments %}<rect class="est" x="{{ day.outline.x|unlocalize }}" y="{{ segment.y|unlocalize }}" width="{{ day.outline.width|unlocalize }}" height="{{ segment.height|unlocalize }}"/>{% endfor %}{% endif %}</g>
         {% endfor %}
         <line class="cap" x1="0" x2="{{ chart_frame.columns_width }}" y1="{{ budget.cap_y|unlocalize }}" y2="{{ budget.cap_y|unlocalize }}" vector-effect="non-scaling-stroke"/>
       </svg>
@@ -184,12 +187,13 @@
     </div>
     <table class="sr">
       <caption>{% translate "Daily spending" %}</caption>
-      <thead><tr><th scope="col">{% translate "day" %}</th><th scope="col">{% translate "spending" %}</th></tr></thead>
+      <thead><tr><th scope="col">{% translate "day" %}</th><th scope="col">{% translate "spending" %}</th>{% if budget.has_estimate %}<th scope="col">{% translate "estimated" %}</th>{% endif %}</tr></thead>
       <tbody>
-        {% for day in budget.days %}<tr id="spend-{{ forloop.counter }}"><th scope="row">{{ day.day|date:day_format }}</th><td>{{ day.cost }}</td></tr>
+        {% for day in budget.days %}<tr id="spend-{{ forloop.counter }}"><th scope="row">{{ day.day|date:day_format }}</th><td>{{ day.cost }}</td>{% if budget.has_estimate %}<td>{{ day.estimated }}</td>{% endif %}</tr>
         {% endfor %}
       </tbody>
     </table>
+    {% if budget.has_estimate %}<p class="found-legend">{{ budget.estimate_note }}</p>{% endif %}
   </section>
 </div>
 {% endblock %}

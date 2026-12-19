@@ -1126,3 +1126,9 @@ msgstr "%(input)s por milhão de tokens de entrada, %(output)s por milhão de to
 #, python-format
 msgid "Estimated cost: the stored tokens at the paid model's price in the models file now (%(prices)s). It assumes no free model answered, so it is not money spent."
 msgstr "Custo estimado: os tokens guardados ao preço do modelo pago no arquivo de modelos agora (%(prices)s). Supõe que nenhum modelo gratuito respondeu, então não é dinheiro gasto."
+
+msgid "estimated cost per answer"
+msgstr "custo estimado por resposta"
+
+msgid "estimated"
+msgstr "estimado"

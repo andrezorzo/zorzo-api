@@ -104,6 +104,8 @@ STAGE_OF = {"route": "route", "assess": "route", "answer": "answer", "verify": "
 # Every 8th day trace with spans, in insert order, falls back on its answer step: no random draw, so the
 # generator's sequence and every measured figure stay.
 FALLBACK_EVERY = 8
+PRICED_STAGES = ("route", "answer", "judge")  # the stages the estimated cost needs a paid price for
+MILLION = 1_000_000
 TOKENS_IN = 1800  # a model span's tokens
 TOKENS_OUT = 60
 # The UptimeRobot snapshot of the status panel.
@@ -212,6 +214,8 @@ class Ledger:
     traces: list[tuple[date, str, datetime]] = field(default_factory=list)
     spans: list[tuple[date, str, int, datetime]] = field(default_factory=list)
     budget: dict[date, Decimal] = field(default_factory=dict)
+    # The model spans (F02-T51): the trace's UTC day and expiry, the step, the tokens in and out.
+    model_spans: list[tuple[date, datetime, str, int, int]] = field(default_factory=list)
 
 
 def last_days(today: date, count: int) -> list[date]:
@@ -227,7 +231,7 @@ def first(cursor: Any) -> Any:
     return row[0]
 
 
-def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
+def expected(ledger: Ledger, now: datetime, chains: Chains) -> dict[str, Any]:
     """The figures the dashboard should show for these rows at `now`: rows past `expires_at` left out, hidden
     ones counted (docs/lld.md "Activity figures"). Each day carries its offset from today too."""
     today = now.date()
@@ -254,6 +258,16 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
         counts[day][series] += 1
         totals[day] += 1
 
+    prices = paid_prices(chains)
+    estimated: dict[date, str] = {}
+    if prices is not None:  # null on every day when a stage has no paid price (docs/lld.md "Estimated cost")
+        sums = {day: Decimal(0) for day in last_days(today, DAYS_OF_SPANS)}
+        for day, expires, step, tokens_in, tokens_out in ledger.model_spans:
+            if day in sums and expires > now:
+                price_in, price_out = prices[STAGE_OF[step]]
+                sums[day] += (tokens_in * price_in + tokens_out * price_out) / MILLION
+        estimated = {day: str(total.quantize(COST_STEP, ROUND_HALF_UP)) for day, total in sums.items()}
+
     def dated(day: date) -> dict[str, Any]:
         return {"offset": (day - today).days, "date": day.isoformat()}
 
@@ -269,7 +283,11 @@ def expected(ledger: Ledger, now: datetime) -> dict[str, Any]:
             {**dated(day), "counts": {**by_series, "total": totals[day]}} for day, by_series in counts.items()
         ],
         "spend_days": [
-            {**dated(day), "cost": str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP))}
+            {
+                **dated(day),
+                "cost": str(ledger.budget.get(day, Decimal(0)).quantize(COST_STEP)),
+                "estimated": estimated.get(day),
+            }
             for day in last_days(today, DAYS_OF_SPANS)
         ],
     }
@@ -288,6 +306,17 @@ def small_step_at_an_end(values: dict[str, Any]) -> str | None:
     ends = {values["steps"][0], values["steps"][-1]}
     small = [step for step in ends if largest[step] < small_step_share() * top]
     return small[0] if small else None
+
+
+def paid_prices(chains: Chains) -> dict[str, tuple[Decimal, Decimal]] | None:
+    """Each priced stage's paid entry price (US$ per Mtok in, out), written here from the file's chains; None
+    unless every stage of `PRICED_STAGES` has one."""
+    found = {}
+    for stage in chains.stages:
+        paid = next((e.price for e in stage.entries if e.paid and e.price is not None), None)
+        if stage.name in PRICED_STAGES and paid is not None:
+            found[stage.name] = (paid.input_per_mtok, paid.output_per_mtok)
+    return found if all(name in found for name in PRICED_STAGES) else None
 
 
 def span_entry(chains: Chains, step: str, fell_back: bool) -> Entry | None:
@@ -313,8 +342,9 @@ def insert_span(
     started: datetime,
     latency: int,
     fell_back: bool,
-) -> None:
-    """One span; a model step carries its entry's model and provider (span_entry), tokens and cost."""
+) -> Entry | None:
+    """One span; a model step carries its entry's model and provider (span_entry), tokens and cost. Returns
+    the entry, None for a step without a model."""
     entry = span_entry(chains, step, fell_back)
     model_columns: tuple[Any, ...] = (None,) * 5
     if entry is not None:
@@ -325,6 +355,7 @@ def insert_span(
         " tokens_in, tokens_out, cost_usd) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (trace_id, step, started, latency, *model_columns, span_cost(entry)),
     )
+    return entry
 
 
 def seed_days(
@@ -381,8 +412,10 @@ def seed_days(
                 factor = JITTER[0] + rng.random() * JITTER[1] + (SLOW_EXTRA if back == SLOW_DAY else 0)
                 latency = round(mean * factor)
                 fell_back = step == FALLBACK_STEP and with_spans % FALLBACK_EVERY == 0
-                insert_span(conn, chains, trace_id, step, started, latency, fell_back)
+                entry = insert_span(conn, chains, trace_id, step, started, latency, fell_back)
                 ledger.spans.append((created.date(), step, latency, expires))
+                if entry is not None:
+                    ledger.model_spans.append((created.date(), expires, step, TOKENS_IN, TOKENS_OUT))
                 started += timedelta(milliseconds=latency)
 
 
@@ -502,7 +535,9 @@ def seed_trace(conn: psycopg.Connection, now: datetime, chains: Chains, ledger: 
     for step, start, latency in SPANS:
         ledger.spans.append((created.date(), step, latency, expires))
         started = created + timedelta(milliseconds=start)
-        insert_span(conn, chains, trace_id, step, started, latency, step == FALLBACK_STEP)
+        entry = insert_span(conn, chains, trace_id, step, started, latency, step == FALLBACK_STEP)
+        if entry is not None:
+            ledger.model_spans.append((created.date(), expires, step, TOKENS_IN, TOKENS_OUT))
     return str(trace_id)
 
 
@@ -557,7 +592,7 @@ def main(argv: list[str]) -> int:
         trace_id = seed_trace(conn, now, chains, ledger)
         if args.evals:
             seed_evals(conn, now, TRACE_CORPUS, chains.sha256)
-        values = expected(ledger, now)
+        values = expected(ledger, now, chains)
         edge = small_step_at_an_end(values)
         if edge:
             conn.rollback()

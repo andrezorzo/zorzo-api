@@ -10,10 +10,12 @@ the dashboard, in-process with Django's test client (DEBUG off).
 """
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -201,3 +203,56 @@ def test_the_seed_writes_the_columns_the_eval_store_writes() -> None:
     seed = _seed_evals()
     assert _columns(seed.RUN_INSERT) == ["created_at", *_columns(INSERT_RUN.text)]
     assert _columns(seed.RESULT_INSERT) == [name for name in _columns(INSERT_RESULT.text) if name != "answer"]
+
+
+def seed_oracle(tmp_path: Path, *models: Path) -> tuple[str, list[dict[str, Any]]]:
+    """A fresh seeded database (with `models` as the seed's models file, when given) and the oracle's
+    spending days."""
+    url = create_migrated_database()
+    out = tmp_path / "expected.json"
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(SEED),
+            url,
+            *map(str, models),
+            "--force-database-name",
+            "--expected-out",
+            str(out),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=SEED_TIMEOUT_S,
+    )
+    assert done.returncode == 0, done.stderr
+    return url, json.loads(out.read_text())["spend_days"]
+
+
+def test_the_oracles_estimated_spending_is_the_pages_at_the_paid_prices(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """F02-T51: with a models file of paid prices the oracle's `estimated` is each day's figure of the
+    daily spending's table."""
+    from django.test import override_settings
+
+    models = ROOT / "config/models.yaml"
+    url, days = seed_oracle(tmp_path, models)
+    try:
+        with dashboard_client(url, tmp_path_factory) as client, override_settings(MODELS_FILE=models):
+            html = open_page(client, "/dash/", url, "en").content.decode()
+    finally:
+        drop_database(url)
+    rows = parse_tables(html).figures["Daily spending"][1:]
+    assert [row[2] for row in rows] == [cost(day["estimated"]) for day in days]
+    assert any(Decimal(day["estimated"]) > 0 for day in days)
+
+
+def cost(value: str) -> str:
+    return "US$ 0" if Decimal(value) == 0 else f"US$ {Decimal(value).normalize():f}"
+
+
+def test_the_oracles_estimate_is_null_without_a_paid_price_for_every_stage(tmp_path: Path) -> None:
+    url, days = seed_oracle(tmp_path)  # the default file, config/models.local.yaml
+    drop_database(url)
+    assert [day["estimated"] for day in days] == [None] * len(days)

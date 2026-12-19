@@ -62,6 +62,7 @@ WHEN_FORMAT = pgettext_lazy("date format of a recent question", "m/d H:i")
 # The window's day labels: every day of a week, every fifth (counted back from today) of a month; one step per
 # window of `WINDOWS`, in its order.
 DAY_LABEL_EVERY = dict(zip(figures.WINDOWS, (1, 5), strict=True))
+ESTIMATE_SERIES = "estimated"  # the estimate's outlined column, on the same chart
 SPEND_SERIES = "spent"  # the daily spending chart's one series: the day's `budget_daily.cost_usd`
 SPEND_LABEL_EVERY = 3  # the daily spending's day labels: every third, counted back from today
 FALLBACK_REASONS = {
@@ -167,9 +168,13 @@ def activity_page(request: HttpRequest) -> HttpResponse:
 
     with translation.override(lang):
         context = _activity_context(figures.activity(window, now), lang, now)
-        context |= _status_context(gateway_status.status())
+        state = gateway_status.status()
+        prices = estimate.paid_prices(state.stages)  # the stages the status read: one read of the file
+        context |= _status_context(state)
         context.update(_steps_context(figures.step_times(now)))
-        context.update(_budget_context(spending.budget(window, spending.budget_limits(), now)))
+        context.update(
+            _budget_context(spending.budget(window, spending.budget_limits(), prices, now), prices)
+        )
     return render_public(request, "pages/activity.html", context)
 
 
@@ -212,12 +217,14 @@ class _ChartDay:
 
 @dataclass
 class _SpendDay:
-    """One day's column of the daily spending: its cost."""
+    """One day's column of the daily spending: its cost, and its estimate when there is one (F02-T51)."""
 
     day: date
     labeled: bool  # as `_ChartDay.labeled`
     column: charts.Column
     cost: str
+    estimated: str = ""
+    outline: charts.Column | None = None  # the estimate's outlined column; None on a day without one
 
 
 @dataclass
@@ -423,17 +430,31 @@ def _providers(status: gateway_status.Status, cooldowns: list[gateway_status.Coo
     return [_Provider(name, "" if lines[name] else str(_("available")), "ok", lines[name]) for name in names]
 
 
-def _budget_context(budget: spending.Budget) -> dict[str, Any]:
-    """The budget panels: today's spending on the gauge, and the daily spending's columns against the cap."""
-    rows = [{SPEND_SERIES: float(day.cost_usd)} for day in budget.days]
+def _budget_context(budget: spending.Budget, prices: estimate.PaidPrices | None) -> dict[str, Any]:
+    """The budget panels: today's spending on the gauge, and the daily spending's columns against the cap,
+    with the estimated cost beside the real one (the gauge stays the real spending)."""
+    estimated = budget.estimated_days
+    real = [float(day.cost_usd) for day in budget.days]
+    guessed = [float(cost) for cost in estimated] if estimated is not None else []
+    rows = [{SPEND_SERIES: value} for value in real]
+    outlines = [{ESTIMATE_SERIES: value} for value in guessed]
     limits = budget.limits
     cap = float(limits.cap)
-    top = charts.column_top(rows, (SPEND_SERIES,), cap)
+    # One scale: the axis covers the highest real column, the highest estimate and the cap.
+    top = charts.column_top([{SPEND_SERIES: max([*real, *guessed])}], (SPEND_SERIES,), cap)
     columns = charts.stacked_columns(rows, (SPEND_SERIES,), top)
+    outlined = charts.stacked_columns(outlines, (ESTIMATE_SERIES,), top)
     labels = _labeled(len(budget.days), SPEND_LABEL_EVERY)
     days = [
-        _SpendDay(day.day, labeled, column, fmt.cost(day.cost_usd))
-        for day, column, labeled in zip(budget.days, columns, labels, strict=True)
+        _SpendDay(
+            day.day,
+            labeled,
+            column,
+            fmt.cost(day.cost_usd),
+            fmt.cost(estimated[index]) if estimated is not None else "",
+            outlined[index] if outlined and outlined[index].segments else None,
+        )
+        for index, (day, column, labeled) in enumerate(zip(budget.days, columns, labels, strict=True))
     ]
     ticks = charts.ticks(top)
     per_answer = fmt.cost(budget.per_answer) if budget.per_answer is not None else NO_VALUE
@@ -444,6 +465,9 @@ def _budget_context(budget: spending.Budget) -> dict[str, Any]:
             "cap": fmt.cost(limits.cap),
             "cutoff": fmt.percent(limits.cutoff),
             "per_answer": per_answer,
+            "estimated_per_answer": _estimated_figure(budget.estimated_per_answer),
+            "has_estimate": prices is not None,
+            "estimate_note": _estimate_note(prices),
             "days": days,
             "span": len(days),
             "ticks": [_cost_tick(tick) for tick in reversed(ticks)],  # top to bottom
@@ -451,6 +475,10 @@ def _budget_context(budget: spending.Budget) -> dict[str, Any]:
             "cap_y": charts.tick_y(cap, top),
         }
     }
+
+
+def _estimated_figure(value: Decimal | None) -> str:
+    return fmt.cost(value) if value is not None else NO_VALUE
 
 
 def _labeled(count: int, every: int) -> list[bool]:
