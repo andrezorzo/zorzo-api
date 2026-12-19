@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.metadata
+import re
 
 from rag_core.adapters.local_reranker import MODEL as RERANK_MODEL
 from rag_core.adapters.local_reranker import MODEL_REVISION as RERANK_REVISION
@@ -59,6 +60,15 @@ GITLEAKS_CREDITS = (
     GITLEAKS_LICENSE,
 )
 COPY_FROM = "COPY --from="
+# `<image>:<tag>@sha256:<index digest>`: the tag says what the pin follows, the digest fixes the bytes.
+PINNED_IMAGE = re.compile(r"^[^@\s]+:[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}$")
+MOUNT_OPTION = "--mount="
+COPY_FROM_OPTION = "--from="
+# A heredoc opener (`<<EOF`, `<<-"END-SCRIPT"`) at the start of a word in RUN, COPY or ADD: its body lines are
+# not instructions.
+HEREDOC = re.compile(r"(?:^|\s)<<-?([\"']?)([^\s<\"']+)\1")
+HEREDOC_INSTRUCTIONS = ("RUN", "COPY", "ADD")
+STAGE_NAME_TOKENS = 3  # `<image> AS <name>`
 
 
 def dockerfile_lines() -> list[str]:
@@ -78,16 +88,36 @@ def stage_instructions(name: str) -> list[str]:
         if line.startswith("FROM "):
             break
         stage.append(line)
+    return joined_instructions(stage)
+
+
+def joined_instructions(lines: list[str]) -> list[str]:
+    """Instructions as BuildKit reads them: comment and blank lines dropped (also inside a continuation),
+    `\\` continuations joined, heredoc bodies skipped, whitespace runs read as one space."""
     instructions: list[str] = []
     pending = ""
-    for line in stage:
-        if not pending and (not line.strip() or line.lstrip().startswith("#")):
+    heredoc_end = None
+    for line in lines:
+        if heredoc_end is not None:
+            if line.strip() == heredoc_end:
+                heredoc_end = None
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
         if line.rstrip().endswith("\\"):
             pending += line.rstrip()[:-1] + " "
             continue
-        instructions.append(" ".join((pending + line).split()))
+        instruction = " ".join((pending + line).split())
+        instructions.append(instruction)
         pending = ""
+        heredoc = (
+            HEREDOC.search(instruction) if instruction.split()[0].upper() in HEREDOC_INSTRUCTIONS else None
+        )
+        heredoc_end = heredoc.group(2) if heredoc else None
+    # Fail closed: a heredoc read wrong would otherwise hide every instruction after it.
+    assert heredoc_end is None, f"heredoc {heredoc_end} never closes"
+    if pending.strip():
+        instructions.append(" ".join(pending.split()))
     return instructions
 
 
@@ -196,3 +226,35 @@ def dockerfile_arg(name: str) -> str:
 
 def test_the_notice_credits_gitleaks() -> None:
     assert_in_notice(f"gitleaks {dockerfile_arg('GITLEAKS_VERSION')}", *GITLEAKS_CREDITS)
+
+
+def dockerfile_image_references() -> list[str]:
+    """Every image a `FROM`, `COPY … --from=` or `--mount=…from=` takes, in every stage, named or not,
+    minus the earlier stages (by name or index). Docker reads instructions and `AS` in any case, so this
+    does too."""
+    references: list[str] = []
+    earlier: list[str] = []
+    for instruction in joined_instructions(dockerfile_lines()):
+        keyword, *tokens = instruction.split()
+        keyword = keyword.upper()
+        sources = []
+        if keyword == "FROM":
+            sources.append(next(token for token in tokens if not token.startswith("--")))
+        for token in tokens:
+            if keyword == "COPY" and token.startswith(COPY_FROM_OPTION):
+                sources.append(token.removeprefix(COPY_FROM_OPTION))
+            if token.startswith(MOUNT_OPTION):
+                pairs = [pair.partition("=") for pair in token.removeprefix(MOUNT_OPTION).split(",")]
+                sources += [value for key, _, value in pairs if key.lower() == "from"]
+        references += [source for source in sources if source.lower() not in earlier and not source.isdigit()]
+        if keyword == "FROM" and len(tokens) >= STAGE_NAME_TOKENS and tokens[-2].upper() == "AS":
+            earlier.append(tokens[-1].lower())
+    return references
+
+
+def test_every_image_the_dockerfile_takes_is_pinned_by_digest() -> None:
+    references = dockerfile_image_references()
+    assert any(reference.startswith("python:") for reference in references)
+    assert any(reference.startswith("ghcr.io/astral-sh/uv:") for reference in references)
+    for reference in references:
+        assert PINNED_IMAGE.match(reference), f"{reference} is not <image>:<tag>@sha256:<digest>"

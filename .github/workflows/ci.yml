@@ -28,9 +28,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     services:
-      # Throwaway database that lives only inside this job; its credentials protect nothing.
+      # Throwaway database that lives only inside this job; its credentials protect nothing. Pinned by digest, and
+      # the same image as infra/compose.yaml's postgres, which a test checks (F05-T27).
       postgres:
-        image: pgvector/pgvector:pg17
+        image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
         env:
           POSTGRES_USER: zorzo
           POSTGRES_PASSWORD: zorzo

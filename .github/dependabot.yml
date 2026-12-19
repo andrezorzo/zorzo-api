@@ -1,0 +1,36 @@
+# Proposes the updates of the pinned images (F05-T27). uv's mount and the CI service images are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: "docker"
+    directory: "/infra"
+    schedule:
+      interval: "weekly"
+    # 3 days, not 14: this entry reads only the Dockerfile's FROM, Python's rolling tag, rebuilt every 4 to 21 days;
+    # with 14 its newest digest would rarely be old enough (owner's decision, 2026-12-19; LLD "Image pins").
+    cooldown:
+      default-days: 3
+    groups:
+      docker-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    ignore:
+      # Python's minor version is an LLD decision, not a bot's; digest refreshes still come.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+  - package-ecosystem: "docker-compose"
+    directory: "/infra"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    groups:
+      compose-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    ignore:
+      # Our own images (the default IMAGE_REPO): no registry holds them.
+      - dependency-name: "zorzo-api/*"
