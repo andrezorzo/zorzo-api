@@ -34,7 +34,7 @@ A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/app
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração errada
 para tudo antes de servir.
 
-`POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:128`. Ele roda o gate primeiro, então uma
+`POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:133`. Ele roda o gate primeiro, então uma
 recusa é um erro HTTP simples, e só depois abre o stream: Server-Sent Events pelo sse-starlette, que traz o
 heartbeat, a desconexão e o enquadramento (ADR 0005).
 
@@ -48,7 +48,7 @@ guardado e para o LangSmith.
 O agente é uma máquina de estados LangGraph limitada em `zorzo-api/packages/core/src/rag_core/agent/` (ADR 0006):
 etapas fixas, arestas fixas e um limite em cada laço, nunca um laço em que o modelo escolhe a próxima etapa.
 
-`build_graph` em `zorzo-api/packages/core/src/rag_core/agent/graph.py:97` liga as etapas: guard, route, cache,
+`build_graph` em `zorzo-api/packages/core/src/rag_core/agent/graph.py:99` liga as etapas: guard, route, cache,
 retrieve, a etapa de ferramentas quando a intenção as declara, assess, um reformulate opcional, answer, verify e um
 repair opcional, com saídas para abstenção, recusa, contato e resposta só de busca.
 
@@ -101,7 +101,7 @@ Um modelo juiz então rotula cada afirmação contra os trechos que ela cita, e 
 removida, assim como uma com link fora dos hosts permitidos, e um canary escondido no prompt bloqueia a resposta
 que o vaza; uma etapa de repair pode reescrever uma resposta que falhou.
 
-`AnswerCacheService` em `zorzo-api/packages/core/src/rag_core/services/answer_cache.py:37` reaproveita as
+`AnswerCacheService` em `zorzo-api/packages/core/src/rag_core/services/answer_cache.py:47` reaproveita as
 afirmações verificadas de uma pergunta anterior parecida o bastante: uma busca de vizinho mais próximo no Postgres
 filtrada por idioma, versão do corpus e configuração de modelos numa só consulta (ADR 0014), então dados novos
 nunca reaproveitam uma resposta velha. Uma falha do cache é um miss, nunca uma pergunta que falha.
