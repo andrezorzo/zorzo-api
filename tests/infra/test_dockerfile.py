@@ -64,6 +64,8 @@ COPY_FROM = "COPY --from="
 PINNED_IMAGE = re.compile(r"^[^@\s]+:[\w][\w.-]{0,127}@sha256:[0-9a-f]{64}$")
 MOUNT_OPTION = "--mount="
 COPY_FROM_OPTION = "--from="
+# A heredoc opener (`<<EOF`, `<<-"EOF"`): its body lines are not instructions.
+HEREDOC = re.compile(r"<<-?[\"']?(\w+)[\"']?")
 STAGE_NAME_TOKENS = 3  # `<image> AS <name>`
 
 
@@ -88,17 +90,28 @@ def stage_instructions(name: str) -> list[str]:
 
 
 def joined_instructions(lines: list[str]) -> list[str]:
-    """Comments and blank lines dropped, `\\` continuations joined, whitespace runs read as one space."""
+    """Instructions as BuildKit reads them: comment and blank lines dropped (also inside a continuation),
+    `\\` continuations joined, heredoc bodies skipped, whitespace runs read as one space."""
     instructions: list[str] = []
     pending = ""
+    heredoc_end = None
     for line in lines:
-        if not pending and (not line.strip() or line.lstrip().startswith("#")):
+        if heredoc_end is not None:
+            if line.strip() == heredoc_end:
+                heredoc_end = None
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
         if line.rstrip().endswith("\\"):
             pending += line.rstrip()[:-1] + " "
             continue
-        instructions.append(" ".join((pending + line).split()))
+        instruction = " ".join((pending + line).split())
+        instructions.append(instruction)
         pending = ""
+        heredoc = HEREDOC.search(instruction)
+        heredoc_end = heredoc.group(1) if heredoc else None
+    if pending.strip():
+        instructions.append(" ".join(pending.split()))
     return instructions
 
 
@@ -225,8 +238,8 @@ def dockerfile_image_references() -> list[str]:
             if keyword == "COPY" and token.startswith(COPY_FROM_OPTION):
                 sources.append(token.removeprefix(COPY_FROM_OPTION))
             if token.startswith(MOUNT_OPTION):
-                pairs = token.removeprefix(MOUNT_OPTION).split(",")
-                sources += [pair.removeprefix("from=") for pair in pairs if pair.startswith("from=")]
+                pairs = [pair.partition("=") for pair in token.removeprefix(MOUNT_OPTION).split(",")]
+                sources += [value for key, _, value in pairs if key.lower() == "from"]
         references += [source for source in sources if source.lower() not in earlier and not source.isdigit()]
         if keyword == "FROM" and len(tokens) >= STAGE_NAME_TOKENS and tokens[-2].upper() == "AS":
             earlier.append(tokens[-1].lower())
