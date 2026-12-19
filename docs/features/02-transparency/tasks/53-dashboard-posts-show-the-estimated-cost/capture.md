@@ -59,7 +59,11 @@ captions", as written; each `figures.yaml` header comment adds F02-T53.
 
 - zorzo-site `ZORZO_API_DIR=<this worktree> npm run build`: built, 54 pages.
 - zorzo-site `ZORZO_API_DIR=<this worktree> npx playwright test tests/e2e/figures.spec.ts --workers=2`: 7 passed.
-- The browser check (`check.mjs`, `values.mjs`) was not run in this step.
+- The browser check, once, on 2026-12-19, after the seed oracle refactor (a705355b), without `--paid-share`, in the
+  throwaway database `zorzo_t53bc_check` (migrated, seeded with `seed.py <url> config/models.yaml --expected-out
+  <file>`, dashboard on 127.0.0.1:8753, `MODELS_FILE=config/models.yaml`): `node check.mjs http://127.0.0.1:8753
+  <trace id> --expected <file> --out <dir>` exited 0 with `57 PASS, 0 FAIL` (one MANUAL row: real-finger touch) and
+  30 screens (PNG). Server stopped and database dropped afterwards.
 
 ## Clean-up
 
