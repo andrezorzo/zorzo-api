@@ -7,8 +7,10 @@
 # default: `reasoning_effort: low` (F02-T43's params) and `max_tokens` 2000 leave room for the reasoning and
 # the reply. `sort` sends its price to OpenRouter as `max_price`, with `require_parameters`, so only providers
 # listed at or under that price that take every field of the call (structured outputs included) serve it
-# (Relace and Fireworks on 2026-12-11; the ceiling doesn't pin them); its price is OpenRouter's public price,
-# read on 2026-12-11, reserved against the run's budget. A reply that doesn't validate leaves the case
+# (Relace and Fireworks on 2026-12-11; the ceiling doesn't pin them). On 2026-12-20 Relace was gone and
+# Fireworks, listed at exactly the old ceiling (0.0375 / 0.125), served nothing (HTTP 404, "no endpoints",
+# twice), so the owner raised the ceiling to 0.05 / 0.20 (F03-T08): Fireworks and Wafer (fp4, 0.042 / 0.184)
+# qualify. The price is reserved against the run's budget. A reply that doesn't validate leaves the case
 # unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written from `python -m
 # rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
 # docs/features/02-transparency/tasks/44-glm-eval-judge/judge-agreement.md; until it reaches
@@ -22,7 +24,7 @@ judge:
   max_tokens: 2000
   timeout: 15
   paid: true
-  price: {input_per_mtok: 0.0375, output_per_mtok: 0.125}
+  price: {input_per_mtok: 0.05, output_per_mtok: 0.20}
   structured_outputs: true
   params: {reasoning_effort: low, sort: throughput}
   agreement: 0.9545
