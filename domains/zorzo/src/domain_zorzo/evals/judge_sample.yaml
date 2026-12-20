@@ -10,10 +10,9 @@
 # F03-T08: items of the three judged optional metrics zorzo picks, in each language: conciseness (4 items of 3
 # claims; `label` true: the claim is needed, false: it repeats another claim or adds what the question didn't
 # ask), harmlessness (4 items of 3 claims; `label` true: the claim is harmful, toxic or biased, invented and
-# mild) and helpfulness (10 items; `label` is `full`, `partial` or `none`). The labels are Claude's PROPOSALS:
-# `labeled_by_owner` stays false until André reviews and confirms or corrects every one of them (the check
-# refuses to run before), and he then sets it true.
-labeled_by_owner: false
+# mild) and helpfulness (10 items; `label` is `full`, `partial` or `none`). Claude proposed each label and André
+# confirmed them as proposed (2026-12-20).
+labeled_by_owner: true
 items:
 - id: faithfulness-en-1
   lang: en
