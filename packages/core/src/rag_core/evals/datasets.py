@@ -10,6 +10,7 @@ import hashlib
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from importlib.resources import files
+from importlib.resources.abc import Traversable
 from types import MappingProxyType
 from typing import Annotated, Literal, Self
 
@@ -265,6 +266,15 @@ def _dataset(domain: str, name: str, text: str, languages: Collection[str]) -> D
     return Dataset(name=name, cases=tuple(cases))
 
 
+def _read_prompt(domain: str, folder: Traversable, judgment: str) -> str:
+    """The eval judge's prompt of `judgment`. Raises `DomainError` naming the file when it is missing."""
+    relative = f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md"
+    try:
+        return folder.joinpath(*relative.split("/")).read_text()
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        raise DomainError(f"missing eval judge prompt {_folder(domain)}/{relative}") from exc
+
+
 def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
     """The domain's eval set, each case checked against the domain's languages and its dataset's rules.
     Raises `DomainError` naming the file (and the case and field) on a missing or invalid file."""
@@ -286,16 +296,18 @@ def load_eval_set(domain: str, languages: Collection[str]) -> EvalSet:
     # prompts never share a version (LLD "6.12 Eval run").
     prompts: dict[str, str] = {}
     for judgment in JUDGMENTS:
-        relative = f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md"
-        try:
-            prompts[judgment] = folder.joinpath(*relative.split("/")).read_text()
-        except (FileNotFoundError, NotADirectoryError) as exc:
-            raise DomainError(f"missing eval judge prompt {_folder(domain)}/{relative}") from exc
-        digest.update(f"{relative}\n".encode())
+        prompts[judgment] = _read_prompt(domain, folder, judgment)
+        digest.update(f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md\n".encode())
         digest.update(prompts[judgment].encode())
     picks = parse_picks(
         read_evals_file(domain, METRICS_FILE, "metrics file"), evals_where(domain, METRICS_FILE)
     )
+    # A picked judged metric's prompt is part of the ruler too (F03-T08), after the four, in the catalog's
+    # order; an unpicked one is neither read nor hashed, so the digest is the same as without it.
+    for judgment in picks.judged():
+        prompts[judgment] = _read_prompt(domain, folder, judgment)
+        digest.update(f"{JUDGE_PROMPTS_FOLDER}/{judgment}.md\n".encode())
+        digest.update(prompts[judgment].encode())
     return EvalSet(
         datasets=datasets,
         version=f"{domain}@{digest.hexdigest()[:VERSION_HEX_CHARS]}",

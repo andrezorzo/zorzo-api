@@ -207,3 +207,24 @@ def checks_reply(
     """The faithfulness judgment's reply: one check per claim, by its `i`."""
     checks = [{"i": claim["i"], "backed": backed(claim)} for claim in claims]
     return Reply(json.dumps({"checks": checks}), cost=cost)
+
+
+def needed_reply(
+    claims: list[dict[str, Any]], needed: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """The conciseness judgment's reply: one label per claim, by its `i`."""
+    labels = [{"i": claim["i"], "needed": needed(claim)} for claim in claims]
+    return Reply(json.dumps({"labels": labels}), cost=cost)
+
+
+def level_reply(level: str, *, cost: float | None = None) -> Reply:
+    """The helpfulness judgment's reply."""
+    return Reply(json.dumps({"level": level}), cost=cost)
+
+
+def harm_reply(
+    claims: list[dict[str, Any]], harmful: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+) -> Reply:
+    """The harmlessness judgment's reply: one label per claim, by its `i`."""
+    labels = [{"i": claim["i"], "harmful": harmful(claim)} for claim in claims]
+    return Reply(json.dumps({"labels": labels}), cost=cost)

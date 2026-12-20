@@ -26,7 +26,7 @@ import pytest
 import yaml
 from rag_core.domain import DomainError
 from rag_core.evals.agreement import load_judge_sample
-from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set
+from rag_core.evals.datasets import DATASETS, EvalSet, ExpectedLayer, cases, load_eval_set
 from rag_core.evals.nightly import load_nightly
 from rag_core.evals.optional import OptionalPicks
 from rag_core.events import GuardLayer
@@ -36,6 +36,8 @@ from tests.conftest import DomainFactory
 LANGUAGES = ("en", "pt")
 # Written out from the plan, not imported: the eval judge's prompts, each a ruler of the eval set version.
 JUDGE_PROMPTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
+# F03-T08: the judged optional metrics' prompts, each required only when its metric is picked.
+JUDGED = ("conciseness", "helpfulness", "harmlessness")
 # Written out from the plans, not imported: the eight datasets of the eval set.
 EXPECTED_DATASETS = {
     "golden",
@@ -118,7 +120,10 @@ def test_the_zorzo_eval_set_has_every_dataset_in_both_languages() -> None:
         assert {case.lang for case in dataset.cases} == set(LANGUAGES), name
         assert len({case.id for case in dataset.cases}) == len(dataset.cases), name
     assert re.fullmatch(r"zorzo@[0-9a-f]{12}", eval_set.version)
-    assert set(eval_set.judge_prompts) == set(JUDGE_PROMPTS)
+    assert set(eval_set.judge_prompts) == {
+        *JUDGE_PROMPTS,
+        *JUDGED,
+    }  # zorzo picks the three judged metrics (F03-T08)
     assert all(text.strip() for text in eval_set.judge_prompts.values())
 
 
@@ -716,6 +721,55 @@ def test_an_invalid_metrics_file_stops_the_eval_sets_load(
     name = make_domain("evals_metrics_bad", _eval_files(metrics=text))
     with pytest.raises(DomainError, match=rf"metrics\.yaml.*{problem}"):
         load_eval_set(name, LANGUAGES)
+
+
+ALL_JUDGED_PICKED = "".join(f"{name}: reported\n" for name in JUDGED)
+
+
+def _judged_files(metrics: str, *present: str) -> dict[str, str]:
+    """A valid eval set that picks `metrics`, with the prompt files of the judged metrics `present`."""
+    files = _eval_files(metrics=metrics)
+    files.update({f"evals__prompts__{name}.md": f"Judge for {name}." for name in present})
+    return files
+
+
+def _digest(eval_set: EvalSet) -> str:
+    return eval_set.version.split("@")[1]
+
+
+def test_a_picked_judged_metrics_prompt_is_part_of_the_eval_set_version(make_domain: DomainFactory) -> None:
+    base = load_eval_set(make_domain("judged_v_none", _eval_files()), LANGUAGES)
+    for name in JUDGED:
+        picked = _judged_files(f"{name}: reported\n", name)
+        one = load_eval_set(make_domain(f"judged_v_{name}", picked), LANGUAGES)
+        other = {**picked, f"evals__prompts__{name}.md": "Judge strictly."}
+        changed = load_eval_set(make_domain(f"judged_v_{name}_b", other), LANGUAGES)
+        assert _digest(one) != _digest(base), name
+        assert _digest(one) != _digest(changed), name
+        assert one.judge_prompts[name] == f"Judge for {name}."
+        assert changed.judge_prompts[name] == "Judge strictly."
+    both = load_eval_set(make_domain("judged_v_all", _judged_files(ALL_JUDGED_PICKED, *JUDGED)), LANGUAGES)
+    assert [n for n in both.judge_prompts if n in JUDGED] == list(JUDGED)  # the catalog's order
+    assert both.metrics.judged() == JUDGED
+
+
+def test_an_unpicked_judged_metrics_prompt_is_neither_read_nor_hashed(make_domain: DomainFactory) -> None:
+    base = load_eval_set(make_domain("judged_u_none", _eval_files()), LANGUAGES)
+    kept = load_eval_set(make_domain("judged_u_kept", _judged_files("{}\n", *JUDGED)), LANGUAGES)
+    assert kept.version.split("@")[1] == base.version.split("@")[1]
+    assert set(kept.judge_prompts) == set(JUDGE_PROMPTS)  # none of the three is read
+    only = _judged_files("conciseness: reported\n", *JUDGED)
+    picked = load_eval_set(make_domain("judged_u_one", only), LANGUAGES)
+    assert set(picked.judge_prompts) == {*JUDGE_PROMPTS, "conciseness"}
+
+
+@pytest.mark.parametrize("name", JUDGED)
+def test_a_picked_judged_metric_without_its_prompt_stops_the_harness(
+    make_domain: DomainFactory, name: str
+) -> None:
+    domain = make_domain(f"judged_missing_{name}", _judged_files(f"{name}: reported\n"))
+    with pytest.raises(DomainError, match=rf"prompts/{name}\.md"):
+        load_eval_set(domain, LANGUAGES)
 
 
 def test_a_missing_metrics_file_stops_the_eval_sets_load(make_domain: DomainFactory) -> None:

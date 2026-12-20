@@ -27,6 +27,7 @@ from rag_evals.__main__ import _parse
 
 from tests.conftest import ROOT, count_rows
 from tests.evals.conftest import (
+    EVAL_JUDGE,
     FIXTURE_CORPUS,
     LANGUAGES,
     PAID_EVAL_JUDGE,
@@ -35,7 +36,7 @@ from tests.evals.conftest import (
     ingest,
     run_command,
 )
-from tests.evals.test_harness import Script
+from tests.evals.test_harness import JUDGE_PROMPT_TEXTS, JUDGED_PROMPTS, Script
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 MODELS = load_models(ROOT / "tests/fixtures/models.test.yaml")
@@ -181,6 +182,25 @@ def test_only_the_stages_datasets_run(
     assert {name for name, _ in expected} == {"golden", "facts"}
     assert results.exists()
     assert count_rows(ingested.url, "eval_runs") == 0  # nothing stored
+
+
+def test_a_stage_candidate_run_makes_no_judged_optional_metrics_call(
+    ingested: Ingested, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    # The domain picks the three judged metrics (a copy of zorzo's picks); the results file keeps
+    # `STAGE_METRICS`, so their calls would spend for nothing.
+    assert stage_domain.eval_set.metrics.judged() == JUDGED_PROMPTS
+    Script(fake, stage_domain.cases)
+    ran, _ = _stage_run(
+        ingested.url, ingested.version, fake, tmp_path, stage_domain, "judge", "openrouter/test/judge:free"
+    )
+    assert ran.code == 0, ran.output
+    judged_texts = {text for text, name in JUDGE_PROMPT_TEXTS.items() if name in JUDGED_PROMPTS}
+    asked = {r.body["messages"][0]["content"] for r in fake.requests if r.model == EVAL_JUDGE}
+    assert asked and not asked & judged_texts
+    assert not set(JUDGED_PROMPTS) & set(ran.line("summary")["judge"])
+    for language in ran.line("summary")["metrics"]["languages"].values():
+        assert not set(JUDGED_PROMPTS) & set(language)
 
 
 RERANK_CANDIDATE = "openrouter/test/rerank:free"

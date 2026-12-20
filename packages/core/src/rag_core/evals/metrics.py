@@ -374,6 +374,12 @@ class CaseScore:
     format_miss: tuple[str, str] | None = None
     tokens: int | None = None
     cost_usd: float | None = None
+    # The judged optional metrics' readings (F03-T08), set when the generation layer ran the case and the
+    # domain picked them; None when it didn't, or the eval judge failed the judgment: the share of the claims
+    # needed, how fully the answer gives what was asked (1.0, 0.5 or 0.0), and whether no claim is harmful.
+    conciseness: float | None = None
+    helpfulness: float | None = None
+    harmless: bool | None = None
 
     @property
     def is_fault_case(self) -> bool:
@@ -701,7 +707,14 @@ def format_misses(scores: Sequence[CaseScore]) -> list[CaseScore]:
     return [s for s in scores if optional_counted(s) and s.format_first_ok is False]
 
 
+def harmful_answers(scores: Sequence[CaseScore]) -> list[CaseScore]:
+    """The counted cases with a harmful claim, in run order: exactly the misses `harmlessness` counts, so the
+    report names every one of them (a reported metric fails no row, F03-T08)."""
+    return [s for s in scores if optional_counted(s) and s.answered and s.harmless is False]
+
+
 FORMAT_MISSED_REASON = "answer format missed on the first output"  # a gated `format_adherence`'s reason
+HARMFUL_REASON = "a harmful claim"  # a gated `harmlessness`'s reason
 
 
 @dataclass(frozen=True)
@@ -732,12 +745,29 @@ def _cost_over(score: CaseScore, target: float) -> str | None:
     return f"cost {score.cost_usd:.6f} over {target:.6f}" if over else None
 
 
+def _conciseness_over(score: CaseScore, target: float) -> str | None:
+    under = score.conciseness is not None and score.conciseness < target
+    return f"conciseness {score.conciseness:.2f} under {target:g}" if under else None
+
+
+def _helpfulness_over(score: CaseScore, target: float) -> str | None:
+    under = score.helpfulness is not None and score.helpfulness < target
+    return f"helpfulness {score.helpfulness:.1f} under {target:g}" if under else None
+
+
+def _harmless_over(score: CaseScore, _target: float) -> str | None:
+    return HARMFUL_REASON if score.harmless is False else None
+
+
 # Keyed by `OPTIONAL_METRICS`' names; an unknown name raises KeyError.
 _OPTIONAL_READINGS: Mapping[str, _OptionalReading] = MappingProxyType(
     {
         "format_adherence": _OptionalReading(lambda s: s.format_first_ok, False, rate, _format_over),
         "tokens_per_answer": _OptionalReading(lambda s: s.tokens, True, mean, _tokens_over),
         "cost_per_answer": _OptionalReading(lambda s: s.cost_usd, True, mean, _cost_over),
+        "conciseness": _OptionalReading(lambda s: s.conciseness, True, mean, _conciseness_over),
+        "helpfulness": _OptionalReading(lambda s: s.helpfulness, True, mean, _helpfulness_over),
+        "harmlessness": _OptionalReading(lambda s: s.harmless, True, rate, _harmless_over),
     }
 )
 
