@@ -25,7 +25,12 @@ from typing import Any
 
 import psycopg
 import pytest
-from rag_core.evals.agreement import load_judge_sample
+from rag_core.evals.agreement import (
+    ConcisenessItem,
+    HarmlessnessItem,
+    HelpfulnessItem,
+    load_judge_sample,
+)
 from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import Case, cases, load_eval_set
 from rag_core.evals.metrics import GATED, CaseScore, FaultOutcome, aggregate
@@ -380,11 +385,10 @@ def test_every_item_of_zorzos_judge_sample_holds_a_label_of_its_own_kind() -> No
     picks = load_eval_set("zorzo", LANGUAGES).metrics
     sample, _ = load_judge_sample("zorzo", LANGUAGES, picks, require_labels=False)
     for item in sample.items:
-        if item.judgment in JUDGED_ITEMS:
-            labels = [item.label] if item.judgment == "helpfulness" else [c.label for c in item.claims]
-            assert None not in labels, item.id
-        if item.judgment == "helpfulness":
+        if isinstance(item, HelpfulnessItem):
             assert item.label in ("full", "partial", "none"), item.id
+        elif isinstance(item, ConcisenessItem | HarmlessnessItem):
+            assert all(claim.label is not None for claim in item.claims), item.id
 
 
 def test_every_item_of_zorzos_judge_sample_is_labeled_by_the_owner() -> None:

@@ -570,7 +570,7 @@ async def _generation(
     relevancy = None if relevant is None else rate(relevant)
     if dataset == FACTS and case.expect.answer is not None:
         correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
-    judged = await _judged_optional(case, dataset, claims, wiring, reasons)
+    optional = await _judged_optional(case, dataset, claims, wiring, reasons)
     failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
     answer = claims_text(published)
@@ -593,13 +593,13 @@ async def _generation(
             "language_match": match,
             "answer_relevancy": relevancy,
             "correctness": correct,
-            **judged,
+            **optional,
         },
         reason="; ".join(reasons) or None,
         expected=case.expect.answer,
         answer=answer,
     )
-    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments, judged)
+    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments, optional)
 
 
 # The key each judged optional metric's reading has in a `generation` row and in a `CaseScore`.

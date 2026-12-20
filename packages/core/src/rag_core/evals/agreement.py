@@ -187,7 +187,7 @@ def load_judge_sample(
     return sample, hashlib.sha256(text.encode()).hexdigest()[:VERSION_HEX_CHARS]
 
 
-def _labels(item: SampleItem) -> list[tuple[str, Label]]:
+def _labels(item: SampleItem) -> list[tuple[str, Label | str]]:
     """Each of the item's labels, with where it sits (`claims[0].label`)."""
     if isinstance(item, ContextRelevancyItem):
         return [(f"passages[{n}].label", passage.label) for n, passage in enumerate(item.passages)]
