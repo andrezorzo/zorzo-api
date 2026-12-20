@@ -1,6 +1,6 @@
 # 28: The corpus secret scan ignores overrides inside the scanned folder
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** the ingest gate's secret scan (`GitleaksScanner`, `docs/lld.md` "Secret scan") runs gitleaks with its
 defaults over the corpus folder, so files and markers inside the folder it scans can change what the scan reports, and
