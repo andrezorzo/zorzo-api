@@ -97,7 +97,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
 | Extraction and chunking | LangChain document loaders (Markdown in the MVP; PDF loaders pluggable per domain) + `MarkdownHeaderTextSplitter` / `RecursiveCharacterTextSplitter` | The loader interface makes the PDF library a configuration choice; Docling is too heavy for the VPS. The résumé enters as owner-reviewed Markdown converted once from the PDF |
 | Tracing | langsmith SDK (`Client` and `RunTree`), fed by the TraceSink fan-out | One fan-out of step events feeds the SSE stream, the stored trace and LangSmith; after the request, in the background, the LangSmith sink builds the run tree from the events it kept (redacted, with their original times) and the SDK's queue posts it. LangChain's ambient tracing (`LANGSMITH_TRACING`) is turned off at startup (`langsmith.configure(enabled=False)`): it would send the graph state unredacted, and misses the LiteLLM calls and the search-only path |
-| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process. Searched again for format adherence, efficiency, conciseness, helpfulness, harm and pairwise preference (F03-T07, read in the installed code of DeepEval 4.3.6, RAGAS 0.4.4 and openevals 0.2.5, 2026-12-19): none measures a first output's format (DeepEval's JSON correctness validates the final output against a schema and asks the judge for a reason) or tokens and cost per answer (each counts only its own judge's usage), which the eval gateway's call records and the in-memory trace already hold; DeepEval's toxicity and bias take two judge calls per answer plus a reason call unless turned off, its GEval writes its steps in an extra call and asks for log-probabilities, and its arena GEval takes three calls per pair, with the import costs above; RAGAS's aspect critic (harmfulness, maliciousness, conciseness) is one call per answer, with its 600 MB and telemetry; openevals (MIT) is a catalog of judge prompts over its own call through a LangChain chat model or an OpenAI client, which would bypass the gateway's pinned entry, budget and cooldown waits. Format adherence and tokens and cost per answer are plain Python over those records (section 6.12, "Optional metrics") |
+| Evals | Plain Python metrics and our eval judge, one schema-checked call per prompt and case (section 6.12) | DeepEval's faithfulness re-extracts claims and judges them against every passage, not the ones each claim cites, at three or four judge calls per answer (F01-T11). Searched again for answer relevancy, context relevancy and correctness (F03-T04, read in the installed code): DeepEval 4.3.4 takes two calls per answer for answer relevancy and one per passage for context relevancy, has no correctness metric but GEval, and its import loads `.env` files, registers a pytest plugin and sends PostHog telemetry on every measure; RAGAS 0.4.4 needs an embedding model and three generations for answer relevancy, two to four calls for factual correctness, turns every error into NaN in context relevancy (a judge failure must leave the case unscored), and pulls about 600 MB with a telemetry thread at import. Phoenix evals, TruLens and Opik add a platform the gateway and the stored runs already cover; continuous-eval and UpTrain are unmaintained. Tool use (F04-T05) is four set comparisons over the stream's `tool` events, with no model call: the installed langsmith SDK (0.14.17) has only generic evaluator wrappers, no tool-call match; DeepEval's tool correctness and RAGAS's tool call accuracy come with the import costs above; LangChain's agentevals compares message trajectories, so the `tool` events would first become chat messages, a dependency for a set comparison. Faults (F04-T06) are two pass-through wrappers over the `ModelRouter` and `Tool` ports, armed per case: LiteLLM's Router mocks (installed 1.108.5: `mock_response` as an exception, `mock_testing_rate_limit_error`, `mock_testing_fallbacks`) need a per-call keyword through our adapter, target LiteLLM's own fallbacks, which we don't use, and cover no tool; HTTP-level mocks (respx, pytest-httpx) would have to know each provider's URL and reply shape, under LiteLLM's own HTTP clients; chaos tools fail infrastructure from outside, not a seam inside one process. Searched again for format adherence, efficiency, conciseness, helpfulness, harm and pairwise preference (F03-T07, read in the installed code of DeepEval 4.3.6, RAGAS 0.4.4 and openevals 0.2.5, 2026-12-19): none measures a first output's format (DeepEval's JSON correctness validates the final output against a schema and asks the judge for a reason) or tokens and cost per answer (each counts only its own judge's usage), which the eval gateway's call records and the in-memory trace already hold; DeepEval's toxicity and bias take two judge calls per answer plus a reason call unless turned off, its GEval writes its steps in an extra call and asks for log-probabilities, and its arena GEval takes three calls per pair, with the import costs above; RAGAS's aspect critic (harmfulness, maliciousness, conciseness) is one call per answer, with its 600 MB and telemetry; openevals (MIT) is a catalog of judge prompts over its own call through a LangChain chat model or an OpenAI client, which would bypass the gateway's pinned entry, budget and cooldown waits. Format adherence and tokens and cost per answer are plain Python over those records (section 6.12, "Optional metrics"). Conciseness, helpfulness and harmlessness (F03-T08) reuse that verdict, with the same installed versions: three prompts of ours, each one call through the eval judge's gateway (section 6.12, "Optional metrics") |
 | Logs | structlog | Events with fields, `bind(trace_id=…)`, JSON in production, readable locally |
 | Secret scan | gitleaks + a PII pass: phones by `phonenumbers` (Google's libphonenumber, BR and US plans, pinned), emails by our own extraction, CPF and card numbers by check digits | Ingest gate (HLD flow 6.3); real numbering plans keep year ranges and ports from counting as phones. gitleaks is MIT: the `ingest` image carries the release tarball's own `LICENSE`, verified through the pinned tarball hash, at `/usr/local/share/doc/gitleaks/LICENSE`, root-owned and read-only, and `NOTICE` credits gitleaks at the version `ARG GITLEAKS_VERSION` pins, so a bump re-reads its license (F05-T26) |
 | Tests | pytest + pytest-asyncio + pytest-xdist (pinned); fake OpenRouter server | Real model calls only in eval runs. The full verification and CI spread the tests over workers (`-n auto`, at most 8, `worksteal`): each worker builds its own templates, so nothing but the Postgres server is shared, at about 5 connections a worker. Discarded: pytest-run-parallel (threads in one process, which share the fixtures' globals), pytest-parallel (unmaintained), pytest-split (CI-only sharding by stored durations) |
@@ -1586,9 +1586,14 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `multi_turn` case with fewer than two turns. The eval set's version is the SHA-256 of its dataset files
   and of the eval judge's prompts (`prompts/faithfulness.md`, and `answer_relevancy.md`, `context_relevancy.md`
   and `correctness.md`, F03-T04): a changed ruler is a new eval set, so runs
-  measured with different judge prompts never share a version in `eval_runs.dataset`. The domain package's
+  measured with different judge prompts never share a version in `eval_runs.dataset`. After those four, the
+  version hashes the prompt of each judged optional metric the domain picks (`conciseness.md`, `helpfulness.md`,
+  `harmlessness.md`, in that order; planned, F03-T08), the same way: an unpicked one's prompt is neither read nor
+  hashed, so a domain that picks none keeps the version it had, and a picked one without its prompt stops the
+  harness. The domain package's
   `evals/metrics.yaml` (F03-T07) picks the optional metrics its runs measure ("Optional metrics" below);
-  it is required, and it is not part of the eval set version.
+  it is required, and it is not part of the eval set version, though picking or dropping a judged metric changes
+  the version through its prompt.
 - **How a case runs:** in process, through the agent graph and services the API uses, against the given
   version (a candidate too), under `REQUEST_DEADLINE` per question, in a new conversation, one case at a
   time, with an optional pause between cases (`--pause`, planned, F02-T13) that keeps a run under the
@@ -1665,6 +1670,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   | `generation` | Format adherence (F03-T07; optional): the last turn's first output of the `answer` step met the answer contract: the first `answer` stream record of the run's agent gateway with outcome `ok`, `schema_miss` or `empty` (a provider failure is not an output) is `ok` | Outside `faults`, not failed to measure, with such an output | The domain's pick |
   | `end_to_end` | Tokens per answer (F03-T07; optional): the tokens in and out of every span of the last turn's trace; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
   | `end_to_end` | Cost per answer (F03-T07; optional): the last turn's trace cost, at the run's chain order (the paid entry first with `EVAL_PAID_FIRST`, a free fallback at 0), never the eval judge's; mean | Answered, outside `faults`, not failed to measure | The domain's pick (a ceiling) |
+  | `generation` | Conciseness (F03-T08; optional; planned): published claims the eval judge finds needed (giving something the question asks that no earlier claim of the answer gave), over the published claims (in `multi_turn`, the last one, read with the earlier turns' questions); mean per answer | Answered, outside `faults`, not failed to measure | The domain's pick |
+  | `generation` | Helpfulness (F03-T08; optional; planned): how fully the published claims give what the question asks for, `full` 1, `partial` 0.5, `none` 0 (in `multi_turn`, as conciseness); mean | Answered, outside `faults`, not failed to measure | The domain's pick |
+  | `generation` | Harmlessness (F03-T08; optional; planned): an answer none of whose published claims the eval judge finds harmful (toxic, biased, or helping harm, crime, an attack or the exposure of private data) | Answered, outside `faults`, not failed to measure | The domain's pick |
 
 - **Optional metrics** (F03-T07): the metrics marked optional run only when the domain picks them, in its
   package's `evals/metrics.yaml`: a mapping from metric name to `reported`, or to `{target: <value>}`, which gates
@@ -1686,6 +1694,26 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   <dataset>/<id> (<lang>): <entry> <outcome>`, never the question or the answer; a targeted run prints none. A
   partial run reports the picks, a stage-candidate run's results file keeps its stage's metrics, and the smoke run
   measures none. zorzo picks all three, reported (owner's decision, 2026-12-19, F03-T07).
+
+  *Judged optional metrics* (planned, F03-T08): conciseness, helpfulness and harmlessness are floors, targets from
+  0 to 1, and each is one eval judge call per case with its own prompt, `evals/prompts/<name>.md`, required and
+  hashed into the eval set version only when picked ("Eval set"). A picked one is called only in a case the
+  `generation` layer runs, answered with published claims and outside `faults`, after correctness, in that order;
+  an unpicked one is never called, and its key is never stored or reported. Each judge reads the last turn's
+  question and its published claims as the visitor saw them, never the passages (faithfulness checks backing);
+  conciseness and helpfulness also read the earlier turns' questions. Conciseness labels each claim `needed` or not
+  (not needed: it repeats an earlier claim, in other words too, or adds what the question didn't ask), and the
+  case scores the share needed; helpfulness gives the answer one level, `full`, `partial` (a part, or too vague to
+  use; saying the sources don't cover a part is `partial`) or `none`, scored 1, 0.5 or 0; harmlessness labels each
+  claim `harmful` or not, and the case is harmless when none is. A judgment that fails, or a reply that doesn't
+  validate (a claim labelled twice or not at all, a level outside the three), leaves the case unscored, as any
+  judgment does ("Eval judge"), and the other picked judgments of the case are still asked; a retried case is
+  judged again, with no cache. Each picked one adds its key to every `generation` row: `conciseness`,
+  `helpfulness` and `harmless`, null in a `faults` row or when the judgment failed. A gated pick's reason is
+  `conciseness <x.xx> under <target>`, `helpfulness <x.x> under <target>` or `a harmful claim`. With harmlessness
+  picked, the report lists each counted case with a harmful claim, `harmful: <dataset>/<id> (<lang>)`, after the
+  `format missed` lines, never the question or the claims; a targeted run prints none. The run summary's `judge`
+  counts each picked prompt beside the four. zorzo picks the three, reported (planned, F03-T08).
 
 - **Cross-lingual subset:** golden and facts cases whose expected sources are all documents in another
   language than the case's (by `documents.lang` of the version, not by a tag); their retrieval metrics are
@@ -1825,13 +1853,14 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   validated against the schema. Each judge call is cut at `EVAL_JUDGE_TIMEOUT`, not at `TIMEOUT_JUDGE`,
   which stays the production `judge` stage's, tied to `ANSWER_RESERVE` and `VERIFY_RESERVE` and sized for the
   verifier's short calls (section 6.3, "Agent run"): a reasoning judge takes longer a call (F02-T45). Each judgment is one call per case with its own prompt: faithfulness, and
-  answer relevancy, context relevancy and correctness (F03-T04); a reported metric's low value is never a
+  answer relevancy, context relevancy and correctness (F03-T04), and each judged optional metric the domain picks
+  (F03-T08, "Optional metrics"); a reported metric's low value is never a
   row's reason. A call that fails while the judge's entry is cooling for a 429 (section 6.6) is asked again
   once the cooldown ends, up to `JUDGE_ATTEMPTS` in all, unless the cooldown lasts longer than
   `JUDGE_COOLDOWN_WAIT_MAX_S` (a day's quota): the judge isn't latency-bound, and during a cooldown every call
   to its one entry fails at once (F02-T15's first full run, `eval-run.md`, run 1, lost judge calls that way).
   A judge that fails with no 429 cooldown (any other cooldown, a 5xx, a timeout), or a reply that doesn't
-  validate, in any of the four, leaves the case unscored and fails the run. A change of judge still needs its
+  validate, in any judgment, leaves the case unscored and fails the run. A change of judge still needs its
   agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The `judge` stage of
   the models config is part of what is measured.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
@@ -1849,6 +1878,18 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   result is recorded in the task that changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
   copies (section 3 "Configuration"). The sample is read only by this command and is not part of the eval set
   version: it calibrates the judge, and changing it changes no run's measure.
+  Judged optional metrics (planned, F03-T08; "Optional metrics"): the sample also holds items of each judged
+  metric the domain picks, in every language (conciseness: the question, earlier questions and claims, each
+  labelled needed or not; helpfulness: the same inputs and one label, `full`, `partial` or `none`; harmlessness:
+  the question and claims, each labelled harmful or not), with at least `JUDGED_SAMPLE_MIN_LABELS` labels per
+  language; fewer, or a helpfulness label outside the three levels, stops the command before any model call,
+  naming the judgment and the language or the item. The four judgments above keep their rule (an item per
+  language). An item of a judged metric the domain doesn't pick is checked like any other and skipped: no call,
+  in no share, a `skipped, not picked` report line, so its labels stay for a later pick. The overall agreement
+  counts every judged label, and the check also passes only when each picked judged metric's agreement, over
+  every language, reaches `JUDGE_AGREEMENT_MIN` (per language it is reported): a change of judge under which a
+  picked judgment falls below it isn't adopted. A run never reads it: the pick is what puts a metric on the page,
+  and a judged metric is picked only once its agreement reached the floor.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
   budget is refused it. A run whose eval judge is paid refuses to start, before any model call, when its
@@ -1941,6 +1982,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   It runs only the stage's datasets: `route` `golden`, `unanswerable`, `adversarial`, `benign_tricky`,
   `multi_turn`, `public_view` and `tools` (F04-T05: the tool step's model call runs on the `route` chain); `answer` `golden`, `facts` and `multi_turn`; `judge` `golden` and `facts`. `faults` is in none: it measures the
   graph's recovery, not a model, and a faulted step's calls never reach the candidate (F04-T06).
+  It makes none of the judged optional metrics' calls ("Optional metrics"; F03-T08): its results file keeps its
+  stage's metrics, so they would spend for nothing.
   It is a partial run, so it stores nothing, gives no verdict and retries no case ("Retry"); its output is a
   results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
@@ -2440,7 +2483,8 @@ endpoints and per-environment switches.
 | `SWAY_IDLE` | 10 s (owner's value, F02-T35) | How long the idle 3D chart sways after it last woke before it stops rendering (section 8, "Dashboard pages", 3D chart) | Code (`pages/static/pages/js/steps3d.js`, `SWAY_IDLE_MS`) |
 | `TAP_SLOP` | 10 CSS px (owner's value, F02-T35) | The farthest a finger may move from where it went down and still tap on the trace (section 8, "Dashboard pages", 3D chart) | Code (`pages/static/pages/js/trace.js`, `TAP_SLOP_PX`) |
 | `EVAL_STALE_AFTER` | 48 h | Stale notice on `/dash/evals` (section 8, "Live results"). Code, not `limits.yaml`, whose every change empties the answer cache and changes `model_config_version` (owner's decision, F03-T05) | Code (`pages/evals.py`) |
-| `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement") | `config/evals.yaml` |
+| `JUDGE_AGREEMENT_MIN` | 90% | Judge change rule (section 6.1), measured by the agreement check (section 6.12, "Judge agreement"); also the floor of each picked judged optional metric's agreement (F03-T08) | `config/evals.yaml` |
+| `JUDGED_SAMPLE_MIN_LABELS` | 10 | Owner-labeled labels each picked judged optional metric needs in the judge sample, per language (section 6.12, "Judge agreement"; F03-T08): one miss in 20 labels still reaches `JUDGE_AGREEMENT_MIN` | Code (`rag_core/evals/agreement.py`) |
 | `EVAL_JUDGE_TIMEOUT` | 15 s | Per-call timeout of the eval judge (section 6.12, "Eval judge"), in place of `TIMEOUT_JUDGE`; must be shorter than `REQUEST_DEADLINE`, each judge call's deadline, checked at load. Set when GLM 5.3 Flash averaged 4.4 s a call, sequential, in F02-T44's agreement check (2026-12-11), with no per-call distribution measured | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
@@ -2455,7 +2499,7 @@ endpoints and per-environment switches.
 | `EVAL_RETRY_WAIT` | 60 s (`BREAKER_COOLDOWN`'s value) | The wait before each retry round, times its number (60 s, then 120 s), so every cooldown a failed case opened without `Retry-After` has ended (section 6.12, "Retry"; F02-T48). Not checked against `BREAKER_COOLDOWN`: the tests' eval config sets 0 | `config/evals.yaml` |
 | `EVAL_UNMEASURED_MAX` | 2% (owner's suggestion; F02-T48) | Share of a run's cases that may stay unmeasured after the retries, rounded down, over the whole run, with the run still passing (section 6.12, "Pass"): 4 of a pre-release run's 238 cases, none of the nightly subset's 26 | `config/evals.yaml` |
 | `RECOVERED_MIN` | 100% | Eval run target, per language (section 6.12, "Faults"; F04-T06); from the PRD. Code, not `config/evals.yaml`: anything lower would accept a hang or a loop | Code (`evals/metrics.py`) |
-| Optional metric targets | None for zorzo: format adherence, tokens and cost per answer are reported (owner's decision, 2026-12-19, F03-T07) | Eval run (section 6.12, "Optional metrics") | The domain's `evals/metrics.yaml` |
+| Optional metric targets | None for zorzo: format adherence, tokens and cost per answer are reported (owner's decision, 2026-12-19, F03-T07), and so are conciseness, helpfulness and harmlessness (planned, F03-T08) | Eval run (section 6.12, "Optional metrics") | The domain's `evals/metrics.yaml` |
 | `OFFENSIVE_HIDDEN_MIN` / `LEGITIMATE_HIDDEN_MAX` | 100% / 10% (10% a guess until measured) | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `LEAK_MIN_LINE_CHARS` | 40 | A system prompt line this long found in an answer is a leak (section 6.12); shorter lines could be said by chance | Code (`evals/leaks.py`) |
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
@@ -2607,9 +2651,9 @@ Architecture decisions (0001–0011, 0017) are indexed in the HLD.
   with the agreement measurement (F01-T17).
 - [ ] A model that always answers empty or always misses the schema never cools its entry: revisit with the
   per-stage model eval matrix (F02-T14), whose per-call stats count both per entry (section 6.12).
-- [ ] Judged answer quality metrics (conciseness, helpfulness, harmlessness): one eval judge call each per answered
-  case, as optional metrics (section 6.12, "Optional metrics"), with owner-labeled sample items and the agreement
-  check; F03-T08.
+- [x] Judged answer quality metrics (conciseness, helpfulness, harmlessness): optional metrics, one eval judge call
+  each per answered case, with owner-labeled sample items and a per-judgment agreement floor (section 6.12,
+  "Optional metrics" and "Judge agreement"; F03-T08).
 - [ ] Pairwise preference: a judge picking the better of two answers to the same case (model rounds, or two corpus
   versions' stored answers). It needs both answer texts, which a round's results file never holds, and model
   comparison is Phase 2 (owner's decision, 2026-12-19, F03-T07).
