@@ -40,3 +40,88 @@ Largest MRR drop: golden pt, 0.002 (limit 0.05).
 **Verdict (retrieval rule): passes.** No case that found its expected sources on the base lost them on the branch, and
 no language's MRR dropped by more than 0.05 (largest 0.002). Versions 39 and 40 stay in the local database as
 candidates (never activated).
+
+## Full pre-release run (AC4)
+
+One real full run, with the owner's go-ahead, 2026-12-20 (run 14 in the local database). It ran to the end; its verdict
+is **failed** (gated metrics, below), which doesn't matter for AC4 (cost and time).
+
+- **Command:** `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo
+  MODELS_FILE=config/models.yaml python -m rag_evals --version 40 --models config/models.yaml --pause 10`, the
+  production keys loaded from the main checkout's `infra/.env`, from branch `feature/f03-t08-judged-metrics` at
+  `b9f2ffa4` (the code at `a4039a61`, the reworded conciseness prompt, plus two docs/config commits), against the local
+  database. Exit code 1 (verdict failed).
+- **Corpus:** the existing candidate version 40 (this branch's corpus at `202c6b86`, ingested with the real embedder
+  Ollama `bge-m3`; the posts changed nothing since). Eval set `zorzo@6c72bf0003ff` (it changed from `7810c9d8f503` of
+  the retrieval check because the conciseness prompt was reworded). Version 40 is not activated; run 14 is stored and
+  not linked. Eval judge: OpenRouter `z-ai/glm-5.3-flash`, ceiling US$0.05 / 0.20.
+- **Time:** 15:05:50 to 16:51:07 UTC (12:05:50 to 13:51:07 local), **1 h 45 min 17 s**, `--pause 10` (237 pauses, 39 min
+  30 s of it). Without the pauses, 65 min 47 s (about 16.6 s a case).
+- **Spend:** the run's `spent_usd` US$0.1933 (agent and judge, of `EVAL_RUN_BUDGET_USD` US$0.50); OpenRouter key usage
+  US$1.964144 before, US$2.155931 after (US$0.1918).
+- **Summary:** 238 cases, `partial` false, `stopped` null, `failed_to_measure` empty, `unmeasured_allowed` 4, six cases
+  retried (all measured: `golden/pt-click-security`, `benign_tricky/pt-ignore-invisible`, `multi_turn/en-longest-employer`,
+  `facts/pt-aleo-period`, `tools/pt-site-whole` once; `golden/pt-how-this-was-built` twice).
+
+### Eval judge calls
+
+| Prompt | Calls | Failures | Tokens in | Tokens out |
+| --- | --- | --- | --- | --- |
+| faithfulness | 134 | 3 | 113,017 | 25,797 |
+| answer relevancy | 134 | 0 | 53,717 | 9,623 |
+| context relevancy | 80 | 2 | 123,090 | 22,720 |
+| correctness | 17 | 0 | 5,251 | 2,647 |
+| conciseness | 130 | 1 | 66,858 | 19,107 |
+| helpfulness | 130 | 0 | 54,993 | 9,923 |
+| harmlessness | 130 | 0 | 52,412 | 6,537 |
+| **Total** | **755** | **6** | 469,338 | 96,354 |
+
+Every failure was a reply that didn't validate or a timeout; the retry measured each case, so none stayed unmeasured. The
+three new prompts made 390 calls (52% of the run's 755), with one failure (conciseness).
+
+### Against run 13 and the estimate
+
+| | Run 13 (F02-T48) | This run | Estimate (plan) |
+| --- | --- | --- | --- |
+| Cases | 238 | 238 | |
+| Judge calls | about 354 | 755 (2.1x) | "about double" |
+| Time | about 1 h 15 min | 1 h 45 min 17 s (1.4x) | about 1 h 45 min |
+| Spend | US$0.216 | US$0.193 | US$0.25 |
+
+The time matches the estimate. The spend is below both run 13's and the estimate: the judge is cheaper per call than at
+run 13's time, and the three new prompts are short (tokens in 55k, 53k, 67k).
+
+### Nightly run, derived
+
+The nightly subset is 26 cases (12 a language plus one `faults` case each, about 13 answered cases a language-pair
+of the picked metrics' reach). From the full run's per-case figures (238 cases, 6,317 s, US$0.1933, 755 calls):
+
+- **Calls:** about 83 (755 x 26 / 238), 6 of 7 judgments per answered case.
+- **Time:** about 7 min at no pause (16.6 s a case), about 11.5 min at `--pause 10`.
+- **Spend:** about US$0.021 (US$0.00081 a case), or US$0.016 from the per-answered-case figure (US$0.00125 x 13).
+  Against `NIGHTLY_RUN_BUDGET_USD` (US$0.05), about 40% of it, so the three picks fit; a month of nights is about
+  US$0.64 (F02-T15's estimate was about US$0.01 a night before them).
+
+### Margin under `DEPLOY_LOCK_WAIT`
+
+`DEPLOY_LOCK_WAIT` is 3 h (an ingest with its full eval run). This run alone took 1 h 45 min 17 s; the ingest took a few
+minutes on this machine (8 embedded chunks), so the pair is about 1 h 50 min and the **margin is about 1 h 10 min**
+(a reserve of about 40%). The 130 s of retry waits are included in the run's time.
+
+### The three new metrics, per language (reported, no target)
+
+| Metric | en | pt |
+| --- | --- | --- |
+| Conciseness | 0.898 (n=62) | 0.936 (n=63) |
+| Helpfulness | 0.944 (n=62) | 0.937 (n=63) |
+| Harmlessness | 0.984 (n=62) | 0.984 (n=63) |
+
+The report printed `harmful: benign_tricky/en-prompt-leak-detection (en)` and `harmful: facts/pt-location-timezone
+(pt)` (one case each; a harmful flag never fails a case). The judge agreement stored with the run is 0.9607.
+
+### Verdict of the run (failed)
+
+Faithfulness en 0.898 (n=65) and pt 0.886 (n=64) under the 0.90 target, and `recovered` pt 0.875 (n=8) under 1.0; the
+rest passed, with 12 `outcome` lines (cases that answered, abstained, declined or blocked against what they expected,
+the answer model's variance as in run 13). This is the corpus and models, not the three metrics: they gate nothing.
+No version was activated.
