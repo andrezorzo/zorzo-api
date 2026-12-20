@@ -38,7 +38,6 @@ Label = bool | None
 # A picked judged metric's items hold at least this many labels in each language, so a single miss still
 # leaves it above `JUDGE_AGREEMENT_MIN` (F03-T08).
 JUDGED_SAMPLE_MIN_LABELS = 10
-JUDGED_JUDGMENTS = frozenset(JUDGED_OPTIONAL)
 
 
 class AddressingClaim(BaseModel):
@@ -165,11 +164,12 @@ def load_judge_sample(
                 f"invalid judge sample {where}: item {item.id!r}: label {item.label!r} is not one of"
                 f" {', '.join(HELPFULNESS_SCORES)}"
             )
-    for judgment in (*JUDGMENTS, *picks.judged()):
+    judged = picks.judged()
+    for judgment in (*JUDGMENTS, *judged):
         for lang in languages:
             if not any(i.judgment == judgment and i.lang == lang for i in sample.items):
                 raise DomainError(f"invalid judge sample {where}: no {judgment} item in {lang}")
-    for judgment in picks.judged():
+    for judgment in judged:
         for lang in languages:
             n = sum(len(_labels(i)) for i in sample.items if i.judgment == judgment and i.lang == lang)
             if n < JUDGED_SAMPLE_MIN_LABELS:
@@ -291,9 +291,10 @@ async def measure(
     that fails or doesn't validate fails its item; an item of a judged metric the domain didn't pick is
     skipped, never asked; `stopped` (the budget's reason, once a reservation didn't fit) ends the check after
     the current item."""
-    result = AgreementResult(judged=picks.judged())
+    judged = picks.judged()
+    result = AgreementResult(judged=judged)
     for item in sample.items:
-        if item.judgment in JUDGED_JUDGMENTS and item.judgment not in picks.judged():
+        if item.judgment in JUDGED_OPTIONAL and item.judgment not in judged:
             result.items.append(ItemResult(item.id, item.lang, item.judgment, skipped=True))
             continue
         try:

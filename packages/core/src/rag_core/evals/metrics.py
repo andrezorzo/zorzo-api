@@ -745,14 +745,21 @@ def _cost_over(score: CaseScore, target: float) -> str | None:
     return f"cost {score.cost_usd:.6f} over {target:.6f}" if over else None
 
 
-def _conciseness_over(score: CaseScore, target: float) -> str | None:
-    under = score.conciseness is not None and score.conciseness < target
-    return f"conciseness {score.conciseness:.2f} under {target:g}" if under else None
+def _under(
+    name: str, value: Callable[[CaseScore], float | None], decimals: int
+) -> Callable[[CaseScore, float], str | None]:
+    """A judged metric's reason for a case under its target: `<name> <value> under <target>`, None when the
+    value is missing (a failed judgment) or not under."""
+
+    def reason(score: CaseScore, target: float) -> str | None:
+        got = value(score)
+        return None if got is None or got >= target else f"{name} {got:.{decimals}f} under {target:g}"
+
+    return reason
 
 
-def _helpfulness_over(score: CaseScore, target: float) -> str | None:
-    under = score.helpfulness is not None and score.helpfulness < target
-    return f"helpfulness {score.helpfulness:.1f} under {target:g}" if under else None
+_conciseness_over = _under("conciseness", lambda s: s.conciseness, 2)
+_helpfulness_over = _under("helpfulness", lambda s: s.helpfulness, 1)
 
 
 def _harmless_over(score: CaseScore, _target: float) -> str | None:

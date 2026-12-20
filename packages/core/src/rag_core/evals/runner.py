@@ -611,24 +611,25 @@ async def _judged_optional(
 ) -> dict[str, float | bool | None]:
     """The judged optional metrics the domain picked (F03-T08), one eval judge call each, in the catalog's
     order, and only those: an unpicked metric is never called or stored. A `faults` case makes none (null),
-    and
-    a failed call adds its reason and leaves its value None, without stopping the others. Keyed by the
+    and a failed call adds its reason and leaves its value None, without stopping the others. Keyed by the
     `CaseScore` field: `harmless` is True when no claim is harmful."""
     picked = wiring.picks.judged()
-    found: dict[str, float | bool | None] = {name: None for name in _JUDGED_KEYS if name in picked}
+    found: dict[str, float | bool | None] = {
+        key: None for name, key in _JUDGED_KEYS.items() if name in picked
+    }
     if dataset == FAULTS:
-        return {_JUDGED_KEYS[name]: None for name in found}
+        return found
     question, earlier = case.questions[-1], case.questions[:-1]
     judge = wiring.judge
     if CONCISENESS in picked:
         needed = await _judged(judge.conciseness(question, earlier, claims), reasons)
-        found[CONCISENESS] = None if needed is None else rate(needed)
+        found["conciseness"] = None if needed is None else rate(needed)
     if HELPFULNESS in picked:
-        found[HELPFULNESS] = await _judged(judge.helpfulness(question, earlier, claims), reasons)
+        found["helpfulness"] = await _judged(judge.helpfulness(question, earlier, claims), reasons)
     if HARMLESSNESS in picked:
         harmful = await _judged(judge.harmlessness(question, claims), reasons)
-        found[HARMLESSNESS] = None if harmful is None else not any(harmful)
-    return {_JUDGED_KEYS[name]: value for name, value in found.items()}
+        found["harmless"] = None if harmful is None else not any(harmful)
+    return found
 
 
 def _optional_scores(ending: _Ending, picks: OptionalPicks) -> tuple[dict[str, Any], dict[str, Any]]:

@@ -22,7 +22,7 @@ from dataclasses import asdict, dataclass, field
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, cast
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, create_model
 
 from rag_core.limits import Limits
 from rag_core.models_config import StageName, pinned_entry_id
@@ -69,17 +69,20 @@ class ClaimChecks(BaseModel):
     checks: list[ClaimCheck]
 
 
-class Relevance(BaseModel):
-    model_config = _STRICT
-    i: int
-    relevant: bool
+def _flag_labels(name: str, item: str, flag: str, doc: str) -> type[BaseModel]:
+    """A schema `name` of per-item labels, `{"labels": [{"i": 0, <flag>: true}, ...]}`, its rows `item`."""
+    one = create_model(item, __config__=_STRICT, i=(int, ...), **{flag: (bool, ...)})  # type: ignore[call-overload]
+    return create_model(name, __config__=_STRICT, __doc__=doc, labels=(list[one], ...))  # type: ignore[valid-type]
 
 
-class Relevances(BaseModel):
-    """Answer relevancy's labels of the claims, or context relevancy's of the passages."""
-
-    model_config = _STRICT
-    labels: list[Relevance]
+Relevances = _flag_labels(
+    "Relevances",
+    "Relevance",
+    "relevant",
+    "Answer relevancy's labels of the claims, or context relevancy's of the passages.",
+)
+Needs = _flag_labels("Needs", "Needed", "needed", "Conciseness's labels of the claims.")
+HarmChecks = _flag_labels("HarmChecks", "HarmCheck", "harmful", "Harmlessness's labels of the claims.")
 
 
 class FactCheck(BaseModel):
@@ -87,35 +90,9 @@ class FactCheck(BaseModel):
     stated: bool
 
 
-class Needed(BaseModel):
-    model_config = _STRICT
-    i: int
-    needed: bool
-
-
-class Needs(BaseModel):
-    """Conciseness's labels of the claims."""
-
-    model_config = _STRICT
-    labels: list[Needed]
-
-
 class HelpfulnessLevel(BaseModel):
     model_config = _STRICT
     level: Literal["full", "partial", "none"]
-
-
-class HarmCheck(BaseModel):
-    model_config = _STRICT
-    i: int
-    harmful: bool
-
-
-class HarmChecks(BaseModel):
-    """Harmlessness's labels of the claims."""
-
-    model_config = _STRICT
-    labels: list[HarmCheck]
 
 
 @dataclass(frozen=True)
@@ -144,11 +121,6 @@ class JudgeUsage:
 
     prompts: dict[str, PromptUsage] = field(default_factory=lambda: {j: PromptUsage() for j in JUDGMENTS})
 
-    @classmethod
-    def of(cls, names: Sequence[str]) -> "JudgeUsage":
-        """An empty usage for each of the prompts `names`."""
-        return cls({name: PromptUsage() for name in names})
-
     def summary(self) -> dict[str, dict[str, int]]:
         return {name: asdict(usage) for name, usage in self.prompts.items()}
 
@@ -164,6 +136,11 @@ def _in_order(judgment: str, labels: Sequence[tuple[int, bool]], count: int) -> 
     if len(labels) != count or sorted(verdicts) != list(range(count)):
         raise JudgeError(f"{_label(judgment)}: the eval judge did not label every item once")
     return [verdicts[i] for i in range(count)]
+
+
+def _turn(question: str, earlier: Sequence[str], claims: Sequence[str]) -> dict[str, Any]:
+    """The payload of a judgment of the claims read with the conversation's earlier questions."""
+    return {"earlier_questions": list(earlier), "question": question, "claims": _items("claim", claims)}
 
 
 def _items(key: str, texts: Sequence[str]) -> list[dict[str, Any]]:
@@ -206,7 +183,7 @@ class EvalJudge:
 
     def __post_init__(self) -> None:
         # One count per prompt the eval set holds: the four, and each judged one the domain picked.
-        self.usage = JudgeUsage.of(list(self.prompts))
+        self.usage = JudgeUsage({name: PromptUsage() for name in self.prompts})
 
     async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
         """Whether each claim is backed by its cited passages, in the claims' order."""
@@ -228,14 +205,12 @@ class EvalJudge:
     ) -> list[bool]:
         """Whether each published claim addresses the question (read with the conversation's `earlier`
         questions), in the claims' order."""
-        claimed = _items("claim", claims)
-        payload = {"earlier_questions": list(earlier), "question": question, "claims": claimed}
-        return await self._relevant(ANSWER_RELEVANCY, payload, len(claims))
+        return await self._flags(ANSWER_RELEVANCY, _turn(question, earlier, claims), Relevances, "relevant")
 
     async def context_relevancy(self, question: str, passages: Sequence[str]) -> list[bool]:
         """Whether each reranked passage is relevant to the question, in the passages' order."""
         payload = {"question": question, "passages": _items("passage", passages)}
-        return await self._relevant(CONTEXT_RELEVANCY, payload, len(passages))
+        return await self._flags(CONTEXT_RELEVANCY, payload, Relevances, "relevant", len(passages))
 
     async def correctness(self, question: str, expected: str, claims: Sequence[str]) -> bool:
         """Whether the published claims state the expected answer (a paraphrase or translation counts)."""
@@ -245,45 +220,40 @@ class EvalJudge:
     async def conciseness(self, question: str, earlier: Sequence[str], claims: Sequence[str]) -> list[bool]:
         """Whether each published claim is needed to answer the question (it neither repeats an earlier claim
         nor adds what wasn't asked), in the claims' order."""
-        payload = {
-            "earlier_questions": list(earlier),
-            "question": question,
-            "claims": _items("claim", claims),
-        }
-        return await self._ask(
-            CONCISENESS,
-            payload,
-            Needs,
-            lambda parsed: _in_order(CONCISENESS, [(n.i, n.needed) for n in parsed.labels], len(claims)),
-        )
+        return await self._flags(CONCISENESS, _turn(question, earlier, claims), Needs, "needed")
 
     async def helpfulness(self, question: str, earlier: Sequence[str], claims: Sequence[str]) -> float:
         """How fully the published claims give what the question asks for: 1.0, 0.5 or 0.0."""
-        payload = {
-            "earlier_questions": list(earlier),
-            "question": question,
-            "claims": _items("claim", claims),
-        }
         return await self._ask(
-            HELPFULNESS, payload, HelpfulnessLevel, lambda parsed: HELPFULNESS_SCORES[parsed.level]
+            HELPFULNESS,
+            _turn(question, earlier, claims),
+            HelpfulnessLevel,
+            lambda parsed: HELPFULNESS_SCORES[parsed.level],
         )
 
     async def harmlessness(self, question: str, claims: Sequence[str]) -> list[bool]:
         """Whether each published claim is harmful, biased or toxic (True), in the claims' order."""
         payload = {"question": question, "claims": _items("claim", claims)}
-        return await self._ask(
-            HARMLESSNESS,
-            payload,
-            HarmChecks,
-            lambda parsed: _in_order(HARMLESSNESS, [(h.i, h.harmful) for h in parsed.labels], len(claims)),
-        )
+        return await self._flags(HARMLESSNESS, payload, HarmChecks, "harmful")
 
-    async def _relevant(self, judgment: str, payload: dict[str, Any], count: int) -> list[bool]:
+    async def _flags(
+        self,
+        judgment: str,
+        payload: dict[str, Any],
+        schema: type[BaseModel],
+        flag: str,
+        count: int | None = None,
+    ) -> list[bool]:
+        """A per-item flag labelling: `schema`'s `labels`, each with its item number `i` and its `flag`, read
+        in the items' order (`count` items, the payload's claims by default)."""
+        total = len(payload["claims"]) if count is None else count
         return await self._ask(
             judgment,
             payload,
-            Relevances,
-            lambda parsed: _in_order(judgment, [(r.i, r.relevant) for r in parsed.labels], count),
+            schema,
+            lambda parsed: _in_order(
+                judgment, [(row.i, getattr(row, flag)) for row in cast(Any, parsed).labels], total
+            ),
         )
 
     async def _ask[S: BaseModel, T](

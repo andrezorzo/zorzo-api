@@ -195,10 +195,15 @@ def stated_reply(stated: bool, *, cost: float | None = None) -> Reply:
 
 
 def labels_reply(
-    items: list[dict[str, Any]], relevant: Callable[[dict[str, Any]], bool], *, cost: float | None = None
+    items: list[dict[str, Any]],
+    flag: Callable[[dict[str, Any]], bool],
+    *,
+    field: str = "relevant",
+    cost: float | None = None,
 ) -> Reply:
-    """A relevancy judgment's reply: one label per request item (passage or claim), by its `i`."""
-    labels = [{"i": item["i"], "relevant": relevant(item)} for item in items]
+    """A per-item judgment's reply: one label per request item (passage or claim), by its `i`, the verdict
+    under `field` (`relevant`, `needed` or `harmful`)."""
+    labels = [{"i": item["i"], field: flag(item)} for item in items]
     return Reply(json.dumps({"labels": labels}), cost=cost)
 
 
@@ -214,8 +219,7 @@ def needed_reply(
     claims: list[dict[str, Any]], needed: Callable[[dict[str, Any]], bool], *, cost: float | None = None
 ) -> Reply:
     """The conciseness judgment's reply: one label per claim, by its `i`."""
-    labels = [{"i": claim["i"], "needed": needed(claim)} for claim in claims]
-    return Reply(json.dumps({"labels": labels}), cost=cost)
+    return labels_reply(claims, needed, field="needed", cost=cost)
 
 
 def level_reply(level: str, *, cost: float | None = None) -> Reply:
@@ -227,5 +231,4 @@ def harm_reply(
     claims: list[dict[str, Any]], harmful: Callable[[dict[str, Any]], bool], *, cost: float | None = None
 ) -> Reply:
     """The harmlessness judgment's reply: one label per claim, by its `i`."""
-    labels = [{"i": claim["i"], "harmful": harmful(claim)} for claim in claims]
-    return Reply(json.dumps({"labels": labels}), cost=cost)
+    return labels_reply(claims, harmful, field="harmful", cost=cost)
