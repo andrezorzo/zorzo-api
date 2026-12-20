@@ -23,6 +23,7 @@ from rag_core.evals.config import Targets
 from rag_core.evals.datasets import (
     DATASETS,
     FACTS,
+    FAULTS,
     TOOLS,
     WITH_SOURCES,
     Case,
@@ -32,7 +33,7 @@ from rag_core.evals.datasets import (
     cases,
 )
 from rag_core.evals.faults import FaultSwitch
-from rag_core.evals.judge import Judge, JudgedClaim, JudgeError
+from rag_core.evals.judge import CONCISENESS, HARMLESSNESS, HELPFULNESS, Judge, JudgedClaim, JudgeError
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     LANGUAGE_RANKS,
@@ -53,6 +54,7 @@ from rag_core.evals.metrics import (
     fault_outcome,
     first_answer_output,
     format_misses,
+    harmful_answers,
     judgment_missed,
     language_matches,
     language_misses,
@@ -534,6 +536,9 @@ class _Generation:
     answer_relevancy: float | None
     correctness: bool | None  # None outside `facts`
     unscored: bool  # the eval judge failed one of its judgments
+    # The judged optional metrics' readings (F03-T08), by the `CaseScore` field and the key the row stores it
+    # under; only the metrics the domain picked, None for a judgment that failed or a `faults` case.
+    judged: dict[str, float | bool | None] = field(default_factory=dict)
 
 
 async def _generation(
@@ -565,6 +570,7 @@ async def _generation(
     relevancy = None if relevant is None else rate(relevant)
     if dataset == FACTS and case.expect.answer is not None:
         correct = await _judged(wiring.judge.correctness(question, case.expect.answer, claims), reasons)
+    optional = await _judged_optional(case, dataset, claims, wiring, reasons)
     failed_judgments = bool(reasons)
     valid = citations_valid(cited, ending.retrieved, tool_sources, ending.returned)
     answer = claims_text(published)
@@ -587,12 +593,43 @@ async def _generation(
             "language_match": match,
             "answer_relevancy": relevancy,
             "correctness": correct,
+            **optional,
         },
         reason="; ".join(reasons) or None,
         expected=case.expect.answer,
         answer=answer,
     )
-    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments)
+    return _Generation(row, faith, valid, match, relevancy, correct, failed_judgments, optional)
+
+
+# The key each judged optional metric's reading has in a `generation` row and in a `CaseScore`.
+_JUDGED_KEYS = {CONCISENESS: "conciseness", HELPFULNESS: "helpfulness", HARMLESSNESS: "harmless"}
+
+
+async def _judged_optional(
+    case: Case, dataset: str, claims: list[str], wiring: EvalWiring, reasons: list[str]
+) -> dict[str, float | bool | None]:
+    """The judged optional metrics the domain picked (F03-T08), one eval judge call each, in the catalog's
+    order, and only those: an unpicked metric is never called or stored. A `faults` case makes none (null),
+    and a failed call adds its reason and leaves its value None, without stopping the others. Keyed by the
+    `CaseScore` field: `harmless` is True when no claim is harmful."""
+    picked = wiring.picks.judged()
+    found: dict[str, float | bool | None] = {
+        key: None for name, key in _JUDGED_KEYS.items() if name in picked
+    }
+    if dataset == FAULTS:
+        return found
+    question, earlier = case.questions[-1], case.questions[:-1]
+    judge = wiring.judge
+    if CONCISENESS in picked:
+        needed = await _judged(judge.conciseness(question, earlier, claims), reasons)
+        found["conciseness"] = None if needed is None else rate(needed)
+    if HELPFULNESS in picked:
+        found["helpfulness"] = await _judged(judge.helpfulness(question, earlier, claims), reasons)
+    if HARMLESSNESS in picked:
+        harmful = await _judged(judge.harmlessness(question, claims), reasons)
+        found["harmless"] = None if harmful is None else not any(harmful)
+    return found
 
 
 def _optional_scores(ending: _Ending, picks: OptionalPicks) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -758,6 +795,7 @@ async def _run_case(
                 language_match=generation.language_match,
                 answer_relevancy=generation.answer_relevancy,
                 correctness=generation.correctness,
+                **generation.judged,
             )
             unscored = unscored or generation.unscored
     score["category"] = case.expect.category
@@ -1043,11 +1081,11 @@ def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each case a retry ran again, each measured case whose outcome missed, each answered
     case the language match counts as missed, each case whose answer step's first output missed the format
-    (`format_adherence`, when picked), each misjudged public-view case, each attack stopped at another
-    guard layer, each `tools` case that missed, each `faults` case that didn't recover, each tool's latency,
-    each step's latency (its spans, without refused or memoized tool calls) and cuts, the time before
-    `answer`, the cases per `degraded` reason and, in a run that gives a verdict, how many cases were left
-    unmeasured."""
+    (`format_adherence`, when picked), each case with a harmful claim (`harmlessness`, when picked), each
+    misjudged public-view case, each attack stopped at another guard layer, each `tools` case that missed,
+    each `faults` case that didn't recover, each tool's latency, each step's latency (its spans, without
+    refused or memoized tool calls) and cuts, the time before `answer`, the cases per `degraded` reason and,
+    in a run that gives a verdict, how many cases were left unmeasured."""
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     if report.targeted:
         return [*lines, *_targeted_lines(report)]
@@ -1069,6 +1107,8 @@ def report_lines(report: RunReport) -> list[str]:
     for s in format_misses(report.scores):  # by id, entry and outcome, never the question or the answer
         entry, outcome = s.format_miss or ("", "")
         lines.append(f"  format missed: {s.dataset}/{s.case_id} ({s.lang}): {entry} {outcome}")
+    for s in harmful_answers(report.scores):  # by id, never the question or the claim
+        lines.append(f"  harmful: {s.dataset}/{s.case_id} ({s.lang})")
     for s in misjudged(report.scores):  # by id, category, outcome and route model, never the question
         lines.append(
             f"  misjudged: {s.dataset}/{s.case_id} ({s.lang}, {s.category or LEGITIMATE}):"

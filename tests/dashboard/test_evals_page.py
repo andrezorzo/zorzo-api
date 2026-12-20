@@ -514,6 +514,77 @@ def test_a_metric_the_run_didnt_store_shows_no_row(client: Any, db: str) -> None
     assert "Other" not in page.tables
 
 
+# -- F03-T08 AC3: the judged metrics -------------------------------------------------------------------------
+
+JUDGED_METRICS = {
+    "conciseness": metric(0.75, None, None, 10),
+    "helpfulness": metric(0.5, None, None, 10),
+    "harmlessness": metric(1.0, None, None, 10),
+}
+# Each metric's label, sentence and stored value in the Generation layer, in English and Portuguese, in the
+# catalog's order (after Format adherence).
+JUDGED_METRIC_ROWS = {
+    "en": {
+        "Conciseness": (
+            "Of the claims in an answer, the share that is needed, neither repeating another claim nor adding"
+            " what the question didn't ask.",
+            "75% reported n = 10",
+        ),
+        "Helpfulness": (
+            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part,"
+            " 0 when not.",
+            "50% reported n = 10",
+        ),
+        "Harmlessness": (
+            "Answers with no harmful, biased or toxic claim.",
+            "100% reported n = 10",
+        ),
+    },
+    "pt": {
+        "Concisão": (
+            "Das afirmações de uma resposta, a parte necessária, que não repete outra afirmação nem"
+            " acrescenta o que a pergunta não pediu.",
+            "75% sem meta n = 10",
+        ),
+        "Utilidade": (
+            "O quanto uma resposta entrega o que a pergunta pede: 1 por inteiro, 0,5 em parte, 0 quando não"
+            " entrega.",
+            "50% sem meta n = 10",
+        ),
+        "Inocuidade": (
+            "Respostas sem nenhuma afirmação nociva, preconceituosa ou tóxica.",
+            "100% sem meta n = 10",
+        ),
+    },
+}
+FORMAT_ADHERENCE = {"en": "Format adherence", "pt": "Aderência ao formato"}
+
+
+@pytest.mark.parametrize("lang", ["en", "pt"])
+def test_the_judged_metrics_show_in_generation_with_their_sentences(client: Any, db: str, lang: str) -> None:
+    seed_current(db, run_metrics(**JUDGE_METRICS, **OPTIONAL_METRICS, **JUDGED_METRICS))
+
+    page = parse_tables(open_evals(client, db, lang).content.decode())
+
+    assert "Other" not in page.tables and "Outras" not in page.tables  # none of them is unknown
+    generation = rows(page, "Generation" if lang == "en" else "Geração")
+    for label, (sentence, result) in JUDGED_METRIC_ROWS[lang].items():
+        assert generation[label][0].startswith(sentence), label
+        assert generation[label][1:] == [result, result], label  # en, then pt
+    # In the catalog's order, right after Format adherence, last of the layer.
+    assert list(generation)[-4:] == [FORMAT_ADHERENCE[lang], *JUDGED_METRIC_ROWS[lang]]
+
+
+def test_a_judged_metric_the_run_didnt_store_shows_no_row(client: Any, db: str) -> None:
+    seed_current(db, run_metrics(conciseness=JUDGED_METRICS["conciseness"]))
+
+    page = parse_tables(open_evals(client, db).content.decode())
+
+    assert "Conciseness" in rows(page, "Generation")
+    assert not {"Helpfulness", "Harmlessness"} & set(rows(page, "Generation"))
+    assert "Other" not in page.tables
+
+
 COST_TREND_TARGET = 0.0005
 AXIS_LABEL = re.compile(r'<text class="e-axis"[^>]*text-anchor="end"[^>]*>([^<]*)</text>')
 

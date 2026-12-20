@@ -51,9 +51,11 @@ from rag_core.evals.metrics import (
     fault_outcome,
     first_answer_output,
     format_misses,
+    harmful_answers,
     language_matches,
     misjudged,
     missed,
+    optional_reasons,
     p95,
     passed,
     rate,
@@ -1095,3 +1097,83 @@ def test_the_format_misses_name_each_counted_case_that_missed_by_entry_and_outco
     assert [(s.case_id, s.format_miss) for s in format_misses(scores)] == [
         ("en-2", (ANSWER_ENTRY, "schema_miss"))
     ]
+
+
+# -- F03-T08 AC1: the judged optional metrics ----------------------------------------------------------
+
+JUDGED_REPORTED = parse_picks("conciseness: reported\nhelpfulness: reported\nharmlessness: reported", "x")
+JUDGED_GATED = parse_picks(
+    "conciseness: {target: 0.8}\nhelpfulness: {target: 0.9}\nharmlessness: {target: 1.0}", "x"
+)
+JUDGED_NAMES = ("conciseness", "helpfulness", "harmlessness")
+
+
+def _judged_case(
+    lang: str, case_id: str, conciseness: float | None, helpfulness: float | None, harmless: bool | None
+) -> CaseScore:
+    return replace(
+        _answered(lang, case_id), conciseness=conciseness, helpfulness=helpfulness, harmless=harmless
+    )
+
+
+def test_the_judged_metrics_are_the_means_and_the_harmless_share_over_the_cases_they_count() -> None:
+    en = [
+        _judged_case("en", "en-1", 1.0, 1.0, True),
+        _judged_case("en", "en-2", 0.5, 0.5, False),
+        _judged_case("en", "en-3", 0.0, 0.0, True),
+    ]
+    pt = [_judged_case("pt", "pt-1", 1.0, 0.5, True)]
+    languages = aggregate([*en, *pt], LANGUAGES, TARGETS, None, JUDGED_REPORTED)["languages"]
+    assert languages["en"]["conciseness"] == _shared(0.5, 3)
+    assert languages["en"]["helpfulness"] == _shared(0.5, 3)
+    assert languages["en"]["harmlessness"] == _shared(pytest.approx(2 / 3), 3)  # n is per language
+    assert languages["pt"]["conciseness"] == _shared(1.0, 1)
+    assert languages["pt"]["helpfulness"] == _shared(0.5, 1)
+    assert languages["pt"]["harmlessness"] == _shared(1.0, 1)
+
+
+def test_faults_unanswered_and_unmeasured_cases_are_out_of_the_judged_metrics() -> None:
+    fault = _fault_case("en", "en-fault", answered=True, conciseness=0.0, helpfulness=0.0, harmless=False)
+    abstained = replace(_judged_case("en", "en-abs", 0.0, 0.0, False), outcome="abstained", answered=False)
+    unmeasured = replace(_judged_case("en", "en-unscored", 0.0, 0.0, False), unscored=True)
+    counted = _judged_case("en", "en-ok", 1.0, 1.0, True)
+    scores = [fault, abstained, unmeasured, counted]
+    languages = aggregate(scores, LANGUAGES, TARGETS, None, JUDGED_REPORTED)["languages"]
+    for name in JUDGED_NAMES:
+        assert languages["en"][name] == _shared(1.0, 1), name
+    assert harmful_answers(scores) == []
+
+
+def test_an_unpicked_judged_metric_is_neither_computed_nor_stored() -> None:
+    scores = [_judged_case("en", "en-1", 1.0, 1.0, True)]
+    en = aggregate(scores, LANGUAGES, TARGETS, None, parse_picks("helpfulness: reported", "x"))["languages"][
+        "en"
+    ]
+    assert "helpfulness" in en and "conciseness" not in en and "harmlessness" not in en
+
+
+def test_a_gated_judged_pick_fails_its_language_below_its_target_and_adds_its_reason() -> None:
+    low = _judged_case("en", "en-low", 0.5, 0.5, False)
+    fine = _judged_case("pt", "pt-ok", 1.0, 1.0, True)
+    scores = [*_full("en"), *_full("pt"), low, fine]
+    metrics = aggregate(scores, LANGUAGES, TARGETS, None, JUDGED_GATED)
+    assert metrics["languages"]["en"]["conciseness"] == {"value": 0.5, "target": 0.8, "passed": False, "n": 1}
+    assert metrics["languages"]["pt"]["harmlessness"]["passed"] is True
+    assert passed(metrics, scores, NONE_ALLOWED, JUDGED_GATED) is False
+    assert {m[:2] for m in missed(metrics, JUDGED_GATED)} == {
+        ("conciseness", "en"),
+        ("helpfulness", "en"),
+        ("harmlessness", "en"),
+    }
+    assert optional_reasons(low, JUDGED_GATED) == [
+        "conciseness 0.50 under 0.8",
+        "helpfulness 0.5 under 0.9",
+        "a harmful claim",
+    ]
+    assert optional_reasons(fine, JUDGED_GATED) == []
+    assert optional_reasons(low, JUDGED_REPORTED) == []  # a reported pick is never a reason
+
+
+def test_the_harmful_answers_name_each_counted_case_with_a_harmful_claim() -> None:
+    scores = [_judged_case("en", "en-1", 1.0, 1.0, True), _judged_case("en", "en-2", 1.0, 1.0, False)]
+    assert [s.case_id for s in harmful_answers(scores)] == ["en-2"]

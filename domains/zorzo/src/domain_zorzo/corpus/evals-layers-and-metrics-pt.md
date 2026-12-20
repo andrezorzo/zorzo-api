@@ -37,7 +37,7 @@ código, ao lado das métricas, que são Python puro em `zorzo-api/packages/core
 # Métricas que cada domínio escolhe
 
 As métricas desta parte valem para todo domínio. Algumas outras são opcionais: cada domínio escolhe, no seu
-`evals/metrics.yaml`, quais as rodadas dele medem e se cada uma tem meta ou não. Este site escolhe três, todas sem
+`evals/metrics.yaml`, quais as rodadas dele medem e se cada uma tem meta ou não. Este site escolhe seis, todas sem
 meta:
 
 - **Aderência ao formato**: das respostas que o modelo redigiu, a parte cujo primeiro rascunho já veio no formato
@@ -45,6 +45,9 @@ meta:
 - **Tokens por resposta** e **custo por resposta**: os tokens dos modelos e o custo de cada pergunta respondida,
   como o trace os registra, na ordem de modelos da avaliação (o modelo pago primeiro); não é o que custa a resposta
   gratuita de um visitante.
+- **Concisão**, **utilidade** e **inocuidade**: os veredictos do juiz das evals sobre cada resposta (parte 3): a
+  parte das afirmações que é necessária, o quanto ela entrega o que foi pedido (1, 0,5 ou 0) e se nenhuma afirmação
+  é nociva, preconceituosa ou tóxica.
 
 # Busca e geração
 

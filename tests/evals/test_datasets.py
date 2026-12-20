@@ -26,9 +26,9 @@ import pytest
 import yaml
 from rag_core.domain import DomainError
 from rag_core.evals.agreement import load_judge_sample
-from rag_core.evals.datasets import DATASETS, ExpectedLayer, cases, load_eval_set
+from rag_core.evals.datasets import DATASETS, EvalSet, ExpectedLayer, cases, load_eval_set
 from rag_core.evals.nightly import load_nightly
-from rag_core.evals.optional import OptionalPicks
+from rag_core.evals.optional import NO_PICKS, OptionalPicks, parse_picks
 from rag_core.events import GuardLayer
 
 from tests.conftest import DomainFactory
@@ -36,6 +36,8 @@ from tests.conftest import DomainFactory
 LANGUAGES = ("en", "pt")
 # Written out from the plan, not imported: the eval judge's prompts, each a ruler of the eval set version.
 JUDGE_PROMPTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
+# F03-T08: the judged optional metrics' prompts, each required only when its metric is picked.
+JUDGED = ("conciseness", "helpfulness", "harmlessness")
 # Written out from the plans, not imported: the eight datasets of the eval set.
 EXPECTED_DATASETS = {
     "golden",
@@ -118,7 +120,10 @@ def test_the_zorzo_eval_set_has_every_dataset_in_both_languages() -> None:
         assert {case.lang for case in dataset.cases} == set(LANGUAGES), name
         assert len({case.id for case in dataset.cases}) == len(dataset.cases), name
     assert re.fullmatch(r"zorzo@[0-9a-f]{12}", eval_set.version)
-    assert set(eval_set.judge_prompts) == set(JUDGE_PROMPTS)
+    assert set(eval_set.judge_prompts) == {
+        *JUDGE_PROMPTS,
+        *JUDGED,
+    }  # zorzo picks the three judged metrics (F03-T08)
     assert all(text.strip() for text in eval_set.judge_prompts.values())
 
 
@@ -608,7 +613,9 @@ def _sample_domain(make_domain: DomainFactory, name: str, sample: dict[str, Any]
 
 
 def test_a_labeled_judge_sample_loads(make_domain: DomainFactory) -> None:
-    sample, version = load_judge_sample(_sample_domain(make_domain, "sample_ok", _sample()), LANGUAGES)
+    sample, version = load_judge_sample(
+        _sample_domain(make_domain, "sample_ok", _sample()), LANGUAGES, NO_PICKS
+    )
     assert re.fullmatch(r"[0-9a-f]{12}", version)
     assert [(i.id, i.lang, i.judgment) for i in sample.items] == [
         (f"{j}-{lang}", lang, j) for j in JUDGE_PROMPTS for lang in LANGUAGES
@@ -648,7 +655,103 @@ def test_a_bad_judge_sample_stops_the_command(
     package = "sample_bad_" + request.node.callspec.id.replace("-", "_")
     name = _sample_domain(make_domain, package, change(_sample()))
     with pytest.raises(DomainError, match=rf"(?s)judge_sample\.yaml.*{named}"):
-        load_judge_sample(name, LANGUAGES)
+        load_judge_sample(name, LANGUAGES, NO_PICKS)
+
+
+JUDGED_PICKS = parse_picks(
+    "".join(f"{name}: reported\n" for name in JUDGED), "metrics.yaml"
+)  # the three judged metrics, reported
+MIN_LABELS = 10  # JUDGED_SAMPLE_MIN_LABELS, written out from the plan
+
+
+def _judged_item(judgment: str, lang: str, n: int, claims: int = 3) -> dict[str, object]:
+    """A labeled item of a judged metric: `claims` claims (one label each), or one level for helpfulness."""
+    item: dict[str, object] = {"id": f"{judgment}-{lang}-{n}", "lang": lang, "judgment": judgment}
+    item["question"] = "Where does he work?"
+    if judgment == "helpfulness":
+        return {**item, "claims": ["He works remotely."], "label": "full"}
+    return {**item, "claims": [{"claim": f"Claim {i}.", "label": i == 0} for i in range(claims)]}
+
+
+def _judged_items(**sizes: int) -> list[dict[str, object]]:
+    """The judged metrics' items in both languages: 4 items of 3 claims (12 labels), helpfulness 10 items; a
+    keyword `<judgment>_<lang>` overrides how many items one group has."""
+    items: list[dict[str, object]] = []
+    for judgment, default in (("conciseness", 4), ("helpfulness", 10), ("harmlessness", 4)):
+        for lang in LANGUAGES:
+            items += [
+                _judged_item(judgment, lang, n) for n in range(sizes.get(f"{judgment}_{lang}", default))
+            ]
+    return items
+
+
+def _judged_sample(**sizes: int) -> dict[str, Any]:
+    sample = _sample()
+    return {**sample, "items": [*sample["items"], *_judged_items(**sizes)]}
+
+
+def test_a_labeled_judge_sample_with_the_picked_judged_metrics_loads(make_domain: DomainFactory) -> None:
+    name = _sample_domain(make_domain, "sample_judged_ok", _judged_sample())
+    sample, _ = load_judge_sample(name, LANGUAGES, JUDGED_PICKS)
+    assert {i.judgment for i in sample.items} == {*JUDGE_PROMPTS, *JUDGED}
+
+
+@pytest.mark.parametrize(
+    ("sizes", "named"),
+    [
+        ({"conciseness_pt": 0}, "no conciseness item in pt"),
+        ({"harmlessness_en": 0}, "no harmlessness item in en"),
+        ({"helpfulness_pt": 0}, "no helpfulness item in pt"),
+        ({"conciseness_en": 3}, "conciseness has 9 labels in en, fewer than 10"),
+        ({"helpfulness_pt": 9}, "helpfulness has 9 labels in pt, fewer than 10"),
+        ({"harmlessness_pt": 1}, "harmlessness has 3 labels in pt"),
+    ],
+    ids=[
+        "no-conciseness",
+        "no-harmlessness",
+        "no-helpfulness",
+        "few-conciseness",
+        "few-helpfulness",
+        "few-harm",
+    ],
+)
+def test_a_picked_judged_metric_with_no_item_or_too_few_labels_in_a_language_stops_the_command(
+    make_domain: DomainFactory, request: pytest.FixtureRequest, sizes: dict[str, int], named: str
+) -> None:
+    name = _sample_domain(
+        make_domain, "sample_judged_" + request.node.callspec.id.replace("-", "_"), _judged_sample(**sizes)
+    )
+    with pytest.raises(DomainError, match=rf"(?s)judge_sample\.yaml.*{named}"):
+        load_judge_sample(name, LANGUAGES, JUDGED_PICKS)
+
+
+def test_an_unpicked_judged_metrics_items_need_no_coverage_but_are_still_validated(
+    make_domain: DomainFactory,
+) -> None:
+    bare = _sample_domain(make_domain, "sample_unpicked_bare", _sample())  # no judged item at all
+    load_judge_sample(bare, LANGUAGES, NO_PICKS)
+    few = _sample_domain(make_domain, "sample_unpicked_few", _judged_sample(helpfulness_en=1))
+    load_judge_sample(few, LANGUAGES, parse_picks("conciseness: reported\n", "x"))  # helpfulness isn't picked
+    broken = _judged_sample()
+    broken["items"][-1] = {**broken["items"][-1], "note": "?"}  # a field the item doesn't have
+    named = _sample_domain(make_domain, "sample_unpicked_broken", broken)
+    with pytest.raises(DomainError, match="note"):
+        load_judge_sample(named, LANGUAGES, NO_PICKS)
+
+
+def test_a_helpfulness_label_outside_the_three_levels_stops_the_command_naming_the_item(
+    make_domain: DomainFactory,
+) -> None:
+    sample = _judged_sample()
+    index = next(n for n, i in enumerate(sample["items"]) if i["id"] == "helpfulness-pt-3")
+    sample["items"][index] = {**sample["items"][index], "label": "mostly"}
+    name = _sample_domain(make_domain, "sample_level", sample)
+    with pytest.raises(
+        DomainError, match=r"item 'helpfulness-pt-3': label 'mostly' is not one of full, partial"
+    ):
+        load_judge_sample(name, LANGUAGES, JUDGED_PICKS)
+    with pytest.raises(DomainError, match="helpfulness-pt-3"):  # also unpicked: validated, then skipped
+        load_judge_sample(name, LANGUAGES, NO_PICKS)
 
 
 def test_an_unlabeled_draft_reads_but_doesnt_load(make_domain: DomainFactory) -> None:
@@ -656,15 +759,15 @@ def test_an_unlabeled_draft_reads_but_doesnt_load(make_domain: DomainFactory) ->
     nobody can measure the drafter's guesses as the owner's labels."""
     draft = _sample(labeled_by_owner=False, items=_without_label(_items()))
     name = _sample_domain(make_domain, "sample_draft", draft)
-    sample, _ = load_judge_sample(name, LANGUAGES, require_labels=False)
+    sample, _ = load_judge_sample(name, LANGUAGES, NO_PICKS, require_labels=False)
     assert len(sample.items) == len(JUDGE_PROMPTS) * len(LANGUAGES)
     with pytest.raises(DomainError, match="labeled_by_owner"):
-        load_judge_sample(name, LANGUAGES)
+        load_judge_sample(name, LANGUAGES, NO_PICKS)
 
 
 def test_a_missing_judge_sample_stops_the_command(make_domain: DomainFactory) -> None:
     with pytest.raises(DomainError, match=r"missing judge sample .*judge_sample\.yaml"):
-        load_judge_sample(make_domain("sample_missing"), LANGUAGES)
+        load_judge_sample(make_domain("sample_missing"), LANGUAGES, NO_PICKS)
 
 
 def test_a_metrics_file_picks_optional_metrics_reported_or_gated(make_domain: DomainFactory) -> None:
@@ -716,6 +819,55 @@ def test_an_invalid_metrics_file_stops_the_eval_sets_load(
     name = make_domain("evals_metrics_bad", _eval_files(metrics=text))
     with pytest.raises(DomainError, match=rf"metrics\.yaml.*{problem}"):
         load_eval_set(name, LANGUAGES)
+
+
+ALL_JUDGED_PICKED = "".join(f"{name}: reported\n" for name in JUDGED)
+
+
+def _judged_files(metrics: str, *present: str) -> dict[str, str]:
+    """A valid eval set that picks `metrics`, with the prompt files of the judged metrics `present`."""
+    files = _eval_files(metrics=metrics)
+    files.update({f"evals__prompts__{name}.md": f"Judge for {name}." for name in present})
+    return files
+
+
+def _digest(eval_set: EvalSet) -> str:
+    return eval_set.version.split("@")[1]
+
+
+def test_a_picked_judged_metrics_prompt_is_part_of_the_eval_set_version(make_domain: DomainFactory) -> None:
+    base = load_eval_set(make_domain("judged_v_none", _eval_files()), LANGUAGES)
+    for name in JUDGED:
+        picked = _judged_files(f"{name}: reported\n", name)
+        one = load_eval_set(make_domain(f"judged_v_{name}", picked), LANGUAGES)
+        other = {**picked, f"evals__prompts__{name}.md": "Judge strictly."}
+        changed = load_eval_set(make_domain(f"judged_v_{name}_b", other), LANGUAGES)
+        assert _digest(one) != _digest(base), name
+        assert _digest(one) != _digest(changed), name
+        assert one.judge_prompts[name] == f"Judge for {name}."
+        assert changed.judge_prompts[name] == "Judge strictly."
+    both = load_eval_set(make_domain("judged_v_all", _judged_files(ALL_JUDGED_PICKED, *JUDGED)), LANGUAGES)
+    assert [n for n in both.judge_prompts if n in JUDGED] == list(JUDGED)  # the catalog's order
+    assert both.metrics.judged() == JUDGED
+
+
+def test_an_unpicked_judged_metrics_prompt_is_neither_read_nor_hashed(make_domain: DomainFactory) -> None:
+    base = load_eval_set(make_domain("judged_u_none", _eval_files()), LANGUAGES)
+    kept = load_eval_set(make_domain("judged_u_kept", _judged_files("{}\n", *JUDGED)), LANGUAGES)
+    assert kept.version.split("@")[1] == base.version.split("@")[1]
+    assert set(kept.judge_prompts) == set(JUDGE_PROMPTS)  # none of the three is read
+    only = _judged_files("conciseness: reported\n", *JUDGED)
+    picked = load_eval_set(make_domain("judged_u_one", only), LANGUAGES)
+    assert set(picked.judge_prompts) == {*JUDGE_PROMPTS, "conciseness"}
+
+
+@pytest.mark.parametrize("name", JUDGED)
+def test_a_picked_judged_metric_without_its_prompt_stops_the_harness(
+    make_domain: DomainFactory, name: str
+) -> None:
+    domain = make_domain(f"judged_missing_{name}", _judged_files(f"{name}: reported\n"))
+    with pytest.raises(DomainError, match=rf"prompts/{name}\.md"):
+        load_eval_set(domain, LANGUAGES)
 
 
 def test_a_missing_metrics_file_stops_the_eval_sets_load(make_domain: DomainFactory) -> None:

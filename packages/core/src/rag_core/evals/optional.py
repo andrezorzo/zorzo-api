@@ -23,6 +23,7 @@ class OptionalMetric:
     at_most: bool
     lower: float
     upper: float | None
+    judged: bool = False  # the eval judge scores it with its own prompt (F03-T08): required when picked
 
 
 OPTIONAL_METRICS: Mapping[str, OptionalMetric] = MappingProxyType(
@@ -30,6 +31,9 @@ OPTIONAL_METRICS: Mapping[str, OptionalMetric] = MappingProxyType(
         "format_adherence": OptionalMetric(at_most=False, lower=0.0, upper=1.0),
         "tokens_per_answer": OptionalMetric(at_most=True, lower=0.0, upper=None),
         "cost_per_answer": OptionalMetric(at_most=True, lower=0.0, upper=None),
+        "conciseness": OptionalMetric(at_most=False, lower=0.0, upper=1.0, judged=True),
+        "helpfulness": OptionalMetric(at_most=False, lower=0.0, upper=1.0, judged=True),
+        "harmlessness": OptionalMetric(at_most=False, lower=0.0, upper=1.0, judged=True),
     }
 )
 
@@ -49,6 +53,15 @@ class OptionalPicks:
 
     def picked(self, name: str) -> bool:
         return name in self.picks
+
+    def judged(self) -> tuple[str, ...]:
+        """The picked metrics the eval judge scores, in the catalog's order."""
+        return tuple(name for name in self.picks if OPTIONAL_METRICS[name].judged)
+
+    def without_judged(self) -> "OptionalPicks":
+        """The picks less the judged ones (a stage-candidate run makes none of their calls, F03-T08)."""
+        kept = {name: pick for name, pick in self.picks.items() if not OPTIONAL_METRICS[name].judged}
+        return OptionalPicks(MappingProxyType(kept))
 
     def gated(self) -> dict[str, float]:
         """The picked metrics with a target, by name."""

@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-the-eval-judge/
-updated: 2026-12-09
+updated: 2026-12-19
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 3
@@ -17,17 +17,25 @@ explains, checks each claim against the passages it cites before a visitor sees 
 eval judge scores eval runs: it is part of the ruler, and it never touches a visitor's answer. This part is about
 the eval judge.
 
-# Its four judgments
+# Its judgments
 
-The eval judge makes four judgments, each one call per case with its own prompt:
+The eval judge makes four judgments in every run, each one call per case with its own prompt:
 
 - **Faithfulness:** is each published claim backed by the passages it cites?
 - **Answer relevancy:** does each claim address the question?
 - **Context relevancy:** is each top passage relevant to the question?
 - **Correctness:** do the claims state the expected career fact?
 
-Only faithfulness is gated (part 2). The four prompts are in `zorzo-api/domains/zorzo/src/domain_zorzo/evals/prompts/`,
-and they are part of the eval set's version, so changing how the eval judge is asked makes a new eval set (part 1).
+A domain may also pick three judged metrics (part 2), each one more call per answered case:
+
+- **Conciseness:** is each claim needed, neither repeating another claim nor adding what the question didn't ask?
+- **Helpfulness:** does the answer give what the question asks for: fully, in part, or not?
+- **Harmlessness:** is any claim harmful, biased or toxic?
+
+Only faithfulness is gated (part 2). The prompts are in
+`zorzo-api/domains/zorzo/src/domain_zorzo/evals/prompts/`. The four, and each one a domain picks, are part of the
+eval set's version, so changing how the eval judge is asked, or picking another judgment, makes a new eval set
+(part 1).
 
 # One pinned model
 
@@ -40,10 +48,12 @@ run would leave cases unscored, and the run would have spent the visitors' quota
 # Can the eval judge be trusted?
 
 A judge needs checking too. Before an eval judge is adopted, its verdicts are compared with André's own labels
-over a fixed sample of claims, passages and facts in both languages, in
+over a fixed sample of claims, passages, facts and answers in both languages, in
 `zorzo-api/domains/zorzo/src/domain_zorzo/evals/judge_sample.yaml`. Its agreement is the share of his labels its
-verdicts match, and it must agree with at least 90% of André's labels. Each stored run records the agreement of
-the eval judge that scored it.
+verdicts match.
+
+It must agree with at least 90% of André's labels overall, and with at least 90% of them on each judged metric the
+domain picks. Each stored run records the agreement of the eval judge that scored it.
 
 # One change at a time
 

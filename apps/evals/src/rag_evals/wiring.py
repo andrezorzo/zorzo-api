@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable, Collection, Coroutine, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, NoReturn
@@ -354,6 +354,19 @@ async def open_run(
         for gw in gateways:
             await gw.close()
         await db.close()
+
+
+def stage_wiring(config: RunConfig, run: Run) -> EvalWiring:
+    """The run's wiring for a stage-candidate run (F03-T08): the judged optional metrics dropped, since its
+    results file keeps `STAGE_METRICS` and their calls would spend for nothing. The eval judge holds none of
+    their prompts, so its usage never lists them."""
+    judged = config.eval_set.metrics.judged()
+    prompts = {name: text for name, text in config.eval_set.judge_prompts.items() if name not in judged}
+    return replace(
+        run.wiring,
+        judge=EvalJudge(run.judge_gateway, prompts, config.limits),
+        picks=config.eval_set.metrics.without_judged(),
+    )
 
 
 async def build_wiring(

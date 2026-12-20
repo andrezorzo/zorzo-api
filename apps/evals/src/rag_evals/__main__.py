@@ -76,6 +76,7 @@ from rag_evals.wiring import (
     positive,
     refuse,
     spent_usd,
+    stage_wiring,
     start,
 )
 
@@ -206,12 +207,13 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     results file either way, unless the run's budget stopped it. Stores nothing."""
     entry = candidate_key(config, args.stage)
     datasets = STAGE_DATASETS[args.stage]
+    wiring = stage_wiring(config, run)
     # The probe's cases' sources and the stage's datasets', before any model call, once for both runs.
     langs = await check_sources(config.eval_set, args.version, run.store, checked_datasets(args.stage))
     probe = await run_probe(
         config.eval_set,
         args.version,
-        run.wiring,
+        wiring,
         run.gateway,
         entry,
         args.stage,
@@ -221,14 +223,14 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
     )
     for line in probe.lines:
         print(line, file=sys.stderr)
-    reached = run.wiring.budget_reached()
+    reached = wiring.budget_reached()
     if probe.stopped and reached is not None:  # a probe cut by the budget measured nothing of the candidate's
         log.error("eval_stopped", reason=reached)
         stopped = RunReport(
             config.eval_set.version,
             args.version,
             partial=True,
-            picks=config.eval_set.metrics,
+            picks=wiring.picks,
             stopped=reached,
         )
         _emit(stopped, run)
@@ -241,7 +243,7 @@ async def _stage_run(args: argparse.Namespace, config: RunConfig, run: Run) -> i
         await asyncio.sleep(args.pause)
     start = run.gateway.call_count()
     report = await run_eval(
-        config.eval_set, args.version, run.wiring, datasets=datasets, pause_s=args.pause, langs=langs
+        config.eval_set, args.version, wiring, datasets=datasets, pause_s=args.pause, langs=langs
     )
     _emit(report, run)
     if report.stopped is not None:  # the numbers of a cut run would read as the candidate's

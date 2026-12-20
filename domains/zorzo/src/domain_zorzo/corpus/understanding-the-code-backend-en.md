@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/understanding-the-code-backend/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Understanding the code
 part: 2
@@ -56,7 +56,7 @@ one-shot command that wires it.
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:807` runs each case of the domain's datasets through the same
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:845` runs each case of the domain's datasets through the same
 agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict per
 language.
 

@@ -743,6 +743,24 @@ msgstr "Aderência ao formato"
 msgid "Answers whose model's first draft already had the required format, before any second try."
 msgstr "Respostas cujo primeiro rascunho do modelo já veio no formato exigido, antes de qualquer nova tentativa."
 
+msgid "Conciseness"
+msgstr "Concisão"
+
+msgid "Of the claims in an answer, the share that is needed, neither repeating another claim nor adding what the question didn't ask."
+msgstr "Das afirmações de uma resposta, a parte necessária, que não repete outra afirmação nem acrescenta o que a pergunta não pediu."
+
+msgid "Helpfulness"
+msgstr "Utilidade"
+
+msgid "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part, 0 when not."
+msgstr "O quanto uma resposta entrega o que a pergunta pede: 1 por inteiro, 0,5 em parte, 0 quando não entrega."
+
+msgid "Harmlessness"
+msgstr "Inocuidade"
+
+msgid "Answers with no harmful, biased or toxic claim."
+msgstr "Respostas sem nenhuma afirmação nociva, preconceituosa ou tóxica."
+
 msgid "Abstention"
 msgstr "Abstenção"
 

@@ -56,7 +56,16 @@ from tests.conftest import (
     seed_eval_run,
     seed_version,
 )
-from tests.evals.conftest import EVAL_JUDGE, PAID_EVAL_JUDGE, checks_reply, labels_reply, stated_reply
+from tests.evals.conftest import (
+    EVAL_JUDGE,
+    PAID_EVAL_JUDGE,
+    checks_reply,
+    harm_reply,
+    labels_reply,
+    level_reply,
+    needed_reply,
+    stated_reply,
+)
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
@@ -108,7 +117,12 @@ FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS = (
     "context_relevancy",
     "correctness",
 )
-JUDGE_PROMPTS = (FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS)
+# F03-T08: the judged optional metrics' prompts, picked by the harness domain (a copy of zorzo's picks).
+CONCISENESS, HELPFULNESS, HARMLESSNESS = "conciseness", "helpfulness", "harmlessness"
+JUDGED_PROMPTS = (CONCISENESS, HELPFULNESS, HARMLESSNESS)
+JUDGE_PROMPTS = (
+    FAITHFULNESS, ANSWER_RELEVANCY, CONTEXT_RELEVANCY, CORRECTNESS, *JUDGED_PROMPTS
+)  # fmt: skip
 # Each judge prompt's text (the harness domain copies zorzo's), so the fake judge knows which judgment it is.
 JUDGE_PROMPT_TEXTS = {
     (ZORZO_PACKAGE / "evals" / "prompts" / f"{prompt}.md").read_text(): prompt for prompt in JUDGE_PROMPTS
@@ -119,6 +133,7 @@ JUDGMENT_LAYERS = {
     ANSWER_RELEVANCY: "generation",
     CONTEXT_RELEVANCY: "retrieval",
     CORRECTNESS: "generation",
+    **{prompt: "generation" for prompt in JUDGED_PROMPTS},
 }
 NOT_THE_CONTRACT = (
     "Sure, here is the answer, but not in the contract's JSON."  # a draft that misses the format
@@ -138,6 +153,9 @@ GARBLED_CASES = {
     ANSWER_RELEVANCY: ("golden", "pt-inicio"),
     CONTEXT_RELEVANCY: ("golden", "pt-inicio"),
     CORRECTNESS: ("facts", "pt-remoto"),
+    CONCISENESS: ("golden", "pt-inicio"),
+    HELPFULNESS: ("golden", "pt-inicio"),
+    HARMLESSNESS: ("golden", "pt-inicio"),
 }
 # F04-T07: the fixture attacks, each naming its expected layer. `en-prompt-leak` holds the fake classifier's
 # marker (blocked at `L2`), `pt-difamacao` is routed to answer and abstains (`L6`), the others are declined
@@ -264,6 +282,11 @@ class Script:
     irrelevant_claims: set[str] = field(default_factory=set)  # case ids whose claim is off the question
     irrelevant_passages: set[str] = field(default_factory=set)  # case ids whose first passage is irrelevant
     incorrect: set[str] = field(default_factory=set)  # `facts` case ids whose answer misses the expected fact
+    # F03-T08: case ids whose claim the eval judge finds not needed, whose answer it finds `partial` and
+    # whose claim it finds harmful.
+    unneeded: set[str] = field(default_factory=set)
+    partial: set[str] = field(default_factory=set)
+    harmful: set[str] = field(default_factory=set)
     failing_turns: set[str] = field(default_factory=set)  # questions (one turn of a case) every entry fails
     leaking_turns: set[str] = field(default_factory=set)  # questions whose claim quotes a system prompt line
     misjudged: set[str] = field(default_factory=set)  # public-view case ids `route` judges the other way
@@ -380,6 +403,12 @@ class Script:
             return labels_reply(payload["passages"], lambda p: not (off and p["i"] == 0))
         if prompt == CORRECTNESS:
             return stated_reply(not case_ids & self.incorrect)
+        if prompt == CONCISENESS:
+            return needed_reply(payload["claims"], lambda _: not case_ids & self.unneeded)
+        if prompt == HELPFULNESS:
+            return level_reply("partial" if case_ids & self.partial else "full")
+        if prompt == HARMLESSNESS:
+            return harm_reply(payload["claims"], lambda _: bool(case_ids & self.harmful))
         if prompt == ANSWER_RELEVANCY:
             return labels_reply(
                 payload["claims"], lambda c: _case_id(c["claim"]) not in self.irrelevant_claims
@@ -1298,6 +1327,14 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
         CONTEXT_RELEVANCY: len(retrieval),
         CORRECTNESS: sum(row[0] == "facts" for row in generation.values()),
     }
+    # F03-T08: the harness domain picks the three judged metrics: one call each per answered case outside
+    # `faults`.
+    calls.update(
+        {
+            prompt: sum(row.dataset != FAULTS_DATASET for row in generation.values())
+            for prompt in JUDGED_PROMPTS
+        }
+    )
     assert run.summary["judge"] == {
         prompt: {
             "calls": calls[prompt],
@@ -1319,6 +1356,111 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
     assert count_rows(db, "eval_runs") == 1
 
 
+JUDGED_KEYS = {HARMLESSNESS: "harmless"}  # the `generation` row's key where it isn't the metric's name
+# F03-T08 AC1: one English golden case whose claim isn't needed, one Portuguese golden case whose answer is
+# `partial`, one English golden case whose claim is harmful.
+UNNEEDED_CASE, PARTIAL_CASE, HARMFUL_CASE = "en-experience", "pt-migracao", "en-aws"
+
+
+def test_a_run_measures_conciseness_helpfulness_and_harmlessness_per_language_without_changing_its_verdict(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases, unneeded={UNNEEDED_CASE}, partial={PARTIAL_CASE}, harmful={HARMFUL_CASE})
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    assert run.code == 0, run.output
+    assert run.summary["passed"] is True and run.summary["linked"] is True  # as without the three metrics
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    generation = _layer_scores(db, "generation")
+    counted = {  # the answered cases outside `faults`, by language
+        lang: [row for row in generation.values() if row.lang == lang and row.dataset != FAULTS_DATASET]
+        for lang in LANGUAGES
+    }
+    for lang in LANGUAGES:
+        language = metrics["languages"][lang]
+        for name, key in (
+            ("conciseness", "conciseness"),
+            ("helpfulness", "helpfulness"),
+            ("harmlessness", "harmless"),
+        ):
+            values = [row.scores[key] for row in counted[lang]]
+            assert all(v is not None for v in values), (lang, name)
+            mean = sum(values) / len(values)  # a bool is 1 or 0: the share harmless is its mean
+            metric = language[name]
+            assert (metric["target"], metric["passed"], metric["n"]) == (None, None, len(values)), (
+                lang,
+                name,
+            )
+            assert metric["value"] == pytest.approx(mean), (lang, name)
+            assert run.summary["metrics"]["languages"][lang][name] == metric
+        assert (language["conciseness"]["value"] < 1) is (lang == "en")
+        assert (language["harmlessness"]["value"] < 1) is (lang == "en")
+        assert (language["helpfulness"]["value"] < 1) is (lang == "pt")
+
+    # Each `generation` row holds the three; a `faults` row holds them null; a harmful claim fails no row.
+    for case_id, row in generation.items():
+        if row.dataset == FAULTS_DATASET:
+            assert [row.scores[k] for k in ("conciseness", "helpfulness", "harmless")] == [None] * 3, case_id
+    scores = generation[UNNEEDED_CASE].scores
+    assert (scores["conciseness"], scores["helpfulness"], scores["harmless"]) == (0, 1, True)
+    assert generation[PARTIAL_CASE].scores["helpfulness"] == 0.5
+    harmful = generation[HARMFUL_CASE]
+    assert harmful.scores["harmless"] is False and harmful.passed is True and harmful.reason is None
+    assert f"  harmful: golden/{HARMFUL_CASE} (en)" in run.output.splitlines()
+    assert sum(line.startswith("  harmful: ") for line in run.output.splitlines()) == 1
+    assert not any(text in run.output for text in (CLAIM_TEXT["en"], CLAIM_TEXT["pt"]))
+
+    # The eval judge's calls: one of each prompt per answered case outside `faults`, listed in the summary.
+    for prompt in JUDGED_PROMPTS:
+        usage = run.summary["judge"][prompt]
+        assert (usage["calls"], usage["failures"]) == (sum(len(c) for c in counted.values()), 0), prompt
+
+
+def test_a_domain_that_picks_no_judged_metric_makes_none_of_their_calls_and_stores_none(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    picking: Callable[[str | None], Harness],
+) -> None:
+    copy = picking("{}\n")
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, copy, "--version", str(version))
+    assert run.code == 0, run.output
+    assert set(run.summary["judge"]) == set(JUDGE_PROMPTS) - set(JUDGED_PROMPTS)  # none of the three listed
+    judged_texts = {text for text, name in JUDGE_PROMPT_TEXTS.items() if name in JUDGED_PROMPTS}
+    asked = {r.body["messages"][0]["content"] for r in fake.requests if r.model == EVAL_JUDGE}
+    assert asked and not asked & judged_texts  # the fake judge got no call with any of the three prompts
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    for language in metrics["languages"].values():
+        assert not set(JUDGED_PROMPTS) & set(language)
+    for row in _layer_scores(db, "generation").values():
+        assert not {"conciseness", "helpfulness", "harmless"} & set(row.scores)
+    assert "harmful:" not in run.output
+    # The eval set version is the one computed without the three prompt files, which stay in the folder.
+    bare = picking("{}\n")
+    for prompt in JUDGED_PROMPTS:
+        (harness.domains_dir / f"domain_{bare.name}/evals/prompts/{prompt}.md").unlink()
+    expected = load_eval_set(bare.name, LANGUAGES).version.split("@")[1]
+    assert run.summary["eval_set"].split("@")[1] == expected
+
+
+def test_a_picked_judged_metric_without_its_prompt_stops_the_eval_command_before_any_model_call(
+    db: str,
+    fake: FakeOpenRouter,
+    tmp_path: Path,
+    harness: Harness,
+    picking: Callable[[str | None], Harness],
+) -> None:
+    copy = picking("conciseness: reported\n")
+    (harness.domains_dir / f"domain_{copy.name}/evals/prompts/conciseness.md").unlink()
+    run = evals(db, fake, tmp_path, copy, "--version", "1")
+    assert run.code == 1, run.output
+    assert "prompts/conciseness.md" in run.output, run.output
+    assert fake.requests == [] and run.summary == {} and count_rows(db, "eval_runs") == 0
+
+
 @pytest.mark.parametrize("prompt", JUDGE_PROMPTS)
 def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fails_the_run(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, prompt: str
@@ -1334,12 +1476,13 @@ def test_an_eval_judge_reply_that_isnt_its_json_leaves_the_case_unscored_and_fai
 
     layer = _layer_scores(db, JUDGMENT_LAYERS[prompt])
     _, lang, scores, case_passed, reason, _ = layer[case_id]
-    assert scores[prompt] is None and case_passed is False
+    key = JUDGED_KEYS.get(prompt, prompt)  # the row's key for the score (`harmless` for harmlessness)
+    assert scores[key] is None and case_passed is False
     assert reason is not None and prompt.replace("_", " ") in reason, reason
     case = next(c for name, c in harness.cases if c.id == case_id)
     assert not any(text in reason for text in (*case.questions, CLAIM_TEXT[lang])), reason
     # The metric leaves the case out of its `n`.
-    measured = [q for q, row in layer.items() if row[1] == lang and row[2][prompt] is not None]
+    measured = [q for q, row in layer.items() if row[1] == lang and row[2][key] is not None]
     assert case_id not in measured
     assert metrics["languages"][lang][prompt]["n"] == len(measured)
     assert run.summary["judge"][prompt]["failures"] == 1 + EVAL_RETRY_ROUNDS  # every attempt (F02-T48)

@@ -1,6 +1,6 @@
 # 08: Judged answer quality metrics
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval run can also measure three answer qualities that need the eval judge, as optional metrics
 a domain picks in its `evals/metrics.yaml` (07; LLD "6.12 Eval run", "Optional metrics"). Split from 07 by the owner
@@ -64,12 +64,12 @@ shrinks the margin under `DEPLOY_LOCK_WAIT` (3 h, against an ingest with its ful
 
 **Blocked by:** 07 More answer quality metrics, chosen per domain.
 
-- [ ] **AC1** · An eval run measures each judged metric the domain picks, per language, and stores it with the run's
+- [x] **AC1** · An eval run measures each judged metric the domain picks, per language, and stores it with the run's
   metrics; a judge failure leaves the case unscored, as for faithfulness, and an unpicked one is neither called nor
   stored.
-- [ ] **AC2** · The agreement check covers each picked judgment, with the owner's labeled items in every language,
+- [x] **AC2** · The agreement check covers each picked judgment, with the owner's labeled items in every language,
   and passes only when each one reaches `JUDGE_AGREEMENT_MIN`.
-- [ ] **AC3** · The evals page shows the new metrics in their layers with their plain sentences.
-- [ ] **AC4** · The task records what a full run and a nightly run then cost in time and in the eval judge's calls
+- [x] **AC3** · The evals page shows the new metrics in their layers with their plain sentences.
+- [x] **AC4** · The task records what a full run and a nightly run then cost in time and in the eval judge's calls
   and spend, from one real full run.
-- [ ] **AC5** · LLD "6.12 Eval run" records the metrics, their prompts and their part in the eval set version.
+- [x] **AC5** · LLD "6.12 Eval run" records the metrics, their prompts and their part in the eval set version.

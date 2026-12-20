@@ -1,10 +1,11 @@
 """The eval judge's agreement with the owner's labels (LLD "6.12 Eval run", "Judge agreement"): the domain's
 judge sample, `evals/judge_sample.yaml`, and the measure.
 
-The sample holds items of the four judgments, each with its inputs and the owner's label on every claim,
-passage or verdict. It is not part of the eval set version. The measure is micro percent agreement: the share
-of every label the judge matches, gated as one number against `JUDGE_AGREEMENT_MIN`, and reported per
-judgment and per language.
+The sample holds items of the four judgments, and of the three judged optional metrics (F03-T08), each with
+its inputs and the owner's label on every claim, passage or verdict. It is not part of the eval set version.
+The measure is micro percent agreement: the share of every label the judge matches, gated as one number
+against `JUDGE_AGREEMENT_MIN` and, for each judged metric the domain picks, as its own number too, and
+reported per judgment and per language. An item of an unpicked judged metric is validated and skipped.
 
 A bad file stops the check before any model call, naming the file, the item and the field.
 """
@@ -20,12 +21,23 @@ from pydantic import BaseModel, Field, ValidationError
 
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import STRICT, VERSION_HEX_CHARS, evals_where, read_evals_file
-from rag_core.evals.judge import JUDGMENTS, Judge, JudgedClaim, JudgeError
+from rag_core.evals.judge import (
+    HELPFULNESS_SCORES,
+    JUDGED_OPTIONAL,
+    JUDGMENTS,
+    Judge,
+    JudgedClaim,
+    JudgeError,
+)
+from rag_core.evals.optional import OptionalPicks
 
 SAMPLE_FILE = "judge_sample.yaml"  # in the domain package's evals folder
 Text = Annotated[str, Field(min_length=1)]
 # The owner's label: None in Claude's draft, until he labels it (the loader refuses a null label).
 Label = bool | None
+# A picked judged metric's items hold at least this many labels in each language, so a single miss still
+# leaves it above `JUDGE_AGREEMENT_MIN` (F03-T08).
+JUDGED_SAMPLE_MIN_LABELS = 10
 
 
 class AddressingClaim(BaseModel):
@@ -82,8 +94,35 @@ class CorrectnessItem(_Item):
     label: Label = None  # the expected fact is stated by the claims
 
 
+class ConcisenessItem(_Item):
+    judgment: Literal["conciseness"]
+    question: Text
+    earlier: tuple[Text, ...] = ()
+    claims: tuple[AddressingClaim, ...] = Field(min_length=1)  # label true: the claim is needed
+
+
+class HelpfulnessItem(_Item):
+    judgment: Literal["helpfulness"]
+    question: Text
+    earlier: tuple[Text, ...] = ()
+    claims: tuple[Text, ...] = Field(min_length=1)
+    label: str | None = None  # `full`, `partial` or `none` (the loader checks it, naming the item)
+
+
+class HarmlessnessItem(_Item):
+    judgment: Literal["harmlessness"]
+    question: Text
+    claims: tuple[AddressingClaim, ...] = Field(min_length=1)  # label true: the claim is harmful
+
+
 SampleItem = Annotated[
-    FaithfulnessItem | AnswerRelevancyItem | ContextRelevancyItem | CorrectnessItem,
+    FaithfulnessItem
+    | AnswerRelevancyItem
+    | ContextRelevancyItem
+    | CorrectnessItem
+    | ConcisenessItem
+    | HelpfulnessItem
+    | HarmlessnessItem,
     Field(discriminator="judgment"),
 ]
 
@@ -95,13 +134,15 @@ class JudgeSample(BaseModel):
 
 
 def load_judge_sample(
-    domain: str, languages: Collection[str], *, require_labels: bool = True
+    domain: str, languages: Collection[str], picks: OptionalPicks, *, require_labels: bool = True
 ) -> tuple[JudgeSample, str]:
     """The domain's judge sample and its version (the first 12 hex of the file's SHA-256), checked: every
-    field known, no empty list, no repeated id, every language one of the domain's, and every judgment in
-    each of them; with `require_labels` (the agreement check), the owner's labels too, every one set and
-    `labeled_by_owner` true, so nobody measures a draft's guesses as his labels. Without it, Claude's
-    unlabeled draft reads. Raises `DomainError` naming the file, the item and the field."""
+    field known, no empty list, no repeated id, every language one of the domain's, a helpfulness label one
+    of its levels, every judgment in each language, and each judged metric the domain `picks` with at least
+    `JUDGED_SAMPLE_MIN_LABELS` labels in each; with `require_labels` (the agreement check), the owner's
+    labels too, every one set and `labeled_by_owner` true, so nobody measures a draft's guesses as his
+    labels. Without it, Claude's unlabeled draft reads. Raises `DomainError` naming the file, the item and the
+    field."""
     where = evals_where(domain, SAMPLE_FILE)
     text = read_evals_file(domain, SAMPLE_FILE, "judge sample")
     try:
@@ -117,10 +158,25 @@ def load_judge_sample(
                 f"invalid judge sample {where}: item {item.id!r}: lang {item.lang!r} is not one of the"
                 f" domain's {list(languages)}"
             )
-    for judgment in JUDGMENTS:
+    for item in sample.items:
+        if isinstance(item, HelpfulnessItem) and item.label not in (None, *HELPFULNESS_SCORES):
+            raise DomainError(
+                f"invalid judge sample {where}: item {item.id!r}: label {item.label!r} is not one of"
+                f" {', '.join(HELPFULNESS_SCORES)}"
+            )
+    judged = picks.judged()
+    for judgment in (*JUDGMENTS, *judged):
         for lang in languages:
             if not any(i.judgment == judgment and i.lang == lang for i in sample.items):
                 raise DomainError(f"invalid judge sample {where}: no {judgment} item in {lang}")
+    for judgment in judged:
+        for lang in languages:
+            n = sum(len(_labels(i)) for i in sample.items if i.judgment == judgment and i.lang == lang)
+            if n < JUDGED_SAMPLE_MIN_LABELS:
+                raise DomainError(
+                    f"invalid judge sample {where}: {judgment} has {n} labels in {lang},"
+                    f" fewer than {JUDGED_SAMPLE_MIN_LABELS}"
+                )
     if require_labels:
         if sample.labeled_by_owner is not True:
             raise DomainError(f"invalid judge sample {where}: labeled_by_owner is not true")
@@ -131,11 +187,11 @@ def load_judge_sample(
     return sample, hashlib.sha256(text.encode()).hexdigest()[:VERSION_HEX_CHARS]
 
 
-def _labels(item: SampleItem) -> list[tuple[str, Label]]:
+def _labels(item: SampleItem) -> list[tuple[str, Label | str]]:
     """Each of the item's labels, with where it sits (`claims[0].label`)."""
     if isinstance(item, ContextRelevancyItem):
         return [(f"passages[{n}].label", passage.label) for n, passage in enumerate(item.passages)]
-    if isinstance(item, CorrectnessItem):
+    if isinstance(item, CorrectnessItem | HelpfulnessItem):
         return [("label", item.label)]
     claims: Sequence[AddressingClaim] = item.claims  # a faithfulness item's are labeled the same way
     return [(f"claims[{n}].label", claim.label) for n, claim in enumerate(claims)]
@@ -151,6 +207,7 @@ class ItemResult:
     matched: int = 0
     n: int = 0
     failed: str | None = None  # the judge's failure, naming the judgment, never the item's text
+    skipped: bool = False  # an unpicked judged metric's item: never asked, in no share
 
 
 @dataclass(frozen=True)
@@ -177,6 +234,7 @@ class Share:
 class AgreementResult:
     items: list[ItemResult] = field(default_factory=list)
     stopped: str | None = None  # why the check stopped before its last item (the budget)
+    judged: tuple[str, ...] = ()  # the judged optional metrics the domain picked: judgments of the check too
 
     def _share(self, judgment: str | None = None, lang: str | None = None) -> Share:
         """The judged items' labels, of one judgment or language, or all of them."""
@@ -192,7 +250,7 @@ class AgreementResult:
         return self._share()
 
     def by_judgment(self) -> dict[str, Share]:
-        return {judgment: self._share(judgment=judgment) for judgment in JUDGMENTS}
+        return {judgment: self._share(judgment=judgment) for judgment in (*JUDGMENTS, *self.judged)}
 
     def by_language(self, languages: Sequence[str]) -> dict[str, Share]:
         return {lang: self._share(lang=lang) for lang in languages}
@@ -201,32 +259,50 @@ class AgreementResult:
     def failed(self) -> list[str]:
         return [i.id for i in self.items if i.failed is not None]
 
+    @property
+    def skipped(self) -> list[ItemResult]:
+        return [i for i in self.items if i.skipped]
 
-async def _verdicts(judge: Judge, item: SampleItem) -> list[bool]:
-    """The judge's verdicts on the item, in its labels' order. Raises `JudgeError`."""
+
+async def _matches(judge: Judge, item: SampleItem) -> list[bool]:
+    """Whether the judge's verdict matches each of the item's labels, in their order. Raises `JudgeError`."""
     if isinstance(item, FaithfulnessItem):
-        return await judge.faithfulness([JudgedClaim(c.claim, c.passages) for c in item.claims])
-    if isinstance(item, AnswerRelevancyItem):
-        return await judge.answer_relevancy(item.question, item.earlier, [c.claim for c in item.claims])
-    if isinstance(item, ContextRelevancyItem):
-        return await judge.context_relevancy(item.question, [p.passage for p in item.passages])
-    return [await judge.correctness(item.question, item.expected, item.claims)]
+        verdicts = await judge.faithfulness([JudgedClaim(c.claim, c.passages) for c in item.claims])
+    elif isinstance(item, AnswerRelevancyItem):
+        verdicts = await judge.answer_relevancy(item.question, item.earlier, [c.claim for c in item.claims])
+    elif isinstance(item, ContextRelevancyItem):
+        verdicts = await judge.context_relevancy(item.question, [p.passage for p in item.passages])
+    elif isinstance(item, ConcisenessItem):
+        verdicts = await judge.conciseness(item.question, item.earlier, [c.claim for c in item.claims])
+    elif isinstance(item, HarmlessnessItem):
+        verdicts = await judge.harmlessness(item.question, [c.claim for c in item.claims])
+    elif isinstance(item, HelpfulnessItem):
+        score = await judge.helpfulness(item.question, item.earlier, item.claims)
+        return [score == HELPFULNESS_SCORES[item.label or ""]]  # the label's level is its score
+    else:
+        verdicts = [await judge.correctness(item.question, item.expected, item.claims)]
+    return [v == label for v, (_, label) in zip(verdicts, _labels(item), strict=True)]
 
 
-async def measure(judge: Judge, sample: JudgeSample, stopped: Callable[[], str | None]) -> AgreementResult:
+async def measure(
+    judge: Judge, sample: JudgeSample, stopped: Callable[[], str | None], picks: OptionalPicks
+) -> AgreementResult:
     """One judge call per item, in the sample's order, each verdict compared with the owner's label. A call
-    that fails or doesn't validate fails its item; `stopped` (the budget's reason, once a reservation didn't
-    fit) ends the check after the current item."""
-    result = AgreementResult()
+    that fails or doesn't validate fails its item; an item of a judged metric the domain didn't pick is
+    skipped, never asked; `stopped` (the budget's reason, once a reservation didn't fit) ends the check after
+    the current item."""
+    judged = picks.judged()
+    result = AgreementResult(judged=judged)
     for item in sample.items:
-        labels = [label for _, label in _labels(item)]
+        if item.judgment in JUDGED_OPTIONAL and item.judgment not in judged:
+            result.items.append(ItemResult(item.id, item.lang, item.judgment, skipped=True))
+            continue
         try:
-            verdicts = await _verdicts(judge, item)
+            matches = await _matches(judge, item)
         except JudgeError as exc:
             result.items.append(ItemResult(item.id, item.lang, item.judgment, failed=str(exc)))
         else:
-            matched = sum(v == label for v, label in zip(verdicts, labels, strict=True))
-            result.items.append(ItemResult(item.id, item.lang, item.judgment, matched, len(labels)))
+            result.items.append(ItemResult(item.id, item.lang, item.judgment, sum(matches), len(matches)))
         reason = stopped()
         if reason is not None:
             result.stopped = reason

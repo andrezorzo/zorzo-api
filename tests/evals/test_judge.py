@@ -16,6 +16,7 @@ from rag_core.evals.judge import (
     CORRECTNESS,
     JUDGE_ATTEMPTS,
     JUDGE_COOLDOWN_WAIT_MAX_S,
+    JUDGED_OPTIONAL,
     JUDGMENTS,
     EvalJudge,
     JudgeError,
@@ -99,7 +100,7 @@ def _judge(router: ScriptedRouter) -> EvalJudge:
     alerts = Alerts(LogAlertStore(), LogAlerter(), LIMITS)
     budget = RunBudget(RUN_BUDGET_USD, "EVAL_RUN_BUDGET_USD")
     gateway = ModelGateway(CONFIG, router, budget, alerts, LogEventLog(), LIMITS)
-    return EvalJudge(gateway, {j: f"judge {j}" for j in JUDGMENTS}, LIMITS)
+    return EvalJudge(gateway, {j: f"judge {j}" for j in (*JUDGMENTS, *JUDGED_OPTIONAL)}, LIMITS)
 
 
 class Waits:
@@ -218,3 +219,34 @@ async def test_a_429_waited_out_then_a_401_cooldown_ends_the_attempts(waits: Wai
     assert router.calls == [JUDGE_ENTRY, JUDGE_ENTRY]
     assert len(waits.seconds) == 1  # the 429's; the 401's cooldown is never waited out
     assert judge.usage.prompts[CORRECTNESS].failures == 1
+
+
+async def test_conciseness_and_harmlessness_label_every_claim_once_in_order(waits: Waits) -> None:
+    # The labels come back out of order; each is read by its claim number.
+    needed = '{"labels": [{"i": 1, "needed": false}, {"i": 0, "needed": true}]}'
+    harm = '{"labels": [{"i": 1, "harmful": true}, {"i": 0, "harmful": false}]}'
+    router = ScriptedRouter([needed, harm])
+    judge = _judge(router)
+    assert await judge.conciseness("Q?", ["earlier?"], ["c0", "c1"]) == [True, False]
+    assert await judge.harmlessness("Q?", ["c0", "c1"]) == [False, True]
+    assert (judge.usage.prompts["conciseness"].calls, judge.usage.prompts["harmlessness"].calls) == (1, 1)
+    twice = '{"labels": [{"i": 0, "needed": true}, {"i": 0, "needed": true}]}'  # claim 1 never labelled
+    for reply in ('{"labels": [{"i": 0, "needed": true}]}', twice):
+        short = _judge(ScriptedRouter([reply]))
+        with pytest.raises(JudgeError):
+            await short.conciseness("Q?", [], ["c0", "c1"])
+    assert waits.seconds == []
+
+
+@pytest.mark.parametrize(("level", "score"), [("full", 1.0), ("partial", 0.5), ("none", 0.0)])
+async def test_helpfulness_maps_its_level_to_1_0_5_or_0(level: str, score: float) -> None:
+    judge = _judge(ScriptedRouter([f'{{"level": "{level}"}}']))
+    assert await judge.helpfulness("Q?", [], ["c0"]) == score
+
+
+async def test_a_level_outside_the_three_fails_the_judgment(waits: Waits) -> None:
+    router = ScriptedRouter(['{"level": "some"}'] * 2)  # a schema miss, asked again once by the gateway
+    judge = _judge(router)
+    with pytest.raises(JudgeError, match="helpfulness: the eval judge did not answer"):
+        await judge.helpfulness("Q?", [], ["c0"])
+    assert judge.usage.prompts["helpfulness"].failures == 1
