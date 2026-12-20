@@ -531,7 +531,8 @@ JUDGED_METRIC_ROWS = {
             "75% reported n = 10",
         ),
         "Helpfulness": (
-            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part, 0 when not.",
+            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part,"
+            " 0 when not.",
             "50% reported n = 10",
         ),
         "Harmlessness": (
@@ -541,8 +542,8 @@ JUDGED_METRIC_ROWS = {
     },
     "pt": {
         "Concisão": (
-            "Das afirmações de uma resposta, a parte necessária, que não repete outra afirmação nem acrescenta"
-            " o que a pergunta não pediu.",
+            "Das afirmações de uma resposta, a parte necessária, que não repete outra afirmação nem"
+            " acrescenta o que a pergunta não pediu.",
             "75% sem meta n = 10",
         ),
         "Utilidade": (

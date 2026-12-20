@@ -116,7 +116,8 @@ METRICS: dict[str, MetricEntry] = {
         "generation",
         SHARE,
         _(
-            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part, 0 when not."
+            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part,"
+            " 0 when not."
         ),
     ),
     "harmlessness": MetricEntry(
