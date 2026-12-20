@@ -16,8 +16,6 @@ ceiling; run 14's faithfulness fall can't be told apart between the answers' cha
 
 **Blocked by:** 08 Judged answer quality metrics.
 
-## Acceptance criteria
-
 - [ ] **AC1** · Each eval judge call's serving provider is stored with the run and shown where the run's judge is.
 - [ ] **AC2** · The judge's config can keep quantized builds off or name its providers, and the call sends it to
   OpenRouter.
