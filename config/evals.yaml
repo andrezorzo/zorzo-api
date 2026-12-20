@@ -13,7 +13,7 @@
 # qualify (Wafer served it that day). The price is reserved against the run's budget. A reply that doesn't validate leaves the case
 # unscored, which fails the run (LLD "6.12 Eval run"). `agreement`: written from `python -m
 # rag_evals.agreement` over the owner's labeled sample (`evals/judge_sample.yaml`), recorded in
-# docs/features/03-evals/tasks/08-judged-answer-quality-metrics/judge-agreement.md (0.9831 on 2026-12-20, F03-T08,
+# docs/features/03-evals/tasks/08-judged-answer-quality-metrics/judge-agreement.md (0.9663 on 2026-12-20, F03-T08,
 # 178 labels of seven judgments); until it reaches
 # `judge_agreement_min`, any change of judge is refused at activation once a version is active (LLD "6.1
 # Corpus version"). `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45): each judge call is cut there, not at
@@ -28,7 +28,7 @@ judge:
   price: {input_per_mtok: 0.05, output_per_mtok: 0.20}
   structured_outputs: true
   params: {reasoning_effort: low, sort: throughput}
-  agreement: 0.9831
+  agreement: 0.9663
 # The PRD's targets, each per language (LLD "9. Values and configuration").
 targets:
   faithfulness: 0.90  # FAITHFULNESS_MIN

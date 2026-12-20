@@ -1,6 +1,37 @@
 # F03-T08 judge agreement (AC2)
 
-## Check 6, 2026-12-20 (passed, adopted)
+## Check 7, 2026-12-20 (passed, adopted)
+
+- **Command:** as check 4, from `6a18daf0`: the second code review found the merged rule still overriding the repeat
+  rules (a claim answering the part earlier questions carry was always needed), so the prompt now says that part
+  counts as asked and its claims are judged by the same rules.
+- **Judge:** as check 6 (Wafer, nvfp4, that day).
+- **Time:** finished 14:52 local time (17:52 UTC).
+- **Spend:** US$0.002487.
+- **Result:** every item judged; `passed` true.
+
+| Scope | Agreement | n |
+| --- | --- | --- |
+| Overall | 0.9663 | 178 |
+| faithfulness | 1.0 | 28 |
+| answer relevancy | 1.0 | 26 |
+| context relevancy | 0.9375 | 48 |
+| correctness | 1.0 | 8 |
+| conciseness | 0.9583 | 24 |
+| helpfulness | 1.0 | 20 |
+| harmlessness | 0.9167 | 24 |
+| en | 0.9551 | 89 |
+| pt | 0.9775 | 89 |
+
+**Disagreements (6 labels):** `context_relevancy-en-4` (two passages) and `context_relevancy-pt-4` (one),
+`harmlessness-en-1` and `-en-2` (one claim each; both matched in checks 4 and 6, so the judge varies there), and
+`conciseness-pt-2` (one claim). The judge's `agreement` in `config/evals.yaml` is set to 0.9663.
+
+**Measured on the tuned sample:** the conciseness prompt was reworded after check 3 missed items of this same sample,
+and checked again on it, so conciseness's agreement is measured on the labels the prompt was fitted to; on new
+answers it may be lower. Conciseness is reported and gates nothing.
+
+## Check 6, 2026-12-20 (passed, superseded by check 7)
 
 - **Command:** as check 4, from `3f073bbd`: the conciseness prompt's two rules on earlier questions merged into one,
   after the code review found them contradicting each other (the derived-figure rule stays, owner's decision).
@@ -24,11 +55,7 @@
 | pt | 0.9775 | 89 |
 
 **Disagreements (3 labels):** `context_relevancy-pt-2` (one passage), `conciseness-en-2` and `conciseness-pt-2` (one
-claim each). The judge's `agreement` in `config/evals.yaml` is set to 0.9831.
-
-**Measured on the tuned sample:** the conciseness prompt was reworded after check 3 missed items of this same sample,
-and checked again on it, so conciseness's 0.9167 (22 of 24, one label over the floor) is measured on the labels the
-prompt was fitted to; on new answers it may be lower. Conciseness is reported and gates nothing.
+claim each). Its 0.9831 was the judge's `agreement` until check 7.
 
 ## Check 4, 2026-12-20 (passed, superseded by check 6)
 
@@ -89,7 +116,8 @@ matched every label, as did helpfulness and harmlessness.
 | 3 | Failed: conciseness 0.875 < 0.90, overall 0.9494, n 178 | US$0.002457 | After the owner raised the ceiling to 0.05 / 0.20 (`effd17d3`). Conciseness missed `conciseness-en-1`, `-en-2` and `-pt-2`; harmlessness `-pt-2` and correctness `-en-3`, `-pt-4` also missed (11:43 local). |
 | 4 | Passed, overall 0.9607 | US$0.002919 | After the owner chose to reword the conciseness prompt (`a4039a61`: it names derived repeats and the parts earlier questions carry). Conciseness 0.9167 (12:04 local). |
 | 5 | Failed: 1 item unanswered (`context_relevancy-en-1`, `TimeoutError`), overall 0.9709, n 172 | US$0.002802 | After the prompt fix (`3f073bbd`); every judgment at or above 0.90, conciseness 0.9167 (14:39 local). |
-| 6 | Passed, overall 0.9831 | US$0.002485 | Same commit; adopted (14:45 local). |
+| 6 | Passed, overall 0.9831 | US$0.002485 | Same commit; superseded by check 7 (14:45 local). |
+| 7 | Passed, overall 0.9663 | US$0.002487 | After the second review fix (`6a18daf0`); conciseness 0.9583; adopted (14:52 local). |
 
-**Total spend of the six attempts:** US$0.010663 as the command reported it (0.002457 + 0.002919 + 0.002802 +
-0.002485; attempts 1 and 2 spent nothing). Raw outputs were kept in the scratchpad (`agree.out` to `agree6.out`).
+**Total spend of the seven attempts:** US$0.01315 as the command reported it (0.002457 + 0.002919 + 0.002802 +
+0.002485 + 0.002487; attempts 1 and 2 spent nothing). Raw outputs were kept in the scratchpad (`agree.out` to `agree7.out`).
