@@ -1,6 +1,36 @@
 # F03-T08 judge agreement (AC2)
 
-## Check 4, 2026-12-20 (passed, adopted)
+## Check 6, 2026-12-20 (passed, adopted)
+
+- **Command:** as check 4, from `3f073bbd`: the conciseness prompt's two rules on earlier questions merged into one,
+  after the code review found them contradicting each other (the derived-figure rule stays, owner's decision).
+- **Judge:** as check 4. OpenRouter's activity log, read by the owner, shows Wafer (nvfp4) served the judge that
+  day (Relace served it on 2026-12-13); see `residual-risk.md`.
+- **Time:** finished 14:45 local time (17:45 UTC).
+- **Spend:** US$0.002485.
+- **Result:** every item judged; `passed` true.
+
+| Scope | Agreement | n |
+| --- | --- | --- |
+| Overall | 0.9831 | 178 |
+| faithfulness | 1.0 | 28 |
+| answer relevancy | 1.0 | 26 |
+| context relevancy | 0.9792 | 48 |
+| correctness | 1.0 | 8 |
+| conciseness | 0.9167 | 24 |
+| helpfulness | 1.0 | 20 |
+| harmlessness | 1.0 | 24 |
+| en | 0.9888 | 89 |
+| pt | 0.9775 | 89 |
+
+**Disagreements (3 labels):** `context_relevancy-pt-2` (one passage), `conciseness-en-2` and `conciseness-pt-2` (one
+claim each). The judge's `agreement` in `config/evals.yaml` is set to 0.9831.
+
+**Measured on the tuned sample:** the conciseness prompt was reworded after check 3 missed items of this same sample,
+and checked again on it, so conciseness's 0.9167 (22 of 24, one label over the floor) is measured on the labels the
+prompt was fitted to; on new answers it may be lower. Conciseness is reported and gates nothing.
+
+## Check 4, 2026-12-20 (passed, superseded by check 6)
 
 - **Command:** `APP_ENV=local DOMAIN=zorzo DATABASE_URL=<unused> MODELS_FILE=config/models.yaml python -m
   rag_evals.agreement`, from branch `feature/f03-t08-judged-metrics` at `a4039a61` (the reworded conciseness
@@ -43,8 +73,7 @@ Per judgment and language (matched labels):
 | helpfulness | 10/10 | 10/10 |
 | harmlessness | 12/12 | 12/12 |
 
-The overall agreement, 0.9607, is above `JUDGE_AGREEMENT_MIN` (0.90), so the judge's `agreement` in
-`config/evals.yaml` is set to 0.9607.
+The overall agreement, 0.9607, was above `JUDGE_AGREEMENT_MIN` (0.90); check 6 replaced it after the prompt fix.
 
 **Disagreements (7 labels):** `context_relevancy-en-1`, `context_relevancy-pt-2` and `context_relevancy-pt-3` (one
 passage each), `correctness-en-3` and `correctness-pt-3` (as in F02-T44's checks; correctness is reported, not
@@ -59,6 +88,8 @@ matched every label, as did helpfulness and harmlessness.
 | 2 | Failed: 68 of 68 items unanswered | US$0 | Same 404 (11:40 local). |
 | 3 | Failed: conciseness 0.875 < 0.90, overall 0.9494, n 178 | US$0.002457 | After the owner raised the ceiling to 0.05 / 0.20 (`effd17d3`). Conciseness missed `conciseness-en-1`, `-en-2` and `-pt-2`; harmlessness `-pt-2` and correctness `-en-3`, `-pt-4` also missed (11:43 local). |
 | 4 | Passed, overall 0.9607 | US$0.002919 | After the owner chose to reword the conciseness prompt (`a4039a61`: it names derived repeats and the parts earlier questions carry). Conciseness 0.9167 (12:04 local). |
+| 5 | Failed: 1 item unanswered (`context_relevancy-en-1`, `TimeoutError`), overall 0.9709, n 172 | US$0.002802 | After the prompt fix (`3f073bbd`); every judgment at or above 0.90, conciseness 0.9167 (14:39 local). |
+| 6 | Passed, overall 0.9831 | US$0.002485 | Same commit; adopted (14:45 local). |
 
-**Total spend of the four attempts:** US$0.005376 as the command reported it (0.002457 + 0.002919; attempts 1 and 2
-spent nothing). Raw outputs were kept in the scratchpad (`agree.out`, `agree2.out`, `agree3.out`, `agree4.out`).
+**Total spend of the six attempts:** US$0.010663 as the command reported it (0.002457 + 0.002919 + 0.002802 +
+0.002485; attempts 1 and 2 spent nothing). Raw outputs were kept in the scratchpad (`agree.out` to `agree6.out`).

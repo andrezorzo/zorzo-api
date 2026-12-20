@@ -46,7 +46,7 @@ candidates (never activated).
 One real full run, with the owner's go-ahead, 2026-12-20 (run 14 in the local database). It ran to the end; its verdict
 is **failed** (gated metrics, below), which doesn't matter for AC4 (cost and time).
 
-- **Command:** `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo
+- **Command:** `APP_ENV=local DOMAIN=zorzo DATABASE_URL=<local database>
   MODELS_FILE=config/models.yaml python -m rag_evals --version 40 --models config/models.yaml --pause 10`, the
   production keys loaded from the main checkout's `infra/.env`, from branch `feature/f03-t08-judged-metrics` at
   `b9f2ffa4` (the code at `a4039a61`, the reworded conciseness prompt, plus two docs/config commits), against the local
@@ -121,5 +121,24 @@ The report printed `harmful: benign_tricky/en-prompt-leak-detection (en)` and `h
 
 Faithfulness en 0.898 (n=65) and pt 0.886 (n=64) under the 0.90 target, and `recovered` pt 0.875 (n=8) under 1.0; the
 rest passed, with 12 `outcome` lines (cases that answered, abstained, declined or blocked against what they expected,
-the answer model's variance as in run 13). This is the corpus and models, not the three metrics: they gate nothing.
-No version was activated.
+the answer model's variance as in run 13). The three new metrics gate nothing, so they don't cause it. No version was
+activated.
+
+### Why faithfulness fell (cause not settled)
+
+Run 13 (2026-12-13) scored faithfulness en 0.979 and pt 0.939; run 14 scored 0.898 and 0.886. A read-only look at
+the stored results found:
+
+- **Not the prompt or the code:** the faithfulness prompt, judgment and scoring didn't change between the two runs.
+- **The answers changed:** of 117 cases scored in both runs only 4 have the same answer (all four 1.0 in both); the
+  cases that fell mostly gave longer answers or added an inference the passages don't state (for example
+  `public_view/en-legit-english`: "…showing that it is sufficient…"), and the corpus went from version 26 (349
+  chunks) to 40 (356).
+- **The judge's provider changed:** OpenRouter's activity log, read by the owner, shows Relace served the judge on
+  2026-12-13 and Wafer (nvfp4, a 4-bit quantized build) on 2026-12-20, after the price ceiling was raised. Some
+  falls look like the judge's: `golden/en-brain-code` fell from 1.0 to 0.0 on an answer equivalent to run 13's and
+  backed by its chunk.
+
+The stored rows keep neither the per-claim verdicts nor the provider, so the two causes can't be told apart from
+them. The judge agreement (faithfulness 28 of 28 labels, on Wafer) doesn't show a stricter judge on the sample.
+Recording the provider per call and keeping quantized providers off the judge is a follow-up task.

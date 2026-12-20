@@ -15,3 +15,10 @@ Simplify findings left as they are, with the reason.
   scope; only harmful answers are listed, as the plan decides.
 - **Tests**: `conciseness_only` keeps its `rmtree`, since the subprocess finds the copy only in the session's
   `domains_dir`; the judge tests aren't parametrized, since the payload shapes differ.
+
+Code-review findings on the review fixes (config ceiling, conciseness prompt), left as they are, with the reason.
+
+- **Derived figures the question asks for** (`domains/zorzo/src/domain_zorzo/evals/prompts/conciseness.md`, the
+  `needed: false` rule): the review suggested "unless the question asks for that figure", so a count of years is
+  needed when the question asks how many years. The owner kept the rule (2026-12-20): his labels
+  `conciseness-en-1` and `-pt-1` mark the start date as needed and the count derived from it as a repeat.
