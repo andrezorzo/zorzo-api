@@ -19,10 +19,8 @@ security classifications the review flow leaves out.
 **Decisions consumed from other tasks:** the deployed edge, tunnel and delivery setup of F05-T02 to F05-T05, which
 the audit reads as they are when it runs.
 
-**Blocked by:** F05-T02 Edge on Cloudflare with the static site; F05-T03 Backend live behind the Tunnel; F05-T04 Data
-and backups on R2; F05-T05 Delivery pipeline; F05-T22 CI flags dependencies with known vulnerabilities (if T22 lags
-behind T05, the audit runs without it: plan, decision "When it runs"). It should finish before the owner's launch
-announcement, which is when the site opens to the public.
+**Blocked by:** none for run 1; run 2 waits for F05-T02 to F05-T05 (`decision-changes.md`, owner, 2026-12-20). It
+should finish before the owner's launch announcement.
 
 - [ ] **AC1** · The audit's report and coverage ledger are in this task's folder, with each ASVS level 1 area and
   each OWASP LLM Top 10 item marked covered, not applicable or out of scope, with the reason.
