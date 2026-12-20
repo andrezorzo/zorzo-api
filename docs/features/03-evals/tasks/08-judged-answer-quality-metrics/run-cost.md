@@ -88,15 +88,13 @@ three new prompts made 390 calls (52% of the run's 755), with one failure (conci
 | Time | about 1 h 15 min | 1 h 45 min 17 s (1.4x) | about 1 h 45 min |
 | Spend | US$0.216 | US$0.193 | US$0.25 |
 
-The time matches the estimate. The spend is below both run 13's and the estimate: the judge is cheaper per call than at
-run 13's time, and the three new prompts are short (tokens in 55k, 53k, 67k).
+The time matches the estimate. The spend is below both run 13's and the estimate; the three new prompts are short (tokens in 55k, 53k and 67k).
 
 ### Nightly run, derived
 
-The nightly subset is 26 cases (12 a language plus one `faults` case each, about 13 answered cases a language-pair
-of the picked metrics' reach). From the full run's per-case figures (238 cases, 6,317 s, US$0.1933, 755 calls):
+The nightly subset is 26 cases (12 a language plus one `faults` case each, about 13 answered cases in all). From the full run's per-case figures (238 cases, 6,317 s, US$0.1933, 755 calls):
 
-- **Calls:** about 83 (755 x 26 / 238), 6 of 7 judgments per answered case.
+- **Calls:** about 83 (755 x 26 / 238).
 - **Time:** about 7 min at no pause (16.6 s a case), about 11.5 min at `--pause 10`.
 - **Spend:** about US$0.021 (US$0.00081 a case), or US$0.016 from the per-answered-case figure (US$0.00125 x 13).
   Against `NIGHTLY_RUN_BUDGET_USD` (US$0.05), about 40% of it, so the three picks fit; a month of nights is about
@@ -104,9 +102,9 @@ of the picked metrics' reach). From the full run's per-case figures (238 cases, 
 
 ### Margin under `DEPLOY_LOCK_WAIT`
 
-`DEPLOY_LOCK_WAIT` is 3 h (an ingest with its full eval run). This run alone took 1 h 45 min 17 s; the ingest took a few
-minutes on this machine (8 embedded chunks), so the pair is about 1 h 50 min and the **margin is about 1 h 10 min**
-(a reserve of about 40%). The 130 s of retry waits are included in the run's time.
+`DEPLOY_LOCK_WAIT` is 3 h (an ingest with its full eval run). This run alone took 1 h 45 min 17 s; an ingest embeds few chunks (8 for
+this corpus change) and takes minutes (not timed here), so the pair is about 1 h 50 min and the **margin is about
+1 h 10 min** (a reserve of about 40%). The 130 s of retry waits are included in the run's time.
 
 ### The three new metrics, per language (reported, no target)
 
