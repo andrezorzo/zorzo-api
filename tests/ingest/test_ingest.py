@@ -10,7 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -26,11 +26,13 @@ from rag_core.ports import EMBEDDING_DIM
 
 from tests.conftest import (
     FIXTURE_DOMAINS,
+    MADE_UP_KEY,
     NOTES_ON_THE_SITE,
     ROOT,
     DomainFactory,
     create_migrated_database,
     drop_database,
+    gitleaks_fingerprints,
     json_line,
     run_ingest,
 )
@@ -109,51 +111,49 @@ def test_rejects_a_document_with_an_image_in_its_text(db: str, source: Path, tmp
 
 
 def test_rejects_a_document_with_a_secret(db: str, source: Path, tmp_path: Path) -> None:
-    # A made-up key, never a real one, built in two parts. Fixed, with digits: gitleaks' generic rule skips
-    # a key with none, which a random one sometimes was.
-    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"
-    write_doc(source, "leak.md", f'config: openai_api_key = "{key}"')
+    write_doc(source, "leak.md", f'config: openai_api_key = "{MADE_UP_KEY}"')
     run = ingest(db, tmp_path / "data", "--source", str(source))
     assert_rejected(db, run, "leak.md")
-    assert key not in run.output
+    assert MADE_UP_KEY not in run.output
 
 
-def _fingerprints(folder: Path) -> str:
-    """The fingerprints gitleaks gives the folder's findings, as a `.gitleaksignore` lists them."""
-    report = subprocess.run(
-        ["gitleaks", "dir", "--no-banner", "--redact", "--log-level", "error", "--exit-code", "0",
-         "--report-format", "json", "--report-path", "-", str(folder)],
-        capture_output=True, text=True, check=True,
-    )  # fmt: skip
-    return "".join(f"{item['Fingerprint']}\n" for item in json.loads(report.stdout))
+def _allow_everything(source: Path) -> None:
+    (source / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")
 
 
-@pytest.mark.parametrize("silencer", ["config", "ignore file", "inline marker"])
-def test_a_secret_is_rejected_whatever_the_folder_carries_to_silence_the_scan(
-    db: str, source: Path, tmp_path: Path, silencer: str
-) -> None:
-    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"  # made up, as in the test above
-    marker = "  # gitleaks:allow" if silencer == "inline marker" else ""
-    write_doc(source, "leak.md", f'config: openai_api_key = "{key}"{marker}')
-    if silencer == "config":
-        (source / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")
-    if silencer == "ignore file":
-        (source / ".gitleaksignore").write_text(_fingerprints(source))
-    run = ingest(db, tmp_path / "data", "--source", str(source))
-    if silencer == "ignore file":
+def _ignore_the_findings(source: Path) -> None:
+    (source / ".gitleaksignore").write_text(gitleaks_fingerprints(source))
+
+
+@pytest.mark.parametrize(
+    ("marker", "silence", "named"),
+    [
+        ("", _allow_everything, "leak.md"),
         # No gitleaks flag stops it reading this file, so the gate refuses the entry itself.
-        assert_rejected(db, run, ".gitleaksignore")
-    else:
-        assert_rejected(db, run, "leak.md")
-        assert "secret:" in run.output, run.output
-    assert key not in run.output
-
-
-@pytest.mark.parametrize("entry", [".notes", "notes.txt", "drafts", "old.md"])
-def test_rejects_any_entry_besides_the_corpus_documents(
-    db: str, source: Path, tmp_path: Path, entry: str
+        ("", _ignore_the_findings, ".gitleaksignore"),
+        ("  # gitleaks:allow", lambda source: None, "leak.md"),
+    ],
+    ids=["config", "ignore file", "inline marker"],
+)
+def test_a_secret_is_rejected_whatever_the_folder_carries_to_silence_the_scan(
+    db: str, source: Path, tmp_path: Path, marker: str, silence: Callable[[Path], None], named: str
 ) -> None:
-    if entry in ("drafts", "old.md"):
+    write_doc(source, "leak.md", f'config: openai_api_key = "{MADE_UP_KEY}"{marker}')
+    silence(source)
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    assert_rejected(db, run, named)
+    if named == "leak.md":
+        assert "secret:" in run.output, run.output  # the scan itself still found it
+    assert MADE_UP_KEY not in run.output
+
+
+@pytest.mark.parametrize(
+    ("entry", "is_folder"), [(".notes", False), ("notes.txt", False), ("drafts", True), ("old.md", True)]
+)
+def test_rejects_any_entry_besides_the_corpus_documents(
+    db: str, source: Path, tmp_path: Path, entry: str, is_folder: bool
+) -> None:
+    if is_folder:
         (source / entry).mkdir()
         (source / entry / "inside.md").write_text("text\n")
     else:

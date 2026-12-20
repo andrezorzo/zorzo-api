@@ -13,6 +13,8 @@ from rag_core.ingest.frontmatter import FrontMatterError, parse
 from rag_core.ingest.gate import check, personal_data
 from rag_core.ports import Finding
 
+from tests.conftest import MADE_UP_KEY, gitleaks_fingerprints
+
 VALID = "doc_key: d\ntitle: T\nkind: faq\nlang: en\nauthority: 1\nreviewed_by_owner: true\n"
 ZORZO = load_domain("zorzo")
 
@@ -77,15 +79,12 @@ async def test_a_gitleaksignore_in_the_working_directory_doesnt_hide_a_secret(
 ) -> None:
     folder = tmp_path / "corpus"
     folder.mkdir()
-    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"  # made up, never a real key
-    (folder / "leak.md").write_text(f'config: openai_api_key = "{key}"\n')
-    scanner = GitleaksScanner()
-    found = await scanner.scan(folder)
-    fingerprints = [f"{folder}/leak.md:{f.rule.removeprefix('secret:')}:1" for f in found]
-    assert fingerprints  # the plain folder has its finding
-    (tmp_path / ".gitleaksignore").write_text("\n".join(fingerprints) + "\n")
+    (folder / "leak.md").write_text(f'config: openai_api_key = "{MADE_UP_KEY}"\n')
+    fingerprints = gitleaks_fingerprints(folder)
+    assert fingerprints  # plain gitleaks finds it
+    (tmp_path / ".gitleaksignore").write_text(fingerprints)
     monkeypatch.chdir(tmp_path)
-    assert [f.file for f in await scanner.scan(folder)] == ["leak.md"]
+    assert [f.file for f in await GitleaksScanner().scan(folder)] == ["leak.md"]
 
 
 def test_the_scan_rules_folder_holds_no_ignore_file() -> None:

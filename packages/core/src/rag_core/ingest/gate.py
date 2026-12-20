@@ -66,16 +66,13 @@ async def check(
     documents: list[Document] = []
     problems: list[Finding] = []
     seen: set[str] = set()
-    paths: list[Path] = []
     for path in sorted(source.iterdir()):
-        if path.suffix == ".md" and (path.is_symlink() or path.is_file()):
-            paths.append(path)
-        else:
-            problems.append(Finding(path.name, NOT_A_DOCUMENT_RULE))
-    for path in paths:
-        if path.is_symlink():
+        if path.suffix == ".md" and path.is_symlink():
             # gitleaks doesn't follow links, so a linked file would be ingested without its secret scan.
             problems.append(Finding(path.name, "symlink"))
+            continue
+        if path.suffix != ".md" or not path.is_file():
+            problems.append(Finding(path.name, NOT_A_DOCUMENT_RULE))
             continue
         raw = path.read_bytes()
         try:
