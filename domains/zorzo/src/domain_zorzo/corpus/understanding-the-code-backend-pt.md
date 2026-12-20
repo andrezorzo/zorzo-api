@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/understanding-the-code-backend/
-updated: 2026-12-10
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Entendendo o código
 part: 2
@@ -56,7 +56,7 @@ embedding, numa pasta endereçada pelo conteúdo e depois o manifesto (ADRs 0013
 # Evals
 
 O harness de evals fica em `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` em
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:807` passa cada caso dos datasets do domínio pelo mesmo grafo
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:844` passa cada caso dos datasets do domínio pelo mesmo grafo
 do agente que a API roda, no próprio processo, contra uma versão do corpus, e calcula as métricas e o veredito por
 idioma.
 

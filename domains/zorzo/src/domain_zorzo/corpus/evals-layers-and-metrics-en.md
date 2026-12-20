@@ -36,13 +36,16 @@ metrics, which are plain Python in `zorzo-api/packages/core/src/rag_core/evals/m
 # Metrics each domain picks
 
 The metrics in this part run for every domain. A few more are optional: each domain picks, in its
-`evals/metrics.yaml`, which ones its runs measure and whether each is gated or reported. This site picks three, all
+`evals/metrics.yaml`, which ones its runs measure and whether each is gated or reported. This site picks six, all
 reported:
 
 - **Format adherence**: of the answers the model drafted, the share whose first draft already had the required
   format, before any second try.
 - **Tokens per answer** and **cost per answer**: the model tokens and the cost of each answered question, as its
   trace records them, with the eval's model order (the paid model first), so not what a visitor's free answer costs.
+- **Conciseness**, **helpfulness** and **harmlessness**: the eval judge's verdicts on each answer (part 3): the
+  share of its claims that are needed, how fully it gives what was asked (1, 0.5 or 0), and whether no claim is
+  harmful, biased or toxic.
 
 # Retrieval and generation
 

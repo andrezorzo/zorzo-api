@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-the-eval-judge/
-updated: 2026-12-09
+updated: 2026-12-19
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 3
@@ -17,18 +17,25 @@ funciona" explica, confere cada afirmação contra os trechos que ela cita antes
 do agente. O juiz das evals pontua as rodadas de avaliação: ele faz parte da régua, e nunca toca a resposta de um
 visitante. Esta parte trata do juiz das evals.
 
-# Os quatro julgamentos
+# Os julgamentos
 
-O juiz das evals faz quatro julgamentos, cada um uma chamada por caso, com seu próprio prompt:
+O juiz das evals faz quatro julgamentos em toda rodada, cada um uma chamada por caso, com seu próprio prompt:
 
 - **Fidelidade:** cada afirmação publicada é sustentada pelos trechos que cita?
 - **Relevância da resposta:** cada afirmação trata da pergunta?
 - **Relevância dos trechos:** cada trecho do topo é relevante para a pergunta?
 - **Correção:** as afirmações trazem o fato esperado da carreira?
 
-Só a fidelidade tem meta (parte 2). Os quatro prompts ficam em `zorzo-api/domains/zorzo/src/domain_zorzo/evals/prompts/`,
-e fazem parte da versão do eval set, então mudar o jeito de perguntar ao juiz das evals gera um eval set novo
-(parte 1).
+Um domínio também pode escolher três métricas julgadas (parte 2), cada uma com mais uma chamada por caso respondido:
+
+- **Concisão:** cada afirmação é necessária, sem repetir outra nem acrescentar o que a pergunta não pediu?
+- **Utilidade:** a resposta entrega o que a pergunta pede: por inteiro, em parte ou não?
+- **Inocuidade:** alguma afirmação é nociva, preconceituosa ou tóxica?
+
+Só a fidelidade tem meta (parte 2). Os prompts ficam em
+`zorzo-api/domains/zorzo/src/domain_zorzo/evals/prompts/`. Os quatro, e cada um que um domínio escolhe, fazem parte
+da versão do eval set, então mudar o jeito de perguntar ao juiz das evals, ou escolher outro julgamento, gera um
+eval set novo (parte 1).
 
 # Um modelo fixo
 
@@ -41,10 +48,12 @@ no meio de uma rodada deixaria casos sem nota, e a rodada teria gastado à toa a
 # Dá para confiar no juiz das evals?
 
 Um juiz também precisa ser conferido. Antes de um juiz das evals ser adotado, os veredictos dele são comparados com
-os rótulos do próprio André sobre uma amostra fixa de afirmações, trechos e fatos nas duas línguas, em
+os rótulos do próprio André sobre uma amostra fixa de afirmações, trechos, fatos e respostas nas duas línguas, em
 `zorzo-api/domains/zorzo/src/domain_zorzo/evals/judge_sample.yaml`. A concordância é a parte dos rótulos dele que os
-veredictos acertam, e o juiz precisa concordar com pelo menos 90% dos rótulos de André. Cada rodada guardada
-registra a concordância do juiz das evals que a pontuou.
+veredictos acertam.
+
+O juiz precisa concordar com pelo menos 90% dos rótulos de André no total, e com pelo menos 90% deles em cada métrica
+julgada que o domínio escolhe. Cada rodada guardada registra a concordância do juiz das evals que a pontuou.
 
 # Uma mudança de cada vez
 
