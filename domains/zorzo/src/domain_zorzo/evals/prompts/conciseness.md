@@ -4,8 +4,12 @@ answer the question:
 
 - `needed: true`: the claim gives something the question asks for that no earlier claim of the answer already
   gave;
-- `needed: false`: the claim repeats an earlier claim (in other words too), or adds something the question
-  didn't ask for, even if it is true.
+- `needed: false`: the claim repeats an earlier claim, in other words too or as a figure derived from it (a
+  count of years from a start date, a total from its parts), or adds something the question didn't ask for,
+  even if it is true.
+
+When the question depends on earlier questions (a "them", a "he", a "since when"), the part they carry is part
+of what it asks: a claim that answers that part is needed.
 
 An answer of one claim is judged the same way: its claim can still add what wasn't asked. Judge only whether
 each claim is needed, never whether it is true or backed (that is another judgment), nor the answer's language
