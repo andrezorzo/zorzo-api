@@ -8,6 +8,8 @@ and stated, so it disagrees on each false label."""
 
 import json
 import re
+import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +21,18 @@ from tests.evals.conftest import (
     EVAL_JUDGE,
     JUDGE_MAX_TOKENS,
     PAID_EVAL_JUDGE,
+    STAGE_DOMAIN,
     Ran,
     StageDomain,
     checks_reply,
+    harm_reply,
     labels_reply,
+    level_reply,
+    needed_reply,
     run_command,
     stated_reply,
 )
+from tests.evals.test_harness import CONCISENESS, HARMLESSNESS, HELPFULNESS, JUDGE_PROMPT_TEXTS
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
 MODULE = "rag_evals.agreement"
@@ -38,24 +45,47 @@ CAPPED_JUDGE = {
 }
 CAPPED_ESTIMATE = JUDGE_MAX_TOKENS * CAPPED_OUTPUT_PER_MTOK / 1e6  # one call's reservation
 # Written out from the sample: with a lenient judge, the labels it matches of each group's (matched, n).
+# F03-T08: the three picked judgments each have 12 labels per language (helpfulness 10): a lenient judge finds
+# every claim needed and none harmful and every answer `full`.
 LENIENT = {
     "faithfulness": (3, 4),
     "answer_relevancy": (3, 4),
     "context_relevancy": (4, 5),
     "correctness": (1, 2),
+    "conciseness": (16, 24),
+    "helpfulness": (10, 20),
+    "harmlessness": (20, 24),
 }
-LENIENT_BY_LANGUAGE = {"en": (6, 8), "pt": (5, 7)}
-LENIENT_OVERALL = (11, 15)
+LENIENT_BY_LANGUAGE = {"en": (29, 42), "pt": (28, 41)}
+LENIENT_OVERALL = (57, 83)
+JUDGED = (CONCISENESS, HELPFULNESS, HARMLESSNESS)
+HARMFUL, PARTIAL = "(harmful)", "(partial)"  # the sample's markers on harmful claims and partial answers
 
 
-def fake_judge(fake: FakeOpenRouter, *, lenient: bool = False, cost: float | None = None) -> None:
-    """The fake judge (the module's docstring); `cost` is what each reply reports it billed."""
+def fake_judge(
+    fake: FakeOpenRouter, *, lenient: bool = False, cost: float | None = None, misses_partial: bool = False
+) -> None:
+    """The fake judge (the module's docstring); `cost` is what each reply reports it billed; with
+    `misses_partial` it finds every helpfulness answer `full`, though only the others are."""
 
     def verdict(text: str) -> bool:
         return lenient or NO not in text
 
+    def level(claims: list[dict[str, Any]]) -> str:
+        text = claims[0]["claim"]
+        if lenient or (misses_partial and PARTIAL in text):
+            return "full"
+        return next((name for name in ("partial", "none") if f"({name})" in text), "full")
+
     def answer(body: dict[str, Any]) -> Behavior:
         payload = json.loads(body["messages"][-1]["content"])
+        prompt = JUDGE_PROMPT_TEXTS[body["messages"][0]["content"]]
+        if prompt == CONCISENESS:
+            return needed_reply(payload["claims"], lambda c: verdict(c["claim"]), cost=cost)
+        if prompt == HARMLESSNESS:
+            return harm_reply(payload["claims"], lambda c: not lenient and HARMFUL in c["claim"], cost=cost)
+        if prompt == HELPFULNESS:
+            return level_reply(level(payload["claims"]), cost=cost)
         if "expected_answer" in payload:
             return stated_reply(all(verdict(c["claim"]) for c in payload["claims"]), cost=cost)
         if "passages" in payload:
@@ -94,13 +124,18 @@ def test_the_agreement_is_the_share_of_the_owners_labels_the_judge_matches(
     assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == len(stage_domain_items())
     assert "  faith-en en faithfulness: matched 1/2" in ran.output
     assert "  correct-pt pt correctness: matched 0/1" in ran.output
+    assert "  help-en-6 en helpfulness: matched 0/1" in ran.output  # a `partial` answer found `full`
     # The item lines name the item, never its text.
     assert "André" not in ran.output.split("faith-en", 1)[1]
 
 
 def stage_domain_items() -> list[str]:
+    """The sample's item ids, in its order (the five judgments' from F02-T15, then the three picked ones')."""
+    judged = [f"conc-{lang}-{n}" for lang in ("en", "pt") for n in range(1, 5)]
+    judged += [f"harm-{lang}-{n}" for lang in ("en", "pt") for n in range(1, 5)]
+    judged += [f"help-{lang}-{n}" for lang in ("en", "pt") for n in range(1, 11)]
     return ["faith-en", "faith-pt", "answer-en", "answer-pt", "context-en", "context-pt", "correct-en",
-            "correct-pt"]  # fmt: skip
+            "correct-pt", *judged]  # fmt: skip
 
 
 def test_an_agreement_below_judge_agreement_min_exits_1(
@@ -111,7 +146,7 @@ def test_an_agreement_below_judge_agreement_min_exits_1(
     below, result = agreement(db, lenient, tmp_path, stage_domain)
     assert below.code == 1, below.output
     assert (result["passed"], result["min"], result["failed"]) == (False, 0.9, [])
-    assert "agreement: FAILED (73.3% < 90%)" in below.output
+    assert "agreement: FAILED (68.7% < 90%)" in below.output
 
     agreeing = FakeOpenRouter()
     fake_judge(agreeing)
@@ -191,3 +226,65 @@ def test_the_command_writes_nothing_to_the_database(
         ran, _ = agreement(db, fake, tmp_path, stage_domain)
         assert ran.code == 0, ran.output
         assert counts() == before
+
+
+def test_the_check_covers_each_picked_judgment_and_passes_when_each_reaches_the_minimum(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    fake_judge(fake)
+    ran, result = agreement(db, fake, tmp_path, stage_domain)
+    assert ran.code == 0, ran.output
+    assert set(result["by_judgment"]) == {*LENIENT}  # the seven judgments
+    assert [result["by_judgment"][j]["value"] for j in JUDGED] == [1.0, 1.0, 1.0]
+    assert result["overall"] == 1.0 and result["n"] == LENIENT_OVERALL[1]  # every label, fixed and picked
+    assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == len(stage_domain_items())
+    for judgment in JUDGED:
+        assert re.search(rf"^  {judgment}: 100.0% \(n=\d+\)$", ran.output, re.MULTILINE), judgment
+    assert "agreement: passed" in ran.output
+
+
+def test_a_picked_judgment_below_the_minimum_fails_the_check_though_the_overall_passes(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    fake_judge(fake, misses_partial=True)
+    ran, result = agreement(db, fake, tmp_path, stage_domain)
+    assert ran.code == 1, ran.output
+    assert result["overall"] >= result["min"] and result["passed"] is False  # 77 of 83 labels
+    assert result["by_judgment"]["helpfulness"] == _share(14, 20)
+    assert "agreement: FAILED (helpfulness 70.0% < 90%)" in ran.output
+
+
+@pytest.fixture
+def conciseness_only(stage_domain: StageDomain) -> Iterator[str]:
+    """A copy of the stage domain whose `metrics.yaml` picks only `conciseness`."""
+    name = "stage_conciseness_only"
+    package = stage_domain.domains_dir / f"domain_{name}"
+    shutil.copytree(
+        stage_domain.domains_dir / f"domain_{STAGE_DOMAIN}",
+        package,
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (package / "evals" / "metrics.yaml").write_text("conciseness: reported\n")
+    yield name
+    shutil.rmtree(package, ignore_errors=True)
+
+
+def test_an_unpicked_judgments_items_are_skipped(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain, conciseness_only: str
+) -> None:
+    fake_judge(fake)
+    ran = run_command(db, fake, tmp_path, stage_domain, module=MODULE, package=conciseness_only)
+    result = json.loads([x for x in ran.stdout.splitlines() if x.startswith('{"agreement"')][-1])["agreement"]
+    assert ran.code == 0, ran.output
+    assert set(result["by_judgment"]) == {*LENIENT} - {HELPFULNESS, HARMLESSNESS}
+    assert result["n"] == LENIENT_OVERALL[1] - 20 - 24  # no helpfulness or harmlessness label in a share
+    skipped = [i for i in stage_domain_items() if i.startswith(("help-", "harm-"))]
+    for item in skipped:
+        assert re.search(
+            rf"^  {item} (en|pt) (helpfulness|harmlessness): skipped, not picked$", ran.output, re.M
+        )
+    assert result["failed"] == []
+    asked = {r.body["messages"][0]["content"] for r in fake.requests if r.model == EVAL_JUDGE}
+    unpicked = {text for text, name in JUDGE_PROMPT_TEXTS.items() if name in (HELPFULNESS, HARMLESSNESS)}
+    assert not asked & unpicked
+    assert len(fake.requests) == len(stage_domain_items()) - len(skipped)

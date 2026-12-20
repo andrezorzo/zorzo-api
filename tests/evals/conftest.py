@@ -168,16 +168,17 @@ def run_command(
     evals: Mapping[str, object] | None = None,
     models_file: Path = ROOT / "tests/fixtures/models.test.yaml",
     env: Mapping[str, str] | None = None,
+    package: str = STAGE_DOMAIN,
 ) -> Ran:
-    """The command (`module`) on the stage domain; `evals` replaces keys of the test eval config,
-    `models_file` is the models config and `env` is laid over the command's environment."""
+    """The command (`module`) on the stage domain (or its copy `package`); `evals` replaces keys of the test
+    eval config, `models_file` is the models config and `env` is laid over the command's environment."""
     result = run_evals(
         db,
         fake,
         tmp_path / "config",
         *args,
         evals=evals,
-        domain=STAGE_DOMAIN,
+        domain=package,
         domains_dir=domain.domains_dir,
         module=module,
         models_file=models_file,

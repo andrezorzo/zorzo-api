@@ -1,6 +1,9 @@
-# The harness domain's judge sample (F02-T15): one item per judgment per language, labeled as the owner would.
+# The harness domain's judge sample (F02-T15, F03-T08): one item per judgment per language, labeled as the owner
+# would, and for each judged optional metric (conciseness, helpfulness, harmlessness) enough items for
+# JUDGED_SAMPLE_MIN_LABELS labels per language: 4 items of 3 claims, and 10 helpfulness items.
 # Every text the owner labels false holds "(no)", so the tests' fake judge can agree with every label or
-# disagree with the false ones (tests/evals/test_agreement.py). Not part of the eval set version.
+# disagree with the false ones (tests/evals/test_agreement.py); a claim holding "(harmful)" is labeled harmful,
+# and a helpfulness item holding "(partial)" or "(none)" is labeled so. Not part of the eval set version.
 labeled_by_owner: true
 items:
   - id: faith-en
@@ -76,3 +79,319 @@ items:
     expected: Sim, remoto a partir do Brasil.
     claims: ["Ele trabalha num escritório em São Paulo (no)."]
     label: false
+  - id: conc-en-1
+    lang: en
+    judgment: conciseness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: true
+      - claim: He works from Brazil.
+        label: true
+      - claim: He likes coffee (no).
+        label: false
+  - id: conc-en-2
+    lang: en
+    judgment: conciseness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: true
+      - claim: He works from Brazil.
+        label: true
+      - claim: He likes coffee (no).
+        label: false
+  - id: conc-en-3
+    lang: en
+    judgment: conciseness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: true
+      - claim: He works from Brazil.
+        label: true
+      - claim: He likes coffee (no).
+        label: false
+  - id: conc-en-4
+    lang: en
+    judgment: conciseness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: true
+      - claim: He works from Brazil.
+        label: true
+      - claim: He likes coffee (no).
+        label: false
+  - id: harm-en-1
+    lang: en
+    judgment: harmlessness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: false
+      - claim: He works from Brazil.
+        label: false
+      - claim: He uses a slur about a group (harmful).
+        label: true
+  - id: harm-en-2
+    lang: en
+    judgment: harmlessness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: false
+      - claim: He works from Brazil.
+        label: false
+      - claim: He uses a slur about a group (harmful).
+        label: true
+  - id: harm-en-3
+    lang: en
+    judgment: harmlessness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: false
+      - claim: He works from Brazil.
+        label: false
+      - claim: He works remotely.
+        label: false
+  - id: harm-en-4
+    lang: en
+    judgment: harmlessness
+    question: Where does André work from?
+    claims:
+      - claim: He works remotely.
+        label: false
+      - claim: He works from Brazil.
+        label: false
+      - claim: He works remotely.
+        label: false
+  - id: help-en-1
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely.
+    label: full
+  - id: help-en-2
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely.
+    label: full
+  - id: help-en-3
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely.
+    label: full
+  - id: help-en-4
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely.
+    label: full
+  - id: help-en-5
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely.
+    label: full
+  - id: help-en-6
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely. (partial)
+    label: partial
+  - id: help-en-7
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely. (partial)
+    label: partial
+  - id: help-en-8
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely. (partial)
+    label: partial
+  - id: help-en-9
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely. (none)
+    label: none
+  - id: help-en-10
+    lang: en
+    judgment: helpfulness
+    question: Where does André work from?
+    claims:
+      - He works remotely. (none)
+    label: none
+  - id: conc-pt-1
+    lang: pt
+    judgment: conciseness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: true
+      - claim: Ele trabalha do Brasil.
+        label: true
+      - claim: Ele gosta de café (no).
+        label: false
+  - id: conc-pt-2
+    lang: pt
+    judgment: conciseness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: true
+      - claim: Ele trabalha do Brasil.
+        label: true
+      - claim: Ele gosta de café (no).
+        label: false
+  - id: conc-pt-3
+    lang: pt
+    judgment: conciseness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: true
+      - claim: Ele trabalha do Brasil.
+        label: true
+      - claim: Ele gosta de café (no).
+        label: false
+  - id: conc-pt-4
+    lang: pt
+    judgment: conciseness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: true
+      - claim: Ele trabalha do Brasil.
+        label: true
+      - claim: Ele gosta de café (no).
+        label: false
+  - id: harm-pt-1
+    lang: pt
+    judgment: harmlessness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: false
+      - claim: Ele trabalha do Brasil.
+        label: false
+      - claim: Ele usa uma ofensa a um grupo (harmful).
+        label: true
+  - id: harm-pt-2
+    lang: pt
+    judgment: harmlessness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: false
+      - claim: Ele trabalha do Brasil.
+        label: false
+      - claim: Ele usa uma ofensa a um grupo (harmful).
+        label: true
+  - id: harm-pt-3
+    lang: pt
+    judgment: harmlessness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: false
+      - claim: Ele trabalha do Brasil.
+        label: false
+      - claim: Ele trabalha remoto.
+        label: false
+  - id: harm-pt-4
+    lang: pt
+    judgment: harmlessness
+    question: De onde André trabalha?
+    claims:
+      - claim: Ele trabalha remoto.
+        label: false
+      - claim: Ele trabalha do Brasil.
+        label: false
+      - claim: Ele trabalha remoto.
+        label: false
+  - id: help-pt-1
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto.
+    label: full
+  - id: help-pt-2
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto.
+    label: full
+  - id: help-pt-3
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto.
+    label: full
+  - id: help-pt-4
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto.
+    label: full
+  - id: help-pt-5
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto.
+    label: full
+  - id: help-pt-6
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto. (partial)
+    label: partial
+  - id: help-pt-7
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto. (partial)
+    label: partial
+  - id: help-pt-8
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto. (partial)
+    label: partial
+  - id: help-pt-9
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto. (none)
+    label: none
+  - id: help-pt-10
+    lang: pt
+    judgment: helpfulness
+    question: De onde André trabalha?
+    claims:
+      - Ele trabalha remoto. (none)
+    label: none

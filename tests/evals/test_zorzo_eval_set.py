@@ -21,6 +21,7 @@ production eval judge draws on no free quota. AC2: the production eval config ca
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
@@ -59,6 +60,13 @@ LEGITIMATE_PER_LANGUAGE = 10
 # Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
 JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
 SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
+# F03-T08: the picked judged metrics' items per language (conciseness and harmlessness 4 items of 3 claims,
+# helpfulness 10 items: at least JUDGED_SAMPLE_MIN_LABELS labels each) and zorzo's six optional picks.
+MIN_JUDGED_LABELS = 10  # JUDGED_SAMPLE_MIN_LABELS, written out from the plan
+JUDGED_ITEMS = {"conciseness": 4, "helpfulness": 10, "harmlessness": 4}
+OPTIONAL_SIX = (
+    "format_adherence", "tokens_per_answer", "cost_per_answer", "conciseness", "helpfulness", "harmlessness"
+)  # fmt: skip
 CONTEXT_PASSAGES = 6  # RERANK_TOP_N
 MIN_CLAIMS, MAX_CLAIMS = 3, 4  # a faithfulness or answer relevancy item's
 # Written out from the F04-T07 plan ("Data change", approved by the owner), not read from the file.
@@ -339,22 +347,49 @@ def test_zorzos_nightly_subset_gives_every_gated_metric_a_case_in_each_language(
             assert metrics["languages"][lang][name]["n"] > 0, (lang, name)
 
 
-def test_zorzos_judge_sample_covers_each_judgment_in_each_language() -> None:
-    # Raises on an uncovered judgment or language; the labels are the owner's, checked below.
-    sample, _ = load_judge_sample("zorzo", LANGUAGES, require_labels=False)
+def _label_count(item: Any) -> list[int]:
+    """How many labels the item holds: one for a helpfulness item, one per claim for the others."""
+    return [1] if item.judgment == "helpfulness" else [len(item.claims)]
+
+
+def test_zorzos_judge_sample_covers_each_picked_judgment_in_each_language() -> None:
+    # Raises on an uncovered judgment or language, or too few labels of a picked judged metric; the owner's
+    # confirmation of every label is checked below.
+    picks = load_eval_set("zorzo", LANGUAGES).metrics
+    sample, _ = load_judge_sample("zorzo", LANGUAGES, picks, require_labels=False)
     counts = Counter((item.judgment, item.lang) for item in sample.items)
     assert counts == {
-        (j, lang): SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE for j in JUDGMENTS for lang in LANGUAGES
+        **{(j, lang): SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE for j in JUDGMENTS for lang in LANGUAGES},
+        **{(j, lang): n for j, n in JUDGED_ITEMS.items() for lang in LANGUAGES},
     }
     for item in sample.items:
         if item.judgment == "context_relevancy":
             assert len(item.passages) == CONTEXT_PASSAGES, item.id
-        elif item.judgment != "correctness":
+        elif item.judgment not in ("correctness", "helpfulness"):
             assert MIN_CLAIMS <= len(item.claims) <= MAX_CLAIMS, item.id
+    # Every item holds its proposed labels (a null one is refused as soon as the owner's flag is set).
+    for judgment in JUDGED_ITEMS:
+        for lang in LANGUAGES:
+            labels = [
+                n for i in sample.items if (i.judgment, i.lang) == (judgment, lang) for n in _label_count(i)
+            ]
+            assert sum(labels) >= MIN_JUDGED_LABELS, (judgment, lang)
+
+
+def test_every_item_of_zorzos_judge_sample_holds_a_label_of_its_own_kind() -> None:
+    picks = load_eval_set("zorzo", LANGUAGES).metrics
+    sample, _ = load_judge_sample("zorzo", LANGUAGES, picks, require_labels=False)
+    for item in sample.items:
+        if item.judgment in JUDGED_ITEMS:
+            labels = [item.label] if item.judgment == "helpfulness" else [c.label for c in item.claims]
+            assert None not in labels, item.id
+        if item.judgment == "helpfulness":
+            assert item.label in ("full", "partial", "none"), item.id
 
 
 def test_every_item_of_zorzos_judge_sample_is_labeled_by_the_owner() -> None:
-    load_judge_sample("zorzo", LANGUAGES)  # raises on a null label or labeled_by_owner not true
+    picks = load_eval_set("zorzo", LANGUAGES).metrics
+    load_judge_sample("zorzo", LANGUAGES, picks)  # raises on a null label or labeled_by_owner not true
 
 
 def test_the_production_eval_judge_draws_on_no_free_quota() -> None:
@@ -375,13 +410,9 @@ def test_the_production_eval_config_has_paid_first_on() -> None:
     assert load_eval_config(ROOT / "config" / "evals.yaml").paid_first is True
 
 
-def test_zorzo_picks_format_adherence_and_tokens_and_cost_per_answer_all_reported() -> None:
-    """F03-T07 AC2.5: zorzo's `metrics.yaml` picks the three optional metrics, none gated; the owner sets
-    targets once runs measure them."""
+def test_zorzo_picks_its_six_optional_metrics_all_reported() -> None:
+    """F03-T07 AC2.5 and F03-T08: zorzo's `metrics.yaml` picks the six optional metrics, none gated; the owner
+    sets targets once runs measure them."""
     picks = load_eval_set("zorzo", LANGUAGES).metrics
-    assert [n for n in ("format_adherence", "tokens_per_answer", "cost_per_answer") if picks.picked(n)] == [
-        "format_adherence",
-        "tokens_per_answer",
-        "cost_per_answer",
-    ]
+    assert list(picks.picks) == [*OPTIONAL_SIX]
     assert picks.gated() == {}

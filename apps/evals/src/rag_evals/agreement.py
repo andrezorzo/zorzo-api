@@ -5,7 +5,8 @@
 Runs the eval config's judge over the domain's judge sample (`evals/judge_sample.yaml`, labeled by the
 owner), one call per item through the eval judge's gateway as a run makes it, and reports the share of the
 owner's labels it matches: overall, per judgment and per language. Exits 0 when every item was judged and the
-overall agreement is at least `JUDGE_AGREEMENT_MIN`, and 1 otherwise. It writes nothing. The contract is in
+overall agreement, and each picked judged metric's (F03-T08), is at least `JUDGE_AGREEMENT_MIN`, and 1
+otherwise. It writes nothing. The contract is in
 apps/evals/AGENTS.md ("Commands").
 """
 
@@ -47,6 +48,8 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
     lines = []
     for item in result.items:
         outcome = f"FAIL {item.failed}" if item.failed else f"matched {item.matched}/{item.n}"
+        if item.skipped:
+            outcome = "skipped, not picked"
         lines.append(f"  {item.id} {item.lang} {item.judgment}: {outcome}")
     for name, share in [*result.by_judgment().items(), *result.by_language(languages).items()]:
         lines.append(f"  {name}: {share.percent()} (n={share.n})")
@@ -58,7 +61,8 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
 
 def _why_not_passed(result: AgreementResult, minimum: float) -> str | None:
     """Why the check didn't pass (the budget stopped it, an item failed, or the overall agreement is below
-    `minimum`); None when every item was judged and the agreement is at least `minimum`."""
+    `minimum`, or a picked judged metric's is); None when every item was judged and every agreement is at
+    least `minimum`."""
     overall = result.overall
     if result.stopped is not None:
         return f"stopped: {result.stopped}"
@@ -66,6 +70,11 @@ def _why_not_passed(result: AgreementResult, minimum: float) -> str | None:
         return f"FAILED ({len(result.failed)} items failed: {', '.join(result.failed)})"
     if overall.value is None or overall.value < minimum:
         return f"FAILED ({overall.percent()} < {minimum:.0%})"
+    by_judgment = result.by_judgment()
+    for judgment in result.judged:
+        share = by_judgment[judgment]
+        if share.value is None or share.value < minimum:
+            return f"FAILED ({judgment} {share.percent()} < {minimum:.0%})"
     return None
 
 
@@ -97,7 +106,7 @@ async def _main(started: Started, sample: JudgeSample, version: str) -> int:
     gateway = build_judge_gateway(config, started.keys, budget)
     try:
         judge = EvalJudge(gateway, config.eval_set.judge_prompts, config.limits)
-        result = await measure(judge, sample, lambda: budget.reached)
+        result = await measure(judge, sample, lambda: budget.reached, config.eval_set.metrics)
     finally:
         await gateway.close()
     for line in report_lines(result, tuple(config.domain.languages), evals.judge_agreement_min):
@@ -110,7 +119,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     argparse.ArgumentParser(prog="rag_evals.agreement", description=__doc__.splitlines()[0]).parse_args(argv)
     started = start(PROG, None, None)
     try:  # the sample's refusals, before any model call
-        sample, version = load_judge_sample(started.settings.domain, started.config.domain.languages)
+        sample, version = load_judge_sample(
+            started.settings.domain, started.config.domain.languages, started.config.eval_set.metrics
+        )
     except DomainError as exc:
         refuse(PROG, "start", exc)
     finish(PROG, _main(started, sample, version))
