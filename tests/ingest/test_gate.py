@@ -1,12 +1,13 @@
 """F01-T02 AC1: the gate's PII pass, front matter parsing and secret scan, each in isolation; F01-T14 AC1 and
 AC3: the kinds and languages a document may declare come from the domain; F04-T02 AC1: a project's status;
-F04-T09 AC4 and AC5: no image in a document's text, and a post's series and part."""
+F04-T09 AC4 and AC5: no image in a document's text, and a post's series and part; F05-T28 AC1: nothing outside
+the code changes what the secret scan reports."""
 
 import time
 from pathlib import Path
 
 import pytest
-from rag_core.adapters.gitleaks import GitleaksError, GitleaksScanner
+from rag_core.adapters.gitleaks import RULES, GitleaksError, GitleaksScanner
 from rag_core.domain import DomainConfig, load_domain
 from rag_core.ingest.frontmatter import FrontMatterError, parse
 from rag_core.ingest.gate import check, personal_data
@@ -69,6 +70,27 @@ def test_parses_windows_line_endings_and_a_closing_line_at_the_end() -> None:
 def test_rejects_front_matter_that_is_not_a_mapping(head: str) -> None:
     with pytest.raises(FrontMatterError):
         parse(f"---\n{head}---\nbody\n")
+
+
+async def test_a_gitleaksignore_in_the_working_directory_doesnt_hide_a_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "corpus"
+    folder.mkdir()
+    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"  # made up, never a real key
+    (folder / "leak.md").write_text(f'config: openai_api_key = "{key}"\n')
+    scanner = GitleaksScanner()
+    found = await scanner.scan(folder)
+    fingerprints = [f"{folder}/leak.md:{f.rule.removeprefix('secret:')}:1" for f in found]
+    assert fingerprints  # the plain folder has its finding
+    (tmp_path / ".gitleaksignore").write_text("\n".join(fingerprints) + "\n")
+    monkeypatch.chdir(tmp_path)
+    assert [f.file for f in await scanner.scan(folder)] == ["leak.md"]
+
+
+def test_the_scan_rules_folder_holds_no_ignore_file() -> None:
+    # The scan points gitleaks' ignore-file lookup at this folder, so it must stay without one.
+    assert not (RULES.parent / ".gitleaksignore").exists()
 
 
 async def test_a_failed_scan_is_an_error_not_a_clean_result(tmp_path: Path) -> None:

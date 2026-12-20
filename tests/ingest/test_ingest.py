@@ -1,6 +1,7 @@
 """AC1, AC2, AC3, AC8: the ingest command, run as a subprocess against a fresh migrated database. F01-T11 AC3
 and AC4: the activation gate on a linked eval run. F04-T09 AC1, AC3 and AC4: a corpus post pair, an unreviewed
-post and an image in the text."""
+post and an image in the text. F05-T28 AC1 and AC2: nothing in the source folder silences the secret
+scan, and the folder holds only the corpus documents."""
 
 import json
 import os
@@ -115,6 +116,51 @@ def test_rejects_a_document_with_a_secret(db: str, source: Path, tmp_path: Path)
     run = ingest(db, tmp_path / "data", "--source", str(source))
     assert_rejected(db, run, "leak.md")
     assert key not in run.output
+
+
+def _fingerprints(folder: Path) -> str:
+    """The fingerprints gitleaks gives the folder's findings, as a `.gitleaksignore` lists them."""
+    report = subprocess.run(
+        ["gitleaks", "dir", "--no-banner", "--redact", "--log-level", "error", "--exit-code", "0",
+         "--report-format", "json", "--report-path", "-", str(folder)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return "".join(f"{item['Fingerprint']}\n" for item in json.loads(report.stdout))
+
+
+@pytest.mark.parametrize("silencer", ["config", "ignore file", "inline marker"])
+def test_a_secret_is_rejected_whatever_the_folder_carries_to_silence_the_scan(
+    db: str, source: Path, tmp_path: Path, silencer: str
+) -> None:
+    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"  # made up, as in the test above
+    marker = "  # gitleaks:allow" if silencer == "inline marker" else ""
+    write_doc(source, "leak.md", f'config: openai_api_key = "{key}"{marker}')
+    if silencer == "config":
+        (source / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")
+    if silencer == "ignore file":
+        (source / ".gitleaksignore").write_text(_fingerprints(source))
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    if silencer == "ignore file":
+        # No gitleaks flag stops it reading this file, so the gate refuses the entry itself.
+        assert_rejected(db, run, ".gitleaksignore")
+    else:
+        assert_rejected(db, run, "leak.md")
+        assert "secret:" in run.output, run.output
+    assert key not in run.output
+
+
+@pytest.mark.parametrize("entry", [".notes", "notes.txt", "drafts", "old.md"])
+def test_rejects_any_entry_besides_the_corpus_documents(
+    db: str, source: Path, tmp_path: Path, entry: str
+) -> None:
+    if entry in ("drafts", "old.md"):
+        (source / entry).mkdir()
+        (source / entry / "inside.md").write_text("text\n")
+    else:
+        (source / entry).write_text("text\n")
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    assert_rejected(db, run, entry)
+    assert "not a corpus document" in run.output, run.output
 
 
 def test_rejects_a_document_with_personal_data(db: str, source: Path, tmp_path: Path) -> None:
