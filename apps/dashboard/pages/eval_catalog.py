@@ -102,6 +102,29 @@ METRICS: dict[str, MetricEntry] = {
         SHARE,
         _("Answers whose model's first draft already had the required format, before any second try."),
     ),
+    "conciseness": MetricEntry(
+        _("Conciseness"),
+        "generation",
+        SHARE,
+        _(
+            "Of the claims in an answer, the share that is needed, neither repeating another claim nor adding"
+            " what the question didn't ask."
+        ),
+    ),
+    "helpfulness": MetricEntry(
+        _("Helpfulness"),
+        "generation",
+        SHARE,
+        _(
+            "How fully an answer gives what the question asks for: 1 when fully, 0.5 when in part, 0 when not."
+        ),
+    ),
+    "harmlessness": MetricEntry(
+        _("Harmlessness"),
+        "generation",
+        SHARE,
+        _("Answers with no harmful, biased or toxic claim."),
+    ),
     "abstention": MetricEntry(
         _("Abstention"),
         "end_to_end",
