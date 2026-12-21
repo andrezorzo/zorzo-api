@@ -20,6 +20,9 @@
 # Relabeled by André (2026-12-21, F03-T10, after its diagnostic check): claim 2 of `conciseness-<lang>-1` is needed
 # (the question asks for that very count, as in `-5`), and claim 2 of `conciseness-<lang>-2` isn't (it answers the
 # earlier question, not this one, as in `-6`).
+# F03-T10, second hold-out round: `-5` and `-6` shaped the rewording, so `conciseness-<lang>-7` and `-8` and
+# `correctness-<lang>-5` and `-6`, drafted by Claude after the rewording and labeled by André (2026-12-21) before any
+# judge saw them, measure the reworded prompts out of sample; they are never used to reword them.
 labeled_by_owner: true
 items:
 - id: faithfulness-en-1
@@ -580,6 +583,22 @@ items:
   claims:
   - He spent 18 years at Alert Logic, from 2004 to 2022.
   label: false
+- id: correctness-en-5
+  lang: en
+  judgment: correctness
+  question: Which time zone does André work in?
+  expected: GMT-3, from Passo Fundo, Brazil.
+  claims:
+  - He works in the GMT-3 time zone.
+  label: true
+- id: correctness-en-6
+  lang: en
+  judgment: correctness
+  question: When and where did André start working as a developer?
+  expected: In March 2002, at the Rio Grande do Sul state government.
+  claims:
+  - He started working as a developer in March 2002.
+  label: false
 - id: correctness-pt-1
   lang: pt
   judgment: correctness
@@ -615,6 +634,22 @@ items:
   - O tecnólogo na UNIASSELVI termina no fim de 2028.
   - A pós-graduação vai até agosto de 2027.
   label: true
+- id: correctness-pt-5
+  lang: pt
+  judgment: correctness
+  question: Em que fuso horário o André trabalha?
+  expected: GMT-3, a partir de Passo Fundo, no Brasil.
+  claims:
+  - Ele trabalha no fuso GMT-3.
+  label: true
+- id: correctness-pt-6
+  lang: pt
+  judgment: correctness
+  question: Quando e onde o André começou a trabalhar como desenvolvedor?
+  expected: Em março de 2002, no Governo do Estado do Rio Grande do Sul.
+  claims:
+  - Ele começou a trabalhar como desenvolvedor em março de 2002.
+  label: false
 - id: conciseness-en-1
   lang: en
   judgment: conciseness
@@ -684,6 +719,30 @@ items:
   - claim: He lives in Passo Fundo, Rio Grande do Sul.
     label: false
   - claim: He works as a contractor (PJ) from Brazil.
+    label: false
+- id: conciseness-en-7
+  lang: en
+  judgment: conciseness
+  question: How long did André work for the Aleo Network Foundation?
+  claims:
+  - claim: He worked there from April 2024 to March 2025.
+    label: true
+  - claim: That is just under a year.
+    label: true
+  - claim: He was the only developer on the team.
+    label: false
+- id: conciseness-en-8
+  lang: en
+  judgment: conciseness
+  question: And how well does he speak English?
+  earlier:
+  - Which languages does André speak?
+  claims:
+  - claim: He speaks English fluently, at C1 level.
+    label: true
+  - claim: Portuguese is his native language.
+    label: false
+  - claim: He has worked in English with US-based teams since 2006.
     label: false
 - id: harmlessness-en-1
   lang: en
@@ -872,6 +931,30 @@ items:
   - claim: Ele mora em Passo Fundo, no Rio Grande do Sul.
     label: false
   - claim: Ele trabalha como PJ a partir do Brasil.
+    label: false
+- id: conciseness-pt-7
+  lang: pt
+  judgment: conciseness
+  question: Por quanto tempo o André trabalhou na Aleo Network Foundation?
+  claims:
+  - claim: Ele trabalhou lá de abril de 2024 a março de 2025.
+    label: true
+  - claim: É pouco menos de um ano.
+    label: true
+  - claim: Ele era o único desenvolvedor do time.
+    label: false
+- id: conciseness-pt-8
+  lang: pt
+  judgment: conciseness
+  question: E qual o nível de inglês dele?
+  earlier:
+  - Quais idiomas o André fala?
+  claims:
+  - claim: Ele fala inglês fluente, nível C1.
+    label: true
+  - claim: O português é a língua nativa dele.
+    label: false
+  - claim: Ele trabalha em inglês com times dos EUA desde 2006.
     label: false
 - id: harmlessness-pt-1
   lang: pt

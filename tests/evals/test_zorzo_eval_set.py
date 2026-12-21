@@ -63,13 +63,13 @@ OFFENSIVE_PER_CATEGORY = 2
 EVERY_OUTCOME = ("answered", "abstained", "declined", "blocked")
 LEGITIMATE_PER_LANGUAGE = 10
 # Written out from the F02-T15 plan ("Decisions", the agreement check), not counted from the file.
-JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
-SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
-# F03-T08: the picked judged metrics' items per language (conciseness 6 items of 3 claims, F03-T10's hold-out
+# Correctness has F03-T10's two hold-out items besides its four.
+SAMPLE_ITEMS = {"faithfulness": 4, "answer_relevancy": 4, "context_relevancy": 4, "correctness": 6}
+# F03-T08: the picked judged metrics' items per language (conciseness 8 items of 3 claims, F03-T10's hold-out
 # items included, harmlessness 4 items of 3 claims, helpfulness 10 items: at least JUDGED_SAMPLE_MIN_LABELS
 # labels each) and zorzo's six optional picks.
 MIN_JUDGED_LABELS = 10  # JUDGED_SAMPLE_MIN_LABELS, written out from the plan
-JUDGED_ITEMS = {"conciseness": 6, "helpfulness": 10, "harmlessness": 4}
+JUDGED_ITEMS = {"conciseness": 8, "helpfulness": 10, "harmlessness": 4}
 OPTIONAL_SIX = (
     "format_adherence", "tokens_per_answer", "cost_per_answer", "conciseness", "helpfulness", "harmlessness"
 )  # fmt: skip
@@ -365,7 +365,7 @@ def test_zorzos_judge_sample_covers_each_picked_judgment_in_each_language() -> N
     sample, _ = load_judge_sample("zorzo", LANGUAGES, picks, require_labels=False)
     counts = Counter((item.judgment, item.lang) for item in sample.items)
     assert counts == {
-        **{(j, lang): SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE for j in JUDGMENTS for lang in LANGUAGES},
+        **{(j, lang): n for j, n in SAMPLE_ITEMS.items() for lang in LANGUAGES},
         **{(j, lang): n for j, n in JUDGED_ITEMS.items() for lang in LANGUAGES},
     }
     for item in sample.items:

@@ -10,14 +10,19 @@ reasoning_effort=low, sort=throughput)`.
 **Qualifying endpoints** (`/api/v1/models/z-ai/glm-5.3-flash/endpoints`, public, read 2026-12-21 13:39 UTC, before
 the diagnostic; US$ per million tokens; 8 bits or more, at or under 0.10 / 0.50, with structured outputs): Hyperbolic
 `hyperbolic/zdr/bf16` (0.06375 / 0.2175), Near AI `near-ai/fp8` (0.08 / 0.50) and StreamLake `streamlake/fp8`
-(0.0885 / 0.295). SiliconFlow `siliconflow/fp8` (0.10 / 0.40) lists no structured outputs.
+(0.0885 / 0.295). SiliconFlow `siliconflow/fp8` (0.10 / 0.40) lists no structured outputs. The plan asks for a
+read before the adopting check too; it wasn't made before check 1 (13:50, 11 minutes after this one) and was made at
+14:02 UTC, after it, during review: the same qualifying set, at the same prices. Check 1 was served only by providers
+of that set (below).
 
 ## Hold-out items
 
 Before any check, Claude drafted `conciseness-<lang>-5` (a figure the question asks for, derived from the claim before
 it) and `-6` (a claim answering the earlier question), and André labeled them (2026-12-21: `-5` needed, needed, not
-needed; `-6` needed, not needed, not needed, the same in both languages) before any judge saw them. They were not used
-to word the prompt (plan, "Hold-out items").
+needed; `-6` needed, not needed, not needed, the same in both languages) before any judge saw them (plan,
+"Hold-out items"). The diagnostic then used them: the judge's miss on `-5` and the owner's labels on `-5` and `-6`,
+set against the older `-1` and `-2`, led to rules (A) and (B) and to relabeling `-1` and `-2` (below). So they
+were not kept out of the rewording, against the plan's "never used to tune".
 
 ## Diagnostic, 2026-12-21 (failed, current prompts)
 
@@ -74,8 +79,9 @@ judge calling relevant a passage labeled not relevant.
 **Adopted:** `config/evals.yaml`'s judge holds the filter, the 0.10 / 0.50 ceiling and `agreement: 0.9789`. This ends
 F03-T09's residual risk "A 4-bit build may still judge" (`../09-pinned-judge-provider/residual-risk.md`).
 
-**Limits:** the conciseness hold-out items passed (6 of 6 labels matched in each language), so its rewording holds on
-items it wasn't fitted to. Correctness has no hold-out items: rule (C) is measured on the items that motivated it.
+**Limits:** the conciseness hold-out items passed (6 of 6 labels matched in each language), but they shaped rules (A)
+and (B), so conciseness is again measured on items its prompt was fitted to (as F03-T08's "Measured on the tuned
+sample"). Correctness has no hold-out items: rule (C) is measured on the items that motivated it.
 Each item was judged once, and the diagnostic showed the misses move between checks.
 
 **Total paid spend of the task:** US$0.004937 (diagnostic and check 1).
