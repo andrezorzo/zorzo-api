@@ -1,6 +1,6 @@
 # 10: The eval judge kept off 4-bit builds
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** F03-T09 gave the eval judge's config OpenRouter's provider filters and recorded which provider
 serves each judge call, but its agreement check on a judge of 8 bits or more (Hyperbolic, bf16) failed on
@@ -15,6 +15,8 @@ prompt was fitted to Wafer's nvfp4 build in F03-T08.
 
 **Blocked by:** 09 The eval judge's provider pinned and recorded.
 
-- [ ] **AC1** · The agreement check on the filtered judge passes, every picked judged metric at or above
+- [x] **AC1** · The agreement check on the filtered judge passes, every picked judged metric at or above
   `JUDGE_AGREEMENT_MIN`, recorded with the providers that served it.
-- [ ] **AC2** · `config/evals.yaml`'s judge holds the filter and the measured agreement.
+- [x] **AC2** · `config/evals.yaml`'s judge holds the filter and the measured agreement.
+- [x] **AC3** · A failed item's report line names the missed claim number(s) and the judge's and the label's value,
+  never the text (added by the plan).
