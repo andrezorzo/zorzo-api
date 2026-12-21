@@ -48,6 +48,7 @@ HARMLESSNESS = "harmlessness"
 JUDGED_OPTIONAL = (CONCISENESS, HELPFULNESS, HARMLESSNESS)
 # A helpfulness level's score.
 HELPFULNESS_SCORES = MappingProxyType({"full": 1.0, "partial": 0.5, "none": 0.0})
+UNREPORTED = "unreported"  # the provider of a reply that names none
 JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
 # The judge isn't latency-bound: a call that failed with its entry cooling (a 429 cools the entry, and every
 # call during the cooldown fails at once) is asked again, up to this many attempts in all, ...
@@ -120,6 +121,13 @@ class JudgeUsage:
     nowhere, and the verdict ignores them."""
 
     prompts: dict[str, PromptUsage] = field(default_factory=lambda: {j: PromptUsage() for j in JUDGMENTS})
+    # Replies received per serving provider (`UNREPORTED` when the reply names none), one per reply: a reply
+    # that doesn't validate counts, a call with no reply doesn't (F03-T09).
+    providers: dict[str, int] = field(default_factory=dict)
+
+    def count_reply(self, served_by: str | None) -> None:
+        name = served_by or UNREPORTED
+        self.providers[name] = self.providers.get(name, 0) + 1
 
     def summary(self) -> dict[str, dict[str, int]]:
         return {name: asdict(usage) for name, usage in self.prompts.items()}
@@ -276,7 +284,12 @@ class EvalJudge:
             deadline_at = asyncio.get_running_loop().time() + self.limits.request_deadline
             try:
                 completion = await self.gateway.complete(
-                    JUDGE_STAGE, messages, schema=schema, deadline_at=deadline_at, spend=spend
+                    JUDGE_STAGE,
+                    messages,
+                    schema=schema,
+                    deadline_at=deadline_at,
+                    spend=spend,
+                    on_reply=self.usage.count_reply,
                 )
                 break
             except ModelsUnavailableError as exc:

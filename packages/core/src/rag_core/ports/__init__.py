@@ -261,6 +261,9 @@ class ChatResult:
     entry_id: str = ""  # which chain entry answered (`models_config.entry_id`)
     cost_usd: float | None = None  # what the provider reported it billed; None when it reported nothing
     billable_counts: bool = True  # False when the counts may not be the provider's (a stream's)
+    # The provider that served the call, as OpenRouter names it, or "unreported"; None off an OpenRouter-kind
+    # provider and on a stream.
+    served_by: str | None = None
 
 
 @dataclass(frozen=True)

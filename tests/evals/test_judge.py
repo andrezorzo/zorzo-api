@@ -24,7 +24,7 @@ from rag_core.evals.judge import (
 from rag_core.models_config import load_models
 from rag_core.ports import ChatResult, Cooldown, ProviderError, RateLimitedError
 from rag_core.services.alerts import Alerts
-from rag_core.services.gateway import COOLDOWN_MARGIN_S, ModelGateway
+from rag_core.services.gateway import ATTEMPTS_PER_FREE_ENTRY, COOLDOWN_MARGIN_S, ModelGateway
 
 from tests.fakes.agent import LIMITS
 
@@ -43,7 +43,7 @@ class ScriptedRouter:
     entry for `cooldown_s`, "500" fails without a cooldown, "401" fails and cools it for
     `cooldown_s`. `cooled_off` ends the cooldown, as time would."""
 
-    def __init__(self, script: list[str], cooldown_s: float = RETRY_AFTER_S) -> None:
+    def __init__(self, script: list[Any], cooldown_s: float = RETRY_AFTER_S) -> None:
         self.script = list(script)
         self.cooldown_s = cooldown_s
         self.calls: list[str] = []
@@ -61,6 +61,9 @@ class ScriptedRouter:
     ) -> ChatResult:
         self.calls.append(entry_id)
         step = self.script.pop(0) if self.script else STATED
+        served_by = None
+        if isinstance(step, tuple):  # (reply text, serving provider as the adapter reports it)
+            step, served_by = step
         if step == "429":
             self._cooling[entry_id] = Cooldown("429", time.time(), self.cooldown_s)
             raise RateLimitedError()
@@ -69,7 +72,7 @@ class ScriptedRouter:
         if step == "401":
             self._cooling[entry_id] = Cooldown("401", time.time(), self.cooldown_s)
             raise ProviderError("http 401")
-        return ChatResult(step, 10, 5, entry_id=entry_id)
+        return ChatResult(step, 10, 5, entry_id=entry_id, served_by=served_by)
 
     async def stream(
         self, entry_id: str, /, messages: list[dict[str, str]], *, max_tokens: int, timeout: float
@@ -250,3 +253,33 @@ async def test_a_level_outside_the_three_fails_the_judgment(waits: Waits) -> Non
     with pytest.raises(JudgeError, match="helpfulness: the eval judge did not answer"):
         await judge.helpfulness("Q?", [], ["c0"])
     assert judge.usage.prompts["helpfulness"].failures == 1
+
+
+async def test_the_judge_counts_each_reply_under_the_provider_that_served_it() -> None:
+    router = ScriptedRouter(
+        [(STATED, "Wafer"), (STATED, "Wafer"), (STATED, "Fireworks"), (STATED, "unreported")]
+    )
+    judge = _judge(router)
+    for _ in range(4):
+        await judge.correctness("Q?", "A.", ["A."])
+    assert judge.usage.providers == {"Wafer": 2, "Fireworks": 1, "unreported": 1}
+
+
+async def test_a_reply_that_fails_validation_still_counts_and_a_call_with_no_reply_counts_nowhere() -> None:
+    router = ScriptedRouter([("not json", "Wafer")] * ATTEMPTS_PER_FREE_ENTRY + ["500"])
+    judge = _judge(router)
+    for _ in range(2):
+        with pytest.raises(JudgeError):
+            await judge.correctness("Q?", "A.", ["A."])
+    # Each reply the gateway got counts, the model's miss included (it asks a free entry twice).
+    assert judge.usage.providers == {"Wafer": ATTEMPTS_PER_FREE_ENTRY}
+
+
+async def test_a_reply_from_a_provider_that_reports_nothing_counts_as_unreported() -> None:
+    judge = _judge(ScriptedRouter([STATED]))  # no `served_by`: off OpenRouter
+    await judge.correctness("Q?", "A.", ["A."])
+    assert judge.usage.providers == {"unreported": 1}
+
+
+def test_a_judge_that_made_no_call_has_no_providers() -> None:
+    assert _judge(ScriptedRouter([])).usage.providers == {}

@@ -4,7 +4,7 @@ entries first (`EVAL_PAID_FIRST`), the wait before a retry round (`EVAL_RETRY_WA
 that may stay unmeasured (`EVAL_UNMEASURED_MAX`). It is not part of `model_config_version`."""
 
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,6 +14,11 @@ from rag_core.models_config import Entry, EntryParams, ModelsConfig, Price, Stag
 from rag_core.ports import RunKind
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+
+
+def _shown(value: Any) -> str:
+    """A param as the judge's name writes it: a list as `[a,b]` in the order written."""
+    return f"[{','.join(map(str, value))}]" if isinstance(value, list) else str(value)
 
 
 class EvalJudge(BaseModel):
@@ -54,10 +59,13 @@ class EvalJudge(BaseModel):
         params when it has any, since they change how it judges, so a change of params is a change of judge
         at activation (LLD "6.1 Corpus version")."""
         name = f"{self.provider}/{self.model}"
-        fields = {} if self.params is None else self.params.model_dump(exclude_defaults=True)
+        fields: dict[str, Any] = {} if self.params is None else self.params.model_dump(exclude_defaults=True)
+        if "sort" in fields and self.price is not None:  # the ceiling decides which providers may serve
+            fields["max_price"] = f"{self.price.input_per_mtok:g}/{self.price.output_per_mtok:g}"
         if not fields:  # no params, or only their defaults: the same judge
             return name
-        return f"{name} ({', '.join(f'{key}={value}' for key, value in sorted(fields.items()))})"
+        shown = {key: _shown(value) for key, value in sorted(fields.items())}
+        return f"{name} ({', '.join(f'{key}={value}' for key, value in shown.items())})"
 
     def stage(self) -> Stage:
         """The judge as a stage of one entry, with its params; without structured outputs, the entry also asks

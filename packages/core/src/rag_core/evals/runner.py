@@ -224,6 +224,7 @@ class RunReport:
     passed: bool | None = None  # None for a partial run
     stopped: str | None = None  # why the run stopped before its last case
     judge: dict[str, dict[str, int]] = field(default_factory=dict)  # the eval judge's usage per prompt
+    judge_providers: dict[str, int] = field(default_factory=dict)  # its replies per serving provider
     run_kind: RunKind = PRE_RELEASE  # `nightly` for a run over the nightly subset
     targeted: bool = False  # a run of named cases (LLD "6.12 Eval run", "Targeted run"): partial, per case
     # Each case a retry ran again (LLD "6.12 Eval run", "Retry"), `<dataset>/<id>`, with its retries, in run
@@ -242,6 +243,7 @@ class RunReport:
             "stopped": self.stopped,
             "metrics": self.metrics,
             "judge": self.judge,
+            "judge_providers": self.judge_providers,
             "step_latency": asdict(step_report(self.scores)),
         }
         if self.targeted:
@@ -903,12 +905,18 @@ async def run_eval(
         report.scores.append(each.score)
         report.results.extend(each.rows)
     report.metrics = aggregate(
-        report.scores, wiring.languages, wiring.targets, wiring.judge_agreement, wiring.picks
+        report.scores,
+        wiring.languages,
+        wiring.targets,
+        wiring.judge_agreement,
+        wiring.picks,
+        wiring.judge.usage.providers,
     )
     report.metrics["retried"] = [{"case": case, "retries": n} for case, n in report.retried.items()]
     allowed = None if partial else unmeasured_allowed(len(report.scores), wiring.unmeasured_max)
     report.metrics["unmeasured_allowed"] = allowed
     report.judge = wiring.judge.usage.summary()
+    report.judge_providers = dict(wiring.judge.usage.providers)
     if allowed is not None:  # a run that gives a verdict
         report.unmeasured_max = wiring.unmeasured_max
         report.passed = report.stopped is None and passed(
