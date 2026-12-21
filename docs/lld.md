@@ -1863,9 +1863,11 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   `sort`), so only providers listed at or under that price, and taking every field of the call, serve it (Relace
   and Fireworks on 2026-12-11; the ceiling doesn't pin them). On 2026-12-20 Relace no longer served it and the owner
   raised the ceiling (F03-T08), so Wafer, with an nvfp4 (4-bit) build, served that day's runs. Owner's decision,
-  2026-12-21 (F03-T09): the judge's params hold `quantizations` of 8 bits or more (`int8`, `fp8`, `fp16`, `bf16`,
-  `fp32`) and its ceiling is raised so several such providers qualify (the values in `config/evals.yaml`), so no
-  4-bit build judges. The ceiling and the filters are part of the judge's name (`eval_runs.judge_model`), so a change
+  2026-12-21 (F03-T09): the judge is to hold `quantizations` of 8 bits or more (`int8`, `fp8`, `fp16`, `bf16`,
+  `fp32`) under a ceiling raised so several such providers qualify, so no 4-bit build judges. Its agreement check on
+  that set (served by Hyperbolic, bf16) passed overall but conciseness fell under `JUDGE_AGREEMENT_MIN` (F03-T09's
+  `judge-agreement.md`), so the judge keeps its config until F03-T10 rewords the conciseness prompt for it and the
+  check passes; until then a 4-bit build may still judge (F03-T08's residual risk). The ceiling and the filters are part of the judge's name (`eval_runs.judge_model`), so a change
   of either is a change of judge at activation. Which provider served each call is recorded: each judge reply's
   top-level `provider` (the name OpenRouter reports; `unreported` when the reply lacks it or it isn't a short
   non-blank text) is counted per run, printed in the run summary's `judge_providers` and stored in
