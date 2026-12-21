@@ -1,6 +1,6 @@
 # 09: The eval judge's provider pinned and recorded
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** The eval judge's calls go through OpenRouter with `sort: throughput` under a price ceiling
 (`max_price`), so any provider at or under it serves a call, quantized builds included, and nothing records which one
@@ -16,7 +16,7 @@ ceiling; run 14's faithfulness fall can't be told apart between the answers' cha
 
 **Blocked by:** 08 Judged answer quality metrics.
 
-- [ ] **AC1** · Each eval judge call's serving provider is stored with the run and shown where the run's judge is.
-- [ ] **AC2** · The judge's config can keep quantized builds off or name its providers, and the call sends it to
+- [x] **AC1** · Each eval judge call's serving provider is stored with the run and shown where the run's judge is.
+- [x] **AC2** · The judge's config can keep quantized builds off or name its providers, and the call sends it to
   OpenRouter.
-- [ ] **AC3** · The agreement check is run on the chosen providers and its result recorded.
+- [x] **AC3** · The agreement check is run on the chosen providers and its result recorded.
