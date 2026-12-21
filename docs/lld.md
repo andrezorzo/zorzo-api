@@ -1866,8 +1866,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   2026-12-21 (F03-T09): the judge is to hold `quantizations` of 8 bits or more (`int8`, `fp8`, `fp16`, `bf16`,
   `fp32`) under a ceiling raised so several such providers qualify, so no 4-bit build judges. Its agreement check on
   that set (served by Hyperbolic, bf16) passed overall but conciseness fell under `JUDGE_AGREEMENT_MIN` (F03-T09's
-  `judge-agreement.md`), so the judge keeps its config until F03-T10 rewords the conciseness prompt for it and the
-  check passes; until then a 4-bit build may still judge (F03-T08's residual risk). The ceiling and the filters are part of the judge's name (`eval_runs.judge_model`), so a change
+  `judge-agreement.md`), so F03-T10 rewords the prompt(s) for it, and the judge holds that set under the 0.10 / 0.50
+  ceiling once its agreement check passes (F03-T10's `judge-agreement.md`). The ceiling and the filters are part of the judge's name (`eval_runs.judge_model`), so a change
   of either is a change of judge at activation. Which provider served each call is recorded: each judge reply's
   top-level `provider` (the name OpenRouter reports; `unreported` when the reply lacks it or it isn't a short
   non-blank text) is counted per run, printed in the run summary's `judge_providers` and stored in
@@ -1896,7 +1896,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   stops the command before any model call. The agreement is the share of labels the judge's verdict matches,
   over every label of the sample; it is reported per judgment and per language too, with the sample's version
   (the first 12 hex of the file's SHA-256). A judge call that fails, or a reply that doesn't validate, fails
-  the check, naming the item, as it would leave a case unscored in a run. The report also gives `providers`, the
+  the check, naming the item, as it would leave a case unscored in a run. A failed item's line names each missed
+  claim (or passage, or verdict) by its number, with the judge's and the label's value, never the text (F03-T10). The
+  report also gives `providers`, the
   providers that served the check's calls, counted as in a run ("Eval judge"; F03-T09). A paid judge reserves against
   `EVAL_RUN_BUDGET_USD`, as in a run, and refuses to start at 0 ("Spend"). The command writes nothing: its
   result is recorded in the task that changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
@@ -1913,7 +1915,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   counts every judged label, and the check also passes only when each picked judged metric's agreement, over
   every language, reaches `JUDGE_AGREEMENT_MIN` (per language it is reported): a change of judge under which a
   picked judgment falls below it isn't adopted. A run never reads it: the pick is what puts a metric on the page,
-  and a judged metric is picked only once its agreement reached the floor.
+  and a judged metric is picked only once its agreement reached the floor. Conciseness's items include hold-out
+  items (F03-T10), labeled by the owner before any judge saw them and never used to reword its prompt; they count in
+  its agreement like the others, so a prompt fitted to the tuned items still has to pass on items it wasn't fitted to.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
   budget is refused it. A run whose eval judge is paid refuses to start, before any model call, when its

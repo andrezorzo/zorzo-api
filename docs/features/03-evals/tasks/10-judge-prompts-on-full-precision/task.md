@@ -1,6 +1,6 @@
 # 10: The eval judge kept off 4-bit builds
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** F03-T09 gave the eval judge's config OpenRouter's provider filters and recorded which provider
 serves each judge call, but its agreement check on a judge of 8 bits or more (Hyperbolic, bf16) failed on
