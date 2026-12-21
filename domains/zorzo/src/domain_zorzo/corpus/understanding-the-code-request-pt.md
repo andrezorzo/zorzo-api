@@ -78,7 +78,7 @@ no Ollama, na mesma máquina (ADR 0008). O rerank é uma cadeia (ADR 0009):
 
 # O model gateway
 
-Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:204`.
+Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:207`.
 Cada estágio (route, rerank, answer, judge) tem uma cadeia em `zorzo-api/config/models.yaml`.
 
 O gateway a percorre: cada entrada gratuita fora de cooldown, depois a entrada paga se a estimativa couber no que
@@ -87,7 +87,7 @@ roda dentro do prazo da requisição, e uma cadeia esgotada levanta exceção, q
 busca.
 
 As chamadas passam por um LiteLLM Router, em `LiteLLMModels` em
-`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77`: um grupo de modelo por entrada, timeouts e
+`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:79`: um grupo de modelo por entrada, timeouts e
 cooldowns do LiteLLM, e nenhum retry ou fallback dele, porque o gateway percorre a cadeia (ADR 0016). Quais
 provedores podem servir produção depende dos termos de cada um (ADR 0017, que substitui o ADR 0007).
 
