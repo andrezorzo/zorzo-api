@@ -18,7 +18,14 @@ from collections.abc import Sequence
 import structlog
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.domain import DomainError
-from rag_core.evals.agreement import AgreementResult, JudgeSample, Miss, Share, load_judge_sample, measure
+from rag_core.evals.agreement import (
+    AgreementResult,
+    ItemResult,
+    JudgeSample,
+    Share,
+    load_judge_sample,
+    measure,
+)
 from rag_core.evals.judge import EvalJudge
 
 from rag_evals.wiring import (
@@ -36,24 +43,25 @@ log = structlog.get_logger()
 
 PROG = "rag-evals-agreement"  # how its refusals start
 VALUE_DECIMALS = 4  # an agreement on the output line
-# What a missed label is called in an item's line; a judgment not here labels claims. Numbered from 1, in the
-# sample's order, so `claim 2` is the item's second claim (the judge's payload counts from 0).
-MISSED_KINDS = {"context_relevancy": "passage", "correctness": "verdict", "helpfulness": "verdict"}
 
 
 def _shares(shares: dict[str, Share]) -> dict[str, dict[str, float | int | None]]:
     return {name: {"value": share.rounded(VALUE_DECIMALS), "n": share.n} for name, share in shares.items()}
 
 
-def _missed(judgment: str, miss: Miss) -> str:
-    """`missed claim 2 (judge true, label false)`: what the judge missed, never its text."""
-    kind = MISSED_KINDS.get(judgment, "claim")
-    what = kind if miss.index is None else f"{kind} {miss.index + 1}"
-    return f"missed {what} (judge {_value(miss.judge)}, label {_value(miss.label)})"
-
-
-def _value(value: bool | str | None) -> str:
-    return str(value).lower()
+def _outcome(item: ItemResult) -> str:
+    """`matched 3/3`, or `missed claim 2 (judge true, label false)` for each miss (never the item's text), or
+    why the item has no verdict."""
+    if item.skipped:
+        return "skipped, not picked"
+    if item.failed:
+        return f"FAIL {item.failed}"
+    if item.missed:
+        return ", ".join(
+            f"missed {m.name} (judge {str(m.judge).lower()}, label {str(m.label).lower()})"
+            for m in item.missed
+        )
+    return f"matched {item.matched}/{item.n}"
 
 
 def report_lines(result: AgreementResult, languages: Sequence[str], minimum: float) -> list[str]:
@@ -61,12 +69,7 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
     overall agreement and the verdict."""
     lines = []
     for item in result.items:
-        outcome = f"FAIL {item.failed}" if item.failed else f"matched {item.matched}/{item.n}"
-        if item.missed:
-            outcome = ", ".join(_missed(item.judgment, miss) for miss in item.missed)
-        if item.skipped:
-            outcome = "skipped, not picked"
-        lines.append(f"  {item.id} {item.lang} {item.judgment}: {outcome}")
+        lines.append(f"  {item.id} {item.lang} {item.judgment}: {_outcome(item)}")
     for name, share in [*result.by_judgment().items(), *result.by_language(languages).items()]:
         lines.append(f"  {name}: {share.percent()} (n={share.n})")
     lines.append(f"overall: {result.overall.percent()} (n={result.overall.n})")

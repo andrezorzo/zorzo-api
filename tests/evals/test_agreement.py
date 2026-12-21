@@ -140,7 +140,7 @@ def test_a_failed_items_line_names_the_missed_claims_and_both_values(
 
     ran, _ = agreement(db, fake, tmp_path, stage_domain)
 
-    # Numbered as the judge numbers them (from 0); the judge's value, then the label's; never any text.
+    # Numbered from 1 in the sample's order; the judge's value, then the label's; never any text.
     assert "  faith-en en faithfulness: missed claim 2 (judge true, label false)" in ran.output
     assert "  correct-pt pt correctness: missed verdict (judge true, label false)" in ran.output
     assert "  help-en-6 en helpfulness: missed verdict (judge full, label partial)" in ran.output
