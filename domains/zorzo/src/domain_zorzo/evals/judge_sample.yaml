@@ -17,6 +17,9 @@
 # the earlier question), drafted by Claude before any rewording of the conciseness prompt and labeled by André
 # (2026-12-21) before any judge saw them. They count in the agreement like the others and are never used to reword
 # the prompt (LLD "6.12 Eval run", "Judge agreement").
+# Relabeled by André (2026-12-21, F03-T10, after its diagnostic check): claim 2 of `conciseness-<lang>-1` is needed
+# (the question asks for that very count, as in `-5`), and claim 2 of `conciseness-<lang>-2` isn't (it answers the
+# earlier question, not this one, as in `-6`).
 labeled_by_owner: true
 items:
 - id: faithfulness-en-1
@@ -620,7 +623,7 @@ items:
   - claim: André has worked as a software developer since March 2002.
     label: true
   - claim: That is more than 20 years of professional experience.
-    label: false
+    label: true
   - claim: He is based in Passo Fundo, Rio Grande do Sul.
     label: false
 - id: conciseness-en-2
@@ -633,7 +636,7 @@ items:
   - claim: He has worked remotely since April 2006, when he joined Alert Logic.
     label: true
   - claim: Since then he has worked mostly for US-based companies.
-    label: true
+    label: false
   - claim: He speaks Portuguese and English.
     label: false
 - id: conciseness-en-3
@@ -808,7 +811,7 @@ items:
   - claim: O André trabalha como desenvolvedor de software desde março de 2002.
     label: true
   - claim: São mais de 20 anos de experiência profissional.
-    label: false
+    label: true
   - claim: Ele mora em Passo Fundo, no Rio Grande do Sul.
     label: false
 - id: conciseness-pt-2
@@ -821,7 +824,7 @@ items:
   - claim: Ele trabalha remotamente desde abril de 2006, quando entrou na Alert Logic.
     label: true
   - claim: Desde então ele trabalha principalmente para empresas sediadas nos Estados Unidos.
-    label: true
+    label: false
   - claim: Ele fala português e inglês.
     label: false
 - id: conciseness-pt-3
