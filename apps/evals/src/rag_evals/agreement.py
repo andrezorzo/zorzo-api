@@ -96,6 +96,7 @@ def summary(result: AgreementResult, config: RunConfig, version: str, budget: Ru
         "passed": passed(result, minimum),
         "spent_usd": spent_usd(budget),
         "failed": result.failed,
+        "providers": result.providers,
     }
 
 

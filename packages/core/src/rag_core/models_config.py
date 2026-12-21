@@ -14,7 +14,7 @@ from typing import Any, Literal, Self, get_args
 from urllib.parse import urlparse
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from rag_core.domain import Intent, Prompts
 from rag_core.limits import Limits
@@ -35,6 +35,11 @@ class Price(BaseModel):
     output_per_mtok: float = Field(ge=0, allow_inf_nan=False)
 
 
+Quantization = Literal[
+    "int4", "int8", "fp4", "mxfp4", "nvfp4", "fp6", "fp8", "mxfp8", "fp16", "bf16", "fp32", "unknown"
+]  # OpenRouter's names
+
+
 class EntryParams(BaseModel):
     """What an entry's calls add (F02-T14): `reasoning_effort`, passed to the provider, so a model that
     reasons by default can answer within `max_tokens`; `json_mode`, JSON mode asked instead of a schema;
@@ -46,6 +51,23 @@ class EntryParams(BaseModel):
     json_mode: bool = False
     # Left out of the dump when absent, so a file without it keeps its `model_config_version`.
     sort: Literal["throughput", "latency"] | None = Field(default=None, exclude_if=lambda sort: sort is None)
+    # On an OpenRouter entry, the providers that may serve it (F03-T09): by quantization (OpenRouter's
+    # names) and by slug. Non-empty, no repeat; kept in the order written; left out of the dump when absent.
+    quantizations: list[Quantization] | None = Field(
+        default=None, min_length=1, exclude_if=lambda value: value is None
+    )
+    only: list[str] | None = Field(default=None, min_length=1, exclude_if=lambda value: value is None)
+
+    @field_validator("quantizations", "only")
+    @classmethod
+    def _no_repeat_no_blank(cls, items: list[str] | None) -> list[str] | None:
+        if items is None:
+            return items
+        if len(set(items)) != len(items):
+            raise ValueError("a provider filter lists no item twice")
+        if any(not item.strip() for item in items):
+            raise ValueError("a provider filter has no blank item")
+        return items
 
 
 class Entry(BaseModel):
@@ -69,6 +91,13 @@ class Entry(BaseModel):
     def sorts(self) -> bool:
         """Whether the entry asks OpenRouter to sort its providers (`params.sort`)."""
         return self.params is not None and self.params.sort is not None
+
+    @property
+    def filters_providers(self) -> bool:
+        """Whether the entry limits OpenRouter's providers by quantization or slug (`params`)."""
+        return self.params is not None and (
+            self.params.quantizations is not None or self.params.only is not None
+        )
 
 
 class Stage(BaseModel):
@@ -162,6 +191,8 @@ class ModelsConfig(BaseModel):
                     raise ValueError(f"stage {name} uses unknown provider {entry.provider}")
                 if entry.sorts and self.providers[entry.provider].kind != "openrouter":
                     raise ValueError(f"stage {name}: only an OpenRouter entry sorts its providers")
+                if entry.filters_providers and self.providers[entry.provider].kind != "openrouter":
+                    raise ValueError(f"stage {name}: only an OpenRouter entry filters its providers")
             paid = [i for i, e in enumerate(stage.chain) if e.paid]
             if name == "rerank" and paid:
                 raise ValueError("stage rerank can't have a paid entry")

@@ -64,6 +64,8 @@ from tests.evals.conftest import (
     labels_reply,
     level_reply,
     needed_reply,
+    provider_counts,
+    serving_providers,
     stated_reply,
 )
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
@@ -2354,3 +2356,18 @@ def test_an_invalid_metrics_file_stops_the_eval_command_before_the_database_or_a
     assert "metrics.yaml" in run.output and named in run.output, run.output
     assert fake.requests == [] and run.summary == {}
     assert count_rows(db, "eval_runs") == 0
+
+
+def test_the_run_records_which_provider_served_each_judge_call(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """F03-T09 AC1: Wafer on some calls, Fireworks on others, a reply naming none, and calls that failed."""
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    said = serving_providers(fake, EVAL_JUDGE)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    expected = provider_counts(said)
+    assert set(expected) == {"Wafer", "Fireworks", "unreported"}
+    assert run.summary["judge_providers"] == expected, run.output
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    assert metrics["judge_providers"] == expected

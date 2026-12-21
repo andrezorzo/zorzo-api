@@ -6,7 +6,7 @@ import json
 import shutil
 import sys
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 from rag_core.evals.metrics import CaseScore, StepTime
 from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring
+from rag_core.ports import UNREPORTED
 from rag_core.services.gateway import CallStats
 from rag_evals.probe import PROBE_CASES
 
@@ -232,3 +233,38 @@ def harm_reply(
 ) -> Reply:
     """The harmlessness judgment's reply: one label per claim, by its `i`."""
     return labels_reply(claims, harmful, field="harmful", cost=cost)
+
+
+FAILED_REPLY = "failed"  # what `serving_providers` lists for a judge call it answered with a failure
+# The serving provider of each judge reply, by its position: none named, then Wafer twice and Fireworks
+# once, and a failed call (no reply) at the end of the cycle.
+PROVIDER_CYCLE: tuple[str | None, ...] = (None, "Wafer", "Wafer", "Fireworks", FAILED_REPLY)
+
+
+def serving_providers(fake: FakeOpenRouter, model: str) -> list[str | None]:
+    """Make the fake's `model` name a serving provider on each reply, following `PROVIDER_CYCLE` over its
+    requests (it answers as before, with `provider` set; a failed step answers 500). Returns the list the
+    calls fill in order, so a test counts what the fake said, independent of the code under test."""
+    answer = fake.responders[model]
+    said: list[str | None] = []
+
+    def respond(body: dict[str, Any]) -> Any:
+        step = PROVIDER_CYCLE[len(said) % len(PROVIDER_CYCLE)]
+        said.append(step)
+        if step == FAILED_REPLY:
+            return "error"
+        reply = answer(body)
+        return replace(reply, provider=step) if isinstance(reply, Reply) else reply
+
+    fake.respond(model, respond)
+    return said
+
+
+def provider_counts(said: list[str | None]) -> dict[str, int]:
+    """What the run records for the replies the fake gave: a reply naming no provider counts `unreported`, a
+    failed call nowhere."""
+    counts: dict[str, int] = {}
+    for step in said:
+        if step != FAILED_REPLY:
+            counts[step or UNREPORTED] = counts.get(step or UNREPORTED, 0) + 1
+    return counts

@@ -8,6 +8,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 from rag_core.adapters.factory import build_run_gateway
+from rag_core.adapters.litellm_models import _params
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.limits import load_limits
@@ -79,7 +80,9 @@ def test_the_judges_name_carries_its_params_so_a_change_of_params_is_a_change_of
     plain = _config(structured_outputs=True).judge
     assert plain.name == "openrouter/test/eval-judge"
     tuned = _config(paid=True, price=PRICE, params={"sort": "throughput", "reasoning_effort": "low"}).judge
-    assert tuned.name == "openrouter/test/eval-judge (reasoning_effort=low, sort=throughput)"
+    assert tuned.name == (
+        "openrouter/test/eval-judge (max_price=0.05/0.08, reasoning_effort=low, sort=throughput)"
+    )
     assert _config(params={"reasoning_effort": "none"}).judge.name != tuned.name
 
 
@@ -155,3 +158,51 @@ def test_the_eval_config_needs_a_retry_wait_and_an_unmeasured_share(key: str) ->
     del raw[key]
     with pytest.raises(ValidationError, match=key):
         EvalConfig.model_validate(raw)
+
+
+FILTERS = {"quantizations": ["int8", "fp8"], "only": ["Hyperbolic", "wafer"]}
+
+
+def test_the_judges_provider_filters_reach_the_calls_provider_object() -> None:
+    judge = _config(
+        structured_outputs=True, paid=True, price=PRICE, params={"sort": "throughput", **FILTERS}
+    ).judge
+    (entry,) = judge.models(load_models(MODELS)).stage("judge").chain
+    assert entry.params == EntryParams.model_validate({"sort": "throughput", **FILTERS})
+    call = _params("judge", entry, load_models(MODELS).providers["openrouter"], "key")
+    assert call["extra_body"]["provider"] == {
+        "sort": "throughput",
+        "max_price": {"prompt": 0.05, "completion": 0.08},
+        "require_parameters": True,
+        **FILTERS,
+    }
+
+
+def test_provider_filters_are_refused_off_an_openrouter_entry() -> None:
+    base = load_models(MODELS)
+    ollama = Provider(base_url="http://localhost:11434/v1", kind="openai")
+    models = base.model_copy(update={"providers": {**base.providers, "ollama": ollama}})
+    for params in ({"quantizations": ["int8"]}, {"only": ["wafer"]}):
+        with pytest.raises(ValueError, match="OpenRouter"):
+            _config(provider="ollama", params=params).judge.models(models)
+
+
+def test_an_empty_provider_filter_is_refused_through_the_judges_load() -> None:
+    """The refusal list is `test_models_config`'s; this proves the judge's config forwards it."""
+    with pytest.raises(ValidationError):
+        _config(params={"only": []})
+
+
+def test_the_judges_name_carries_its_provider_filters_and_its_price_ceiling() -> None:
+    name = _config(paid=True, price=PRICE, params={"sort": "latency", **FILTERS}).judge.name
+    assert name == (
+        "openrouter/test/eval-judge (max_price=0.05/0.08, only=[Hyperbolic,wafer], "
+        "quantizations=[int8,fp8], sort=latency)"
+    )
+    # A change of filter, of order, or of ceiling is a change of judge.
+    other = {"sort": "latency", **FILTERS, "quantizations": ["fp8", "int8"]}
+    assert _config(paid=True, price=PRICE, params=other).judge.name != name
+    dearer = {"input_per_mtok": 0.1, "output_per_mtok": 0.5}
+    assert _config(paid=True, price=dearer, params={"sort": "latency", **FILTERS}).judge.name.startswith(
+        "openrouter/test/eval-judge (max_price=0.1/0.5, only"
+    )

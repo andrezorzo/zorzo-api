@@ -29,7 +29,9 @@ from tests.evals.conftest import (
     labels_reply,
     level_reply,
     needed_reply,
+    provider_counts,
     run_command,
+    serving_providers,
     stated_reply,
 )
 from tests.evals.test_harness import CONCISENESS, HARMLESSNESS, HELPFULNESS, JUDGE_PROMPT_TEXTS
@@ -288,3 +290,16 @@ def test_an_unpicked_judgments_items_are_skipped(
     unpicked = {text for text, name in JUDGE_PROMPT_TEXTS.items() if name in (HELPFULNESS, HARMLESSNESS)}
     assert not asked & unpicked
     assert len(fake.requests) == len(stage_domain_items()) - len(skipped)
+
+
+def test_the_agreement_report_names_the_providers_that_served_the_check(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
+) -> None:
+    """F03-T09 AC1: the report counts each judge reply under the provider that served it; a failed call
+    counts nowhere."""
+    fake_judge(fake)
+    said = serving_providers(fake, EVAL_JUDGE)
+    _, result = agreement(db, fake, tmp_path, stage_domain)
+    expected = provider_counts(said)
+    assert set(expected) == {"Wafer", "Fireworks", "unreported"}
+    assert result["providers"] == expected

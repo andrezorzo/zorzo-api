@@ -166,6 +166,9 @@ class Completion:
     # Why the last earlier entry of the stage's chain didn't answer (`FALLBACK_REASONS`); None when the
     # first entry tried answered.
     fallback_reason: str | None = None
+    # The provider OpenRouter says served the call, or "unreported"; None off an OpenRouter-kind provider and
+    # for a stream (F03-T09). A name as OpenRouter writes it: never shown to a visitor.
+    served_by: str | None = None
 
 
 @dataclass
@@ -250,15 +253,20 @@ class ModelGateway:
         deadline_at: float,
         spend: RequestSpend,
         call: str | None = None,
+        on_reply: Callable[[str | None], None] | None = None,
     ) -> Completion:
-        """`call` names the request in its call record (`stats`): the stage's name by default."""
+        """`call` names the request in its call record (`stats`): the stage's name by default. `on_reply` is
+        told the `served_by` of each reply received, whether or not it validates (F03-T09); a call that fails
+        with no reply doesn't tell it."""
         json_schema = schema.model_json_schema() if schema is not None else None
         call = call or stage
         chain = self.config.stage(stage)
         await self._note_cooldowns()
         why: Why | None = None
         if self.paid_first:
-            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
+            paid = await self._complete_paid(
+                stage, messages, schema, json_schema, deadline_at, spend, call, on_reply
+            )
             if isinstance(paid, Completion):
                 return paid
             why = paid
@@ -283,13 +291,17 @@ class ModelGateway:
                     break
                 finally:
                     await self._note_cooldowns()
+                if on_reply is not None:
+                    on_reply(result.served_by)
                 completion = self._answered(stage, entry, call, result, schema, 0.0, started)
                 if completion is not None:
                     return replace(completion, fallback_reason=why)
             else:  # the entry's attempts all ended in the model's miss: that is why the next entry is called
                 why = Why.FAILED
         if not self.paid_first:
-            paid = await self._complete_paid(stage, messages, schema, json_schema, deadline_at, spend, call)
+            paid = await self._complete_paid(
+                stage, messages, schema, json_schema, deadline_at, spend, call, on_reply
+            )
             if isinstance(paid, Completion):
                 return replace(paid, fallback_reason=why)
         raise ModelsUnavailableError(stage)
@@ -565,6 +577,7 @@ class ModelGateway:
         deadline_at: float,
         spend: RequestSpend,
         call: str,
+        on_reply: Callable[[str | None], None] | None = None,
     ) -> Completion | Why | None:
         """The paid entry's answer (`complete`'s; `json_schema`: `schema`'s), or why it didn't answer: None
         when it wasn't called (no paid entry, no time, or its reservation didn't fit), so it gives the next
@@ -588,6 +601,8 @@ class ModelGateway:
         if isinstance(paid, Why):
             return paid
         result, started = paid
+        if on_reply is not None:
+            on_reply(result.served_by)
         cost = await self._settle_success(reservation, result)
         completion = self._answered(stage, reservation.entry, call, result, schema, cost, started)
         return Why.FAILED if completion is None else completion
@@ -688,7 +703,9 @@ class ModelGateway:
             log.warning("model_schema_miss", stage=stage, model=entry.model)
             return None
         usage = Usage(result.tokens_in, result.tokens_out)
-        return Completion(result.text, parsed, usage, cost, entry.provider, entry.model)
+        return Completion(
+            result.text, parsed, usage, cost, entry.provider, entry.model, served_by=result.served_by
+        )
 
     def stats(self, since: int = 0) -> CallStats:
         """The call records after the first `since` (none unless the gateway records calls): a snapshot."""

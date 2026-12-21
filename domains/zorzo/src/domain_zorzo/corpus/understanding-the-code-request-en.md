@@ -77,7 +77,7 @@ embeddings come from bge-m3 in Ollama on the same machine (ADR 0008). The rerank
 
 # The model gateway
 
-Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:204`.
+Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:207`.
 Each stage (route, rerank, answer, judge) has a chain in `zorzo-api/config/models.yaml`.
 
 The gateway walks it: each free entry not cooling down, then the paid entry if its estimate fits what the day's
@@ -85,7 +85,7 @@ budget and the request have left, reserved in Postgres before the call and settl
 the request's deadline, and an exhausted chain raises, which the graph turns into a search-only answer.
 
 The calls go through one LiteLLM Router, in `LiteLLMModels` at
-`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:77`: one model group per entry, LiteLLM's timeouts
+`zorzo-api/packages/core/src/rag_core/adapters/litellm_models.py:79`: one model group per entry, LiteLLM's timeouts
 and cooldowns, and no retry or fallback of its own, since the gateway walks the chain (ADR 0016). Which providers
 may serve production depends on their terms (ADR 0017, which supersedes ADR 0007).
 

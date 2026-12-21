@@ -43,6 +43,7 @@ from litellm.types.router import AllowedFailsPolicy, RouterRateLimitError
 
 from rag_core.models_config import Entry, ModelsConfig, Provider, StageName, entry_id
 from rag_core.ports import (
+    UNREPORTED,
     ChatResult,
     ContextTooLongError,
     Cooldown,
@@ -56,6 +57,7 @@ litellm.suppress_debug_info = True
 
 KEYLESS = "unused"  # the OpenAI client needs some key; a keyless endpoint (Ollama) ignores it
 FAILS_BEFORE_COOLDOWN = 2  # a timeout, a 5xx or a dropped connection cools an entry on the third
+MAX_SERVED_BY_CHARS = 100  # a serving provider's name is a short display name: a longer one is dropped
 COOL_AT_ONCE = 0  # allowed fails for a 429, a 401 or a 404
 MAX_TOKEN_COUNT = 10_000_000  # far past any context: a larger count is a provider bug, not a bill
 # A provider's error code kept for the log (LLD "Logs", F05-T10): a short identifier only, so a number or free
@@ -84,6 +86,11 @@ class LiteLLMModels:
         """`keys` maps each provider's name to its key (None for a keyless one). An entry whose params set
         `json_mode` has no structured outputs: a call with a schema asks it for JSON mode instead, and the
         gateway validates the reply against the schema as it always does."""
+        self._openrouter = {
+            entry_id(stage, entry)
+            for stage, entry in config.entries()
+            if config.providers[entry.provider].kind == "openrouter"
+        }
         self._json_object = {
             entry_id(stage, entry)
             for stage, entry in config.entries()
@@ -143,7 +150,8 @@ class LiteLLMModels:
                 raise ProviderError("unreadable content")
         usage = getattr(response, "usage", None)
         tokens_in, tokens_out = _counts(usage)
-        return ChatResult(content or "", tokens_in, tokens_out, entry_key, _cost(usage))
+        served_by = _served_by(response) if entry_key in self._openrouter else None
+        return ChatResult(content or "", tokens_in, tokens_out, entry_key, _cost(usage), served_by=served_by)
 
     def stream(
         self, entry_key: str, /, messages: list[dict[str, str]], *, max_tokens: int, timeout: float
@@ -265,19 +273,25 @@ def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None)
     model = f"{provider.kind}/{entry.model}"
     params: dict[str, Any] = {"model": model, "api_base": base, "api_key": key or KEYLESS}
     extra = entry.params
-    if extra is not None and extra.reasoning_effort is not None:
-        params["reasoning_effort"] = extra.reasoning_effort
-    if extra is not None and extra.sort is not None:
-        price = entry.price
-        if price is None:  # the config refuses it; checked again here, unlike an `assert`, under `-O`
-            raise ValueError(f"entry {entry.model} sorts its providers under a price it doesn't have")
-        params["extra_body"] = {
-            "provider": {
+    if extra is not None:
+        if extra.reasoning_effort is not None:
+            params["reasoning_effort"] = extra.reasoning_effort
+        provider_object: dict[str, Any] = {}
+        if extra.sort is not None:
+            price = entry.price
+            if price is None:  # the config refuses it; checked again here, unlike an `assert`, under `-O`
+                raise ValueError(f"entry {entry.model} sorts its providers under a price it doesn't have")
+            provider_object = {
                 "sort": extra.sort,
                 "max_price": {"prompt": price.input_per_mtok, "completion": price.output_per_mtok},
                 "require_parameters": True,
             }
-        }
+        if extra.quantizations is not None:
+            provider_object["quantizations"] = list(extra.quantizations)
+        if extra.only is not None:
+            provider_object["only"] = list(extra.only)
+        if provider_object:
+            params["extra_body"] = {"provider": provider_object}
     return params
 
 
@@ -357,6 +371,16 @@ def _failed_choice(choice: Any) -> bool:
         return False
     native = (getattr(choice, "provider_specific_fields", None) or {}).get("native_finish_reason")
     return _ERROR_FINISH in (choice.finish_reason, native)
+
+
+def _served_by(response: Any) -> str:
+    """The provider OpenRouter says served the call (the reply's top-level `provider`, which LiteLLM keeps as
+    an attribute), when it is a non-blank string of at most `MAX_SERVED_BY_CHARS`; else `UNREPORTED`. Nothing
+    else of the reply is read."""
+    name = getattr(response, "provider", None)
+    if isinstance(name, str) and name.strip() and len(name) <= MAX_SERVED_BY_CHARS:
+        return name
+    return UNREPORTED
 
 
 def _counts(usage: Any) -> tuple[int, int]:

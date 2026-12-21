@@ -56,7 +56,7 @@ embedding, numa pasta endereçada pelo conteúdo e depois o manifesto (ADRs 0013
 # Evals
 
 O harness de evals fica em `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` em
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:845` passa cada caso dos datasets do domínio pelo mesmo grafo
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:847` passa cada caso dos datasets do domínio pelo mesmo grafo
 do agente que a API roda, no próprio processo, contra uma versão do corpus, e calcula as métricas e o veredito por
 idioma.
 
@@ -123,7 +123,7 @@ feito" os percorre.
 
 `zorzo-api/tests/` guarda a suíte, rodada com pytest contra um Postgres de verdade e nunca um modelo pago. Os fakes
 em `zorzo-api/tests/fakes/` fazem o papel do OpenRouter, do Turnstile, do alerter, do LangSmith e do UptimeRobot:
-`FakeOpenRouter` em `zorzo-api/tests/fakes/openrouter.py:85` é um servidor local que o LiteLLM Router chama como se
+`FakeOpenRouter` em `zorzo-api/tests/fakes/openrouter.py:86` é um servidor local que o LiteLLM Router chama como se
 fosse o provedor, com respostas roteirizadas por modelo.
 
 Os testes cruzam as costuras reais: a rota de ask sobre o provedor fake, os comandos de ingest e de evals como

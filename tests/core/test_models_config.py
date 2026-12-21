@@ -2,14 +2,17 @@
 F02-T14: an entry's params reach its call, and the production chains spread across providers."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
 from pydantic import BaseModel, ValidationError
-from rag_core.adapters.litellm_models import LiteLLMModels
+from rag_core.adapters.litellm_models import MAX_SERVED_BY_CHARS, LiteLLMModels
 from rag_core.domain import Intent, Prompts
 from rag_core.models_config import (
     STAGES,
+    Entry,
+    ModelsConfig,
     Provider,
     StageName,
     config_version,
@@ -17,6 +20,7 @@ from rag_core.models_config import (
     load_models,
     pinned_entry_id,
 )
+from rag_core.ports import ChatResult
 
 from tests.fakes.agent import LIMITS
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -350,3 +354,131 @@ def test_the_kind_follows_the_resolved_base_url(tmp_path: Path, monkeypatch: pyt
 def test_the_kind_is_openrouter_only_for_its_hosts(tmp_path: Path, url: str, kind: str) -> None:
     text = VALID.replace('"https://openrouter.ai/api/v1"', f'"{url}"')
     assert load_models(write(tmp_path, text)).providers["openrouter"].kind == kind
+
+
+PAID_FILTERED = PAID.replace(
+    "paid: true,", "paid: true, params: {quantizations: [int8, fp8], only: [Hyperbolic, fireworks]},"
+)
+
+
+def _openrouter_at(text: str, base_url: str) -> str:
+    return text.replace(
+        'base_url: "https://openrouter.ai/api/v1", ', f'base_url: "{base_url}", kind: openrouter, '
+    )
+
+
+async def _complete_once(
+    config: ModelsConfig, stage: StageName, entry: Entry, schema: dict[str, Any] | None = None
+) -> ChatResult:
+    """One call to `entry` through a fresh adapter, closed after."""
+    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
+    try:
+        return await models.complete(
+            entry_id(stage, entry),
+            [{"role": "user", "content": "hi"}],
+            max_tokens=5,
+            schema=schema,
+            timeout=5,
+        )
+    finally:
+        await models.close()
+
+
+async def test_an_entrys_provider_filters_reach_the_call_and_its_version(tmp_path: Path) -> None:
+    fake = FakeOpenRouter()
+    text = _openrouter_at(VALID.replace(PAID, PAID_FILTERED), fake.serve())
+    config = load_models(write(tmp_path, text))
+    _, paid = config.stage("answer").chain
+    fake.script("a/answer", Reply('{"ok": true}'))
+    await _complete_once(config, "answer", paid, Probe.model_json_schema())
+    # Filters alone send no price ceiling and no `require_parameters`: those stay with `sort`.
+    assert fake.requests[0].body["provider"] == {
+        "quantizations": ["int8", "fp8"],
+        "only": ["Hyperbolic", "fireworks"],
+    }
+
+    # The order is kept as written, and the filters are part of the version; absent, the version is unchanged.
+    def version(text: str, name: str) -> str:
+        return config_version(load_models(write(tmp_path, text, name)), LIMITS, PROMPTS, INTENTS)
+
+    reordered = VALID.replace(PAID, PAID_FILTERED.replace("[int8, fp8]", "[fp8, int8]"))
+    assert len({version(VALID, "a.yaml"), version(text, "b.yaml"), version(reordered, "c.yaml")}) == 3
+
+
+async def test_filters_ride_with_a_sort_in_one_provider_object(tmp_path: Path) -> None:
+    fake = FakeOpenRouter()
+    sorted_with_filter = PAID.replace("paid: true,", "paid: true, params: {sort: throughput, only: [wafer]},")
+    config = load_models(
+        write(tmp_path, _openrouter_at(VALID.replace(PAID, sorted_with_filter), fake.serve()))
+    )
+    _, paid = config.stage("answer").chain
+    fake.script("a/answer", Reply('{"ok": true}'))
+    await _complete_once(config, "answer", paid)
+    assert fake.requests[0].body["provider"] == {
+        "sort": "throughput",
+        "only": ["wafer"],
+        "max_price": {"prompt": 0.1, "completion": 0.4},
+        "require_parameters": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        "{quantizations: []}",
+        "{quantizations: [int3]}",
+        "{quantizations: [int8, int8]}",
+        "{only: []}",
+        '{only: [""]}',
+        '{only: ["  "]}',
+        "{only: [wafer, wafer]}",
+    ],
+)
+def test_an_empty_unknown_repeated_or_blank_provider_filter_is_refused(tmp_path: Path, params: str) -> None:
+    with pytest.raises(ValidationError):
+        load_models(
+            write(
+                tmp_path, VALID.replace(PAID, PAID.replace("paid: true,", f"paid: true, params: {params},"))
+            )
+        )
+
+
+def test_provider_filters_are_refused_off_an_openrouter_entry(tmp_path: Path) -> None:
+    text = VALID.replace(PAID, PAID_FILTERED).replace(
+        "https://openrouter.ai/api/v1", "https://other.example/v1"
+    )
+    with pytest.raises(ValidationError):
+        load_models(write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    ("reply", "served_by"),
+    [
+        (Reply('{"ok": true}', provider="Wafer"), "Wafer"),
+        (Reply('{"ok": true}'), "unreported"),
+        (Reply('{"ok": true}', provider="  "), "unreported"),
+        (Reply('{"ok": true}', provider="x" * (MAX_SERVED_BY_CHARS + 1)), "unreported"),
+        (Reply('{"ok": true}', provider="x" * MAX_SERVED_BY_CHARS), "x" * MAX_SERVED_BY_CHARS),
+    ],
+)
+async def test_an_openrouter_reply_says_which_provider_served_it(
+    tmp_path: Path, reply: Reply, served_by: str
+) -> None:
+    fake = FakeOpenRouter()
+    config = load_models(write(tmp_path, _openrouter_at(VALID, fake.serve())))
+    free, _ = config.stage("answer").chain
+    fake.script("a/answer:free", reply)
+    assert (await _complete_once(config, "answer", free)).served_by == served_by
+
+
+async def test_a_reply_off_openrouter_names_no_serving_provider(tmp_path: Path) -> None:
+    fake = FakeOpenRouter()
+    config = load_models(write(tmp_path, VALID.replace("https://openrouter.ai/api/v1", fake.serve())))
+    config = config.model_copy(
+        update={
+            "providers": {"openrouter": config.providers["openrouter"].model_copy(update={"kind": "openai"})}
+        }
+    )
+    free, _ = config.stage("answer").chain
+    fake.script("a/answer:free", Reply('{"ok": true}', provider="Wafer"))
+    assert (await _complete_once(config, "answer", free)).served_by is None

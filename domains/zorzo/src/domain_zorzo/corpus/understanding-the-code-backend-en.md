@@ -56,7 +56,7 @@ one-shot command that wires it.
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:845` runs each case of the domain's datasets through the same
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:847` runs each case of the domain's datasets through the same
 agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict per
 language.
 
@@ -122,7 +122,7 @@ walks through them.
 
 `zorzo-api/tests/` holds the suite, run with pytest against a real Postgres and never a paid model. The fakes in
 `zorzo-api/tests/fakes/` stand in for OpenRouter, Turnstile, the alerter, LangSmith and UptimeRobot:
-`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:85` is a local server the LiteLLM Router calls as if it
+`FakeOpenRouter` at `zorzo-api/tests/fakes/openrouter.py:86` is a local server the LiteLLM Router calls as if it
 were the provider, scripted per model.
 
 The tests cross the real seams: the ask route over the fake provider, the ingest and eval commands as subprocesses,

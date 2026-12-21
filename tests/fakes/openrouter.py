@@ -60,6 +60,7 @@ class Reply:
     tokens_in: int = 100
     tokens_out: int = 20
     cost: float | None = None  # what OpenRouter reports it billed (`usage.cost`)
+    provider: str | None = None  # the serving provider's name, top level of the reply, when set
 
     def usage(self) -> dict[str, Any]:
         usage: dict[str, Any] = {"prompt_tokens": self.tokens_in, "completion_tokens": self.tokens_out}
@@ -154,17 +155,17 @@ class FakeOpenRouter:
             return self._rerank(body, reply)
         if body.get("stream"):
             return self._stream(reply, behavior)
-        return httpx.Response(
-            200,
-            json={
-                "id": GEN_ID,
-                "object": "chat.completion",
-                "created": CREATED,
-                "model": model,
-                "choices": [{"index": 0, "message": {"role": "assistant", "content": reply.text}}],
-                "usage": reply.usage(),
-            },
-        )
+        payload: dict[str, Any] = {
+            "id": GEN_ID,
+            "object": "chat.completion",
+            "created": CREATED,
+            "model": model,
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": reply.text}}],
+            "usage": reply.usage(),
+        }
+        if reply.provider is not None:
+            payload["provider"] = reply.provider
+        return httpx.Response(200, json=payload)
 
     def _rerank(self, body: dict[str, Any], reply: Reply) -> httpx.Response:
         scores = self.rerank_scores(body["documents"])

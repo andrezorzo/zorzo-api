@@ -892,6 +892,7 @@ def aggregate(
     targets: Targets,
     judge_agreement: float | None,
     picks: OptionalPicks,
+    judge_providers: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     """`eval_runs.metrics`: each metric per language, with its target and verdict (None for those only
     reported), and each optional metric the domain picked (`picks`). A gated metric with no case in a
@@ -901,6 +902,8 @@ def aggregate(
             lang: _language([s for s in scores if s.lang == lang], targets, picks) for lang in languages
         },
         "judge_agreement": judge_agreement,
+        # The judge replies each serving provider answered (F03-T09); {} with no judge call.
+        "judge_providers": dict(judge_providers or {}),
         "failed_to_measure": [case_key(s.dataset, s.case_id) for s in scores if failed_to_measure(s)],
     }
 

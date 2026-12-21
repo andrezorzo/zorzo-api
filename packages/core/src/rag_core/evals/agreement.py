@@ -235,6 +235,7 @@ class AgreementResult:
     items: list[ItemResult] = field(default_factory=list)
     stopped: str | None = None  # why the check stopped before its last item (the budget)
     judged: tuple[str, ...] = ()  # the judged optional metrics the domain picked: judgments of the check too
+    providers: dict[str, int] = field(default_factory=dict)  # judge replies per serving provider (F03-T09)
 
     def _share(self, judgment: str | None = None, lang: str | None = None) -> Share:
         """The judged items' labels, of one judgment or language, or all of them."""
@@ -307,4 +308,5 @@ async def measure(
         if reason is not None:
             result.stopped = reason
             break
+    result.providers = dict(judge.usage.providers)
     return result
