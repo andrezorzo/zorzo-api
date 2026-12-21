@@ -2,6 +2,7 @@
 F02-T14: an entry's params reach its call, and the production chains spread across providers."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -10,6 +11,8 @@ from rag_core.adapters.litellm_models import MAX_SERVED_BY_CHARS, LiteLLMModels
 from rag_core.domain import Intent, Prompts
 from rag_core.models_config import (
     STAGES,
+    Entry,
+    ModelsConfig,
     Provider,
     StageName,
     config_version,
@@ -17,6 +20,7 @@ from rag_core.models_config import (
     load_models,
     pinned_entry_id,
 )
+from rag_core.ports import ChatResult
 
 from tests.fakes.agent import LIMITS
 from tests.fakes.openrouter import FakeOpenRouter, Reply
@@ -363,23 +367,30 @@ def _openrouter_at(text: str, base_url: str) -> str:
     )
 
 
+async def _complete_once(
+    config: ModelsConfig, stage: StageName, entry: Entry, schema: dict[str, Any] | None = None
+) -> ChatResult:
+    """One call to `entry` through a fresh adapter, closed after."""
+    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
+    try:
+        return await models.complete(
+            entry_id(stage, entry),
+            [{"role": "user", "content": "hi"}],
+            max_tokens=5,
+            schema=schema,
+            timeout=5,
+        )
+    finally:
+        await models.close()
+
+
 async def test_an_entrys_provider_filters_reach_the_call_and_its_version(tmp_path: Path) -> None:
     fake = FakeOpenRouter()
     text = _openrouter_at(VALID.replace(PAID, PAID_FILTERED), fake.serve())
     config = load_models(write(tmp_path, text))
     _, paid = config.stage("answer").chain
-    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
     fake.script("a/answer", Reply('{"ok": true}'))
-    try:
-        await models.complete(
-            entry_id("answer", paid),
-            [{"role": "user", "content": "hi"}],
-            max_tokens=5,
-            schema=Probe.model_json_schema(),
-            timeout=5,
-        )
-    finally:
-        await models.close()
+    await _complete_once(config, "answer", paid, Probe.model_json_schema())
     # Filters alone send no price ceiling and no `require_parameters`: those stay with `sort`.
     assert fake.requests[0].body["provider"] == {
         "quantizations": ["int8", "fp8"],
@@ -401,18 +412,8 @@ async def test_filters_ride_with_a_sort_in_one_provider_object(tmp_path: Path) -
         write(tmp_path, _openrouter_at(VALID.replace(PAID, sorted_with_filter), fake.serve()))
     )
     _, paid = config.stage("answer").chain
-    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
     fake.script("a/answer", Reply('{"ok": true}'))
-    try:
-        await models.complete(
-            entry_id("answer", paid),
-            [{"role": "user", "content": "hi"}],
-            max_tokens=5,
-            schema=None,
-            timeout=5,
-        )
-    finally:
-        await models.close()
+    await _complete_once(config, "answer", paid)
     assert fake.requests[0].body["provider"] == {
         "sort": "throughput",
         "only": ["wafer"],
@@ -466,19 +467,8 @@ async def test_an_openrouter_reply_says_which_provider_served_it(
     fake = FakeOpenRouter()
     config = load_models(write(tmp_path, _openrouter_at(VALID, fake.serve())))
     free, _ = config.stage("answer").chain
-    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
     fake.script("a/answer:free", reply)
-    try:
-        result = await models.complete(
-            entry_id("answer", free),
-            [{"role": "user", "content": "hi"}],
-            max_tokens=5,
-            schema=None,
-            timeout=5,
-        )
-    finally:
-        await models.close()
-    assert result.served_by == served_by
+    assert (await _complete_once(config, "answer", free)).served_by == served_by
 
 
 async def test_a_reply_off_openrouter_names_no_serving_provider(tmp_path: Path) -> None:
@@ -490,16 +480,5 @@ async def test_a_reply_off_openrouter_names_no_serving_provider(tmp_path: Path) 
         }
     )
     free, _ = config.stage("answer").chain
-    models = LiteLLMModels(config, {"openrouter": "test-key"}, cooldown_s=60)
     fake.script("a/answer:free", Reply('{"ok": true}', provider="Wafer"))
-    try:
-        result = await models.complete(
-            entry_id("answer", free),
-            [{"role": "user", "content": "hi"}],
-            max_tokens=5,
-            schema=None,
-            timeout=5,
-        )
-    finally:
-        await models.close()
-    assert result.served_by is None
+    assert (await _complete_once(config, "answer", free)).served_by is None

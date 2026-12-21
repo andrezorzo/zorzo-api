@@ -61,9 +61,11 @@ class EntryParams(BaseModel):
     @field_validator("quantizations", "only")
     @classmethod
     def _no_repeat_no_blank(cls, items: list[str] | None) -> list[str] | None:
-        if items is not None and len(set(items)) != len(items):
+        if items is None:
+            return items
+        if len(set(items)) != len(items):
             raise ValueError("a provider filter lists no item twice")
-        if items is not None and any(not item.strip() for item in items):
+        if any(not item.strip() for item in items):
             raise ValueError("a provider filter has no blank item")
         return items
 
@@ -93,7 +95,9 @@ class Entry(BaseModel):
     @property
     def filters_providers(self) -> bool:
         """Whether the entry limits OpenRouter's providers by quantization or slug (`params`)."""
-        return self.params is not None and (self.params.quantizations or self.params.only) is not None
+        return self.params is not None and (
+            self.params.quantizations is not None or self.params.only is not None
+        )
 
 
 class Stage(BaseModel):

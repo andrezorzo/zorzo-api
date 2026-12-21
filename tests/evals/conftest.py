@@ -15,6 +15,7 @@ from rag_core.evals.datasets import Case, EvalSet, load_eval_set
 from rag_core.evals.metrics import CaseScore, StepTime
 from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring
+from rag_core.ports import UNREPORTED
 from rag_core.services.gateway import CallStats
 from rag_evals.probe import PROBE_CASES
 
@@ -265,5 +266,5 @@ def provider_counts(said: list[str | None]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for step in said:
         if step != FAILED_REPLY:
-            counts[step or "unreported"] = counts.get(step or "unreported", 0) + 1
+            counts[step or UNREPORTED] = counts.get(step or UNREPORTED, 0) + 1
     return counts

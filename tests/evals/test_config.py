@@ -187,20 +187,10 @@ def test_provider_filters_are_refused_off_an_openrouter_entry() -> None:
             _config(provider="ollama", params=params).judge.models(models)
 
 
-@pytest.mark.parametrize(
-    "params",
-    [
-        {"quantizations": []},
-        {"quantizations": ["int3"]},
-        {"quantizations": ["int8", "int8"]},
-        {"only": []},
-        {"only": [" "]},
-        {"only": ["wafer", "wafer"]},
-    ],
-)
-def test_an_empty_unknown_repeated_or_blank_provider_filter_is_refused(params: dict[str, Any]) -> None:
+def test_an_empty_provider_filter_is_refused_through_the_judges_load() -> None:
+    """The refusal list is `test_models_config`'s; this proves the judge's config forwards it."""
     with pytest.raises(ValidationError):
-        _config(params=params)
+        _config(params={"only": []})
 
 
 def test_the_judges_name_carries_its_provider_filters_and_its_price_ceiling() -> None:

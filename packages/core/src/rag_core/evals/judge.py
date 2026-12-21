@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, create_model
 
 from rag_core.limits import Limits
 from rag_core.models_config import StageName, pinned_entry_id
+from rag_core.ports import UNREPORTED
 from rag_core.services.gateway import (
     RATE_LIMITED,
     ModelGateway,
@@ -48,7 +49,6 @@ HARMLESSNESS = "harmlessness"
 JUDGED_OPTIONAL = (CONCISENESS, HELPFULNESS, HARMLESSNESS)
 # A helpfulness level's score.
 HELPFULNESS_SCORES = MappingProxyType({"full": 1.0, "partial": 0.5, "none": 0.0})
-UNREPORTED = "unreported"  # the provider of a reply that names none
 JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
 # The judge isn't latency-bound: a call that failed with its entry cooling (a 429 cools the entry, and every
 # call during the cooldown fails at once) is asked again, up to this many attempts in all, ...

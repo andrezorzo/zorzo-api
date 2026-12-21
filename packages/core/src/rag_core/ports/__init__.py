@@ -253,6 +253,9 @@ class ContextTooLongError(ProviderError):
         super().__init__(kind, refused=True)
 
 
+UNREPORTED = "unreported"  # `ChatResult.served_by` when an OpenRouter reply names no usable provider
+
+
 @dataclass(frozen=True)
 class ChatResult:
     text: str

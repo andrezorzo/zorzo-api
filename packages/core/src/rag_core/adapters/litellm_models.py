@@ -43,6 +43,7 @@ from litellm.types.router import AllowedFailsPolicy, RouterRateLimitError
 
 from rag_core.models_config import Entry, ModelsConfig, Provider, StageName, entry_id
 from rag_core.ports import (
+    UNREPORTED,
     ChatResult,
     ContextTooLongError,
     Cooldown,
@@ -56,7 +57,6 @@ litellm.suppress_debug_info = True
 
 KEYLESS = "unused"  # the OpenAI client needs some key; a keyless endpoint (Ollama) ignores it
 FAILS_BEFORE_COOLDOWN = 2  # a timeout, a 5xx or a dropped connection cools an entry on the third
-UNREPORTED = "unreported"  # `ChatResult.served_by` when an OpenRouter reply names no usable provider
 MAX_SERVED_BY_CHARS = 100  # a serving provider's name is a short display name: a longer one is dropped
 COOL_AT_ONCE = 0  # allowed fails for a 429, a 401 or a 404
 MAX_TOKEN_COUNT = 10_000_000  # far past any context: a larger count is a provider bug, not a bill
@@ -273,24 +273,25 @@ def _params(stage: StageName, entry: Entry, provider: Provider, key: str | None)
     model = f"{provider.kind}/{entry.model}"
     params: dict[str, Any] = {"model": model, "api_base": base, "api_key": key or KEYLESS}
     extra = entry.params
-    if extra is not None and extra.reasoning_effort is not None:
-        params["reasoning_effort"] = extra.reasoning_effort
-    provider_object: dict[str, Any] = {}
-    if extra is not None and extra.sort is not None:
-        price = entry.price
-        if price is None:  # the config refuses it; checked again here, unlike an `assert`, under `-O`
-            raise ValueError(f"entry {entry.model} sorts its providers under a price it doesn't have")
-        provider_object = {
-            "sort": extra.sort,
-            "max_price": {"prompt": price.input_per_mtok, "completion": price.output_per_mtok},
-            "require_parameters": True,
-        }
-    if extra is not None and extra.quantizations is not None:
-        provider_object["quantizations"] = list(extra.quantizations)
-    if extra is not None and extra.only is not None:
-        provider_object["only"] = list(extra.only)
-    if provider_object:
-        params["extra_body"] = {"provider": provider_object}
+    if extra is not None:
+        if extra.reasoning_effort is not None:
+            params["reasoning_effort"] = extra.reasoning_effort
+        provider_object: dict[str, Any] = {}
+        if extra.sort is not None:
+            price = entry.price
+            if price is None:  # the config refuses it; checked again here, unlike an `assert`, under `-O`
+                raise ValueError(f"entry {entry.model} sorts its providers under a price it doesn't have")
+            provider_object = {
+                "sort": extra.sort,
+                "max_price": {"prompt": price.input_per_mtok, "completion": price.output_per_mtok},
+                "require_parameters": True,
+            }
+        if extra.quantizations is not None:
+            provider_object["quantizations"] = list(extra.quantizations)
+        if extra.only is not None:
+            provider_object["only"] = list(extra.only)
+        if provider_object:
+            params["extra_body"] = {"provider": provider_object}
     return params
 
 
