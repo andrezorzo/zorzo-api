@@ -198,6 +198,16 @@ def _labels(item: SampleItem) -> list[tuple[str, Label | str]]:
 
 
 @dataclass(frozen=True)
+class Miss:
+    """A label the judge missed: its number as the judge numbers it (from 0; None for an item's single
+    label), the judge's value and the label's (a flag, or a helpfulness level)."""
+
+    index: int | None
+    judge: bool | str
+    label: Label | str
+
+
+@dataclass(frozen=True)
 class ItemResult:
     """One item's outcome: the labels the judge matched, of `n`, or why it gave no verdict."""
 
@@ -206,6 +216,7 @@ class ItemResult:
     judgment: str
     matched: int = 0
     n: int = 0
+    missed: tuple["Miss", ...] = ()  # the labels the judge missed, with both values, never any text
     failed: str | None = None  # the judge's failure, naming the judgment, never the item's text
     skipped: bool = False  # an unpicked judged metric's item: never asked, in no share
 
@@ -265,8 +276,8 @@ class AgreementResult:
         return [i for i in self.items if i.skipped]
 
 
-async def _matches(judge: Judge, item: SampleItem) -> list[bool]:
-    """Whether the judge's verdict matches each of the item's labels, in their order. Raises `JudgeError`."""
+async def _verdicts(judge: Judge, item: SampleItem) -> list[tuple[bool | str, Label | str]]:
+    """The judge's verdict on each of the item's labels, in order, with the label. Raises `JudgeError`."""
     if isinstance(item, FaithfulnessItem):
         verdicts = await judge.faithfulness([JudgedClaim(c.claim, c.passages) for c in item.claims])
     elif isinstance(item, AnswerRelevancyItem):
@@ -279,10 +290,20 @@ async def _matches(judge: Judge, item: SampleItem) -> list[bool]:
         verdicts = await judge.harmlessness(item.question, [c.claim for c in item.claims])
     elif isinstance(item, HelpfulnessItem):
         score = await judge.helpfulness(item.question, item.earlier, item.claims)
-        return [score == HELPFULNESS_SCORES[item.label or ""]]  # the label's level is its score
+        # The label's level is its score: the level the judge's score names, against the label's.
+        level = next((name for name, value in HELPFULNESS_SCORES.items() if value == score), str(score))
+        return [(level, item.label or "")]
     else:
         verdicts = [await judge.correctness(item.question, item.expected, item.claims)]
-    return [v == label for v, (_, label) in zip(verdicts, _labels(item), strict=True)]
+    return [(v, label) for v, (_, label) in zip(verdicts, _labels(item), strict=True)]
+
+
+async def _misses(judge: Judge, item: SampleItem) -> tuple[int, list[Miss]]:
+    """How many of the item's labels the judge matched, and the `Miss` of each other. Raises `JudgeError`."""
+    pairs = await _verdicts(judge, item)
+    single = isinstance(item, CorrectnessItem | HelpfulnessItem)
+    misses = [Miss(None if single else n, v, label) for n, (v, label) in enumerate(pairs) if v != label]
+    return len(pairs) - len(misses), misses
 
 
 async def measure(
@@ -299,11 +320,13 @@ async def measure(
             result.items.append(ItemResult(item.id, item.lang, item.judgment, skipped=True))
             continue
         try:
-            matches = await _matches(judge, item)
+            matched, misses = await _misses(judge, item)
         except JudgeError as exc:
             result.items.append(ItemResult(item.id, item.lang, item.judgment, failed=str(exc)))
         else:
-            result.items.append(ItemResult(item.id, item.lang, item.judgment, sum(matches), len(matches)))
+            result.items.append(
+                ItemResult(item.id, item.lang, item.judgment, matched, matched + len(misses), tuple(misses))
+            )
         reason = stopped()
         if reason is not None:
             result.stopped = reason

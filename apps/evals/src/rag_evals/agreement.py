@@ -18,7 +18,7 @@ from collections.abc import Sequence
 import structlog
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.domain import DomainError
-from rag_core.evals.agreement import AgreementResult, JudgeSample, Share, load_judge_sample, measure
+from rag_core.evals.agreement import AgreementResult, JudgeSample, Miss, Share, load_judge_sample, measure
 from rag_core.evals.judge import EvalJudge
 
 from rag_evals.wiring import (
@@ -36,10 +36,23 @@ log = structlog.get_logger()
 
 PROG = "rag-evals-agreement"  # how its refusals start
 VALUE_DECIMALS = 4  # an agreement on the output line
+# What a missed label is called in an item's line; a judgment not here labels claims. Numbers are the judge's.
+MISSED_KINDS = {"context_relevancy": "passage", "correctness": "verdict", "helpfulness": "verdict"}
 
 
 def _shares(shares: dict[str, Share]) -> dict[str, dict[str, float | int | None]]:
     return {name: {"value": share.rounded(VALUE_DECIMALS), "n": share.n} for name, share in shares.items()}
+
+
+def _missed(judgment: str, miss: Miss) -> str:
+    """`missed claim 1 (judge true, label false)`: what the judge missed, never its text."""
+    kind = MISSED_KINDS.get(judgment, "claim")
+    what = kind if miss.index is None else f"{kind} {miss.index}"
+    return f"missed {what} (judge {_value(miss.judge)}, label {_value(miss.label)})"
+
+
+def _value(value: bool | str | None) -> str:
+    return str(value).lower()
 
 
 def report_lines(result: AgreementResult, languages: Sequence[str], minimum: float) -> list[str]:
@@ -48,6 +61,8 @@ def report_lines(result: AgreementResult, languages: Sequence[str], minimum: flo
     lines = []
     for item in result.items:
         outcome = f"FAIL {item.failed}" if item.failed else f"matched {item.matched}/{item.n}"
+        if item.missed:
+            outcome = ", ".join(_missed(item.judgment, miss) for miss in item.missed)
         if item.skipped:
             outcome = "skipped, not picked"
         lines.append(f"  {item.id} {item.lang} {item.judgment}: {outcome}")
