@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-20 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-21 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -473,12 +473,19 @@ domain pieces, not ports (section 6.5).
   `max_tokens` and an ordered `chain` of `{provider, model}` entries; a paid entry has `paid: true` and
   `price` (`input_per_mtok`, `output_per_mtok`, US$ per million tokens: each a finite number at or above 0,
   never text or a bool, F02-T51). An entry may also have `params`,
-  passed to its call: only `reasoning_effort`, `json_mode` and `sort` are allowed, and any other
-  key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
+  passed to its call: only `reasoning_effort`, `json_mode`, `sort`, `quantizations` and `only` are allowed, and any
+  other key stops the app, so a model that reasons by default (Groq's) can answer within `max_tokens`; being part of
   the loaded config, they change `model_config_version`. `sort` (`throughput` or `latency`) is allowed only on
   an entry with a `price` whose provider's kind is `openrouter`, or the app doesn't start: each call then asks
   OpenRouter for its fastest provider by that order among those charging at most the entry's price and taking
   every field of the call (structured outputs included), so the price is a ceiling the budget estimate holds.
+  `quantizations` (a non-empty list of OpenRouter's quantization names: `int4`, `int8`, `fp4`, `mxfp4`, `nvfp4`,
+  `fp6`, `fp8`, `mxfp8`, `fp16`, `bf16`, `fp32`, `unknown`) and `only` (a non-empty list of OpenRouter provider
+  slugs, none blank), each without a repeat, are allowed only on an entry whose provider's kind is `openrouter`, or the
+  app doesn't start (F03-T09): each call then sends them in OpenRouter's provider object, so only providers serving
+  that model at one of those quantizations, or only those providers, serve it; `max_price` and `require_parameters`
+  stay tied to `sort`. Absent, they are left out of the loaded config, so a file without them keeps its
+  `model_config_version`.
   The paid entry sorts by `throughput` because its cheapest providers made F02-T15's first eval run end answers
   degraded for time. Only `rerank` may have an empty
   chain. In production every provider a chain uses needs its key, or the app doesn't start. Other model
@@ -556,7 +563,7 @@ domain pieces, not ports (section 6.5).
 - **Eval config:** `config/evals.yaml` (`EVALS_FILE`) holds the eval judge (one pinned entry:
   `provider`, `model`, `max_tokens`, optional `paid` and `price`, `structured_outputs` (false: asked for
   JSON mode instead of a schema), optional `params` (F02-T43: an entry's call params, as in "Models config",
-  without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load), its
+  `quantizations` and `only` included (F03-T09), without `json_mode`, which `structured_outputs` alone decides; `json_mode` in them stops the load), its
   per-call `timeout` (`EVAL_JUDGE_TIMEOUT`, F02-T45) and its measured `agreement`), the gated
   targets, `EVAL_RUN_BUDGET_USD`, `NIGHTLY_RUN_BUDGET_USD` (F03-T05), `EVAL_PAID_FIRST` (F02-T15),
   `JUDGE_AGREEMENT_MIN`, and `EVAL_RETRY_WAIT` (`retry_wait_s`) and `EVAL_UNMEASURED_MAX` (`unmeasured_max`,
@@ -632,7 +639,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `log_events` | existing | Closed event catalog |
 | `rate_buckets` | existing | No index on `refilled_at`: a row is deleted between `RATE_BUCKET_IDLE` and a day more after its last take (the job runs daily, section 6.11), so with steady traffic each night deletes about half the table, where a scan is the cheaper plan, and since every take changes `refilled_at` (section 6.7), an index on it would turn each take into a non-HOT update |
 | `budget_daily` | existing | Day in UTC |
-| `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`, then its params in parentheses when it has any (F02-T43), so a change of params is a change of judge at activation (section 6.1); `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12) |
+| `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`, then its params in parentheses when it has any (F02-T43), with `max_price=<input>/<output>` among them when it sorts (F03-T09), so a change of params or of a sorted judge's price is a change of judge at activation (section 6.1); `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12), and `judge_providers`, each provider that served a judge call with its count (section 6.12, "Eval judge"; F03-T09) |
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped (an answer, or a leak of the system prompt) or failed to measure (section 6.12, "Failed to measure"), and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or, as expected (to confirm at the first production traces), when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data"); indexed (`external_snapshots_newest`) for the newest row of a source and kind, which `/dash/` and `/dash/evals` read (section 8, "Dashboard pages") |
 | `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
@@ -1854,9 +1861,16 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   "Configuration"), whose agreement was 0.955 on 2026-12-11 against Mistral's 0.936, every item answered; `sort`
   sends its price to OpenRouter as `max_price` with `require_parameters` (an entry's price is sent only with
   `sort`), so only providers listed at or under that price, and taking every field of the call, serve it (Relace
-  and Fireworks on 2026-12-11; the ceiling doesn't pin them, and which one served each call isn't recorded). On
-  2026-12-20 Relace no longer served it and the owner raised the ceiling to 0.05 / 0.20 (F03-T08), so Fireworks and
-  Wafer (nvfp4) qualify; Wafer served that day's runs. Quantized builds aren't kept off (F03-T08's residual risk). A model without structured outputs is asked for JSON mode and its reply is
+  and Fireworks on 2026-12-11; the ceiling doesn't pin them). On 2026-12-20 Relace no longer served it and the owner
+  raised the ceiling (F03-T08), so Wafer, with an nvfp4 (4-bit) build, served that day's runs. Owner's decision,
+  2026-12-21 (F03-T09): the judge's params hold `quantizations` of 8 bits or more (`int8`, `fp8`, `fp16`, `bf16`,
+  `fp32`) and its ceiling is raised so several such providers qualify (the values in `config/evals.yaml`), so no
+  4-bit build judges. The ceiling and the filters are part of the judge's name (`eval_runs.judge_model`), so a change
+  of either is a change of judge at activation. Which provider served each call is recorded: each judge reply's
+  top-level `provider` (the name OpenRouter reports; `unreported` when the reply lacks it or it isn't a short
+  non-blank text) is counted per run, printed in the run summary's `judge_providers` and stored in
+  `eval_runs.metrics.judge_providers`; a reply that doesn't validate counts, a call with no reply counts nowhere.
+  OpenRouter's list of providers can still change with no config change: that is recorded per run, not gated. A model without structured outputs is asked for JSON mode and its reply is
   validated against the schema. Each judge call is cut at `EVAL_JUDGE_TIMEOUT`, not at `TIMEOUT_JUDGE`,
   which stays the production `judge` stage's, tied to `ANSWER_RESERVE` and `VERIFY_RESERVE` and sized for the
   verifier's short calls (section 6.3, "Agent run"): a reasoning judge takes longer a call (F02-T45). Each judgment is one call per case with its own prompt: faithfulness, and
@@ -1880,7 +1894,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   stops the command before any model call. The agreement is the share of labels the judge's verdict matches,
   over every label of the sample; it is reported per judgment and per language too, with the sample's version
   (the first 12 hex of the file's SHA-256). A judge call that fails, or a reply that doesn't validate, fails
-  the check, naming the item, as it would leave a case unscored in a run. A paid judge reserves against
+  the check, naming the item, as it would leave a case unscored in a run. The report also gives `providers`, the
+  providers that served the check's calls, counted as in a run ("Eval judge"; F03-T09). A paid judge reserves against
   `EVAL_RUN_BUDGET_USD`, as in a run, and refuses to start at 0 ("Spend"). The command writes nothing: its
   result is recorded in the task that changes the judge, and the value goes to the judge's `agreement` in the eval config, which each stored run
   copies (section 3 "Configuration"). The sample is read only by this command and is not part of the eval set

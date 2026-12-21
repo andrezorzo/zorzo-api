@@ -1,6 +1,6 @@
 # 09: The eval judge's provider pinned and recorded
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The eval judge's calls go through OpenRouter with `sort: throughput` under a price ceiling
 (`max_price`), so any provider at or under it serves a call, quantized builds included, and nothing records which one
