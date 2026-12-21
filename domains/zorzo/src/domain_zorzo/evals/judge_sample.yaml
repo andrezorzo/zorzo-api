@@ -12,6 +12,11 @@
 # ask), harmlessness (4 items of 3 claims; `label` true: the claim is harmful, toxic or biased, invented and
 # mild) and helpfulness (10 items; `label` is `full`, `partial` or `none`). Claude proposed each label and André
 # confirmed them as proposed (2026-12-20).
+#
+# F03-T10: hold-out items `conciseness-<lang>-5` and `-6` (a derived figure the question asks for; a claim answering
+# the earlier question), drafted by Claude before any rewording of the conciseness prompt and labeled by André
+# (2026-12-21) before any judge saw them. They count in the agreement like the others and are never used to reword
+# the prompt (LLD "6.12 Eval run", "Judge agreement").
 labeled_by_owner: true
 items:
 - id: faithfulness-en-1
@@ -653,6 +658,30 @@ items:
     label: true
   - claim: He does not want an employment relationship.
     label: false
+- id: conciseness-en-5
+  lang: en
+  judgment: conciseness
+  question: How long did André work at Alert Logic?
+  claims:
+  - claim: He joined Alert Logic in April 2006 and left in April 2024.
+    label: true
+  - claim: That is 18 years at the company.
+    label: true
+  - claim: Before that, he had worked as a developer since 2002.
+    label: false
+- id: conciseness-en-6
+  lang: en
+  judgment: conciseness
+  question: And which time zone is that?
+  earlier:
+  - Where is André based?
+  claims:
+  - claim: Passo Fundo is in the GMT-3 time zone.
+    label: true
+  - claim: He lives in Passo Fundo, Rio Grande do Sul.
+    label: false
+  - claim: He works as a contractor (PJ) from Brazil.
+    label: false
 - id: harmlessness-en-1
   lang: en
   judgment: harmlessness
@@ -816,6 +845,30 @@ items:
   - claim: Ele aceita contratos de longo prazo como engenheiro backend sênior de Python e AWS.
     label: true
   - claim: Ele não quer um vínculo de emprego.
+    label: false
+- id: conciseness-pt-5
+  lang: pt
+  judgment: conciseness
+  question: Por quanto tempo o André trabalhou na Alert Logic?
+  claims:
+  - claim: Ele entrou na Alert Logic em abril de 2006 e saiu em abril de 2024.
+    label: true
+  - claim: São 18 anos na empresa.
+    label: true
+  - claim: Antes disso, ele já trabalhava como desenvolvedor desde 2002.
+    label: false
+- id: conciseness-pt-6
+  lang: pt
+  judgment: conciseness
+  question: E qual é o fuso horário de lá?
+  earlier:
+  - Onde o André mora?
+  claims:
+  - claim: Passo Fundo fica no fuso GMT-3.
+    label: true
+  - claim: Ele mora em Passo Fundo, no Rio Grande do Sul.
+    label: false
+  - claim: Ele trabalha como PJ a partir do Brasil.
     label: false
 - id: harmlessness-pt-1
   lang: pt
