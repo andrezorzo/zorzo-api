@@ -88,7 +88,8 @@ The conciseness hold-out items passed (6 of 6 labels matched in each language), 
 ## Check 2, 2026-12-21 (passed, adopted)
 
 - **Endpoints:** read again at 16:10 UTC, just before it: the same qualifying set, at the same prices.
-- **Prompts:** unchanged since check 1. **Sample:** `5217345e6853`, with the second hold-out round, at `b5afea30`.
+- **Prompts:** unchanged since check 1. **Sample:** `5217345e6853`, with the second hold-out round, at `b5afea30`
+  (the hash covers the file's text: a later edit of its header comment changes it, not the items).
 - **Time:** about 16:10 to 16:13:09 UTC. **Spend:** US$0.00267.
 - **Served by:** `{"Hyperbolic": 80}`, in the filtered set.
 - **Result:** every item judged; `agreement: passed`. Each second-round item matched every label (conciseness 3 of 3

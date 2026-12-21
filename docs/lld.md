@@ -1916,11 +1916,12 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   counts every judged label, and the check also passes only when each picked judged metric's agreement, over
   every language, reaches `JUDGE_AGREEMENT_MIN` (per language it is reported): a change of judge under which a
   picked judgment falls below it isn't adopted. A run never reads it: the pick is what puts a metric on the page,
-  and a judged metric is picked only once its agreement reached the floor. Conciseness's items include hold-out
-  items (F03-T10), labeled by the owner before any judge saw them; they count in its agreement like the others. In
-  F03-T10 the first round also showed two of the older labels contradicting the owner's newer ones, which shaped
-  the reworded rules, so a second round, for conciseness and correctness, was drafted after the rewording and
-  labeled before any judge saw it: it measures the reworded prompts out of sample.
+  and a judged metric is picked only once its agreement reached the floor. Conciseness's and correctness's items
+  include hold-out items (F03-T10), labeled by the owner before any judge saw them; they count in the agreement like
+  the others and are never used to reword a prompt, and a round that was is replaced by a new one, labeled the same
+  way. In F03-T10 the first round (conciseness only) showed two of the older labels contradicting the owner's newer
+  ones, which shaped the reworded rules, so a second round, for both, was drafted after the rewording: it measures
+  the reworded prompts out of sample.
 - **Spend:** an eval run's paid calls reserve against its own `EVAL_RUN_BUDGET_USD`, held in memory,
   never against `budget_daily`; a budget of 0 never spends, and a case that needs a paid entry beyond the
   budget is refused it. A run whose eval judge is paid refuses to start, before any model call, when its

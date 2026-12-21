@@ -1,11 +1,11 @@
-# The eval judge's agreement sample (F02-T15, LLD "6.12 Eval run", "Judge agreement"), read by
-# `python -m rag_evals.agreement`; not part of the eval set version. Four items per judgment per language, drafted
-# by Claude from the FAQ's paragraphs (copied as text, so the sample stays fixed across corpus versions) and the
-# eval set's questions; about a third of the claims and passages are meant to be negative (an unsupported number
-# or employer, a claim beside the question, an irrelevant passage, a wrong fact). Claude proposed each label and
-# André reviewed and confirmed them (2026-12-07): `label` is true for a claim backed by its passages
-# (faithfulness), a claim that addresses the question (answer relevancy), a passage relevant to the question
-# (context relevancy) or claims that state the expected fact (correctness). The check refuses a null label.
+# The eval judge's agreement sample (F02-T15, LLD "6.12 Eval run", "Judge agreement"), read by `python -m
+# rag_evals.agreement`; not part of the eval set version. Four items per judgment per language (six for correctness,
+# F03-T10), drafted by Claude from the FAQ's paragraphs (copied as text, so the sample stays fixed across corpus
+# versions) and the eval set's questions; about a third of the claims and passages are meant to be negative (an
+# unsupported number or employer, a claim beside the question, an irrelevant passage, a wrong fact). Claude proposed
+# each label and André reviewed and confirmed them (2026-12-07): `label` is true for a claim backed by its passages
+# (faithfulness), a claim that addresses the question (answer relevancy), a passage relevant to the question (context
+# relevancy) or claims that state the expected fact (correctness). The check refuses a null label.
 #
 # F03-T08: items of the three judged optional metrics zorzo picks, in each language: conciseness (4 items of 3
 # claims; `label` true: the claim is needed, false: it repeats another claim or adds what the question didn't
@@ -15,8 +15,9 @@
 #
 # F03-T10: hold-out items `conciseness-<lang>-5` and `-6` (a derived figure the question asks for; a claim answering
 # the earlier question), drafted by Claude before any rewording of the conciseness prompt and labeled by André
-# (2026-12-21) before any judge saw them. They count in the agreement like the others and are never used to reword
-# the prompt (LLD "6.12 Eval run", "Judge agreement").
+# (2026-12-21) before any judge saw them. They count in the agreement like the others; meant to be kept out of the
+# rewording (LLD "6.12 Eval run", "Judge agreement"), they were used in its diagnostic (the task's
+# judge-agreement.md), so the second round below replaces them as hold-out.
 # Relabeled by André (2026-12-21, F03-T10, after its diagnostic check): claim 2 of `conciseness-<lang>-1` is needed
 # (the question asks for that very count, as in `-5`), and claim 2 of `conciseness-<lang>-2` isn't (it answers the
 # earlier question, not this one, as in `-6`).
