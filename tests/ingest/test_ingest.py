@@ -1,6 +1,7 @@
 """AC1, AC2, AC3, AC8: the ingest command, run as a subprocess against a fresh migrated database. F01-T11 AC3
 and AC4: the activation gate on a linked eval run. F04-T09 AC1, AC3 and AC4: a corpus post pair, an unreviewed
-post and an image in the text."""
+post and an image in the text. F05-T28 AC1 and AC2: nothing in the source folder silences the secret
+scan, and the folder holds only the corpus documents."""
 
 import json
 import os
@@ -9,7 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,11 +26,13 @@ from rag_core.ports import EMBEDDING_DIM
 
 from tests.conftest import (
     FIXTURE_DOMAINS,
+    MADE_UP_KEY,
     NOTES_ON_THE_SITE,
     ROOT,
     DomainFactory,
     create_migrated_database,
     drop_database,
+    gitleaks_fingerprints,
     json_line,
     run_ingest,
 )
@@ -108,13 +111,56 @@ def test_rejects_a_document_with_an_image_in_its_text(db: str, source: Path, tmp
 
 
 def test_rejects_a_document_with_a_secret(db: str, source: Path, tmp_path: Path) -> None:
-    # A made-up key, never a real one, built in two parts. Fixed, with digits: gitleaks' generic rule skips
-    # a key with none, which a random one sometimes was.
-    key = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"
-    write_doc(source, "leak.md", f'config: openai_api_key = "{key}"')
+    write_doc(source, "leak.md", f'config: openai_api_key = "{MADE_UP_KEY}"')
     run = ingest(db, tmp_path / "data", "--source", str(source))
     assert_rejected(db, run, "leak.md")
-    assert key not in run.output
+    assert MADE_UP_KEY not in run.output
+
+
+def _allow_everything(source: Path) -> None:
+    (source / ".gitleaks.toml").write_text("[allowlist]\npaths = ['''.*''']\n")
+
+
+def _ignore_the_findings(source: Path) -> None:
+    (source / ".gitleaksignore").write_text(gitleaks_fingerprints(source))
+
+
+@pytest.mark.parametrize(
+    ("marker", "silence", "named"),
+    [
+        ("", _allow_everything, "leak.md"),
+        # No gitleaks flag stops it reading this file, so the gate refuses the entry itself.
+        ("", _ignore_the_findings, ".gitleaksignore"),
+        ("  # gitleaks:allow", lambda source: None, "leak.md"),
+    ],
+    ids=["config", "ignore file", "inline marker"],
+)
+def test_a_secret_is_rejected_whatever_the_folder_carries_to_silence_the_scan(
+    db: str, source: Path, tmp_path: Path, marker: str, silence: Callable[[Path], None], named: str
+) -> None:
+    write_doc(source, "leak.md", f'config: openai_api_key = "{MADE_UP_KEY}"{marker}')
+    silence(source)
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    assert_rejected(db, run, named)
+    if named == "leak.md":
+        assert "secret:" in run.output, run.output  # the scan itself still found it
+    assert MADE_UP_KEY not in run.output
+
+
+@pytest.mark.parametrize(
+    ("entry", "is_folder"), [(".notes", False), ("notes.txt", False), ("drafts", True), ("old.md", True)]
+)
+def test_rejects_any_entry_besides_the_corpus_documents(
+    db: str, source: Path, tmp_path: Path, entry: str, is_folder: bool
+) -> None:
+    if is_folder:
+        (source / entry).mkdir()
+        (source / entry / "inside.md").write_text("text\n")
+    else:
+        (source / entry).write_text("text\n")
+    run = ingest(db, tmp_path / "data", "--source", str(source))
+    assert_rejected(db, run, entry)
+    assert "not a corpus document" in run.output, run.output
 
 
 def test_rejects_a_document_with_personal_data(db: str, source: Path, tmp_path: Path) -> None:

@@ -20,6 +20,9 @@ __all__ = ["Document", "check", "personal_data"]  # the detectors live in `rag_c
 # closed: an escaped `\![` written as prose is reworded (LLD "6.1 Corpus version").
 IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
 IMAGE_RULE = "image in the text (the corpus stays text)"
+# Anything in the source folder besides its Markdown documents, which the secret scan would read and the gate
+# wouldn't (a `.gitleaksignore` would silence the scan whatever its flags).
+NOT_A_DOCUMENT_RULE = "not a corpus document"
 
 
 @dataclass(frozen=True)
@@ -58,13 +61,18 @@ def _images(body: str) -> list[str]:
 async def check(
     source: Path, scanner: SecretScanner, domain: DomainConfig
 ) -> tuple[list[Document], list[Finding]]:
+    """Checks every document of `source`, which holds only the corpus' Markdown documents: any other entry (a
+    hidden file, another extension, a subfolder, a directory named `*.md`) is a problem of its own."""
     documents: list[Document] = []
     problems: list[Finding] = []
     seen: set[str] = set()
-    for path in sorted(source.glob("*.md")):
-        if path.is_symlink():
+    for path in sorted(source.iterdir()):
+        if path.suffix == ".md" and path.is_symlink():
             # gitleaks doesn't follow links, so a linked file would be ingested without its secret scan.
             problems.append(Finding(path.name, "symlink"))
+            continue
+        if path.suffix != ".md" or not path.is_file():
+            problems.append(Finding(path.name, NOT_A_DOCUMENT_RULE))
             continue
         raw = path.read_bytes()
         try:

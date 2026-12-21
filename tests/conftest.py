@@ -682,3 +682,18 @@ def bind_dashboard(url: str) -> None:
             django.setup()
     connections.close_all()
     connections["default"].settings_dict["NAME"] = make_url(url).database
+
+
+# A made-up key, never a real one, built in two parts. Fixed, with digits: gitleaks' generic rule skips a key
+# with none, which a random one sometimes was.
+MADE_UP_KEY = "sk-proj-" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bD4fH6jL8nP0r"
+
+
+def gitleaks_fingerprints(folder: Path) -> str:
+    """The fingerprints plain gitleaks gives the folder's findings, as a `.gitleaksignore` lists them."""
+    report = subprocess.run(
+        ["gitleaks", "dir", "--no-banner", "--redact", "--log-level", "error", "--exit-code", "0",
+         "--report-format", "json", "--report-path", "-", str(folder)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return "".join(f"{item['Fingerprint']}\n" for item in json.loads(report.stdout))
