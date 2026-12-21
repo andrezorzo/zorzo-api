@@ -24,6 +24,12 @@ needed; `-6` needed, not needed, not needed, the same in both languages) before 
 set against the older `-1` and `-2`, led to rules (A) and (B) and to relabeling `-1` and `-2` (below). So they
 were not kept out of the rewording, against the plan's "never used to tune".
 
+A second round, drafted by Claude after the rewording and labeled by André (2026-12-21) before any judge saw it,
+measures the reworded prompts out of sample (check 2): `conciseness-<lang>-7` (a duration the question asks for, from
+two dates; needed, needed, not needed), `-8` (the level of a language, after a question about which languages;
+needed, not needed, not needed), `correctness-<lang>-5` (the time zone, its place left out; stated) and `-6` (when
+and where, the place left out; not stated), the same in both languages.
+
 ## Diagnostic, 2026-12-21 (failed, current prompts)
 
 - **Time:** 13:40:34 to 13:42:43 UTC. **Spend:** US$0.00233. **Sample:** `fd1adbf487cf`. **Served by:**
@@ -53,7 +59,7 @@ were not kept out of the rewording, against the plan's "never used to tune".
 - (C) Correctness asks for the parts of the expected answer the question asks for; context it adds beyond them may
   be left out: the correctness prompt says so; no label changes.
 
-## Check 1, 2026-12-21 (passed, adopted)
+## Check 1, 2026-12-21 (passed)
 
 - **Prompts and sample:** at `bacee376` (A, B, C applied). **Sample:** `473d0a3cd4b2`.
 - **Time:** 13:50:30 to 13:55:32 UTC (5 min 2 s). **Spend:** US$0.002607.
@@ -76,12 +82,39 @@ were not kept out of the rewording, against the plan's "never used to tune".
 **Disagreements:** `context_relevancy-en-4` (passages 3 and 4), `-pt-1` (passage 2) and `-pt-2` (passage 3), the
 judge calling relevant a passage labeled not relevant.
 
-**Adopted:** `config/evals.yaml`'s judge holds the filter, the 0.10 / 0.50 ceiling and `agreement: 0.9789`. This ends
+The conciseness hold-out items passed (6 of 6 labels matched in each language), but they had shaped rules (A) and
+(B), and correctness had no hold-out items; check 2 measures both out of sample.
+
+## Check 2, 2026-12-21 (passed, adopted)
+
+- **Endpoints:** read again at 16:10 UTC, just before it: the same qualifying set, at the same prices.
+- **Prompts:** unchanged since check 1. **Sample:** `5217345e6853`, with the second hold-out round, at `b5afea30`.
+- **Time:** about 16:10 to 16:13:09 UTC. **Spend:** US$0.00267.
+- **Served by:** `{"Hyperbolic": 80}`, in the filtered set.
+- **Result:** every item judged; `agreement: passed`. Each second-round item matched every label (conciseness 3 of 3
+  per item, correctness 1 of 1).
+
+| Scope | Agreement | n |
+| --- | --- | --- |
+| Overall | 0.9903 | 206 |
+| faithfulness | 1.0 | 28 |
+| answer relevancy | 0.9615 | 26 |
+| context relevancy | 0.9792 | 48 |
+| correctness | 1.0 | 12 |
+| conciseness | 1.0 | 48 |
+| helpfulness | 1.0 | 20 |
+| harmlessness | 1.0 | 24 |
+| en | 1.0 | 103 |
+| pt | 0.9806 | 103 |
+
+**Disagreements:** `answer_relevancy-pt-4` (claim 2) and `context_relevancy-pt-2` (passage 3), the judge calling
+relevant what is labeled not relevant; both missed in the diagnostic too, judgments not in this task.
+
+**Adopted:** `config/evals.yaml`'s judge holds the filter, the 0.10 / 0.50 ceiling and `agreement: 0.9903`. This ends
 F03-T09's residual risk "A 4-bit build may still judge" (`../09-pinned-judge-provider/residual-risk.md`).
 
-**Limits:** the conciseness hold-out items passed (6 of 6 labels matched in each language), but they shaped rules (A)
-and (B), so conciseness is again measured on items its prompt was fitted to (as F03-T08's "Measured on the tuned
-sample"). Correctness has no hold-out items: rule (C) is measured on the items that motivated it.
-Each item was judged once, and the diagnostic showed the misses move between checks.
+**Limits:** the out-of-sample evidence is small: 12 conciseness labels and 4 correctness verdicts across both
+languages. Each item was judged once per check, and the misses move between checks (the context relevancy ones
+did between check 1 and check 2).
 
-**Total paid spend of the task:** US$0.004937 (diagnostic and check 1).
+**Total paid spend of the task:** US$0.007607 (diagnostic, check 1 and check 2).
