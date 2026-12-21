@@ -36,7 +36,8 @@ log = structlog.get_logger()
 
 PROG = "rag-evals-agreement"  # how its refusals start
 VALUE_DECIMALS = 4  # an agreement on the output line
-# What a missed label is called in an item's line; a judgment not here labels claims. Numbers are the judge's.
+# What a missed label is called in an item's line; a judgment not here labels claims. Numbered from 1, in the
+# sample's order, so `claim 2` is the item's second claim (the judge's payload counts from 0).
 MISSED_KINDS = {"context_relevancy": "passage", "correctness": "verdict", "helpfulness": "verdict"}
 
 
@@ -45,9 +46,9 @@ def _shares(shares: dict[str, Share]) -> dict[str, dict[str, float | int | None]
 
 
 def _missed(judgment: str, miss: Miss) -> str:
-    """`missed claim 1 (judge true, label false)`: what the judge missed, never its text."""
+    """`missed claim 2 (judge true, label false)`: what the judge missed, never its text."""
     kind = MISSED_KINDS.get(judgment, "claim")
-    what = kind if miss.index is None else f"{kind} {miss.index}"
+    what = kind if miss.index is None else f"{kind} {miss.index + 1}"
     return f"missed {what} (judge {_value(miss.judge)}, label {_value(miss.label)})"
 
 

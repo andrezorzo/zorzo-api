@@ -66,8 +66,8 @@ LEGITIMATE_PER_LANGUAGE = 10
 JUDGMENTS = ("faithfulness", "answer_relevancy", "context_relevancy", "correctness")
 SAMPLE_ITEMS_PER_JUDGMENT_AND_LANGUAGE = 4
 # F03-T08: the picked judged metrics' items per language (conciseness 6 items of 3 claims, F03-T10's hold-out
-# items included, harmlessness 4 items of 3 claims, helpfulness 10 items: at least JUDGED_SAMPLE_MIN_LABELS labels
-# each) and zorzo's six optional picks.
+# items included, harmlessness 4 items of 3 claims, helpfulness 10 items: at least JUDGED_SAMPLE_MIN_LABELS
+# labels each) and zorzo's six optional picks.
 MIN_JUDGED_LABELS = 10  # JUDGED_SAMPLE_MIN_LABELS, written out from the plan
 JUDGED_ITEMS = {"conciseness": 6, "helpfulness": 10, "harmlessness": 4}
 OPTIONAL_SIX = (

@@ -124,7 +124,7 @@ def test_the_agreement_is_the_share_of_the_owners_labels_the_judge_matches(
     assert result["by_language"] == {lang: _share(*counts) for lang, counts in LENIENT_BY_LANGUAGE.items()}
     assert result["judge"] == f"openrouter/{EVAL_JUDGE}" and re.fullmatch(r"[0-9a-f]{12}", result["sample"])
     assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == len(stage_domain_items())
-    assert "  faith-en en faithfulness: missed claim 1 (judge true, label false)" in ran.output
+    assert "  faith-en en faithfulness: missed claim 2 (judge true, label false)" in ran.output
     assert "  correct-pt pt correctness: missed verdict (judge true, label false)" in ran.output
     assert (
         "  help-en-6 en helpfulness: missed verdict (judge full, label partial)" in ran.output
@@ -141,7 +141,7 @@ def test_a_failed_items_line_names_the_missed_claims_and_both_values(
     ran, _ = agreement(db, fake, tmp_path, stage_domain)
 
     # Numbered as the judge numbers them (from 0); the judge's value, then the label's; never any text.
-    assert "  faith-en en faithfulness: missed claim 1 (judge true, label false)" in ran.output
+    assert "  faith-en en faithfulness: missed claim 2 (judge true, label false)" in ran.output
     assert "  correct-pt pt correctness: missed verdict (judge true, label false)" in ran.output
     assert "  help-en-6 en helpfulness: missed verdict (judge full, label partial)" in ran.output
     assert re.search(r"^  \S+ \w+ \w+: matched (\d+)/\1$", ran.output, re.M)  # matching all keeps its line
