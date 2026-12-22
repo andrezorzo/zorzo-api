@@ -92,7 +92,7 @@ Checked on 2026-12-08, in the package code or the official docs as noted:
   - whether Cloudflare Zero Trust's Free plan asks for a payment method at signup;
   - whether Cloudflare's edge buffers a `text/event-stream` answer a function passes through (AC6 proves it);
   - the exact names of the new token permission groups in the dashboard;
-  - whether Contabo's Ubuntu 24.04 image takes an SSH key for root at order time, and whether its
+  - whether Contabo's Ubuntu 26.04 image takes an SSH key for root at order time, and whether its
     `sshd_config.d` has a file that turns passwords on. The script checks `sshd -T` either way.
 
 ## Criteria
@@ -475,11 +475,12 @@ service: no published ports, `APP_ENV`, secrets, restart policies and a new serv
   comment per group. The VPS's file is `infra/.env`, as T02 decided.
 
 **The provisioning script** (decision owned): `infra/provision.sh`, run as root on a fresh Contabo Cloud
-VPS 4 with Ubuntu 24.04 LTS (supported to 2029, and the OS Docker's apt repository and Contabo both offer).
+VPS 4 with Ubuntu 26.04 LTS (supported to 2031, and the OS Docker's apt repository, `resolute`, and Contabo both
+offer; 24.04 until the owner's change of 2026-12-22, for two more years of support and a newer image).
 Its interface is `sudo /opt/zorzo-api/infra/provision.sh`, with `set -euo pipefail`. Each step leaves alone
 what is already right:
 
-1. It checks it runs as root on Ubuntu 24.04, from `/opt/zorzo-api`.
+1. It checks it runs as root on Ubuntu 26.04, from `/opt/zorzo-api`.
 2. **Packages:** `apt-get update` and `upgrade`; `ca-certificates`, `curl`, `git`, `ufw` and
    `unattended-upgrades`, with security updates on.
 3. **Docker:** from Docker's apt repository (`docker-ce`, `docker-ce-cli`, `containerd.io`,
@@ -560,8 +561,8 @@ smoke test, automated ingest, `WAF_RATE_LIMIT` value and monitors; HSTS and DNSS
 In order. Each is recorded where its criterion says.
 
 1. **SSH key:** an `ed25519` key on the owner's machine, with a passphrase, used only for this VPS.
-2. **VPS:** buy a Contabo Cloud VPS 4 in US East with Ubuntu 24.04, with the public key set for root at the
-   order. Note the IPv4 and IPv6 addresses.
+2. **VPS:** buy a Contabo Cloud VPS 4 in US East with Ubuntu 26.04, with the public key set for root at the
+   order (or at a reinstall from the panel's standard images). Note the IPv4 and IPv6 addresses.
 3. **Zero Trust:** in the Cloudflare account, turn on Zero Trust's Free plan and pick the team name. Put it in
    `infra/terraform/.env` as `TF_VAR_access_team_name`. A payment method may be asked for; the plan costs
    nothing.
