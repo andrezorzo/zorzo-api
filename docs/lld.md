@@ -2154,9 +2154,10 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `lang` and, on `/dash/`, `window`. The CDN doesn't cache a Pages Function's answers, so the edge function
   keeps this cache with its Cache API (ADR 0019; F05-T03). The key, and the URL the function forwards, is the
   path with only `lang` and `window` kept, in that order, so no other parameter can split an entry or reach the
-  dashboard. Only a `GET` answer whose `Cache-Control` is `public` with a `max-age` above zero, and that sets
-  no cookie, is stored, for that `max-age`, so the public process's plain-text 404 never is. Each Cloudflare
-  data center keeps its own copy.
+  dashboard. Only a `GET` answer whose `Cache-Control` is `public` with a `max-age` above zero, with no
+  `private`, `no-store` or `no-cache`, and with no `Vary` but `Accept-Encoding`, is stored, for that `max-age`,
+  so the public process's plain-text 404 never is; its `Set-Cookie` is dropped first (section 3, "Edge
+  access"). Each Cloudflare data center keeps its own copy.
 - **Activity figures:** the window's rows are those created from 00:00 UTC of the day `window` − 1 days
   before today and not past `expires_at`, hidden and removed ones included (a count shows no question).
   Questions are every such trace; median and p95 are `percentile_disc` of `latency_ms` over the traces that
