@@ -35,7 +35,7 @@ todas as chamadas juntas, sem limite (LLD "1. Code structure", ADR 0006). As fer
 
 O ingest transforma a pasta do corpus numa versão nova do corpus. O pipeline fica em
 `zorzo-api/packages/core/src/rag_core/ingest/`, conduzido por `run_ingest` em
-`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:56`. Um gate confere a pasta inteira antes de qualquer
+`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:60`. Um gate confere a pasta inteira antes de qualquer
 embedding:
 
 - front matter válido,
@@ -46,7 +46,7 @@ embedding:
 Depois cada documento é dividido pelos títulos e pelo tamanho, vira embedding e é gravado como candidato.
 
 > Em produção a ativação tem portão: `activation_refusal` em
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169` recusa uma versão sem uma execução de evals
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181` recusa uma versão sem uma execução de evals
 > aprovada, feita com a configuração de modelos que vai ao ar e o eval set do repositório.
 
 Então o publisher grava os dados do cérebro e do corpus para o front, cada chunk posicionado por um PCA 3D do

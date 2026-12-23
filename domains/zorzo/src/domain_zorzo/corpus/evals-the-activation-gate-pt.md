@@ -37,7 +37,7 @@ repositório guarda, e precisa ser a rodada guardada mais recente da versão, en
 anula uma aprovação mais antiga. Qualquer outra rodada recusa a ativação, diz o motivo e deixa a versão como
 candidata.
 
-A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. A ativação em
+A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181`. A ativação em
 si é uma transação do banco, então há exatamente uma versão no ar a cada momento, e uma candidata rejeitada nunca
 serve.
 
