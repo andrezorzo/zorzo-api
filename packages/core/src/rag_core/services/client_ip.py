@@ -15,23 +15,27 @@ from rag_core.errors import ApiError, ErrorCode
 
 log = structlog.get_logger()
 
-# `ip:port`, set by CloudFront; the origin secret keeps anyone else from reaching the API with it.
-VIEWER_HEADER = "cloudfront-viewer-address"
+# A bare address, which the edge function sets from the visitor's `CF-Connecting-IP`, replacing any value the
+# visitor sent; the Access token keeps anyone else from reaching the API with it.
+VIEWER_HEADER = "visitor-ip"
 
 
 def viewer_ip(header: str | None, peer: str | None, app_env: str) -> str:
-    """The visitor's address: from CloudFront's header, or, only with APP_ENV=local, the socket peer.
+    """The visitor's address: from the `Visitor-IP` header, or, only with APP_ENV=local, the socket peer.
 
     In production a missing header means every visitor would share the proxy's bucket, so the request is
-    refused (`unavailable`) instead; a malformed header is refused anywhere, since CloudFront never sends one.
+    refused (`unavailable`) instead; a value that isn't a bare address is refused anywhere, since the edge
+    function never sends one.
     """
     if header:
-        address = header.rpartition(":")[0]  # IPv6 comes without brackets: the port is after the last colon
-        address = address.partition("%")[0]  # an IPv6 scope (`%eth0`) names a local interface, not a visitor
         try:
-            return str(ipaddress.ip_address(address))
+            address = ipaddress.ip_address(header)
         except ValueError:
             pass
+        else:
+            # ip_address takes an IPv6 scope (`%eth0`), which names a local interface, not a visitor
+            if not (isinstance(address, ipaddress.IPv6Address) and address.scope_id):
+                return str(address)
     elif app_env == "local":
         return peer or "unknown"
     log.error("viewer_address_missing", present=bool(header))

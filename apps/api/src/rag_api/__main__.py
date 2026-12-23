@@ -25,7 +25,7 @@ def main() -> None:
         port=settings.port,
         log_level=settings.log_level.lower(),
         access_log=False,  # its line holds the raw socket address; the app logs its own request line
-        proxy_headers=False,  # X-Forwarded-For changes nothing: the viewer address is CloudFront's header
+        proxy_headers=False,  # X-Forwarded-For changes nothing: the visitor's address is `Visitor-IP`
     )
 
 
