@@ -35,3 +35,9 @@ reason = "No fixed release: orjson 3.13.0 is the latest and every release langgr
 id = "PYSEC-2026-4406"
 effectiveUntil = 2027-01-17
 reason = "No fixed release: orjson 3.13.0 is the latest and every release langgraph-checkpoint-postgres accepts is affected. Our code never imports orjson, and the LangGraph checkpointer we use (AsyncPostgresSaver) doesn't call it. The one caller that sees visitor text is langsmith's serializer, over the redacted run tree, after the response. The site isn't public yet, and F05-T23 audits before it is. Ends when a fixed orjson release exists, or at F05-T23."
+
+# ImageMath integer division and modulo can trigger a hardware exception. Aliases: CVE-2026-137940
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-01-22
+reason = "No fixed release: every pillow up to 13.0.0, the latest, is affected. pillow comes only through fastembed, and our code uses only its TextCrossEncoder (the local reranker), on text. In the installed code nothing outside PIL calls ImageMath: fastembed's image modules import PIL but never ImageMath, and we process no images. Ends when a fixed pillow release exists."
