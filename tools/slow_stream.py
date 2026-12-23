@@ -51,9 +51,6 @@ def make_app(events: int, gap: float, ping: float) -> ASGIApp:
     return app
 
 
-app = make_app(EVENTS, GAP_S, PING_S)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--gap", type=float, default=GAP_S, help="seconds between events")

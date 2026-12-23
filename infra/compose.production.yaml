@@ -16,6 +16,18 @@ x-models-file: &models_file config/models.yaml
 # The embedding tag the apps use and provision.sh pulls into Ollama, from one value.
 x-embed-model-tag: &embed_model_tag ${EMBED_MODEL_TAG:-bge-m3:567m}
 x-database-url: &database_url postgresql://zorzo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/zorzo
+x-build: &build
+  context: ..
+  dockerfile: infra/Dockerfile
+# The non-secret values every app shares; each secret is still written in the service that holds it.
+x-app-env: &app_env
+  APP_ENV: production
+  DATABASE_URL: *database_url
+  MODELS_FILE: *models_file
+# The apps that embed: Ollama and the tag provision.sh pulls.
+x-ollama-env: &ollama_env
+  OLLAMA_URL: http://ollama:11434
+  EMBED_MODEL_TAG: *embed_model_tag
 
 # The app images: built on the VPS (`docker compose build`) under zorzo-api/<target>:local until F05-T05 points
 # IMAGE_REPO at GHCR and sets IMAGE_TAG. Registry images are pinned by tag and index digest, the local file's
@@ -38,16 +50,13 @@ services:
 
   migrate:  # one-shot: applies the Django migrations, which the apps wait for; a reboot doesn't run it again
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: dashboard
     image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
     restart: "no"
     environment:
-      APP_ENV: production
-      DATABASE_URL: *database_url
+      <<: *app_env
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
-      MODELS_FILE: *models_file
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,23 +73,18 @@ services:
 
   api:
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: api
     image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
-      APP_ENV: production
+      <<: [*app_env, *ollama_env]
       HOST: 0.0.0.0  # the compose network only: no port is published
       DOMAIN: zorzo
-      DATABASE_URL: *database_url
-      OLLAMA_URL: http://ollama:11434
-      EMBED_MODEL_TAG: *embed_model_tag
       TURNSTILE_SECRET: ${TURNSTILE_SECRET:?set TURNSTILE_SECRET in infra/.env}
       SALT_SEED: ${SALT_SEED:?set SALT_SEED in infra/.env}
       CANARY: ${CANARY:?set CANARY in infra/.env}
       GUARD_CLASSIFIER: prompt_guard
-      MODELS_FILE: *models_file
       # config/models.yaml's chains use all three providers.
       GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in infra/.env}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in infra/.env}
@@ -100,18 +104,15 @@ services:
 
   dashboard:  # the public /dash pages, reached through the Tunnel's hostname
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: dashboard
     image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
-      APP_ENV: production
-      DATABASE_URL: *database_url
+      <<: *app_env
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
       DJANGO_ALLOWED_HOSTS: backend.zorzo.dev.br
       DASH_CACHE_TTL: ${DASH_CACHE_TTL:-60}
-      MODELS_FILE: *models_file
       # The snapshot pull: UptimeRobot's read-only key and LangSmith's stats; empty skips each source.
       UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
       UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
@@ -124,18 +125,15 @@ services:
 
   dashboard-admin:  # the owner's admin (/dash/admin/): only through `ssh -L 8002:127.0.0.1:8002`
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: dashboard
     image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
     restart: unless-stopped
     environment:
-      APP_ENV: production
-      DATABASE_URL: *database_url
+      <<: *app_env
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1  # the SSH tunnel's end
       DASH_ADMIN: "on"  # serves only /dash/admin/; the dashboard service has no admin route
-      MODELS_FILE: *models_file
     command:
       ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8002", "--workers", "2", "rag_dashboard.wsgi:application"]
     depends_on:
@@ -159,21 +157,16 @@ services:
 
   ingest:
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: ingest
     image: ${IMAGE_REPO:-zorzo-api}/ingest:${IMAGE_TAG:-local}
     profiles: ["ingest"]  # one-shot: docker compose -f infra/compose.production.yaml run --rm ingest
     # The entrypoint, not the command: `run ingest <arguments>` appends them to the ingest command.
     entrypoint: ["python", "-m", "rag_ingest"]
     environment:
-      APP_ENV: production
+      <<: [*app_env, *ollama_env]
       DOMAIN: zorzo
-      DATABASE_URL: *database_url
-      OLLAMA_URL: http://ollama:11434
-      EMBED_MODEL_TAG: *embed_model_tag
       DATA_DIR: /data
-      MODELS_FILE: *models_file
     volumes:
       - sitedata:/data
     depends_on:
@@ -184,20 +177,15 @@ services:
 
   evals:  # one-shot: docker compose -f infra/compose.production.yaml run --rm evals --nightly (or --version N)
     build:
-      context: ..
-      dockerfile: infra/Dockerfile
+      <<: *build
       target: api  # the reranker and the injection classifier are baked in and load offline
     image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}
     profiles: ["evals"]
     entrypoint: ["python", "-m", "rag_evals"]
     environment:
-      APP_ENV: production
+      <<: [*app_env, *ollama_env]
       DOMAIN: zorzo
-      DATABASE_URL: *database_url
-      OLLAMA_URL: http://ollama:11434
-      EMBED_MODEL_TAG: *embed_model_tag
       GUARD_CLASSIFIER: prompt_guard
-      MODELS_FILE: *models_file  # the nightly run measures the API's models
       # The chains' providers and config/evals.yaml's judge (Groq's).
       GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in infra/.env}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in infra/.env}

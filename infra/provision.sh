@@ -75,20 +75,28 @@ APT::Periodic::Unattended-Upgrade "1";'
 # 3. Docker from Docker's own apt repository (not get.docker.com, which Docker's docs keep out of production),
 # logging to journald, whose size cap keeps the disk from filling.
 step "Docker"
-key_download=$(mktemp)
-trap 'rm -f "$key_download"' EXIT
-curl -fsSL "$DOCKER_GPG_URL" -o "$key_download"
-key_fingerprint=$(gpg --show-keys --with-colons "$key_download" | awk -F: '$1 == "fpr" { print $10; exit }')
-[[ $key_fingerprint == "$DOCKER_GPG_FINGERPRINT" ]] ||
-	die "Docker's signing key has fingerprint $key_fingerprint, expected $DOCKER_GPG_FINGERPRINT"
-install -d -m 0755 "$(dirname "$DOCKER_KEYRING")"
-install -m 0644 "$key_download" "$DOCKER_KEYRING"
+key_fingerprint() { gpg --show-keys --with-colons "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+key_changed=false
+if [[ ! -f $DOCKER_KEYRING || "$(key_fingerprint "$DOCKER_KEYRING")" != "$DOCKER_GPG_FINGERPRINT" ]]; then
+	key_download=$(mktemp)
+	trap 'rm -f "$key_download"' EXIT
+	curl -fsSL "$DOCKER_GPG_URL" -o "$key_download"
+	fingerprint=$(key_fingerprint "$key_download")
+	[[ $fingerprint == "$DOCKER_GPG_FINGERPRINT" ]] ||
+		die "Docker's signing key has fingerprint $fingerprint, expected $DOCKER_GPG_FINGERPRINT"
+	install -d -m 0755 "$(dirname "$DOCKER_KEYRING")"
+	install -m 0644 "$key_download" "$DOCKER_KEYRING"
+	key_changed=true
+fi
 write_file "$DOCKER_SOURCES" 0644 "Types: deb
 URIs: https://download.docker.com/linux/ubuntu
 Suites: ${UBUNTU_CODENAME:-$VERSION_CODENAME}
 Components: stable
 Signed-By: $DOCKER_KEYRING"
-apt-get update
+# On a re-run with the key and the source unchanged, step 2's update already read Docker's repository.
+if [[ $key_changed == true || $wrote == true ]]; then
+	apt-get update
+fi
 # buildx too: `docker compose build` builds through it.
 apt-get "${apt_options[@]}" install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 write_file "$DOCKER_DAEMON_JSON" 0644 '{ "log-driver": "journald" }'
@@ -171,7 +179,8 @@ for ((waited = 0; ; waited++)); do
 	sleep 1
 done
 # shellcheck disable=SC2016 # expanded by the container's shell
-compose exec -T ollama sh -c 'ollama pull "$EMBED_MODEL_TAG"'
+compose exec -T ollama sh -c \
+	'ollama list | awk "NR > 1 { print \$1 }" | grep -qxF "$EMBED_MODEL_TAG" || ollama pull "$EMBED_MODEL_TAG"'
 
 # 9. The units: every service and timer in infra/systemd/, each service with its COMPOSE_FILE drop-in. A
 # zorzo-* unit the folder no longer holds is disabled and removed. Later tasks add units to the folder only.

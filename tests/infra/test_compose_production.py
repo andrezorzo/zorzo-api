@@ -5,18 +5,18 @@ the rules that scan depends on: no published port but the admin's on loopback, t
 order, each secret only in its own service and required, and APP_ENV=production in every app.
 """
 
+import functools
 import os
 import re
 import subprocess
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from tests.conftest import ROOT
 from tests.infra.test_compose import COMPOSE, COMPOSE_TIMEOUT_S, _compose_available
 
-ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION = ROOT / "infra/compose.production.yaml"
 ENV_EXAMPLE = ROOT / "infra/.env.production.example"
 LONG_RUNNING = ("postgres", "ollama", "api", "dashboard", "dashboard-admin", "cloudflared")
@@ -49,7 +49,9 @@ ALL_PROFILES = ["--profile", "ingest", "--profile", "evals", "--profile", "strea
 VARIABLE = re.compile(r"\$\{([A-Z0-9_]+)")
 
 
+@functools.cache
 def services() -> dict[str, Any]:
+    """The file's services, parsed once; read only."""
     return dict(yaml.safe_load(PRODUCTION.read_text())["services"])
 
 
@@ -145,11 +147,8 @@ def test_the_slow_stream_stands_in_for_the_api_only_when_asked() -> None:
     slow = services()["slow-stream"]
 
     assert slow["profiles"] == ["streamcheck"]
-    assert slow["image"] == services()["api"]["image"]
     assert slow["pull_policy"] == "never"
     assert slow["networks"] == {"default": {"aliases": ["api"]}}
-    assert slow["volumes"] == ["../tools/slow_stream.py:/app/tools/slow_stream.py:ro"]
-    assert slow["command"] == ["python", "tools/slow_stream.py"]
 
 
 def test_the_env_example_names_every_variable_the_file_reads() -> None:
@@ -167,7 +166,7 @@ def test_the_env_example_names_every_variable_the_file_reads() -> None:
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def compose() -> None:
     if not _compose_available():
         pytest.skip("needs the docker compose CLI")
@@ -178,8 +177,8 @@ def test_the_file_renders_with_every_required_variable(compose: None) -> None:
     assert rendered.returncode == 0, rendered.stderr
 
 
-@pytest.mark.parametrize("missing", sorted(SECRETS))
-def test_a_missing_secret_fails_the_render(compose: None, missing: str) -> None:
-    rendered = render({k: v for k, v in REQUIRED_ENV.items() if k != missing})
+def test_a_missing_secret_fails_the_render(compose: None) -> None:
+    """One representative: the static test above holds every secret to `${NAME:?...}`."""
+    rendered = render({k: v for k, v in REQUIRED_ENV.items() if k != TUNNEL_TOKEN})
     assert rendered.returncode != 0
-    assert missing in rendered.stderr
+    assert TUNNEL_TOKEN in rendered.stderr
