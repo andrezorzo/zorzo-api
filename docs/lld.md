@@ -209,7 +209,7 @@ domain pieces, not ports (section 6.5).
   sits behind Cloudflare Access, which lets through only requests carrying the edge function's service token
   (`CF-Access-Client-Id`, `CF-Access-Client-Secret`) and answers `401` to any other. `cloudflared` also refuses a
   request without Access's signed token for that application, so a mistake in the Access policy doesn't open
-  the origin; the apps don't repeat the check (ADR 0018, 0019; F05-T03). `planned`
+  the origin; the apps don't repeat the check (ADR 0018, 0019; F05-T03).
   The edge function runs only for `/api/*`, `/dash/*` and `/data/*`, each prefix bare too (`/api`), through its
   `_routes.json`; every other path is a static file, which never counts against the Workers quota. A route not
   wired yet answers `503` with the body of section "Errors" (`unavailable`, `trace_id` null) and
@@ -221,16 +221,21 @@ domain pieces, not ports (section 6.5).
   forwards (F05-T03), it keeps the method, the path and the body, and:
   - sends only the request headers `Accept`, `Accept-Language` and `Content-Type`, plus the Access token from
     its production secrets and the visitor's address (client IP, below); cookies, `Authorization` and every
-    other header stay behind. Without the token secrets it answers `503` and sends nothing;
+    other header stay behind. Without the token secrets or `BACKEND_ORIGIN` it answers `503` and sends nothing;
   - refuses a request body over `MAX_BODY_BYTES` with `422 invalid_input` (the body of section "Errors",
     `trace_id` null), counting the bytes as they arrive, so a body without `Content-Length` too; a body within
     the cap is forwarded whole;
-  - passes the response through as it arrives: status and headers unchanged, the body as a stream, so the SSE
-    events reach the visitor one by one (the `ping` heartbeat of section 5 "Stream events" keeps a quiet stream
-    open); a visitor who leaves cancels the forwarded request;
+  - passes the response through as it arrives: status and headers unchanged but `Set-Cookie`, the body as a stream,
+    so the SSE events reach the visitor one by one (the `ping` heartbeat of section 5 "Stream events" keeps a quiet
+    stream open); a visitor who leaves cancels the forwarded request;
   - answers `502` with the "Errors" body when the Tunnel's hostname can't be reached, and passes Cloudflare's
     own `524` and `530` through (section 8 "Front against the API");
-  - keeps the `/dash/*` edge cache (section 8 "Dashboard pages").
+  - keeps the `/dash/*` edge cache (section 8 "Dashboard pages");
+  - drops every `Set-Cookie` from the answer, before the cache and the visitor: Access may answer the service
+    token with a `CF_Authorization` cookie, a bearer token for the Tunnel's hostname that would let a visitor
+    reach the backend around the function, and would make every dashboard page uncacheable. The public
+    processes set no cookie, and the admin never passes through the function (owner's decision, 2026-12-23,
+    over F05-T03's plan, which passed every header).
 - **Client IP:** read from the `Visitor-IP` header, a bare address with no port, which the edge function sets
   from the visitor's `CF-Connecting-IP`, replacing any `Visitor-IP` the visitor sent; the Access token keeps
   anyone else from reaching the API with it (F05-T03). The API doesn't read `CF-Connecting-IP` itself: on the
