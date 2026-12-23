@@ -72,6 +72,9 @@ jobs:
           key: rerank-mmarco-mMiniLMv2-L12-H384-v1-quint8
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
+      - name: Shell scripts
+        # ShellCheck comes preinstalled on GitHub's Ubuntu runners.
+        run: shellcheck infra/provision.sh
       - name: Types
         run: uv run mypy .
       - name: Tests

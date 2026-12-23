@@ -28,7 +28,7 @@ class Asker:
     """Who is asking, as the request shows it; the raw address never leaves the gate."""
 
     session: UUID
-    viewer_address: str | None  # CloudFront's header
+    viewer_address: str | None  # the edge function's `Visitor-IP` header
     peer: str | None  # the socket's address
 
 

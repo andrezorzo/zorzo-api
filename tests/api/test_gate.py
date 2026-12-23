@@ -32,7 +32,7 @@ def new_ip() -> str:
 
 
 def asking(ip: str | None = None, session: uuid.UUID | None = None, **body: Any) -> dict[str, Any]:
-    headers = {"CloudFront-Viewer-Address": f"{ip or new_ip()}:4431"}
+    headers = {"Visitor-IP": ip or new_ip()}
     payload = {"q": "Which AWS services has he used?", "session": str(session or uuid.uuid4())}
     return {"headers": headers, "json": {**payload, "turnstile": DUMMY_TOKEN, **body}}
 
@@ -213,16 +213,25 @@ def test_never_stores_or_logs_the_raw_ip(make_api: Any, corpus_database: str) ->
     assert len(tomorrow) == 2  # a new hash for the same IP: burst and day buckets under new keys
 
 
-def test_refuses_without_a_viewer_address_in_production(make_api: Any) -> None:
-    api = make_api()
+def refuse_in_production(api: Any, request: dict[str, Any]) -> None:
     api.app.state.gate.app_env = "production"  # the app itself needs APP_ENV=local for the fake embedder
-    request = asking()
-    del request["headers"]["CloudFront-Viewer-Address"]
     with capture_logs() as logs:
         response = api.ask(**request)
     assert response.status_code == 503
     assert error_code(response) == "unavailable"
     assert any(line["event"] == "viewer_address_missing" and line["log_level"] == "error" for line in logs)
+
+
+def test_refuses_without_a_visitor_address_in_production(make_api: Any) -> None:
+    request = asking()
+    del request["headers"]["Visitor-IP"]
+    refuse_in_production(make_api(), request)
+
+
+def test_refuses_cloudfronts_header_in_production(make_api: Any) -> None:
+    request = asking()
+    request["headers"] = {"CloudFront-Viewer-Address": "203.0.113.7:4431"}
+    refuse_in_production(make_api(), request)
 
 
 def test_a_stuck_database_is_unavailable_in_seconds(make_api: Any, corpus_database: str) -> None:

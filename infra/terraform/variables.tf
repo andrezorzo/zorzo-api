@@ -33,3 +33,20 @@ variable "waf_rate_limit" {
     error_message = "waf_rate_limit must be a positive whole number."
   }
 }
+
+variable "backend_subdomain" {
+  description = "Subdomain of the Tunnel's hostname, which only the edge function reaches through Access."
+  type        = string
+  default     = "backend"
+}
+
+# Not secret, but the account's, like account_id: TF_VAR_access_team_name in infra/terraform/.env.
+variable "access_team_name" {
+  description = "The account's Zero Trust team name, which cloudflared's Access check needs."
+  type        = string
+
+  validation {
+    condition     = length(var.access_team_name) > 0
+    error_message = "access_team_name must be the account's Zero Trust team name."
+  }
+}

@@ -1,0 +1,224 @@
+# Production stack on the VPS (F05-T03). A file of its own, not an override of compose.yaml: the systemd units'
+# COMPOSE_FILE names one file, and production differs in almost every service. Run from /opt/zorzo-api with
+# `docker compose -f infra/compose.production.yaml ...`; infra/provision.sh brings it up.
+#
+# Credentials come from infra/.env (copy infra/.env.production.example on the VPS); none are hardcoded here.
+# Each service gets only its own variables through `environment:`, never `env_file:`, which would hand every
+# secret to every container. Every secret an app needs in production is required (`:?`), so
+# `docker compose config` fails before a half-configured start.
+#
+# No port is published but the admin's, on 127.0.0.1 for the SSH tunnel: Docker's published ports skip the
+# host firewall (LLD "3. Security", edge access). The public way in is cloudflared, which dials the Tunnel out.
+name: zorzo
+
+# The models file every app reads, baked in the image (compose.yaml's x-models-file).
+x-models-file: &models_file config/models.yaml
+# The embedding tag the apps use and provision.sh pulls into Ollama, from one value.
+x-embed-model-tag: &embed_model_tag ${EMBED_MODEL_TAG:-bge-m3:567m}
+x-database-url: &database_url postgresql://zorzo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/zorzo
+x-build: &build
+  context: ..
+  dockerfile: infra/Dockerfile
+# The non-secret values every app shares; each secret is still written in the service that holds it.
+x-app-env: &app_env
+  APP_ENV: production
+  DATABASE_URL: *database_url
+  MODELS_FILE: *models_file
+# The apps that embed: Ollama and the tag provision.sh pulls.
+x-ollama-env: &ollama_env
+  OLLAMA_URL: http://ollama:11434
+  EMBED_MODEL_TAG: *embed_model_tag
+
+# The app images: built on the VPS (`docker compose build`) under zorzo-api/<target>:local until F05-T05 points
+# IMAGE_REPO at GHCR and sets IMAGE_TAG. Registry images are pinned by tag and index digest, the local file's
+# postgres and ollama kept equal by a test.
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: zorzo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      POSTGRES_DB: zorzo
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zorzo -d zorzo"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:  # one-shot: applies the Django migrations, which the apps wait for; a reboot doesn't run it again
+    build:
+      <<: *build
+      target: dashboard
+    image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
+    restart: "no"
+    environment:
+      <<: *app_env
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "apps/dashboard/manage.py", "migrate", "--noinput"]
+
+  ollama:
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"  # the model stays loaded (LLD "Environment variables")
+      EMBED_MODEL_TAG: *embed_model_tag  # read only by provision.sh's `ollama pull`
+    volumes:
+      - ollama:/root/.ollama
+
+  api:
+    build:
+      <<: *build
+      target: api
+    image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      <<: [*app_env, *ollama_env]
+      HOST: 0.0.0.0  # the compose network only: no port is published
+      DOMAIN: zorzo
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:?set TURNSTILE_SECRET in infra/.env}
+      SALT_SEED: ${SALT_SEED:?set SALT_SEED in infra/.env}
+      CANARY: ${CANARY:?set CANARY in infra/.env}
+      GUARD_CLASSIFIER: prompt_guard
+      # config/models.yaml's chains use all three providers.
+      GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in infra/.env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in infra/.env}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:?set GOOGLE_AI_API_KEY in infra/.env}
+      # Alerts: the API refuses to start without them in production.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in infra/.env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?set TELEGRAM_CHAT_ID in infra/.env}
+      # LangSmith tracing, on only with a key and its project; empty sends nothing.
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+  dashboard:  # the public /dash pages, reached through the Tunnel's hostname
+    build:
+      <<: *build
+      target: dashboard
+    image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      <<: *app_env
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
+      DJANGO_ALLOWED_HOSTS: backend.zorzo.dev.br
+      DASH_CACHE_TTL: ${DASH_CACHE_TTL:-60}
+      # The snapshot pull: UptimeRobot's read-only key and LangSmith's stats; empty skips each source.
+      UPTIMEROBOT_API_KEY: ${UPTIMEROBOT_API_KEY:-}
+      UPTIMEROBOT_MONITOR_ID: ${UPTIMEROBOT_MONITOR_ID:-}
+      LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
+      LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
+      LANGSMITH_ENDPOINT: ${LANGSMITH_ENDPOINT:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  dashboard-admin:  # the owner's admin (/dash/admin/): only through `ssh -L 8002:127.0.0.1:8002`
+    build:
+      <<: *build
+      target: dashboard
+    image: ${IMAGE_REPO:-zorzo-api}/dashboard:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      <<: *app_env
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in infra/.env}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1  # the SSH tunnel's end
+      DASH_ADMIN: "on"  # serves only /dash/admin/; the dashboard service has no admin route
+    command:
+      ["gunicorn", "--chdir", "apps/dashboard", "--bind", "0.0.0.0:8002", "--workers", "2", "rag_dashboard.wsgi:application"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8002:8002"
+
+  cloudflared:  # the Tunnel's connector, remotely managed: its ingress lives in infra/terraform/tunnel.tf
+    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in infra/.env (terraform output -raw tunnel_token)}
+    # No healthcheck gates it: until the API answers, the Tunnel gets 502 and the front shows offline.
+    depends_on:
+      api:
+        condition: service_started
+      dashboard:
+        condition: service_started
+
+  ingest:
+    build:
+      <<: *build
+      target: ingest
+    image: ${IMAGE_REPO:-zorzo-api}/ingest:${IMAGE_TAG:-local}
+    profiles: ["ingest"]  # one-shot: docker compose -f infra/compose.production.yaml run --rm ingest
+    # The entrypoint, not the command: `run ingest <arguments>` appends them to the ingest command.
+    entrypoint: ["python", "-m", "rag_ingest"]
+    environment:
+      <<: [*app_env, *ollama_env]
+      DOMAIN: zorzo
+      DATA_DIR: /data
+    volumes:
+      - sitedata:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+  evals:  # one-shot: docker compose -f infra/compose.production.yaml run --rm evals --nightly (or --version N)
+    build:
+      <<: *build
+      target: api  # the reranker and the injection classifier are baked in and load offline
+    image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}
+    profiles: ["evals"]
+    entrypoint: ["python", "-m", "rag_evals"]
+    environment:
+      <<: [*app_env, *ollama_env]
+      DOMAIN: zorzo
+      GUARD_CLASSIFIER: prompt_guard
+      # The chains' providers and config/evals.yaml's judge (Groq's).
+      GROQ_API_KEY: ${GROQ_API_KEY:?set GROQ_API_KEY in infra/.env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in infra/.env}
+      GOOGLE_AI_API_KEY: ${GOOGLE_AI_API_KEY:?set GOOGLE_AI_API_KEY in infra/.env}
+      # The nightly run's eval_regression alert: required by --nightly in production.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in infra/.env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?set TELEGRAM_CHAT_ID in infra/.env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      ollama:
+        condition: service_started
+
+  # F05-T03's stream check (AC6), never started by `up`: the slow fake stream stands in for the API under its
+  # name, so cloudflared's http://api:8000 reaches it with no Tunnel change. Stop the api first:
+  #   docker compose -f infra/compose.production.yaml stop api
+  #   docker compose -f infra/compose.production.yaml --profile streamcheck up -d slow-stream
+  #   ... the reads ...
+  #   docker compose -f infra/compose.production.yaml --profile streamcheck rm -sf slow-stream
+  #   docker compose -f infra/compose.production.yaml start api
+  slow-stream:
+    image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}  # the API image's uvicorn and Starlette
+    profiles: ["streamcheck"]
+    # Never pulled: the name may not be ours on a public registry; the api's image is already on the VPS.
+    pull_policy: never
+    command: ["python", "tools/slow_stream.py"]
+    volumes:
+      - ../tools/slow_stream.py:/app/tools/slow_stream.py:ro  # the image doesn't copy tools/
+    networks:
+      default:
+        aliases: [api]
+
+volumes:
+  pgdata:
+  ollama:
+  sitedata:
