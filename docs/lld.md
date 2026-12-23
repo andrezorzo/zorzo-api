@@ -1,6 +1,6 @@
 # LLD — zorzo.dev.br (zorzo-api)
 
-2026-12-21 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
+2026-12-23 · André de Castro Zorzo · Status: draft · HLD: [hld.md](hld.md)
 
 Scope: the `zorzo-api` repository. The front (`zorzo-site`) keeps its own LLD for rendering and the 3D brain;
 section 8 here covers only how the front behaves against the API, plus the dashboard pages.
@@ -23,7 +23,7 @@ Status labels used below: **existing**, **planned**, **to detail** (named, behav
 | Front rendering, the 3D brain and its data | `zorzo-site`'s `docs/lld.md` |
 | Vocabulary | [GLOSSARY.md](../GLOSSARY.md) |
 | Edge resources (zone, DNS, WAF, Pages project; later the Tunnel, Access and R2) and how they are applied | `infra/terraform/` and `infra/AGENTS.md` (F05-T02) |
-| VPS provisioning and the production stack | `infra/provision.sh`, `infra/compose.production.yaml`, `infra/systemd/`, and `infra/AGENTS.md` (planned, F05-T03) |
+| VPS provisioning and the production stack | `infra/provision.sh` (with `infra/swap.sh`, its swap step: planned, F05-T30), `infra/compose.production.yaml`, `infra/systemd/`, and `infra/AGENTS.md` (planned, F05-T03) |
 | Delivery: image build, deploy, smoke test, rollback and the corpus ingest run | `.github/workflows/deploy.yml`, `.github/workflows/corpus-ingest.yml`, `infra/deploy.sh`, `infra/ingest.sh`, `infra/ci-ssh.sh`, and `infra/AGENTS.md` (planned, F05-T05) |
 | Edge function code, its `_routes.json` and runtime config | `zorzo-site`: `functions/`, `edge/`, `public/_routes.json`, `wrangler.toml`, and its `docs/lld.md` (F05-T02) |
 | Architecture and its reasons | [hld.md](hld.md) |
@@ -2544,6 +2544,9 @@ endpoints and per-environment switches.
 | `SMOKE_HEALTH_TIMEOUT` | 180 s, polled every 5 s | How long the deploy waits for `/api/healthz` through the edge after `up` (and after a rollback); the API loads its rerank and guard models and the checkpointer's schema (`CHECKPOINT_SETUP`) before it answers | Code (`infra/deploy.sh`) |
 | `SMOKE_RUN_BUDGET_USD` | US$0.01 (`REQUEST_COST_CAP_USD`, one visitor question's cap) | Paid spend of one smoke run (section 6.12, "Smoke run"); with the chains' own order it spends only when every free entry of a stage fails | `config/evals.yaml` |
 | `DEPLOY_LOCK_WAIT` | 3 h | How long `deploy.sh` and `ingest.sh` wait for the VPS lock the other holds (an ingest with its full eval run takes up to about 2 h) before failing | Code (`infra/deploy.sh`, `infra/ingest.sh`) |
+| `SWAP_SIZE` | 4 GiB (planned, F05-T30) | The VPS's swap file, `/swap.img`, so an eval run fits beside the running API: measured on 2026-12-23, the eval process took about 3.3 GB, the API 2.2 GB and Ollama 1.35 GB of the 7.75 GB of RAM, and the run was killed by the kernel; 4 GiB also holds a second eval-image process (a nightly run during an ingest's run). A file of another size is replaced by `provision.sh`'s next run | Code (`infra/swap.sh`) |
+| `VM_SWAPPINESS` | 10 (planned, F05-T30; the kernel's default is 60) | The VPS's `vm.swappiness`, set in `/etc/sysctl.d/90-zorzo-swap.conf`: the kernel drops file cache before it swaps the processes' own memory, so the API's models and heap stay in RAM while a run overflows into swap; not 0 or 1, which hold the processes' memory out of swap until almost no file cache is left, nearer an OOM kill | Code (`infra/swap.sh`) |
+| `EVAL_OOM_SCORE_ADJ` | 500 (planned, F05-T30; owner's decision, 2026-12-23) | `oom_score_adj` of the `evals` compose service, so every eval run (nightly, pre-release, smoke) is the process the kernel's OOM killer picks first when RAM and swap are both full, never the API or Postgres (0, the default); the run is the biggest process today, but a run mostly in swap or a grown API could change the kernel's own pick. No service has a memory limit: on the API it would turn a peak into an outage | `infra/compose.production.yaml` |
 
 **Environment variables**
 

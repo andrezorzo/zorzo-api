@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-19 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-23 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -538,6 +538,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 | Free tiers change or are smaller than measured (Groq: per-model limits per organization, checked 2026-12-07) | More time in degraded mode | Multi-provider chain, quota measured in each stage-candidate round, paid fallback within budget |
 | Cost margin of about US$1.50/month after the VPS | Paid fallback barely usable | Degrade rather than spend; review after 90 days |
 | Shared-CPU VPS | p95 variance in embedding and rerank; 3 s target at risk | Measure for a week (study log); a dedicated core would break the budget |
+| The VPS's 8 GB of RAM: the API, Ollama and an eval run, which loads the same agent in its own process, need more together (an eval run beside the API was killed by the kernel, 2026-12-23) | An eval run (nightly, pre-release, smoke) can't run beside the API: the kernel kills a process, the run or a service | A swap file with low swappiness, so a run overflows to disk and the API never stops for one (LLD "Values and configuration", `SWAP_SIZE`); if swapping slows answers or runs past their deadline, a bigger VPS |
 | Single VPS is a single point of failure (accepted, non-goal 2) | Downtime until rebuilt | VPS rebuildable from the repo; nightly backup with a monthly restore test |
 | LangSmith free plan: 5k traces/month | Traces missing beyond it | Sample if needed; the public trace in Postgres is always written |
 | Cloudflare Free plan terms change | Edge function, WAF, R2 or the Tunnel start to cost or shrink | CloudFront's flat-rate Free plan as the fallback (ADR 0004) |

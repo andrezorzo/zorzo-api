@@ -1,6 +1,6 @@
 # 30: Swap on the VPS, so an eval run fits beside the running API
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** the VPS (Contabo, 7.75 GB of RAM, no swap) can't run an eval beside the API. On 2026-12-23 the
 first production pre-release run (`rag_evals --version 2`, F05-T03 owner step 12) was killed by the kernel twice
