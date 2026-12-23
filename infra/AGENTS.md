@@ -29,11 +29,64 @@ when the token is made.
 - **F05-T02** (zone, DNS, WAF, Pages), API token `CLOUDFLARE_API_TOKEN`, limited to this account:
   - Account: Cloudflare Pages Edit.
   - Zones: Zone Edit (creates the zone), DNS Edit, Zone Settings Edit, Zone WAF Edit, Single Redirect
-    (dynamic redirect) Edit. All zones of the account until the zone exists, then narrowed to
-    `zorzo.dev.br`.
+    (dynamic redirect) Edit. All zones of the account (one today): the dashboard disables "Specific zone"
+    while Zone: Edit is in the policy.
   - State: a separate R2 API token with Object Read & Write on `zorzo-tfstate` only
     (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`).
   - The Pages project's `source` needs the Cloudflare Pages GitHub app authorized on `zorzo-site` first.
+- **F05-T03** (Tunnel, Access), added to the same token, in the dashboard's "Cloudflare One / Zero Trust"
+  category (names confirmed by the owner, 2026-12-23):
+  - Account: Cloudflare Tunnel Edit; Access: Apps and Policies Edit; Access: Service Tokens Edit.
+  - Zero Trust's Free plan turned on in the account first, and its team name in `infra/terraform/.env` as
+    `TF_VAR_access_team_name`.
+
+## Edge secrets
+
+The Tunnel's and the edge function's credentials go from Terraform's outputs to where they are used without
+being shown: each `output -raw` is piped straight into its destination, never printed or saved to a file.
+
+- **Pages production secrets** (owner step 7), from the zorzo-site checkout, with `infra/terraform/.env` loaded,
+  `export CLOUDFLARE_ACCOUNT_ID=$TF_VAR_account_id WRANGLER_SEND_METRICS=false`, and `<zorzo-api>` the path of
+  this checkout:
+
+  ```
+  terraform -chdir=<zorzo-api>/infra/terraform output -raw access_client_id | npx wrangler pages secret put ACCESS_CLIENT_ID --project-name zorzo-site
+  terraform -chdir=<zorzo-api>/infra/terraform output -raw access_client_secret | npx wrangler pages secret put ACCESS_CLIENT_SECRET --project-name zorzo-site
+  ```
+
+  Then a new production deployment (the deploy hook, or "Retry deployment"): Pages applies secrets to new
+  deployments only. After a rotation (`access.tf`), the same two commands and a new deployment.
+- **The Tunnel token** (owner step 8), from this checkout's root, after the VPS's `infra/.env` is written:
+
+  ```
+  { printf 'TUNNEL_TOKEN='; terraform -chdir=infra/terraform output -raw tunnel_token; echo; } | ssh zorzo@<vps> 'cat >> /opt/zorzo-api/infra/.env'
+  ```
+
+## Provisioning
+
+`infra/provision.sh` takes a fresh Ubuntu 26.04 VPS to the running stack and can run again any time; what each
+step does is in its comments. The stack is `infra/compose.production.yaml`, with `infra/.env` (from
+`infra/.env.production.example`) as its env file on the VPS.
+
+| What | Command |
+| --- | --- |
+| First run, as root, phase one (asks for `zorzo`'s sudo password) | `git clone https://github.com/andrezorzo/zorzo-api /opt/zorzo-api && /opt/zorzo-api/infra/provision.sh` |
+| Then | write `/opt/zorzo-api/infra/.env` on the VPS (typed, or `scp`), then append the Tunnel token ("Edge secrets") |
+| Second run and any re-run, as `zorzo` | `sudo /opt/zorzo-api/infra/provision.sh` |
+| Compose on the VPS, from `/opt/zorzo-api` | `docker compose -f infra/compose.production.yaml ps` (or `logs`, `exec`, `run --rm`) |
+| The admin, from the owner's machine | `ssh -L 8002:127.0.0.1:8002 zorzo@<vps>`, then `http://127.0.0.1:8002/dash/admin/` |
+
+**The stream check** (F05-T03 AC6), on the VPS from `/opt/zorzo-api`, with `C="docker compose -f
+infra/compose.production.yaml"`: the slow fake stream stands in for the API under its name, so the Tunnel reaches
+it unchanged. Before launch only, since the API is down meanwhile.
+
+```
+$C stop api
+$C --profile streamcheck up -d slow-stream
+# read https://zorzo.dev.br/api/healthz from the browser and with curl -sN (any path answers the stream)
+$C --profile streamcheck rm -sf slow-stream
+$C start api
+```
 
 ## Practices
 
@@ -50,4 +103,5 @@ when the token is made.
 ## Full verification
 
 From the repository root, with no credentials: `terraform -chdir=infra/terraform fmt -check -recursive &&
-terraform -chdir=infra/terraform init -backend=false && terraform -chdir=infra/terraform validate`.
+terraform -chdir=infra/terraform init -backend=false && terraform -chdir=infra/terraform validate`, and
+`shellcheck infra/provision.sh`.
