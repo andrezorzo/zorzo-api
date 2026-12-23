@@ -62,6 +62,9 @@ being shown: each `output -raw` is piped straight into its destination, never pr
   { printf 'TUNNEL_TOKEN='; terraform -chdir=infra/terraform output -raw tunnel_token; echo; } | ssh zorzo@<vps> 'cat >> /opt/zorzo-api/infra/.env'
   ```
 
+  The token is base64, with no `$` for Compose to expand, so it needs none of the quotes the other secrets
+  take (`infra/.env.production.example`).
+
 ## Provisioning
 
 `infra/provision.sh` takes a fresh Ubuntu 26.04 VPS to the running stack and can run again any time; what each
