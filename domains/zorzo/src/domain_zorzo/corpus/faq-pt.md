@@ -5,7 +5,7 @@ kind: faq
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/?lang=pt#faq
-updated: 2026-12-17
+updated: 2026-12-23
 reviewed_by_owner: true
 ---
 # Perguntas frequentes — fatos e números da carreira
@@ -30,19 +30,19 @@ o leste e o centro dos Estados Unidos e com parte do dia de trabalho europeu.
 
 ## Que tipo de trabalho ele procura?
 
-Contratos remotos, não emprego. Ele aceita contratos de longo prazo como engenheiro backend sênior em Python e AWS, em
-infraestrutura de IA e em backends de MCP e de agentes, e também projetos curtos e freelance: revisão de arquitetura,
-migração de sistemas legados para a nuvem e pipelines de RAG ou de agentes em produção. Ele está disponível agora para
-um novo contrato.
+Trabalho remoto como prestador de serviços (PJ). Ele busca contratos de longo prazo como engenheiro backend sênior, na
+stack que já domina e com foco em IA aplicada: infraestrutura de IA e backends de MCP e de agentes. Também aceita
+projetos curtos e freelance: revisão de arquitetura e pipelines de RAG ou de agentes em produção.
 
 ## Ele está disponível para um novo contrato?
 
-Sim. O contrato dele com a Titan Shark Technology Group terminou em 30 de novembro de 2026, e ele não tem cargo atual:
-está disponível agora para um novo contrato remoto, de longo prazo ou um projeto curto.
+Sim. O último contrato dele terminou em novembro de 2026, e ele está em busca do próximo, de longo prazo ou um projeto
+curto. Enquanto isso, dedica tempo aos projetos pessoais, como este site. Mesmo com um contrato em andamento, ele está
+sempre aberto a conversar sobre uma nova oportunidade.
 
 ## Como ele trabalha com empresas de fora do Brasil?
 
-Como prestador de serviços (PJ), não como CLT: contratos B2B, em dólar ou euro, trabalhando remotamente a partir do
+Como prestador de serviços (PJ): contratos B2B, preferencialmente em dólar ou euro, trabalhando remotamente a partir do
 Brasil.
 
 ## Quais idiomas ele fala?
@@ -90,12 +90,6 @@ do front-end do CMS em React, apoiado em ferramentas de código assistido por IA
 Cognito, integração com a API e o editor WYSIWYG. Só depois um segundo desenvolvedor, web designer, entrou
 para melhorar a UI e a UX, e mais tarde assumiu essa parte.
 
-## Qual foi a escala do trabalho dele?
-
-O SOC 24/7 da Alert Logic protegia mais de 4.000 organizações. O HUD de incidentes em tempo real que ele
-construiu atendia dezenas de analistas consultando dados ao vivo. Na Titan Shark ele
-trabalhou em 8 repositórios de produção, num pipeline que publicava em produção várias vezes por sprint.
-
 ## Que tipo de sistemas distribuídos ele construiu na AWS?
 
 Na Alert Logic, de 2016 a 2024, a maior parte do backend do SOC em que ele trabalhou era distribuída: serviços
@@ -105,11 +99,9 @@ que ele entregou. Na Titan Shark ele construiu uma API serverless e multi-tenant
 
 ## Qual foi o cargo mais recente dele?
 
-Senior Software Engineer na Titan Shark Technology Group Inc, num contrato remoto de março de 2024 a 30 de novembro de
-2026, como engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores.
-Começou no último mês dele na Alert Logic, como um contrato de meio período, de 20 a 30 horas por mês, que ele manteve enquanto
-trabalhava para a Aleo Network Foundation; quando o contrato da Aleo terminou, passou a tempo integral, a partir de
-abril de 2025. O contrato terminou, e ele não tem cargo atual.
+Senior Software Engineer na Titan Shark Technology Group, num contrato remoto de março de 2024 a novembro de 2026:
+engenheiro backend de um construtor de sites e CMS SaaS em estágio inicial, num time de três desenvolvedores. No primeiro
+ano, até março de 2025, eram algumas horas por mês; a partir de abril de 2025, tempo integral.
 
 ## Com quais linguagens ele já trabalhou?
 

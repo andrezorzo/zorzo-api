@@ -5,7 +5,7 @@ kind: faq
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/?lang=en#faq
-updated: 2026-12-17
+updated: 2026-12-23
 reviewed_by_owner: true
 ---
 # FAQ — career facts and numbers
@@ -29,19 +29,20 @@ hours in US Eastern and Central time and with part of the European working day.
 
 ## What kind of work is he looking for?
 
-Remote contracts, not employment. He takes long-term contracts as a senior Python and AWS backend engineer, on AI
-infrastructure and on MCP and agent backends, and also short projects and freelance work: architecture reviews,
-legacy-to-cloud migrations, and production RAG or agent pipelines. He is available now for a new contract.
+Remote work as an independent contractor (B2B). He looks for long-term contracts as a senior backend engineer, on the
+stack he knows, with a focus on applied AI: AI infrastructure and MCP and agent backends. He also takes short projects
+and freelance work: architecture reviews and production RAG or agent pipelines.
 
 ## Is he available for a new contract?
 
-Yes. His contract with Titan Shark Technology Group ended on November 30, 2026, and he has no current role: he is
-available now for a new remote contract, long-term or a short project.
+Yes. His last contract ended in November 2026, and he is looking for the next one, long-term or a short project.
+Meanwhile, he spends time on his own projects, such as this site. Even while on a contract, he is always open to
+talking about a new opportunity.
 
 ## How does he work with companies outside Brazil?
 
-As a contractor, not as an employee: B2B contracts as a PJ (a Brazilian legal entity), in USD or EUR, working remotely
-from Brazil.
+As a contractor: B2B contracts as a PJ (a Brazilian legal entity), preferably in USD or EUR, working remotely from
+Brazil.
 
 ## Which languages does he speak?
 
@@ -87,12 +88,6 @@ end in React on his own, relying on AI-assisted coding tools for the React code:
 integration and the WYSIWYG editor. Only after that did a second developer, a web designer, join to improve
 the UI and UX; the designer later took over that part.
 
-## What scale did his work reach?
-
-Alert Logic's 24/7 SOC protected more than 4,000 organizations. The real-time incident HUD he built
-served dozens of analysts polling live data. At Titan Shark he worked across 8
-production repositories, in a pipeline releasing to production several times per sprint.
-
 ## What kind of distributed systems has he built on AWS?
 
 At Alert Logic, from 2016 to 2024, most of the SOC backend he worked on was distributed: services that scaled
@@ -102,9 +97,9 @@ built a serverless, multi-tenant API on Lambda.
 
 ## What was his most recent role?
 
-Senior Software Engineer at Titan Shark Technology Group Inc, on a remote contract from March 2024 to November 30, 2026,
-as the backend engineer of an early-stage SaaS web builder and CMS, in a team of three developers. It began in his last month at Alert Logic, as a part-time contract of 20 to 30 hours a month, which he kept while he worked for the Aleo Network Foundation;
-when the Aleo contract ended, he went full-time, from April 2025. The contract has ended, and he has no current role.
+Senior Software Engineer at Titan Shark Technology Group, on a remote contract from March 2024 to November 2026:
+backend engineer of an early-stage SaaS website builder and CMS, in a team of three developers. He worked part-time
+until March 2025 and full-time from April 2025.
 
 ## Which programming languages has he used professionally?
 
