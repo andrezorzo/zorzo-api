@@ -23,11 +23,12 @@ resource "cloudflare_pages_project" "site" {
     }
   }
 
-  # deployment_configs is left to zorzo-site's wrangler.toml, which owns the Function's runtime config.
-  # If a plan drifts on it, it goes in ignore_changes here, with the drifted attribute in a comment.
-
+  # deployment_configs is left to zorzo-site's wrangler.toml, which owns the Function's runtime config, and to
+  # `wrangler pages secret put`, which writes the edge function's Access secrets into it (F05-T03): Terraform
+  # would otherwise plan to erase both.
   lifecycle {
     prevent_destroy = true
+    ignore_changes  = [deployment_configs]
   }
 }
 
