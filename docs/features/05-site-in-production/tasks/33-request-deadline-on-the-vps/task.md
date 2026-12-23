@@ -1,6 +1,6 @@
 # 33: Answers within the request deadline on the VPS's CPU
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** the first production pre-release run of corpus version 2 (2026-12-23, F05-T03, run with the API
 stopped, no OOM) failed. Faithfulness, citations, language, declines and leaks passed; abstention (EN 0.4, PT 0.3,

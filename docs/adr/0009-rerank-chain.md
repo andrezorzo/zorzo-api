@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by 0022
 ---
 
 # 0009 · Rerank chain: provider, then local, then none

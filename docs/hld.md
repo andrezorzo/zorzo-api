@@ -307,7 +307,8 @@ The model gateway calls each stage's chain in order: free entries of the provide
 production use, in the order measured per stage, then OpenRouter paid within the daily budget (ADR 0017). A
 provider that fails or answers 429 is skipped, and a circuit breaker keeps it out for a while, so the next
 requests don't wait on it. The rerank
-step falls back from the provider to the local model, and then to no rerank (ADR 0009). When no answer
+step calls a paid reranker on OpenRouter within the same daily budget, then falls back to the local model, and
+then to no rerank (ADR 0022). When no answer
 model is available, or the daily budget is used up, the API switches to search-only mode: it streams the
 matching sources with a notice instead of an answer. Every fallback emits an event, shows up on `/status`
 (active chain, breaker state, budget used) and is recorded in the trace.
@@ -521,7 +522,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 | [0006](adr/0006-langgraph-bounded-state-machine.md) | The agent is a bounded LangGraph state machine, not a free ReAct loop | Accepted |
 | [0007](adr/0007-model-chain-across-free-tiers.md) | A model chain across providers' free tiers with a paid fallback | Superseded by 0017 |
 | [0008](adr/0008-embeddings-in-ollama-on-the-vps.md) | Embeddings in Ollama on the VPS, with ingest on the same machine | Accepted |
-| [0009](adr/0009-rerank-chain.md) | Rerank chain: provider, then local, then none | Accepted |
+| [0009](adr/0009-rerank-chain.md) | Rerank chain: provider, then local, then none | Superseded by 0022 |
 | [0010](adr/0010-two-repositories.md) | Two repositories, with brain data delivered through an S3 manifest | Accepted |
 | [0011](adr/0011-generic-core-domain-as-configuration.md) | A generic core with domain parts as content and configuration | Accepted |
 | [0017](adr/0017-production-providers-by-their-terms.md) | Production model providers by their terms, chain order by measurement | Accepted |
@@ -529,6 +530,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 | [0019](adr/0019-single-origin-through-a-pages-function.md) | One Pages domain as the single origin, with a Pages Function in front of the backend | Accepted |
 | [0020](adr/0020-cloudflare-free-plan-for-edge-dns-and-storage.md) | Cloudflare's Free plan for CDN, WAF, DNS and object storage | Accepted |
 | [0021](adr/0021-astro-static-build-for-the-site.md) | The site is built by Astro into static files | Accepted |
+| [0022](adr/0022-paid-rerank-within-the-daily-budget.md) | Rerank chain: a paid reranker within the daily budget, then local, then none | Accepted |
 
 ## 11. Risks and technical debt
 
@@ -537,7 +539,7 @@ Cloudflare; LangSmith is optional. What local doesn't reproduce:
 | SSE may be buffered or cut by the edge function or the Tunnel | No live steps, or a long answer cut by Cloudflare's idle timeout | Test with a fake slow stream before launch, heartbeat every 10 s; fallback: the same event contract over WebSocket through the edge function; last resort: an API subdomain on the Tunnel, without the function |
 | Free tiers change or are smaller than measured (Groq: per-model limits per organization, checked 2026-12-07) | More time in degraded mode | Multi-provider chain, quota measured in each stage-candidate round, paid fallback within budget |
 | Cost margin of about US$1.50/month after the VPS | Paid fallback barely usable | Degrade rather than spend; review after 90 days |
-| Shared-CPU VPS | p95 variance in embedding and rerank; 3 s target at risk | Measure for a week (study log); a dedicated core would break the budget |
+| Shared-CPU VPS | p95 variance in embedding, the guard and the local rerank (3.5 s a call at p50 on the VPS, 2026-12-23); 3 s target at risk | The rerank runs on a paid API (ADR 0022), the local model only as its fallback; measure the guard step's share of the deadline; a dedicated core would break the budget |
 | The VPS's 8 GB of RAM: the API, Ollama and an eval run, which loads the same agent in its own process, need more together (an eval run beside the API was killed by the kernel, 2026-12-23) | An eval run (nightly, pre-release, smoke) can't run beside the API: the kernel kills a process, the run or a service | A swap file with low swappiness, so a run overflows to disk and the API never stops for one (LLD "Values and configuration", `SWAP_SIZE`); if swapping slows answers or runs past their deadline, a bigger VPS |
 | Single VPS is a single point of failure (accepted, non-goal 2) | Downtime until rebuilt | VPS rebuildable from the repo; nightly backup with a monthly restore test |
 | LangSmith free plan: 5k traces/month | Traces missing beyond it | Sample if needed; the public trace in Postgres is always written |
