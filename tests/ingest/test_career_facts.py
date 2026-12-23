@@ -23,29 +23,29 @@ FACTS: dict[str, dict[str, list[tuple[str, str]]]] = {
     },
     "hiring model": {
         "en": [
-            ("faq", "Remote contracts, not employment."),
-            ("faq", "not as an employee"),
-            ("faq", "in USD or EUR"),
+            ("faq", "Remote work as an independent contractor (B2B)."),
+            ("faq", "with a focus on applied AI"),
+            ("faq", "preferably in USD or EUR"),
             ("faq", "long-term contracts"),
             ("faq", "short projects and freelance work"),
         ],
         "pt": [
-            ("faq", "Contratos remotos, não emprego."),
-            ("faq", "não como CLT"),
-            ("faq", "em dólar ou euro"),
+            ("faq", "Trabalho remoto como prestador de serviços (PJ)."),
+            ("faq", "com foco em IA aplicada"),
+            ("faq", "preferencialmente em dólar ou euro"),
             ("faq", "contratos de longo prazo"),
             ("faq", "projetos curtos e freelance"),
         ],
     },
     "availability": {
         "en": [
-            ("faq", "He is available now for a new contract."),
-            ("faq", "ended on November 30, 2026"),
+            ("faq", "he is looking for the next one"),
+            ("faq", "ended in November 2026"),
             ("narrative", "he is available for a new one"),
         ],
         "pt": [
-            ("faq", "Ele está disponível agora para um novo contrato."),
-            ("faq", "terminou em 30 de novembro de 2026"),
+            ("faq", "ele está em busca do próximo"),
+            ("faq", "terminou em novembro de 2026"),
             ("narrative", "ele está disponível para um novo"),
         ],
     },
@@ -80,8 +80,25 @@ FACTS: dict[str, dict[str, list[tuple[str, str]]]] = {
 }
 
 REPLACED: dict[str, list[str]] = {
-    "en": ["a few hours a week", "English (C1)", "good overlap with business hours", "to today"],
-    "pt": ["algumas horas por semana", "inglês (C1)", "boa sobreposição", "até hoje"],
+    "en": [
+        "a few hours a week",
+        "English (C1)",
+        "good overlap with business hours",
+        "to today",
+        "not employment",
+        "no current role",
+        "legacy-to-cloud migrations",
+    ],
+    "pt": [
+        "algumas horas por semana",
+        "inglês (C1)",
+        "boa sobreposição",
+        "até hoje",
+        "não emprego",
+        "não como CLT",
+        "não tem cargo atual",
+        "migração de sistemas legados para a nuvem",
+    ],
 }
 
 

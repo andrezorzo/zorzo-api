@@ -5,13 +5,13 @@ kind: narrative
 lang: en
 authority: 3
 source_url: https://zorzo.dev.br/?lang=en#narrative
-updated: 2026-12-17
+updated: 2026-12-23
 reviewed_by_owner: true
 ---
 # Career narrative
 
 André de Castro Zorzo is a senior backend engineer based in Passo Fundo, Rio Grande do Sul, Brazil. He describes his
-work as building systems that have to stay up: real-time pipelines, serverless APIs on AWS, and the plumbing that lets
+work as building backends that run 24/7: real-time pipelines, serverless APIs on AWS, and the plumbing that lets
 AI agents use them. His career runs from his first job, in 2002, to his latest contract, which ended in November 2026,
 and since 2006 he has worked remotely, mostly for companies based in the United States. About ten of those years were
 spent building backend systems in Python.
@@ -77,7 +77,7 @@ built the pipeline that builds and deploys customer sites with Astro on AWS Code
 production, that lets AI agents edit and publish sites. He automated customer onboarding, so that after a Stripe payment
 the platform provisions hosting, CDN, DNS and TLS on its own. He also led the team's code reviews and mentored junior
 engineers. Working with Claude Code, often in several parallel sessions with git worktrees, his output grew several
-times over while quality held. The contract ended on November 30, 2026, and he is available for a new one.
+times over while quality held. The contract ended in November 2026, and he is available for a new one.
 
 ## AI in production, and what he studies
 

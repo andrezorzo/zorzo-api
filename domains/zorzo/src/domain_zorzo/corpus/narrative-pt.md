@@ -1,17 +1,17 @@
 ---
 doc_key: narrative-pt
-title: Narrativa de carreira
+title: Trajetória profissional
 kind: narrative
 lang: pt
 authority: 3
 source_url: https://zorzo.dev.br/?lang=pt#narrative
-updated: 2026-12-17
+updated: 2026-12-23
 reviewed_by_owner: true
 ---
-# Narrativa de carreira
+# Trajetória profissional
 
 André de Castro Zorzo é engenheiro backend sênior e mora em Passo Fundo (RS). Ele resume o próprio trabalho como
-construir sistemas que não podem cair: pipelines em tempo real, APIs serverless na AWS e a integração que deixa agentes
+construir backends que rodam 24/7: pipelines em tempo real, APIs serverless na AWS e a integração que deixa agentes
 de IA usarem essas APIs. A carreira vai do primeiro emprego, em 2002, ao contrato mais recente, que terminou em novembro
 de 2026, e desde 2006 ele trabalha remotamente, a maior parte para empresas dos Estados Unidos. Cerca de dez desses anos
 foram construindo sistemas backend em Python.
@@ -83,7 +83,7 @@ AWS CodeBuild, e um servidor MCP, em produção, que permite a agentes de IA edi
 onboarding dos clientes, de modo que, depois de um pagamento no Stripe, a plataforma provisiona sozinha hospedagem, CDN,
 DNS e TLS. Também liderou os code reviews do time e foi mentor de engenheiros juniores. Trabalhando com o Claude Code,
 muitas vezes em várias sessões em paralelo com git worktrees, a produção dele cresceu várias vezes sem perder qualidade.
-O contrato terminou em 30 de novembro de 2026, e ele está disponível para um novo.
+O contrato terminou em novembro de 2026, e ele está disponível para um novo.
 
 ## IA em produção, e o que ele estuda
 
