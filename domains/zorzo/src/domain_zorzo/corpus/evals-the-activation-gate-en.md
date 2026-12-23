@@ -35,7 +35,7 @@ The run must also be made in production, with the models configuration that will
 repository holds, and it must be the version's latest stored run, so a newer failing run overrides an older pass.
 Any other run refuses the activation, names the reason and leaves the version a candidate.
 
-The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169`. Activation
+The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181`. Activation
 itself is one database transaction, so exactly one version is live at any time, and a rejected candidate never
 serves.
 

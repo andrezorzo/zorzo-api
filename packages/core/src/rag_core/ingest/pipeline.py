@@ -22,6 +22,10 @@ from rag_core.ports import (
 
 log = structlog.get_logger()
 
+# Texts per embedding call: on the VPS's CPU-only Ollama one call over the whole corpus outlasted the
+# embedder's timeout (rag_core.adapters.ollama.TIMEOUT_S), so each call takes a bounded batch.
+EMBED_BATCH_SIZE = 16
+
 
 @dataclass(frozen=True)
 class Summary:
@@ -127,7 +131,7 @@ async def _fill_candidate(
     reusable = await store.reusable_embeddings([d.hash for _, d in drafts], embedder.tag)
     missing = [d for _, d in drafts if d.hash not in reusable]
     # The heading path goes into the embedded text: it carries the section's context.
-    vectors = await embedder.embed([f"{d.heading_path}\n{d.content}" for d in missing]) if missing else []
+    vectors = await embed_in_batches(embedder, [f"{d.heading_path}\n{d.content}" for d in missing])
     fresh = {d.hash: v for d, v in zip(missing, vectors, strict=True)}
     chunk_rows = [
         ChunkRow(key, d.heading_path, d.content, d.tokens, d.hash, reusable.get(d.hash) or fresh[d.hash])
@@ -137,6 +141,14 @@ async def _fill_candidate(
     return Summary(
         version, "candidate", len(doc_rows), len(chunk_rows), len(missing), len(drafts) - len(missing)
     )
+
+
+async def embed_in_batches(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    """Embed `texts` in calls of at most EMBED_BATCH_SIZE, in order; no call for no text."""
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), EMBED_BATCH_SIZE):
+        vectors.extend(await embedder.embed(texts[start : start + EMBED_BATCH_SIZE]))
+    return vectors
 
 
 async def publish_active(

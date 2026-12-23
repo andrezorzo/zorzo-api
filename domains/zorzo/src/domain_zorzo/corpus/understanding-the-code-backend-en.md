@@ -35,7 +35,7 @@ and each intent lists the ones it may call.
 
 The ingest turns the corpus folder into a new corpus version. The pipeline is in
 `zorzo-api/packages/core/src/rag_core/ingest/`, driven by `run_ingest` at
-`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:56`. A gate checks the whole folder before anything is
+`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:60`. A gate checks the whole folder before anything is
 embedded:
 
 - valid front matter,
@@ -46,7 +46,7 @@ embedded:
 Each document is then split by its headings and by size, embedded and written as a candidate.
 
 > In production, activation is gated: `activation_refusal` at
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:169` refuses a version without a passing eval run made
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181` refuses a version without a passing eval run made
 > with the live models config and the repository's eval set.
 
 Then the publisher writes the brain and corpus data for the front, each chunk placed by a 3D PCA of its embedding,
