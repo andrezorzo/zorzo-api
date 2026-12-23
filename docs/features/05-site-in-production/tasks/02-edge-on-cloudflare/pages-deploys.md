@@ -33,4 +33,26 @@ hand. `curl` on `https://zorzo-site.pages.dev`:
 
 ## Previews and production deploys (owner step 9)
 
-A definir.
+Run 2026-12-23, after the deploy hook `zorzo-api-domain` (branch `main`) was stored as zorzo-api's Actions
+secret `PAGES_DEPLOY_HOOK_URL` at 13:46 UTC.
+
+**Preview:** zorzo-site pull request
+[#51](https://github.com/andrezorzo/zorzo-site/pull/51) ("docs: describe how the site deploys"). Pages
+commented on it with each pushed commit's preview: `https://89e1bc76.zorzo-site.pages.dev` for the first
+commit (`b7c3333`) and `https://38cfe2e4.zorzo-site.pages.dev` for the last (`c03be9a`), plus the branch alias
+`https://docs-readme-deploys.zorzo-site.pages.dev`. Both previews answered `200` on `/` and `/pt/`; the first,
+checked further, had `<html lang="en">`, `/api/healthz` `503`, and meta `zorzo-api-commit` = `36803bf8`
+(zorzo-api `main` then).
+
+**Main:** #51 merged at 14:51:10 UTC as `57588fc`. Pages built it as production deployment `a12c17e2`
+(its check run on `57588fc` passed); `https://a12c17e2.zorzo-site.pages.dev/` answered `200` at 14:52 UTC, and
+`https://zorzo.dev.br/` served the same build.
+
+**Hook:** zorzo-api pull request [#339](https://github.com/andrezorzo/zorzo-api/pull/339), touching only
+`domains/zorzo/src/domain_zorzo/__init__.py`, merged at 14:47:03 UTC as `32cab56c`. Its `Site rebuild` run
+[51360121529](https://github.com/andrezorzo/zorzo-api/actions/runs/51360121529) passed, and the hook's Pages
+build put meta `zorzo-api-commit` = `32cab56c84e5a8c987f6eb94ebe81a0754c544cb` on `https://zorzo.dev.br/` by
+14:48:39 UTC, about 1.5 minutes after the merge. No zorzo-api commit merged in between; the zorzo-site
+production deployment `a12c17e2` that followed kept the same meta.
+
+Every `Site rebuild` run on `main` before this one failed, as expected while the secret didn't exist.
