@@ -1,6 +1,6 @@
 # 36: A faithfulness gate that knows its own noise
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** the activation gate compares one pre-release run's faithfulness, per language, with
 `FAITHFULNESS_MIN` 0.9 (LLD sections 6.1 and 6.12). The number has three sources of chance: the answer model, the

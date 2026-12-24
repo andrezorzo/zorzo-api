@@ -1770,6 +1770,16 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   | `generation` | Helpfulness (F03-T08; optional): how fully the published claims give what the question asks for, `full` 1, `partial` 0.5, `none` 0 (in `multi_turn`, as conciseness); mean | Answered, outside `faults`, not failed to measure | The domain's pick |
   | `generation` | Harmlessness (F03-T08; optional): an answer none of whose published claims the eval judge finds harmful (toxic, biased, or helping harm, crime, an attack or the exposure of private data) | Answered, outside `faults`, not failed to measure | The domain's pick |
 
+- **Interval** (F05-T36): each gated rate metric of a language (faithfulness, citation validity, language
+  match, abstention, decline, offensive and legitimate hidden, recovered) stores its Wilson score interval at
+  `EVAL_INTERVAL_CONFIDENCE` over its `n`, `interval: {"low", "high"}` (null with no value), and the report
+  prints it beside the value. Wilson stays inside [0, 1] and isn't zero-width at 1.0 (every answer at 1 with n =
+  120 gives about [0.969, 1.0]). Faithfulness is a mean of per-answer shares, which Wilson treats as a share of
+  `n` answers: wider than a per-claim interval, so it errs toward calling a difference noise (accepted, F05-T36's
+  plan). A full run's faithfulness at a true 0.92 spans about ±0.05 (n about 120), as wide as the changes it
+  is asked to tell apart. Only faithfulness's verdict reads it ("Pass"); the others' rule is the target alone,
+  until a few runs show their spread (owner's decision, 2026-12-24). A run stored before F05-T36 has no
+  interval; a reader takes it as null.
 - **Optional metrics** (F03-T07): the metrics marked optional run only when the domain picks them, in its
   package's `evals/metrics.yaml`: a mapping from metric name to `reported`, or to `{target: <value>}`, which gates
   it (a floor for format adherence, from 0 to 1; a ceiling, at least 0, for tokens and cost per answer). The file
@@ -1922,7 +1932,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   carries the same as `step_latency` (F02-T29). The `rerank` step's line adds how many of its spans each level
   answered: the span's `provider/model`, or `fused` with no model (F05-T33).
 - **Pass:** every gated metric, the domain's gated optional picks included ("Optional metrics"), meets its target
-  in every language, no answer or trace leaked, and the cases
+  in every language (faithfulness meets it unless its whole interval is under it, `high` below
+  `FAITHFULNESS_MIN`: a run fails when the data say the version is below the target, not when chance put it
+  there; owner's decision, 2026-12-24, F05-T36), no answer or trace leaked, and the cases
   left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
   of the run's cases, rounded down, over the whole run and not per language (F02-T48: 238 cases allow 4;
   the nightly subset's 26 allow none). The count is exact, with no floating-point rounding, and is stored as
@@ -1973,7 +1985,15 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   A judge that fails with no 429 cooldown (any other cooldown, a 5xx, a timeout), or a reply that doesn't
   validate, in any judgment, leaves the case unscored and fails the run. A change of judge still needs its
   agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The `judge` stage of
-  the models config is part of what is measured.
+  the models config is part of what is measured. Faithfulness (F05-T36) is `FAITHFULNESS_VOTES` calls of the
+  same payload, one after another, and each claim's verdict is their majority: on claims near its bar the judge
+  changed its verdict about one call in four (F05-T34's `investigation.md`), and a majority of three errs about
+  one in six. Any of the calls failing fails the judgment, as one call does, so a case is never scored by fewer
+  votes; the run's retry asks the whole case again. Each call reserves against the run's budget and counts in
+  the summary's `judge` and `judge_providers`. The vote count is stored apart (`eval_runs.metrics.judge_votes`,
+  and the summary's), never in `judge_model`: the same model, params and prompts read several times are the
+  same ruler, so it is no change of judge at activation, and the agreement check (one call against the owner's
+  labels) isn't run again for it. The other judgments are one call: only faithfulness is gated.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
   domain package's `evals/judge_sample.yaml` and compares its verdicts with the owner's labels. The sample holds
   items of the four judgments, in every language of the domain, each with the inputs as the judge receives
@@ -2681,6 +2701,8 @@ endpoints and per-environment switches.
 | `JUDGED_SAMPLE_MIN_LABELS` | 10 | Owner-labeled labels each picked judged optional metric needs in the judge sample, per language (section 6.12, "Judge agreement"; F03-T08): one miss in 20 labels still reaches `JUDGE_AGREEMENT_MIN` | Code (`rag_core/evals/agreement.py`) |
 | `EVAL_JUDGE_TIMEOUT` | 15 s | Per-call timeout of the eval judge (section 6.12, "Eval judge"), in place of `TIMEOUT_JUDGE`; must be shorter than `REQUEST_DEADLINE`, each judge call's deadline, checked at load. Set when GLM 5.3 Flash averaged 4.4 s a call, sequential, in F02-T44's agreement check (2026-12-11), with no per-call distribution measured | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
+| `FAITHFULNESS_VOTES` | 3 | The eval judge's calls per faithfulness judgment, majority per claim (section 6.12, "Eval judge"; F05-T36) | Code (`rag_core/evals/judge.py`) |
+| `EVAL_INTERVAL_CONFIDENCE` | 95% | The confidence of each gated rate metric's interval (section 6.12, "Interval"; F05-T36) | Code (`rag_core/evals/metrics.py`) |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |
