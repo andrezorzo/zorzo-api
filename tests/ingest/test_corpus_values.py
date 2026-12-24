@@ -4,9 +4,9 @@ follows. The table is written out by hand: a number added to the corpus later ne
 F01-T18 plan). Since F04-T09 the "How the site works" post states the values of the five site documents it
 absorbed, and since F04-T13 the "How the site is evaluated" series states those of `site-evals`, with the
 gated targets of `config/evals.yaml` and the harness's own (`rag_core.evals.metrics`, and since F02-T48
-`rag_core.evals.runner`). The dashboard series (F04-T12) states the dashboard's own constants too, held by
-`tests/dashboard/test_post_values.py`; both files declare only their rows, and `tests/corpus_values.py` holds
-the row type, the writers and the check."""
+`rag_core.evals.runner`; since F05-T31 the short run's limits). The dashboard series (F04-T12) states the
+dashboard's own constants too, held by `tests/dashboard/test_post_values.py`; both files declare only their
+rows, and `tests/corpus_values.py` holds the row type, the writers and the check."""
 
 import pytest
 from rag_core.evals import metrics as harness_metrics
@@ -105,6 +105,10 @@ STATED = [
            "left unmeasured, at most {}% of its cases", "sem medida, no máximo {}% dos casos"),
     Stated("evals-pre-release-and-nightly-runs", harness_runner, ("EVAL_RETRY_ROUNDS",), as_times,
            "The run asks such a case again, up to {}", "A rodada pergunta de novo um caso assim, até {}"),
+    Stated("evals-pre-release-and-nightly-runs", EVAL_CONFIG, ("short_run_max_documents",), as_word,
+           "changes or adds at most {} documents", "muda ou acrescenta no máximo {} documentos"),
+    Stated("evals-pre-release-and-nightly-runs", EVAL_CONFIG, ("sweep_mrr_drop_max",), as_decimal,
+           "drops by more than {}", "cai mais de {}"),
 ]  # fmt: skip
 
 

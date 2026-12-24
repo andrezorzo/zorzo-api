@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-the-activation-gate/
-updated: 2026-12-09
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 4
@@ -32,12 +32,20 @@ versão nova, que começa como candidata: guardada, mas nunca servida.
 
 > Uma candidata só vira a versão no ar com uma rodada de pré-lançamento aprovada (parte 5) dessa mesma versão.
 
+Numa mudança pequena, essa rodada pode ser uma rodada curta (parte 5): os casos que a mudança pode afetar, mais uma
+base fixa e uma varredura da busca contra a versão no ar.
+
 A rodada também precisa ter sido feita em produção, com a configuração de modelos que vai ao ar e o eval set que o
 repositório guarda, e precisa ser a rodada guardada mais recente da versão, então uma rodada reprovada mais nova
 anula uma aprovação mais antiga. Qualquer outra rodada recusa a ativação, diz o motivo e deixa a versão como
 candidata.
 
-A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181`. A ativação em
+Uma rodada curta é checada de novo na ativação, contra a versão no ar naquele momento, que pode ter mudado desde a
+rodada: a mudança ainda precisa ser pequena o bastante, a rodada precisa ter feito todo caso que a regra escolhe
+agora, e a varredura precisa ter comparado a candidata com essa mesma versão no ar. Senão, a recusa diz o que
+falta, e é preciso uma rodada completa.
+
+A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241`. A ativação em
 si é uma transação do banco, então há exatamente uma versão no ar a cada momento, e uma candidata rejeitada nunca
 serve.
 
@@ -45,12 +53,12 @@ serve.
 
 Quando uma versão vai ao ar, o ingest publica os dados de que o front precisa, cada chunk com seu lugar no cérebro
 3D, no R2, num caminho nomeado pelo conteúdo, para que o cérebro acenda os mesmos trechos que a API serve sem um
-build do site. Cada resposta registra a versão do corpus e a versão dos modelos de onde veio, então qualquer mudança
-pode ser ligada às respostas que afetou.
+build do site. Cada resposta registra a versão do corpus e a versão dos modelos de onde veio, então qualquer
+mudança pode ser ligada às respostas que afetou.
 
 # Mudanças fora do corpus
 
 Uma mudança nos prompts, nos modelos ou na busca ganha uma rodada completa de evals feita por André antes do merge.
 Não há rodada de evals a cada pull request: ela gastaria o crédito de modelos a cada push. As checagens de um pull
 request rodam os testes contra fakes, que não gastam nada, e o gate das evals roda onde uma versão vai ao ar, na
-ativação, e toda noite no site no ar (parte 5).
+ativação, e toda noite e toda semana no site no ar (parte 5).

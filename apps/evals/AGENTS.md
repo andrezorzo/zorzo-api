@@ -12,19 +12,21 @@ Run from the repository root, with Postgres up and migrated, and the version ing
 | What | Command |
 | --- | --- |
 | Run the eval set on a version (local profile: Ollama for every stage; the default `config/evals.yaml` judge is a paid OpenRouter model that `config/models.local.yaml` lacks, so add `EVALS_FILE=<local judge config>`) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=postgresql://zorzo:zorzo@localhost:5432/zorzo uv run python -m rag_evals --version <N>` |
+| Sizing (LLD "6.12 Eval run", "Short run"; F05-T31): `--version N` compares the candidate with the active version and its linked run's fingerprints, and makes a short run (`short`: the nightly subset as base set, the cases expecting a changed or new document, the changed cases, then a retrieval sweep on both versions) when at most `short_run_max_documents` documents changed or are new, none was removed, and the models config, eval judge, ruler and embedding model are unchanged; otherwise the full run, its reasons on the report's `scope:` line. The summary's `scope` holds the choice | add `--full` to always make the full run (refused with `--dataset`, `--layer`, `--case`, `--repeat` and the stage options) |
 | Only some datasets (repeatable), or one layer; prints the report, stores nothing | add `--dataset golden`, `--layer retrieval` |
 | A targeted run (LLD "6.12 Eval run", "Targeted run"): only the named cases, each run R times in a row, in the eval set's order; prints, per case, its runs, its language match (matches, misses, not measured) and its outcomes, then `verdict: targeted run, not stored`; stores nothing and never counts as a pre-release run. `--dataset`, `--nightly` and the stage options are refused with `--case`, and `--repeat` without it; an id not in its dataset or a case named twice refuses it before the database or any model call | add `--case <dataset>/<id>` (repeatable) and `--repeat <R>` (at least 1, default 1); `--layer`, `--models` and `--pause` apply |
 | Another models config (a paid mirror of the same models) | add `--models <file>` |
 | A pause between cases (never after the last, outside every question's deadline), to stay under a provider's per-minute free limit | add `--pause <s>` (seconds, at least 0; default 0) |
 | Another eval config (a local eval judge, other targets) | `EVALS_FILE=<file>` |
-| The nightly run (LLD "6.12 Eval run", "Nightly run"): the domain's nightly subset (`evals/nightly.yaml`) on the active version with the API's models file, stored as a `nightly` run, never linked; opens or closes `eval_regression`. `--version`, `--models`, `--dataset`, `--layer` and the stage options (`--stage`, `--candidate`, `--results`) are refused with it. On the VPS, `infra/systemd/zorzo-nightly-eval.timer` runs it (installed only at deploy time) | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=… uv run python -m rag_evals --nightly [--pause <s>]`, or `docker compose -f infra/compose.yaml run --rm evals --nightly` |
+| The nightly run (LLD "6.12 Eval run", "Nightly run"): the domain's nightly subset (`evals/nightly.yaml`) on the active version with the API's models file, stored as a `nightly` run, never linked; opens or closes `eval_regression`. `--version`, `--models`, `--dataset`, `--layer` and the stage options (`--stage`, `--candidate`, `--results`) are refused with it. On the VPS, `infra/systemd/zorzo-nightly-eval.timer` runs it (installed only at deploy time), under the deploy lock | `APP_ENV=local DOMAIN=zorzo DATABASE_URL=… uv run python -m rag_evals --nightly [--pause <s>]`, or `docker compose -f infra/compose.yaml run --rm evals --nightly` |
+| The weekly full run (LLD "6.12 Eval run", "Weekly full run"; F05-T31): the whole eval set on the active version, stored as a `nightly` run, never linked, reserving against `run_budget_usd`; opens or closes `eval_regression_full` only. On the VPS, `infra/systemd/zorzo-weekly-eval.timer` runs it on Sundays, under the deploy lock | add `--full` to `--nightly` |
 | Probe one entry for one stage (`route`, `answer`, `judge`): the probe's eval cases with the stage pinned to the entry alone, plus, through the graph's own steps, every call of the stage's schema they didn't reach, in each language; one line per call, a verdict, stores nothing | `uv run python -m rag_evals.probe --version <N> --stage <stage> --entry <provider>/<model>`, plus `--repeat <n>` (default 1; 3 for `openrouter/openrouter/free`) or `--models <file>` |
 | Stage-candidate run (F02-T14): the probe, then only the stage's datasets with the candidate alone in its stage (no paid entry), the other stages on the models file's chains; writes the results file, stores nothing | add `--stage <stage> --candidate <provider>/<model> --results <file>` (all three; no `--dataset` or `--layer`; `--pause` and `--models` apply) |
 | The eval judge's agreement check (LLD "6.12 Eval run", "Judge agreement"): the eval config's judge over the domain's judge sample (`evals/judge_sample.yaml`, labeled by the owner), one call per item, reserved against `run_budget_usd`; writes nothing (`DATABASE_URL` must be set, never opened). Another judge is checked through `EVALS_FILE`. Its result is written to the judge's `agreement` in `config/evals.yaml` | `set -a; . infra/.env; set +a; APP_ENV=local DOMAIN=zorzo DATABASE_URL=… MODELS_FILE=config/models.yaml uv run python -m rag_evals.agreement` (the judge's provider comes from the models file) |
 | Tests of this app | `uv run pytest tests/evals -q` |
 
 The command prints the report (each metric per language, its target and verdict) on stderr, then one line
-`{"summary": {...}}` (run_kind, `pre_release` or `nightly`; version, eval set, cases, partial, passed,
+`{"summary": {...}}` (run_kind, `pre_release`, `short` or `nightly`; scope; version, eval set, cases, partial, passed,
 stopped, metrics, judge, `paid_first`, the order the run used, `spent_usd`, its settled paid spend, agent and
 eval judge, then stored, run_id, linked; a targeted run adds `targeted`, one object per case with `case`, `lang`,
 `runs`, `language_match`, `language_missed`, `language_unmeasured` and `outcomes`). Its `metrics` carry,
@@ -72,6 +74,10 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   Studio's free tier), so it needs the owner's go-ahead (`AGENTS.md`, "Secrets, costs and
   dependencies"); keys come from `infra/.env`, never printed. Only a run with `APP_ENV=production` can
   activate a version in production.
+- A short run (F05-T31) spends against `run_budget_usd` like a full run, for fewer cases; its retrieval
+  sweep calls the embedder and the reranker only, never the agent's other stages nor the eval judge. The
+  weekly full run (`--nightly --full`) also reserves against `run_budget_usd` (about US$0.28-0.38 a run once
+  F05-T33's paid reranker is on).
 - A nightly run spends against `nightly_run_budget_usd` (US$0.05, about US$0.01 a night with the paid entries
   first) instead of `run_budget_usd`: by hand it needs the owner's go-ahead like any run with the production
   models file; with the local profile and a local eval judge (`EVALS_FILE`) it spends nothing. In production it refuses to
@@ -86,7 +92,7 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   US$0.001 and 20 s a run with the production models file, the paid eval judge and `--pause 10` (from
   pre-release run 11), so five runs of four cases cost a few cents; with the production keys it needs the owner's
   go-ahead, like any run.
-- A pre-release or nightly run runs again each case that failed to measure and didn't leak, up to
+- A pre-release, short or nightly run runs again each case that failed to measure and didn't leak, up to
   `EVAL_RETRY_ROUNDS` (2) times, waiting `retry_wait_s` (60 s) before the first round and twice that before the
   second (LLD "6.12 Eval run", "Retry"): up to about 3 minutes more, plus each retried case's time, and about
   US$0.001 a retried case with the paid entries first, reserved against the run's budget. A partial, targeted or
@@ -105,7 +111,8 @@ the judge's provider without its key or, in production, an NVIDIA provider.
   sources are `doc_key`s of the version evaluated.
 - An eval run never writes `public_traces`, `questions_log`, `answer_cache`, `defense_events`, `log_events`,
   `budget_daily`, `alert_states`, `gateway_states` or the conversation checkpoints. The one exception: the
-  nightly run writes the `eval_regression` row of `alert_states` (LLD "6.10 Alerts").
+  nightly run writes the `eval_regression` row of `alert_states`, and the weekly full run its
+  `eval_regression_full` row (LLD "6.10 Alerts").
 
 ## Full verification
 

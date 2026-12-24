@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/reading-the-dashboard/
-updated: 2026-12-19
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Lendo o painel
 part: 1
@@ -18,7 +18,8 @@ páginas públicas. As abas, em ordem, são as quatro que respondem a uma pergun
 
 - **Visão geral** (`/dash/`): quanto o agente é usado, com que rapidez e qualidade responde, se está no ar e
   quanto gasta.
-- **Avaliações** (`/dash/evals`): como o agente se saiu nos testes feitos antes de cada versão, e toda noite.
+- **Avaliações** (`/dash/evals`): como o agente se saiu nos testes feitos antes de cada versão, toda noite e toda
+  semana.
 - **Defesas** (`/dash/defenses`): que ataques as camadas de defesa bloquearam, e como o agente foi nos casos de
   ataque dos testes.
 - **Fontes** (`/dash/sources`): de que documentos o agente tira as respostas.

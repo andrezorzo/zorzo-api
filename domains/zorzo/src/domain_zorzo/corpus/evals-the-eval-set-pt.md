@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-the-eval-set/
-updated: 2026-12-10
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 1
@@ -19,9 +19,10 @@ mudança que parece inofensiva, um prompt reescrito, um modelo novo numa cadeia 
 chutar, citar o trecho errado ou deixar um ataque passar.
 
 Por isso toda mudança é medida contra um conjunto fixo de perguntas antes de ir ao ar, e o site no ar é medido de
-novo toda noite. Esta série explica como: esta parte trata do que é medido, as partes 2 e 3 de como é pontuado, as
-partes 4 e 5 de quando roda e do que decide, a parte 6 de como ler a página de evals, e a parte 7 das rodadas de
-modelos.
+novo toda noite, e por inteiro toda semana.
+
+Esta série explica como: esta parte trata do que é medido, as partes 2 e 3 de como é pontuado, as partes 4 e 5 de
+quando roda e do que decide, a parte 6 de como ler a página de evals, e a parte 7 das rodadas de modelos.
 
 # O eval set
 

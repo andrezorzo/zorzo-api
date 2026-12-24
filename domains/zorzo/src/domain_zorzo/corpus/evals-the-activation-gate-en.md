@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-the-activation-gate/
-updated: 2026-12-09
+updated: 2026-12-23
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 4
@@ -31,11 +31,19 @@ into the new version, which starts as a candidate: stored, but never served.
 
 > A candidate becomes the live version only with a passing pre-release run (part 5) of that same version.
 
+For a small change, that run may be a short run (part 5): the cases the change can move, plus a fixed base set and
+a retrieval sweep against the live version.
+
 The run must also be made in production, with the models configuration that will be live and the eval set the
 repository holds, and it must be the version's latest stored run, so a newer failing run overrides an older pass.
 Any other run refuses the activation, names the reason and leaves the version a candidate.
 
-The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181`. Activation
+A short run is checked once more at activation, against the version live at that moment, which may have changed
+since the run: the change must still be small enough, the run must have asked every case the rule picks now, and
+its sweep must have compared the candidate with that same live version. Otherwise the refusal names what is
+missing, and a full run is needed.
+
+The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241`. Activation
 itself is one database transaction, so exactly one version is live at any time, and a rejected candidate never
 serves.
 
@@ -51,4 +59,4 @@ the answers it affected.
 A change to the prompts, the models or the retrieval gets a full eval run by André before it merges. There is no
 eval run on each pull request: it would spend the model credit on every push. A pull request's checks run the
 tests against fakes, which spend nothing, and the eval gate itself runs where a version goes live, at activation,
-and every night on the live site (part 5).
+and every night and every week on the live site (part 5).
