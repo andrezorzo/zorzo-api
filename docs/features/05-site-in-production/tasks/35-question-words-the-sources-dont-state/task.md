@@ -1,6 +1,6 @@
 # 35: A claim never publishes a word of the question its sources don't state
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** F05-T34 aligned the answer prompt and the production verifier (`prompts/judge.md`, the `verify`
 step, guard layer `L6`) with the eval judge's bar, and the six Portuguese zeros of version 3's first pre-release
@@ -35,11 +35,13 @@ gate; F05-T36's gate, if it is done first.
 
 **Blocked by:** F05-T34. **Blocks:** the activation of corpus version 3 or its successor in production.
 
-- [ ] **AC1** · A claim that holds a content word of the question that none of its cited passages states is not
+- [ ] **AC1** (changed by the owner, 2026-12-24: the check marks and logs such a claim and publishes it as
+  judged; its unit tests prove the marking, `investigation.md` says why) · A claim that holds a content word of the question that none of its cited passages states is not
   published as `supported`, in each domain language; a claim whose question words all appear in its passages, in
   any inflection, is untouched; checked by unit tests of the verify step with the three claims of F05-T34's
   diagnostic run.
-- [ ] **AC2** · A targeted run on the VPS of the nine cases of F05-T34 (`--repeat 5`) publishes none of those
+- [x] **AC2** · A targeted run on the VPS of the nine cases of F05-T34 (`--repeat 5`) publishes none of those
   words, and its faithfulness in each language is at least `FAITHFULNESS_MIN`.
-- [ ] **AC3** · A pre-release run on the VPS passes, faithfulness included in both languages, and version 3 is
+- [ ] **AC3** (dropped by the owner, 2026-12-24: with the check only measuring, the run would be F05-T34's;
+  version 3 is activated from F05-T36's full run) · A pre-release run on the VPS passes, faithfulness included in both languages, and version 3 is
   activated from it; a question asked on zorzo.dev.br is answered.

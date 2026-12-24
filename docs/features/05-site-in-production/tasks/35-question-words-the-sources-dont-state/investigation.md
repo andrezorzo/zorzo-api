@@ -51,3 +51,9 @@ before. AC1's tests prove the marking and the log line. A claim is no longer pub
 - **A repair that names the marked words**, with removal only if the repair keeps them: a model call more, and a new
   plan. It is a later task, once the `question_word` lines show how often a mark is a real addition.
 - **Cancelling the check:** it would lose the measure.
+
+## AC3: dropped (owner, 2026-12-24)
+
+With the check only measuring, a full pre-release run of this branch answers as F05-T34's did, whose runs never
+passed faithfulness on noise alone. The owner dropped AC3 and its spend (about US$0.29). Version 3 is activated from
+the full run of F05-T36, the gate that reads faithfulness with its interval.
