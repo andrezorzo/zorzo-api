@@ -41,7 +41,6 @@ from rag_core.evals.datasets import DATASETS, NightlySubset, named_cases
 from rag_core.evals.nightly import EVAL_REGRESSION, EVAL_REGRESSION_FULL, nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
-    SHORT,
     Layer,
     MissingSourcesError,
     RunReport,
@@ -52,7 +51,7 @@ from rag_core.evals.runner import (
     run_eval,
     save,
 )
-from rag_core.evals.scope import Scope, choose_scope, forced_full, read_baseline
+from rag_core.evals.scope import SHORT, Scope, choose_scope, forced_full, read_baseline
 from rag_core.evals.stage import (
     CANDIDATE_STAGES,
     STAGE_DATASETS,
@@ -131,12 +130,12 @@ def _run_options(
 ) -> RunOptions:
     """`run_eval`'s keyword arguments for the command's options and config, a targeted run's cases and a
     sized run's scope (a short run asks its own cases)."""
-    short = scope is not None and scope.kind == "short"
+    short = scope is not None and scope.kind == SHORT
     return RunOptions(
         datasets=args.dataset,
         layers=_layers(args),
         pause_s=args.pause,
-        subset=scope.cases if short and scope is not None else config.nightly,
+        subset=scope.cases if scope is not None and scope.cases is not None else config.nightly,
         run_kind=SHORT if short else config.run_kind,
         named=named,
         repeat=args.repeat or 1,  # `--repeat` is None unless given with `--case`

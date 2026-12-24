@@ -14,10 +14,10 @@ from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import Case, Dataset, EvalSet, load_eval_set
 from rag_core.evals.nightly import load_nightly
 from rag_core.evals.optional import Pick
-from rag_core.evals.scope import Baseline, Fingerprints, choose_scope, fingerprints, missing_cases
+from rag_core.evals.scope import Baseline, choose_scope, fingerprints, missing_cases
 from rag_core.evals.sweep import sweep, sweep_passed
 from rag_core.limits import load_limits
-from rag_core.ports import ChunkSource, LinkedRun, SearchHit
+from rag_core.ports import ChunkSource, Fingerprints, LinkedRun, SearchHit
 
 from tests.conftest import ROOT
 

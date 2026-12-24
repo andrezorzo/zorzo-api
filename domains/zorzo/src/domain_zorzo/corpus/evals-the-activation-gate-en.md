@@ -43,7 +43,7 @@ since the run: the change must still be small enough, the run must have asked ev
 its sweep must have compared the candidate with that same live version. Otherwise the refusal names what is
 missing, and a full run is needed.
 
-The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241`. Activation
+The check is `activation_refusal` at `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238`. Activation
 itself is one database transaction, so exactly one version is live at any time, and a rejected candidate never
 serves.
 

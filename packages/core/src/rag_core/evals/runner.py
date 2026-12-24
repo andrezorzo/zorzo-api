@@ -77,8 +77,8 @@ from rag_core.evals.metrics import (
     unmeasured_allowed,
 )
 from rag_core.evals.optional import OptionalPicks
-from rag_core.evals.scope import Scope
-from rag_core.evals.sweep import SweepResult, sweep_passed
+from rag_core.evals.scope import SHORT, Scope
+from rag_core.evals.sweep import SweepResult
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
     Blocked,
@@ -130,9 +130,6 @@ LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 ROW_ORDER: tuple[Layer, ...] = ("retrieval", "end_to_end", "generation")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 PRE_RELEASE: Final = "pre_release"
-SHORT: Final = (
-    "short"  # a pre-release run sized to a small change (LLD "6.12 Eval run", "Short run"; F05-T31)
-)
 LINKED_KINDS = frozenset({PRE_RELEASE, SHORT})  # the runs a passing candidate is linked to
 TARGETED_VERDICT = "targeted run, not stored"  # the last line of a targeted run's report
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
@@ -1035,7 +1032,7 @@ def apply_sweep(report: RunReport, result: SweepResult, mrr_drop_max: float) -> 
         return
     allowed = report.metrics["unmeasured_allowed"]
     unmeasured = len(report.metrics["failed_to_measure"]) + len(result.unmeasured)
-    report.passed = report.passed and sweep_passed(result, mrr_drop_max) and unmeasured <= allowed
+    report.passed = report.passed and report.metrics["sweep"]["passed"] and unmeasured <= allowed
 
 
 async def save(

@@ -3,13 +3,12 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
 
 import structlog
 
 from rag_core.domain import DomainConfig, Example
 from rag_core.evals.datasets import EvalSet, NightlySubset
-from rag_core.evals.scope import Baseline, Fingerprints, choose_scope, missing_cases, read_baseline
+from rag_core.evals.scope import SHORT, Baseline, choose_scope, missing_cases, read_baseline
 from rag_core.ingest import gate, publish
 from rag_core.ingest.chunking import ChunkDraft, split
 from rag_core.limits import Limits
@@ -20,6 +19,7 @@ from rag_core.ports import (
     DocumentRow,
     Embedder,
     Finding,
+    Fingerprints,
     LinkedRun,
     SecretScanner,
 )
@@ -171,9 +171,6 @@ async def publish_active(
     except Exception as exc:
         raise PublishError(version) from exc
     return folder
-
-
-SHORT: Final = "short"  # a linked short run (LLD "6.12 Eval run", "Short run"; F05-T31)
 
 
 @dataclass(frozen=True)

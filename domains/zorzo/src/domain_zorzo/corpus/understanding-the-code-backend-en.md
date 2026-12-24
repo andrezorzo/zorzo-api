@@ -46,7 +46,7 @@ embedded:
 Each document is then split by its headings and by size, embedded and written as a candidate.
 
 > In production, activation is gated: `activation_refusal` at
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241` refuses a version without a passing eval run made
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238` refuses a version without a passing eval run made
 > with the live models config and the repository's eval set.
 
 Then the publisher writes the brain and corpus data for the front, each chunk placed by a 3D PCA of its embedding,

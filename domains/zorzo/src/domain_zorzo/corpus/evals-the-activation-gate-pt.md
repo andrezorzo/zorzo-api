@@ -45,7 +45,7 @@ rodada: a mudança ainda precisa ser pequena o bastante, a rodada precisa ter fe
 agora, e a varredura precisa ter comparado a candidata com essa mesma versão no ar. Senão, a recusa diz o que
 falta, e é preciso uma rodada completa.
 
-A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241`. A ativação em
+A checagem é `activation_refusal` em `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238`. A ativação em
 si é uma transação do banco, então há exatamente uma versão no ar a cada momento, e uma candidata rejeitada nunca
 serve.
 

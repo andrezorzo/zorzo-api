@@ -8,7 +8,7 @@ import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from rag_core.evals.config import EvalConfig
 from rag_core.evals.datasets import EvalSet, NightlySubset, cases
@@ -16,8 +16,8 @@ from rag_core.evals.metrics import case_key
 from rag_core.ports import CorpusStore, Fingerprints, LinkedRun
 
 __all__ = [
+    "SHORT",
     "Baseline",
-    "Fingerprints",
     "Scope",
     "choose_scope",
     "fingerprints",
@@ -27,6 +27,7 @@ __all__ = [
 
 FINGERPRINT_HEX_CHARS = 12  # of the SHA-256 of a case's or the ruler's canonical JSON
 FORCED = "forced by --full"  # the reason of a full run the operator asked for
+SHORT: Final = "short"  # a short run's `run_kind` (LLD "6.12 Eval run", "Short run"; F05-T31)
 
 ScopeKind = Literal["short", "full"]
 

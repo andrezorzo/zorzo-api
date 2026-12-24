@@ -46,7 +46,7 @@ embedding:
 Depois cada documento é dividido pelos títulos e pelo tamanho, vira embedding e é gravado como candidato.
 
 > Em produção a ativação tem portão: `activation_refusal` em
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:241` recusa uma versão sem uma execução de evals
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238` recusa uma versão sem uma execução de evals
 > aprovada, feita com a configuração de modelos que vai ao ar e o eval set do repositório.
 
 Então o publisher grava os dados do cérebro e do corpus para o front, cada chunk posicionado por um PCA 3D do

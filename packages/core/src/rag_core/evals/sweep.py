@@ -4,6 +4,7 @@ both versions, once on the active version and once on the candidate, through the
 catches a changed or new document that pushes another document's chunks out of a case the short run didn't
 choose, before the version goes live."""
 
+import asyncio
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -12,7 +13,7 @@ import structlog
 from structlog.contextvars import bound_contextvars
 
 from rag_core.evals.datasets import Case, EvalSet, cases
-from rag_core.evals.metrics import case_key, reciprocal_rank
+from rag_core.evals.metrics import case_key, mean, reciprocal_rank
 from rag_core.limits import Limits
 from rag_core.ports import Embedder, EvalStore, Reranker, VectorStore
 from rag_core.services import retrieval
@@ -71,7 +72,8 @@ class _Side:
 
 async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
     """The case's question searched and reranked on `version`, as the retrieval layer does, with the level of
-    the rerank chain that answered: a failing level falls to the next, and last to the fused order."""
+    the rerank chain that answered: a failing level falls to the next, and last to the fused order. It mirrors
+    `retrieval.rerank`'s fallback, which returns no level; keep the two in step."""
     assert case.question is not None
     limits = ports.limits
     hits = await retrieval.search(
@@ -88,10 +90,6 @@ async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
             log.warning("rerank_level_failed", level=type(reranker).__name__, exc_info=True)
     found = await ports.store.sources(version, [hit.id for hit in ranked])
     return _Side([found[hit.id].doc_key for hit in ranked if hit.id in found], level)
-
-
-def _mean(values: Sequence[float]) -> float | None:
-    return sum(values) / len(values) if values else None
 
 
 async def sweep(
@@ -114,8 +112,10 @@ async def sweep(
     for name, case in swept:
         key = case_key(name, case.id)
         with bound_contextvars(case=key, sweep=True):
-            before = await _ranked(case, active, ports)
-            after = await _ranked(case, candidate, ports)
+            # The two sides are independent: both versions are asked at once.
+            before, after = await asyncio.gather(
+                _ranked(case, active, ports), _ranked(case, candidate, ports)
+            )
         if before.level is not None and after.level is not None and before.level != after.level:
             unmeasured.append(key)  # a paid level on one side, a local one on the other: not comparable
             continue
@@ -127,8 +127,7 @@ async def sweep(
         active_ranks.append(reciprocal_rank(before.keys, expected))
         candidate_ranks.append(reciprocal_rank(after.keys, expected))
     languages = {
-        lang: {"mrr_active": _mean(a), "mrr_candidate": _mean(c), "n": len(a)}
-        for lang, (a, c) in ranks.items()
+        lang: {"mrr_active": mean(a), "mrr_candidate": mean(c), "n": len(a)} for lang, (a, c) in ranks.items()
     }
     return SweepResult(active, languages, lost, unmeasured)
 
