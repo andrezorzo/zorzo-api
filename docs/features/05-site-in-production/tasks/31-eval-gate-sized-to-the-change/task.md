@@ -38,7 +38,7 @@ tests).
 
 **Blocked by:** none. **Blocks:** F05-T32.
 
-- [ ] **AC1** · A candidate that changes one document of the active version is activated on a short run of the
+- [x] **AC1** · A candidate that changes one document of the active version is activated on a short run of the
   cases whose expected sources are in that document plus the base set, and a retrieval sweep over every case with
   expected sources, which blocks the activation when a case loses its expected sources or a language's reciprocal
   rank drops by more than `SWEEP_MRR_DROP_MAX`; one that also changes eval cases adds those cases to the short run;
@@ -46,6 +46,6 @@ tests).
   gate.
 - [ ] **AC2** · On the VPS, a one-document change goes from merge to an active version in under 30 minutes (the
   times recorded in this task folder).
-- [ ] **AC3** · The weekly full run asks the whole eval set on the active version under the VPS lock, reserving
+- [x] **AC3** · The weekly full run asks the whole eval set on the active version under the VPS lock, reserving
   against `EVAL_RUN_BUDGET_USD`; a regression opens `eval_regression_full`, which a passing nightly subset run does
   not close, and it never blocks; checked by tests.
