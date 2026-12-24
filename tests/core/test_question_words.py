@@ -8,6 +8,7 @@ run 2 ("jailbreak", the question's word, where the passages say "prompt injectio
 """
 
 import pytest
+from rag_core.domain import load_domain
 from rag_core.ports import SearchHit
 from rag_core.services.question_words import Marked, QuestionWords, hold_to_question
 from rag_core.services.verification import CheckedClaim, CitedClaim
@@ -142,6 +143,44 @@ def test_a_word_of_a_multi_word_own_term_is_still_checked_alone() -> None:
     question = "Which technology group does he network with?"
     claim = "He networks with a technology group."
     assert words.marked(question, claim, ["He talks to people."], "en") == 3
+
+
+@pytest.mark.parametrize(
+    ("question", "claim", "passage", "language"),
+    [
+        ("Onde o André trabalhou?", "André trabalhou na Alert Logic.", "Ele trabalhou na Alert Logic.", "pt"),
+        ("Does André use Terraform?", "André uses Terraform.", "He uses Terraform for all infra.", "en"),
+        (
+            "Como funcionam as cached answers?",
+            "As cached answers ficam salvas.",
+            "As respostas ficam salvas.",
+            "pt",
+        ),
+    ],
+)
+def test_the_zorzo_domains_short_names_and_plurals_are_never_marked(
+    question: str, claim: str, passage: str, language: str
+) -> None:
+    words = QuestionWords.for_domain(load_domain("zorzo"))
+    assert words.marked(question, claim, [passage], language) == 0
+
+
+def test_a_word_typed_without_its_accents_is_stated_by_the_accented_passage() -> None:
+    question = "Quais integracoes ele fez com AWS?"
+    claim = "Ele fez integracoes com AWS."
+    assert WORDS.marked(question, claim, ["Ele fez integrações com AWS."], "pt") == 0
+
+
+def test_an_accented_claim_word_grown_from_an_unaccented_question_word_is_marked() -> None:
+    claim = "Ele tem experiência com Rust."
+    assert WORDS.marked("Ele tem experiencia com Rust?", claim, ["Ele usa Rust."], "pt") == 1
+
+
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+def test_only_a_whole_contraction_is_a_stop_word(apostrophe: str) -> None:
+    question = f"What awards has he won? Why didn{apostrophe}t he say?"
+    claim = "He won the hackathon."
+    assert WORDS.marked(question, claim, ["He was first in a hackathon."], "en") == 1
 
 
 def test_a_language_without_a_snowball_stemmer_isnt_checked() -> None:

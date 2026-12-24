@@ -22,6 +22,12 @@ from rag_core.services.verification import CheckedClaim, CitedClaim
 MIN_QUESTION_STEM = 3  # letters; a shorter stem is too common to mark a word that grows from it
 _STOPWORDS = files("rag_core.services").joinpath("stopwords")
 _WORD = re.compile(r"[^\W\d_]+")  # letters only: digits and punctuation split words
+_APOSTROPHE = re.compile("[\u2019\u02bc]")  # typographic apostrophes, read as "'"
+
+
+def _lower(text: str) -> str:
+    """Lowercase, accents composed: a word typed with combining marks stems as the one typed without."""
+    return unicodedata.normalize("NFC", text.lower())
 
 
 def _fold(text: str) -> str:
@@ -30,59 +36,79 @@ def _fold(text: str) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c))
 
 
-def _stop_words(name: str) -> frozenset[str]:
-    """Snowball's stop word list for `name`, folded; empty when it has none. A word is at the start of a line,
+def _stop_words(name: str) -> tuple[frozenset[str], re.Pattern[str] | None]:
+    """Snowball's stop word list for `name`, folded, and its contractions ("doesn't") as a pattern that takes
+    them out of a text before it splits into words; empty when it has none. A word is at the start of a line,
     and anything after `|` (or a line starting with a space) is a comment."""
     path = _STOPWORDS / f"{name}.txt"
     if not path.is_file():
-        return frozenset()
-    words = (line.split("|")[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
-    # Tokens are letters only, so "doesn't" arrives as "doesn" and "t": each piece is a stop word too.
-    return frozenset(piece for w in words if w for piece in _WORD.findall(_fold(w)))
+        return frozenset(), None
+    lines = (line.split("|")[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
+    words = [_fold(w) for w in lines if w]
+    contractions = sorted((w for w in words if "'" in w), key=len, reverse=True)
+    pattern = rf"(?<!\w)(?:{'|'.join(map(re.escape, contractions))})(?!\w)" if contractions else None
+    return frozenset(w for w in words if "'" not in w), re.compile(pattern) if pattern else None
+
+
+@dataclass(frozen=True)
+class _Word:
+    """A word as the check reads it: folded, and the forms its stem may take."""
+
+    text: str
+    forms: frozenset[str]
 
 
 class _Language:
     """One language's stemmer and the words it never marks."""
 
-    def __init__(self, stemmer: SnowballStemmer, stop: frozenset[str], own_terms: Iterable[str]) -> None:
+    def __init__(self, stemmer: SnowballStemmer, stop_words: str, own_terms: Iterable[str]) -> None:
         self._stemmer = stemmer
-        self._stop = stop
+        self._stop, self._contractions = _stop_words(stop_words)
         # Each term as its run of stems, longest first: "Alert Logic" is exempt as a name, while "logic" alone
-        # is still checked, and "cached answers" matches "cached answer".
-        runs = {tuple(stem for _, stem in self._words(term)) for term in own_terms}
+        # is still checked.
+        runs = {tuple(self._stem(w) for w in _WORD.findall(_lower(term))) for term in own_terms}
         self._own = sorted(runs - {()}, key=len, reverse=True)
 
-    def _words(self, text: str) -> list[tuple[str, str]]:
-        """Each word of the text, folded, with its folded stem. The stem is taken before the accents are
-        folded: Snowball's Portuguese suffixes carry them ("integração" and "integrações" both stem to
-        `integr`, folded first they don't); folding the stem still makes "inglês" and "ingles" one word."""
-        words = _WORD.findall(unicodedata.normalize("NFC", text.lower()))
-        return [(_fold(w), _fold(self._stemmer.stem_word(w))) for w in words]
+    def _stem(self, word: str) -> str:
+        """The stem taken before the accents are folded: Snowball's Portuguese suffixes carry them
+        ("integração" and "integrações" both stem to `integr`, folded first they don't), and the folded stem
+        still makes "inglês" and "ingles" one word."""
+        return _fold(self._stemmer.stem_word(word))
 
-    def stems(self, text: str) -> set[str]:
-        """The text's stems, stop words left out."""
-        return {stem for word, stem in self._words(text) if word not in self._stop}
+    def _words(self, text: str) -> list[_Word]:
+        """The text's words. A word typed without its accents ("integracoes") stems as its folded spelling,
+        so each word holds both forms: its stem, and the stem of its folded spelling."""
+        lowered = _lower(text)
+        if self._contractions is not None:
+            lowered = self._contractions.sub(" ", _APOSTROPHE.sub("'", lowered))
+        return [
+            _Word(_fold(w), frozenset({self._stem(w), self._stemmer.stem_word(_fold(w))}))
+            for w in _WORD.findall(lowered)
+        ]
 
-    def checked(self, text: str) -> set[str]:
-        """The stems of a question or claim that the check reads: stop words and the domain's own terms left
-        out."""
-        pairs = self._words(text)
-        stems = [stem for _, stem in pairs]
-        kept: set[str] = set()
+    def stated(self, passages: Iterable[str]) -> set[str]:
+        """Every form of every word the passages state, stop words left out."""
+        return {f for p in passages for w in self._words(p) if w.text not in self._stop for f in w.forms}
+
+    def checked(self, text: str) -> set[frozenset[str]]:
+        """The words of a question or claim that the check reads, as their forms: stop words and the domain's
+        own terms left out."""
+        words = self._words(text)
+        kept: set[frozenset[str]] = set()
         i = 0
-        while i < len(pairs):
-            run = next((r for r in self._own if tuple(stems[i : i + len(r)]) == r), None)
+        while i < len(words):
+            run = next((r for r in self._own if self._starts(words[i:], r)), None)
             if run is not None:
                 i += len(run)
                 continue
-            if pairs[i][0] not in self._stop:
-                kept.add(stems[i])
+            if words[i].text not in self._stop:
+                kept.add(words[i].forms)
             i += 1
         return kept
 
-    def content(self, question: str) -> set[str]:
-        """The question's stems that may mark a claim word: not a stop word, not an own term, long enough."""
-        return {s for s in self.checked(question) if len(s) >= MIN_QUESTION_STEM}
+    @staticmethod
+    def _starts(words: Sequence[_Word], run: tuple[str, ...]) -> bool:
+        return len(words) >= len(run) and all(stem in w.forms for stem, w in zip(run, words, strict=False))
 
 
 class QuestionWords:
@@ -98,7 +124,7 @@ class QuestionWords:
                 stemmer = SnowballStemmer(name)
             except ValueError:  # no Snowball stemmer for it (`simple`, say)
                 continue
-            self._languages[code] = _Language(stemmer, _stop_words(name), terms)
+            self._languages[code] = _Language(stemmer, name, terms)
 
     @classmethod
     def for_domain(cls, domain: DomainConfig) -> "QuestionWords":
@@ -111,10 +137,18 @@ class QuestionWords:
         lang = self._languages.get(language)
         if lang is None:
             return 0
-        stated = set().union(*(lang.stems(p) for p in passages))
-        asked = lang.content(question) - stated
+        stated = lang.stated(passages)
+        asked = {
+            f
+            for forms in lang.checked(question)
+            if not forms & stated
+            for f in forms
+            if len(f) >= MIN_QUESTION_STEM
+        }
         return sum(
-            1 for word in lang.checked(claim) - stated if any(word == q or word.startswith(q) for q in asked)
+            1
+            for forms in lang.checked(claim)
+            if not forms & stated and any(f == q or f.startswith(q) for f in forms for q in asked)
         )
 
 
