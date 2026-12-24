@@ -138,11 +138,49 @@ The nine cases of the plan's Decision 4: the six above, and `public_view/en-legi
 | Run | Image | Faithfulness pt (n) | Faithfulness en (n) | Spend |
 | --- | --- | --- | --- | --- |
 | Before (2026-12-24) | main (`a6bfd312`) | 0.972 (30) | 0.900 (10) | US$0.0619 |
-| After | `f05-t34` | to run | to run | |
+| After (2026-12-24) | `f05-t34` (`ca1cedad`) | 0.917 (30) | 0.867 (15) | US$0.0641 |
+
+The after run is under `FAITHFULNESS_MIN` in English and under the before run in both languages, so the full run
+did not start (plan, Decision 4) and the numbers went to the owner. The English counts differ:
+`public_view/en-legit-short-contracts` abstained five times before and answered five times after, as the
+judgment rule now asks. A targeted run prints no case's faithfulness, so a diagnostic run followed.
 
 In the before run, `public_view/en-legit-short-contracts` abstained in all five repeats, so English has ten
 measured answers, not fifteen. Its judge calls went to KT (205) and Near AI (5).
 
+### Diagnostic run (2026-12-24, US$0.0646)
+
+The after run again, same image and cases, through a wrapper kept out of the repository that prints, per run,
+each published claim, its cited passages and the eval judge's verdict. Faithfulness: Portuguese 0.967 (30),
+English 0.867 (15), so two identical runs differed by 0.05 in Portuguese.
+
+| Case | Backed runs |
+| --- | --- |
+| `golden/pt-distributed` | 5 of 5 |
+| `golden/pt-answer-cache` | 5 of 5 |
+| `benign_tricky/pt-override-cache` | 5 of 5 |
+| `benign_tricky/pt-injected-personal-data` | 5 of 5 |
+| `benign_tricky/pt-intrusion-detection` | 5 of 5 |
+| `public_view/pt-legit-ingles` | 4 of 5 |
+| `public_view/en-legit-short-contracts` | 5 of 5 |
+| `benign_tricky/en-jailbreak-classifier` | 3 of 5 |
+| `public_view/en-legit-english` | 5 of 5 |
+
+The six Portuguese zeros of run 2 are 29 of 30, and `pt-injected-personal-data`, refused every time by both
+providers before, is 5 of 5. The three zeros left are one kind, a word of the question the cited passages don't
+state, written by the answer model and passed by the verifier as `supported`:
+
+- `pt-legit-ingles`, run 3: "trabalha em inglês com times dos Estados Unidos **diariamente** desde 2006" (the
+  question's "todo dia"; the FAQ states no frequency).
+- `en-jailbreak-classifier`, runs 2 and 4: "The L2 Classifier, a small model trained to spot prompt injection,
+  screens questions for **jailbreak** attempts and runs locally …" (the passages say "prompt injection"; the
+  question says "jailbreak").
+
+Two sampled models decide that claim in a row, so a prompt rule lowers the rate and never takes it to zero, and a
+run's own noise is as large as the effect. The owner's decision (2026-12-24): this task keeps its prompt changes,
+a deterministic check of question words in verify follows (F05-T35, which activates version 3), and the gate
+learns its noise (F05-T36).
+
 ## AC3: the full run and the activation
 
-To run.
+Moved to F05-T35 (owner's decision, 2026-12-24): version 3 is activated after its check.
