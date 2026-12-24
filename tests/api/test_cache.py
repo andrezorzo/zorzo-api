@@ -162,12 +162,13 @@ def test_an_almost_identical_question_gets_the_stored_answer(
     client: TestClient, fake: FakeOpenRouter
 ) -> None:
     first = stored_run(client, fake)
-    script(fake, route=with_standalone("which aws SERVICES has andré used"))  # other case, no punctuation
+    # Another case, no punctuation.
+    script(fake, route=with_standalone("which aws SERVICES does andré work with"))
     again = ask_and_wait(client)
     assert again.only("done")[0].data["cached"] is True
     assert claims(again) == claims(first)
     # One more word is below `CACHE_SIMILARITY` with the fake embedder: a miss, the full graph runs.
-    script(fake, route=with_standalone(STANDALONE.replace("used?", "used so far?")))
+    script(fake, route=with_standalone(STANDALONE.replace("with?", "with so far?")))
     miss = ask_and_wait(client)
     assert miss.only("done")[0].data["cached"] is False
     assert stages(miss)[2:4] == ["cache", "retrieve"] and miss.only("token")

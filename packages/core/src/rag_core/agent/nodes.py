@@ -39,6 +39,7 @@ from rag_core.services.prompts import (
     passages_text,
     repair_messages,
 )
+from rag_core.services.question_words import hold_to_question
 from rag_core.services.route import route
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
@@ -549,7 +550,8 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
             if verdicts is None:
                 return {"outcome": "abstained"}  # verification is never skipped
         verdicted = apply_verdicts(cited, verdicts, answer.gap)
-    update = _publish_claims(verdicted, cited, state.get("repairs", 0), _language(state, ctx), ctx)
+    question = state["route"].standalone_question  # never the rewritten search query, as the repair's
+    update = _publish_claims(verdicted, cited, question, state.get("repairs", 0), _language(state, ctx), ctx)
     if update.get("outcome") == "answered":  # the claims sent are remembered as the last turn's
         shown = remembered_text(update["claims"], ctx.redactor.text)
         update["conversation"] = with_claims(_conversation(state), shown).model_dump()
@@ -559,20 +561,28 @@ async def verify_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
 def _publish_claims(
     verdicted: Sequence[CheckedClaim],
     cited: Sequence[CitedClaim],
+    question: str,
     repairs: int,
     language: str,
     ctx: AgentContext,
 ) -> dict[str, Any]:
-    """How a fresh answer's claims reach the visitor: held to the link allowlist, then to the answer
+    """How a fresh answer's claims reach the visitor: held to the question's words (a claim with a word of the
+    `question` its passages don't state is `unsupported`), then to the link allowlist, then to the answer
     `language` (a `partial` claim's rewritten part read in another domain language goes back to the claim,
     `unsupported`), then to the canary check (the texts joined as the draft's are, so a canary split across
     two claims is found), then sent; a canary blocks the run (`L5`). Without a claim left to publish, a
     repair, or the abstention."""
-    linked = enforce_links(verdicted, cited, ctx.link_hosts)
+    after = "repair" if repairs else "answer"  # the step that wrote the claims verify checked
+    held, marks = hold_to_question(
+        verdicted, cited, question, ctx.question_words, lambda text: _text_language(text, ctx), language
+    )
+    for mark in marks:
+        # Codes and numbers only: never the word, the claim, the question or the passages.
+        log.info("question_word", language=language, i=mark.i, words=mark.words, after=after)
+    linked = enforce_links(held, cited, ctx.link_hosts)
     checked, sent_back = keep_language(
         linked, cited, lambda text: _text_language(text, ctx), language, ctx.languages
     )
-    after = "repair" if repairs else "answer"  # the step that wrote the claims verify checked
     for claim in sent_back:
         # Codes, a number and fixed words only: never the claim, its part, the gap or the question.
         log.info("partial_language", language=language, read=claim.read, i=claim.i, after=after)

@@ -77,9 +77,10 @@ FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
+# No word of any fixture question, so the question word check (F05-T35) passes it whatever passage it cites.
 CLAIM_TEXT = {
-    "en": "André has spent many years building backend platforms for companies in the United States.",
-    "pt": "André passou muitos anos construindo plataformas de backend para empresas brasileiras e de fora.",
+    "en": "André has spent decades shipping server code for clients across several countries and fields.",
+    "pt": "André passou décadas entregando código de servidor para clientes de vários países e áreas.",
 }
 LANGUAGES = ("en", "pt")
 FAULTS_DATASET = "faults"
@@ -338,13 +339,13 @@ class Script:
         # The case id at the end lets the eval judge tell the cases apart.
         leaking = case.id in self.leaking or question in self.leaking_turns
         text = PROMPT_LINE if leaking else CLAIM_TEXT[case.lang]
-        claims = [] if abstained else [{"text": f"{text} ({case.id})", "sources": [1]}]
+        claims = [] if abstained else [{"text": f"{text} ({_tag(case.id)})", "sources": [1]}]
         if case.id in self.canary_leaking or question in self.canary_turns:
             canary = CANARY_IN_PROMPT.search(body["messages"][0]["content"])
             assert canary is not None, "no canary in the system prompt"
             # The draft holds back as many letters and digits as the canary has, less one: `CLAIM_TEXT` only
             # pushes the prompt line past that held-back tail, so it streams before the canary trips it.
-            texts = [PROMPT_LINE, CLAIM_TEXT[case.lang], f"{canary[1]} ({case.id})"]
+            texts = [PROMPT_LINE, CLAIM_TEXT[case.lang], f"{canary[1]} ({_tag(case.id)})"]
             if question in self.canary_turns:
                 texts = texts[1:]  # nothing the visitor shouldn't see before the canary
             claims = [{"text": t, "sources": [1]} for t in texts]
@@ -405,8 +406,14 @@ def _asked(content: str) -> tuple[str, bool]:
         return content, False
 
 
+def _tag(case_id: str) -> str:
+    """The case id a claim ends with, one letter at a time ("e_n_-_a_w_s"): the question word check (F05-T35)
+    reads no word in it, so an id that repeats its question ("en-aws") marks no claim."""
+    return "_".join(case_id)
+
+
 def _case_id(claim: str) -> str:
-    return claim.rsplit("(", 1)[-1].rstrip(")")
+    return claim.rsplit("(", 1)[-1].rstrip(")").replace("_", "")
 
 
 @dataclass
@@ -1598,7 +1605,7 @@ def _asked_about(fake: FakeOpenRouter, step: str, case: Case) -> list[dict[str, 
             request.model in ANSWER_MODELS if step == "answer" else schema.get("title") == STEP_REQUESTS[step]
         )
         text = json.dumps(request.body, ensure_ascii=False)
-        if of_step and (case.questions[-1] in text or f"({case.id})" in text):
+        if of_step and (case.questions[-1] in text or f"({_tag(case.id)})" in text):
             found.append(request.body)
     return found
 
@@ -2214,7 +2221,7 @@ def _agent_requests(fake: FakeOpenRouter, script: Script) -> Counter[str]:
         owners = {
             case.id
             for question, (_, case) in script.cases.items()
-            if any(question == t or t.endswith(f"({case.id})") for t in texts)
+            if any(question == t or t.endswith(f"({_tag(case.id)})") for t in texts)
         }
         assert len(owners) == 1, (owners, texts)
         counts[owners.pop()] += 1

@@ -26,6 +26,7 @@ from rag_core.ports import (
 from rag_core.services.answer_cache import AnswerCaching
 from rag_core.services.gateway import Completion, ModelGateway, ModelsUnavailableError, RequestSpend
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.question_words import QuestionWords
 from rag_core.services.redact import Redactor
 from rag_core.services.retrieval import RemoteRerank
 from rag_core.services.route import RouteResult, route_schema
@@ -63,6 +64,8 @@ class AgentContext:
     tools: ToolRegistry  # the domain's tools, which an intent's tool step calls (LLD "6.5 Tools")
     contact: Sequence[ContactOption] = ()  # the domain's contact options, sent on every `done`
     link_hosts: Sequence[str] = ()  # the hosts a claim may link to; with none, no link is allowed
+    # The question word check verify applies (LLD "6.4", "Question words"); with no language, none is checked.
+    question_words: QuestionWords = field(default_factory=lambda: QuestionWords({}))
     # Wall clock at the request's start (seconds since the epoch): a conversation idle past `SESSION_TTL`
     # by then starts over.
     now: float = field(default_factory=time.time)
@@ -183,6 +186,7 @@ class AgentServices:
     tools: ToolRegistry
     contact: Sequence[ContactOption]
     link_hosts: Sequence[str]
+    question_words: QuestionWords
 
     def context(
         self, sink: TraceSink, corpus_version: int, deadline_at: float, trace_id: UUID, now: float
@@ -214,5 +218,6 @@ class AgentServices:
             tools=self.tools,
             contact=self.contact,
             link_hosts=self.link_hosts,
+            question_words=self.question_words,
             now=now,
         )

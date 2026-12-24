@@ -72,6 +72,7 @@ from rag_core.ports import (
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
+from rag_core.services.question_words import QuestionWords
 from rag_core.services.redact import Redactor
 from rag_core.services.suggestion import Suggestions
 from rag_core.telemetry import configure_logging
@@ -455,6 +456,7 @@ async def build_wiring(
         tools=tools,
         contact=domain.contact,
         link_hosts=domain.link_hosts,
+        question_words=QuestionWords(domain.languages, domain.own_terms),
     )
 
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:

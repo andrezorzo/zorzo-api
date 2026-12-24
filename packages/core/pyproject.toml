@@ -35,6 +35,9 @@ dependencies = [
     "fast-langdetect==1.2.0",
     # Exact pin, a release at least two weeks old (F04-T01); upgrades in a reviewed PR. A tool call's one retry.
     "tenacity==9.2.1",
+    # Exact pin, the version fastembed already brought (released 2026-05-22); upgrades in a reviewed PR. Snowball
+    # stemmers for the question word check (F05-T35).
+    "py-rust-stemmers==0.1.8",
 ]
 
 [build-system]

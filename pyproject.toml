@@ -67,7 +67,7 @@ explicit_package_bases = true
 exclude = ["apps/dashboard/data/migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["dj_database_url.*", "onnxruntime.*"]
+module = ["dj_database_url.*", "onnxruntime.*", "py_rust_stemmers.*"]
 ignore_missing_imports = true
 
 [tool.django-stubs]

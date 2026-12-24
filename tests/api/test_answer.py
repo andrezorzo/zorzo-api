@@ -27,7 +27,9 @@ from tests.fakes.agent import (
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
-STANDALONE = "Which AWS services has André used?"
+# Its words are in the passages the claims cite ("He works with … on AWS"): a claim may not hold a word of the
+# question its passages don't state (F05-T35).
+STANDALONE = "Which AWS services does André work with?"
 REWRITTEN = "AWS Lambda Kinesis serverless"  # what `reformulate` returns: the search query
 # A request whose answer reserve leaves one second for the steps before the answer.
 SHORT_DEADLINE_S, LONG_RESERVE_S = 4, 3
@@ -749,3 +751,32 @@ def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: 
     [event] = [e.data for e in stream.only("model") if e.data["stage"] == "rerank"]
     assert (event["provider"], event["model"], event["cost_usd"]) == ("local", "fake", 0.0)
     assert event["fallback_reason"] == ("timeout" if failure == "hang" else "failed")
+
+
+# -- F05-T35 AC1: a claim never publishes a word of the question its passages don't state -------------------
+
+DAILY_QUESTION = "Which AWS services does André work with daily?"  # "daily": in no passage of the corpus
+
+
+def test_a_claim_with_a_question_word_its_passages_dont_state_is_published_unsupported(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    daily = "André works with AWS daily."
+    script(fake, route=routed(standalone=DAILY_QUESTION), draft=answer([(daily, [1]), CLAIMS[1]]))
+    with capture_logs() as logs:
+        stream = ask(client)
+    assert [(c["text"], c["verdict"]) for c in claims(stream)] == [
+        (daily, "unsupported"),  # the judge passed it: the check is code, after the judge
+        (CLAIMS[1][0], "supported"),
+    ]
+    assert outcome(stream) == "answered"
+    # One line, codes and numbers only: never the word, the claim or the question.
+    line = {
+        "event": "question_word",
+        "log_level": "info",
+        "language": "en",
+        "i": 0,
+        "words": 1,
+        "after": "answer",
+    }
+    assert [entry for entry in logs if entry["event"] == "question_word"] == [line]

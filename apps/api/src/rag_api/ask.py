@@ -78,6 +78,7 @@ def _agent_context(
         tools=state.tools,
         contact=state.domain.contact,
         link_hosts=state.domain.link_hosts,
+        question_words=state.question_words,
     )
     return services.context(sink, corpus_version, deadline_at, trace_id, now=state.clock())
 
