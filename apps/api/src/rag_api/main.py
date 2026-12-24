@@ -245,7 +245,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     loaded_prompts = load_prompts(settings.domain, app.state.intents)
     app.state.prompts = with_canary(loaded_prompts, canary)
     app.state.canary_watch = CanaryWatch(canary)
-    app.state.question_words = QuestionWords(domain.languages, domain.own_terms)  # stemmers built once
+    app.state.question_words = QuestionWords.for_domain(domain)  # stemmers built once
     app.state.clock = time.time  # wall clock for the conversation's idle limit; the tests move it
     app.state.db = db
     app.state.limits = limits

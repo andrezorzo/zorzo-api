@@ -456,7 +456,7 @@ async def build_wiring(
         tools=tools,
         contact=domain.contact,
         link_hosts=domain.link_hosts,
-        question_words=QuestionWords(domain.languages, domain.own_terms),
+        question_words=QuestionWords.for_domain(domain),
     )
 
     def context(sink: TraceSink, trace_id: UUID, deadline_at: float) -> AgentContext:

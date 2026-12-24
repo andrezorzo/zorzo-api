@@ -61,11 +61,12 @@ class AgentContext:
     # The local language detector: the question's language over `route`'s, and the answer's check (LLD "6.3
     # Agent run", "Routing"; "6.4 Answer contract and verification", "Language check").
     detector: LanguageDetector
+    # The question word check verify applies (LLD "6.4", "Question words"). Required: a default would turn it
+    # off silently.
+    question_words: QuestionWords
     tools: ToolRegistry  # the domain's tools, which an intent's tool step calls (LLD "6.5 Tools")
     contact: Sequence[ContactOption] = ()  # the domain's contact options, sent on every `done`
     link_hosts: Sequence[str] = ()  # the hosts a claim may link to; with none, no link is allowed
-    # The question word check verify applies (LLD "6.4", "Question words"); with no language, none is checked.
-    question_words: QuestionWords = field(default_factory=lambda: QuestionWords({}))
     # Wall clock at the request's start (seconds since the epoch): a conversation idle past `SESSION_TTL`
     # by then starts over.
     now: float = field(default_factory=time.time)

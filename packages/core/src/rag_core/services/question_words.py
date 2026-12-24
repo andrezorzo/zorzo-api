@@ -12,14 +12,15 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from pathlib import Path
+from importlib.resources import files
 
 from py_rust_stemmers import SnowballStemmer
 
+from rag_core.domain import DomainConfig
 from rag_core.services.verification import CheckedClaim, CitedClaim
 
 MIN_QUESTION_STEM = 3  # letters; a shorter stem is too common to mark a word that grows from it
-_STOPWORDS = Path(__file__).with_name("stopwords")
+_STOPWORDS = files("rag_core.services").joinpath("stopwords")
 _WORD = re.compile(r"[^\W\d_]+")  # letters only: digits and punctuation split words
 
 
@@ -70,6 +71,11 @@ class QuestionWords:
             except ValueError:  # no Snowball stemmer for it (`simple`, say)
                 continue
             self._languages[code] = _Language(stemmer, _stop_words(name), terms)
+
+    @classmethod
+    def for_domain(cls, domain: DomainConfig) -> "QuestionWords":
+        """The check for a domain's languages and own terms: what the API and the eval run both apply."""
+        return cls(domain.languages, domain.own_terms)
 
     def marked(self, question: str, claim: str, passages: Sequence[str], language: str) -> int:
         """How many of the claim's words are marked: words whose stem equals, or starts with, a question

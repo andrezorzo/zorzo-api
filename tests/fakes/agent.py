@@ -8,11 +8,12 @@ from typing import Any, cast
 from uuid import uuid4
 
 from rag_core.agent.context import AgentContext
-from rag_core.domain import Intent, load_prompts
+from rag_core.domain import Intent, load_domain, load_prompts
 from rag_core.events import StreamEvent
 from rag_core.limits import load_limits
 from rag_core.services.gateway import RequestSpend
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.question_words import QuestionWords
 from rag_core.services.redact import Redactor
 from rag_core.tools import ToolRegistry
 
@@ -77,6 +78,7 @@ def agent_context(**overrides: Any) -> AgentContext:
         "redactor": Redactor(),
         "detector": FixedLanguage("en"),
         "tools": ToolRegistry([]),
+        "question_words": QuestionWords.for_domain(load_domain("zorzo")),
     }
     return AgentContext(**{**fields, **overrides})
 
