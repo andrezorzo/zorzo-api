@@ -63,7 +63,7 @@ guarda no Postgres pelo id da sessão, com um serializador limitado a tipos simp
 
 # Retrieval
 
-`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:123` calcula o embedding da pergunta,
+`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:124` calcula o embedding da pergunta,
 busca numa versão do corpus e reordena os resultados. A busca é híbrida numa só consulta SQL, a similaridade do
 pgvector e a busca textual do Postgres em cada idioma fundidas por reciprocal rank fusion, em `search` em
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:160`.
