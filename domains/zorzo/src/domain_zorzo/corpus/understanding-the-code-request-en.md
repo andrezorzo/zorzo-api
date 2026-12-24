@@ -62,7 +62,7 @@ imports LangGraph.
 
 # Retrieval
 
-`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:114` embeds the question, searches one
+`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:123` embeds the question, searches one
 corpus version and reranks the hits. The search is hybrid in one SQL query, pgvector's similarity and Postgres
 full-text search in each language fused by reciprocal rank fusion, in `search` at
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`.

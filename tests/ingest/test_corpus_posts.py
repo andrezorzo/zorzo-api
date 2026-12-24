@@ -138,7 +138,7 @@ REFS = [
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/graph.py:99", "def build_graph"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/memory.py:13", "def checkpointer"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/retrieval.py:114", "async def retrieve"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/retrieval.py:123", "async def retrieve"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158", "async def search"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/services/gateway.py:237", "class ModelGateway"),
     Ref(REQUEST, "zorzo-api/config/models.yaml"),
