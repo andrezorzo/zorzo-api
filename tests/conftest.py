@@ -638,12 +638,14 @@ def seed_eval_run(
     eval_set: str = "zorzo@abc",
     judge_model: str = "fake/judge",
     app_env: str = "local",
+    fingerprints: Any = None,
 ) -> int:
     """An `eval_runs` row of `version` (the clock's now unless `created_at`); returns its id."""
     with connection(target) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
-            "metrics, passed, judge_model, app_env) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            "metrics, passed, judge_model, app_env, fingerprints)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 created_at or datetime.now(UTC),
                 version,
@@ -654,6 +656,7 @@ def seed_eval_run(
                 passed,
                 judge_model,
                 app_env,
+                None if fingerprints is None else Jsonb(fingerprints),
             ),
         ).fetchone()
     assert row is not None

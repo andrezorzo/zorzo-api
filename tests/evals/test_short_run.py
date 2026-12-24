@@ -27,12 +27,11 @@ from tests.conftest import (
     ingest_candidate,
     run_ingest,
 )
-from tests.evals.conftest import EVAL_JUDGE
+from tests.evals.conftest import EVAL_JUDGE, Harness
 from tests.evals.test_harness import (
     FIXTURE_CORPUS,
     FIXTURE_EVALS,
     LANGUAGES,
-    Harness,
     Script,
     evals,
     rows,

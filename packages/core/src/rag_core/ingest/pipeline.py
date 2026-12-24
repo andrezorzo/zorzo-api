@@ -3,7 +3,6 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-
 from typing import Final
 
 import structlog
@@ -204,11 +203,13 @@ class ShortRunFacts:
     asked: frozenset[str]
 
 
-def _short_run_refusal(version: int, linked: LinkedRun, gate: ActivationGate, facts: ShortRunFacts) -> str | None:
-    """Why a linked short run can't activate the candidate (LLD "6.1 Corpus version"; F05-T31): the scope rule,
-    run again against the version active now with the short run's models config and judge, needs a full run,
-    or the short run didn't ask a case it chooses, or its sweep compared another version than the active
-    one."""
+def _short_run_refusal(
+    version: int, linked: LinkedRun, gate: ActivationGate, facts: ShortRunFacts
+) -> str | None:
+    """Why a linked short run can't activate the candidate (LLD "6.1 Corpus version"; F05-T31): the scope
+    rule, run again against the version active now with the short run's models config and judge, needs a
+    full run, or the short run didn't ask a case it chooses, or its sweep compared another version than the
+    active one."""
     scope = choose_scope(
         facts.candidate_documents,
         facts.candidate_tag,

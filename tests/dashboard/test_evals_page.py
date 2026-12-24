@@ -1219,6 +1219,61 @@ def test_no_flipped_result_says_so(client: Any, db: str) -> None:
     )
 
 
+# -- F05-T31: a short run on the page ------------------------------------------------------------------------
+
+SHORT_FINGERPRINTS = {"ruler": "abc", "cases": {f"golden/g-0{n}": "f" for n in range(1, 6)}}  # 5 cases
+
+
+@pytest.mark.parametrize(
+    ("lang", "expected"),
+    [("en", "Short run: 2 of 5 cases"), ("pt", "Rodada curta: 2 de 5 casos")],
+)
+def test_a_short_runs_header_says_so_with_its_case_count(
+    client: Any, db: str, lang: str, expected: str
+) -> None:
+    version = seed_version(db)
+    run = seed_run(db, version, run_metrics(), passed=True, run_kind="short", fingerprints=SHORT_FINGERPRINTS)
+    link(db, version, run)
+    for case_id, layer in (("g-01", "end_to_end"), ("g-01", "retrieval"), ("g-02", "end_to_end")):
+        seed_result(db, run, "golden", case_id, layer)  # two cases asked, one of them in two layers
+
+    text = visible_text(open_evals(client, db, lang).content.decode())
+
+    assert f"{MODELS[:12]} · {expected}" in text  # in the header, after the models version
+
+
+def test_a_full_runs_header_names_no_case_count(client: Any, db: str) -> None:
+    version = seed_version(db)
+    link(db, version, seed_run(db, version, run_metrics(), passed=True, fingerprints=SHORT_FINGERPRINTS))
+
+    assert "Short run" not in visible_text(open_evals(client, db).content.decode())
+
+
+def test_a_short_run_is_the_previous_versions_run_and_never_a_trend_point(client: Any, db: str) -> None:
+    previous_version = seed_version(db, status="retired")
+    short = seed_run(
+        db,
+        previous_version,
+        trend_metrics((0.7, 0.6), (0, 0)),
+        created_at=OLDEST_RUN_AT,
+        passed=True,
+        run_kind="short",
+        fingerprints=SHORT_FINGERPRINTS,
+    )
+    link(db, previous_version, short)
+    version = seed_version(db)
+    current = seed_run(db, version, trend_metrics((0.95, 0.925), (0, 0)), passed=True)
+    link(db, version, current)
+    seed_result(db, short, "golden", "g-01", "end_to_end", question="Who is André?")
+    seed_result(db, current, "golden", "g-01", "end_to_end", passed=False, question="Who is André?")
+
+    html = open_evals(client, db).content.decode()
+    page = parse_tables(html)
+
+    assert page.tables[FLIPPED][0][-2:] == [f"corpus version {previous_version}", f"corpus version {version}"]
+    assert rows(page, f"{TREND} / Faithfulness", figures=True) == {"1": ["95%", "92.5%"]}  # the full run only
+
+
 # -- F03-T02 AC4 and AC5: the two exceptions -----------------------------------------------------------------
 
 
@@ -1866,16 +1921,19 @@ NIGHTLY_AT = RUN_AT + 2 * HOUR  # after the pre-release run
 OLDER_NIGHTLY_AT = RUN_AT - 5 * HOUR
 OLDER_NIGHTLY_SHOWN = "2026-11-30 09:05"  # OLDER_NIGHTLY_AT, as the page would write it
 # F02-T15: a nightly run calls the paid entries first, so the free quota stays with visitors.
+# F05-T31: a small change's pre-release run asks the cases it can move; the whole set runs live once a week.
 SENTENCE = (
-    "Pre-release runs ask the whole eval set before a version goes live. The nightly run asks a fixed part "
-    "of it every night, on the live version and the models visitors get, calling the paid model first so the "
-    "free quota stays with visitors. With fewer questions, one miss weighs more, so the two can differ."
+    "Pre-release runs ask the whole eval set before a version goes live, or, for a small change, the cases "
+    "it can move. The live runs ask a fixed part of the set every night and the whole set once a week, on "
+    "the live version and the models visitors get, calling the paid model first so the free quota stays with "
+    "visitors. With fewer questions, one miss weighs more, so the two can differ."
 )
 SENTENCE_PT = (
     "As rodadas de pré-lançamento fazem todas as perguntas do conjunto de avaliação antes de uma versão "
-    "entrar no ar. A rodada noturna faz uma parte fixa delas toda noite, na versão no ar e com os modelos "
-    "que os visitantes recebem, chamando primeiro o modelo pago para deixar a cota gratuita para os "
-    "visitantes. Com menos perguntas, um erro pesa mais, então as duas podem divergir."
+    "entrar no ar ou, numa mudança pequena, as que ela pode afetar. As rodadas no ar fazem uma parte fixa "
+    "delas toda noite e o conjunto inteiro uma vez por semana, na versão no ar e com os modelos que os "
+    "visitantes recebem, chamando primeiro o modelo pago para deixar a cota gratuita para os visitantes. Com "
+    "menos perguntas, um erro pesa mais, então as duas podem divergir."
 )
 NO_LIVE = "There are no live results yet."
 NO_LIVE_PT = "Ainda não há resultados ao vivo."

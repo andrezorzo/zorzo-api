@@ -44,6 +44,7 @@ from pages.eval_catalog import (
 )
 from pages.eval_runs import (
     PRE_RELEASE,
+    SHORT,
     active_version,
     current_run,
     failed_to_measure_list,
@@ -236,6 +237,9 @@ class _RunHeader:
     verdict: str  # the mark's class
     models: str  # the first `SHORT_HASH` hex of `model_config_version`
     failed_to_measure: int | None  # None: not stored as a list
+    # A short run's cases (F05-T31): the cases it asked, and the eval set's (the keys of its fingerprints).
+    short_asked: int | None = None
+    short_total: int | None = None
 
 
 @dataclass(frozen=True)
@@ -290,6 +294,8 @@ def _evals_context() -> dict[str, Any]:
             run_verdict=header.verdict,
             models=header.models,
             failed_to_measure=header.failed_to_measure,
+            short_asked=header.short_asked,
+            short_total=header.short_total,
             definition=REPO_URL + METRICS_DEFINITION,
             failures=_failures(run, hidden),
             previous=previous,
@@ -320,10 +326,17 @@ def latest_nightly() -> "_NightlyRun | None":
 
 def _run_header(run: EvalRun) -> _RunHeader:
     failed = failed_to_measure_list(run)
+    asked = total = None
+    cases = run.fingerprints.get("cases") if isinstance(run.fingerprints, dict) else None
+    if run.run_kind == SHORT and isinstance(cases, dict):
+        asked = EvalResult.objects.filter(eval_run=run).values("dataset", "question_id").distinct().count()
+        total = len(cases)
     return _RunHeader(
         verdict=PASS_CLASS if run.passed else FAIL_CLASS,
         models=run.model_config_version[:SHORT_HASH],
         failed_to_measure=len(failed) if failed is not None else None,
+        short_asked=asked,
+        short_total=total,
     )
 
 
