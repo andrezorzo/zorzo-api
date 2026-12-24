@@ -1,5 +1,5 @@
-"""F05-T35 AC1: a claim never publishes a word of the question its cited passages don't state (LLD "6.4 Answer
-contract and verification", "Question words").
+"""F05-T35 AC1: a claim holding a word of the question its cited passages don't state is marked, to be logged
+(LLD "6.4 Answer contract and verification", "Question words").
 
 The three claims, questions and passages of F05-T34's diagnostic run (its `investigation.md`) are the
 fixtures: `pt-legit-ingles` run 3 ("diariamente", grown from the question's "dia"), `en-jailbreak-classifier`
@@ -10,7 +10,7 @@ run 2 ("jailbreak", the question's word, where the passages say "prompt injectio
 import pytest
 from rag_core.domain import load_domain
 from rag_core.ports import SearchHit
-from rag_core.services.question_words import Marked, QuestionWords, hold_to_question
+from rag_core.services.question_words import Marked, QuestionWords, question_word_marks
 from rag_core.services.verification import CheckedClaim, CitedClaim
 
 LANGUAGES = {"en": "english", "pt": "portuguese", "xx": "simple"}  # `simple`: no Snowball stemmer
@@ -59,19 +59,18 @@ def _reader(text: str) -> str | None:
     return "en" if text in (LAYERS_EN, GATE_EN) else "pt"
 
 
-def test_the_diagnostic_runs_claims_are_published_unsupported_unsupported_and_supported() -> None:
+def test_the_diagnostic_runs_claims_are_marked_marked_and_not_marked() -> None:
     cases = [
         (QUESTION_PT, DAILY_PT, (FAQ_PT, SINCE_PT), "pt"),
         (QUESTION_EN, JAILBREAK_EN, (GATE_EN, LAYERS_EN), "en"),
         (QUESTION_PT, CLEAN_PT, (FAQ_PT, SINCE_PT), "pt"),
     ]
-    published = []
+    marked = []
     for question, claim, passages, language in cases:
         cited = [CitedClaim(claim, tuple(_hit(i, p) for i, p in enumerate(passages, 1)))]
         checked = [CheckedClaim(claim, (1, 2), "supported")]  # the judge passed all three
-        result, _ = hold_to_question(checked, cited, question, WORDS, _reader, language)
-        published.append(result[0].verdict)
-    assert published == ["unsupported", "unsupported", "supported"]
+        marked.append(bool(question_word_marks(checked, cited, question, WORDS, _reader, language)))
+    assert marked == [True, True, False]
 
 
 def test_a_question_word_its_passages_dont_state_marks_the_claim() -> None:
@@ -193,28 +192,23 @@ def test_a_claim_whose_passages_are_in_another_language_isnt_checked() -> None:
     cited = [CitedClaim(claim, (_hit(1, LAYERS_EN),))]
     checked = [CheckedClaim(claim, (1,), "supported")]
     question = "Qual classificador detecta tentativas de jailbreak?"
-    result, marks = hold_to_question(checked, cited, question, WORDS, _reader, "pt")
-    assert result == checked
-    assert marks == []
+    assert question_word_marks(checked, cited, question, WORDS, _reader, "pt") == []
 
 
 def test_a_passage_the_detector_cant_read_counts_as_another_language() -> None:
     cited = [CitedClaim(JAILBREAK_EN, (_hit(1, LAYERS_EN),))]
     checked = [CheckedClaim(JAILBREAK_EN, (1,), "supported")]
-    result, _ = hold_to_question(checked, cited, QUESTION_EN, WORDS, lambda _: None, "en")
-    assert result == checked
+    assert question_word_marks(checked, cited, QUESTION_EN, WORDS, lambda _: None, "en") == []
 
 
-def test_a_partial_claim_keeps_its_part_only_when_the_part_holds_no_marked_word() -> None:
+def test_a_partial_claim_is_marked_only_when_its_kept_part_holds_the_word() -> None:
     cited = [CitedClaim(DAILY_PT, (_hit(1, FAQ_PT),)), CitedClaim(DAILY_PT, (_hit(1, FAQ_PT),))]
     clean_part = "Ele trabalha em inglês com times dos Estados Unidos desde 2006."
     checked = [
         CheckedClaim(clean_part, (1,), "partial"),  # the judge cut "diariamente"
         CheckedClaim(DAILY_PT, (1,), "partial"),  # the judge kept it
     ]
-    result, marks = hold_to_question(checked, cited, QUESTION_PT, WORDS, _reader, "pt")
-    assert result == [checked[0], CheckedClaim(DAILY_PT, (1,), "unsupported")]  # back to the claim as drafted
-    assert marks == [Marked(i=1, words=1)]
+    assert question_word_marks(checked, cited, QUESTION_PT, WORDS, _reader, "pt") == [Marked(i=1, words=1)]
 
 
 def test_the_gap_and_an_unsupported_claim_are_never_checked() -> None:
@@ -223,13 +217,10 @@ def test_the_gap_and_an_unsupported_claim_are_never_checked() -> None:
         CheckedClaim(JAILBREAK_EN, (1,), "unsupported"),
         CheckedClaim("The sources don't say whether it screens jailbreak attempts.", (), "gap"),
     ]
-    result, marks = hold_to_question(checked, cited, QUESTION_EN, WORDS, _reader, "en")
-    assert result == checked
-    assert marks == []
+    assert question_word_marks(checked, cited, QUESTION_EN, WORDS, _reader, "en") == []
 
 
 def test_each_marked_claim_is_reported_with_its_place_and_how_many_words() -> None:
     cited = [CitedClaim(CLEAN_PT, (_hit(1, FAQ_PT),)), CitedClaim(DAILY_PT, (_hit(1, FAQ_PT),))]
     checked = [CheckedClaim(CLEAN_PT, (1,), "supported"), CheckedClaim(DAILY_PT, (1,), "supported")]
-    _, marks = hold_to_question(checked, cited, QUESTION_PT, WORDS, _reader, "pt")
-    assert marks == [Marked(i=1, words=1)]
+    assert question_word_marks(checked, cited, QUESTION_PT, WORDS, _reader, "pt") == [Marked(i=1, words=1)]

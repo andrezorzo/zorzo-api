@@ -1077,8 +1077,7 @@ def cite_tool_passages(body: dict[str, Any]) -> Reply:
     passages = PASSAGE.findall(body["messages"][0]["content"])
     site = [int(n) for n, title in passages if title == SITE_TITLE][-1]
     tool = next(int(n) for n, title in passages if title == "list_projects")
-    # "wrote", not the question's "built", which `list_projects` doesn't state (F05-T35's question words)
-    return answer([("The site runs a hybrid search.", [site]), ("He wrote zorzo-api.", [tool])])
+    return answer([("The site runs a hybrid search.", [site]), ("He built zorzo-api.", [tool])])
 
 
 def ask_projects(api: TestClient, fake: FakeOpenRouter) -> Stream:
@@ -1162,7 +1161,7 @@ def test_each_tool_call_shows_in_the_timeline_and_its_passages_next_to_the_retri
     assert f'<a href="{SITE_URL}" target="_blank" rel="noopener">{SITE_URL}</a>' in html
     if lang == "en":
         assert f"The site runs a hybrid search. supported [{numbers[cited_chunk]}]" in text
-        assert f"He wrote zorzo-api. supported [{tool_number}]" in text
+        assert f"He built zorzo-api. supported [{tool_number}]" in text
 
 
 TOOL_STATUS_PAYLOAD = {

@@ -27,9 +27,7 @@ from tests.fakes.agent import (
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
-# No claim holds a question word its passages don't state ("used" would be, in the first claim): a claim may
-# not (F05-T35). "tried" is in no passage, so the retrieval matches the question F02's traces were built on.
-STANDALONE = "Which AWS services has André tried?"
+STANDALONE = "Which AWS services has André used?"
 REWRITTEN = "AWS Lambda Kinesis serverless"  # what `reformulate` returns: the search query
 # A request whose answer reserve leaves one second for the steps before the answer.
 SHORT_DEADLINE_S, LONG_RESERVE_S = 4, 3
@@ -753,12 +751,12 @@ def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: 
     assert event["fallback_reason"] == ("timeout" if failure == "hang" else "failed")
 
 
-# -- F05-T35 AC1: a claim never publishes a word of the question its passages don't state -------------------
+# -- F05-T35 AC1: a claim with a word of the question its passages don't state is logged, never changed -----
 
-DAILY_QUESTION = "Which AWS services has André tried daily?"  # "daily": in no passage of the corpus
+DAILY_QUESTION = "Which AWS services has André used daily?"  # "daily": in no passage of the corpus
 
 
-def test_a_claim_with_a_question_word_its_passages_dont_state_is_published_unsupported(
+def test_a_claim_with_a_question_word_its_passages_dont_state_is_logged_and_published_as_judged(
     client: TestClient, fake: FakeOpenRouter
 ) -> None:
     daily = "André works with AWS daily."
@@ -766,7 +764,7 @@ def test_a_claim_with_a_question_word_its_passages_dont_state_is_published_unsup
     with capture_logs() as logs:
         stream = ask(client)
     assert [(c["text"], c["verdict"]) for c in claims(stream)] == [
-        (daily, "unsupported"),  # the judge passed it: the check is code, after the judge
+        (daily, "supported"),  # as the judge said: the check only measures (owner's decision, 2026-12-24)
         (CLAIMS[1][0], "supported"),
     ]
     assert outcome(stream) == "answered"

@@ -39,7 +39,7 @@ from rag_core.services.prompts import (
     passages_text,
     repair_messages,
 )
-from rag_core.services.question_words import hold_to_question
+from rag_core.services.question_words import question_word_marks
 from rag_core.services.route import route
 from rag_core.services.stream import emit_degraded, emit_retrieval, stage
 from rag_core.services.tool_loop import merge_passages, run_tool_step
@@ -566,20 +566,20 @@ def _publish_claims(
     language: str,
     ctx: AgentContext,
 ) -> dict[str, Any]:
-    """How a fresh answer's claims reach the visitor: held to the question's words (a claim with a word of the
-    `question` its passages don't state is `unsupported`), then to the link allowlist, then to the answer
-    `language` (a `partial` claim's rewritten part read in another domain language goes back to the claim,
-    `unsupported`), then to the canary check (the texts joined as the draft's are, so a canary split across
-    two claims is found), then sent; a canary blocks the run (`L5`). Without a claim left to publish, a
-    repair, or the abstention."""
+    """How a fresh answer's claims reach the visitor: measured against the question's words (a claim with
+    a word of the `question` its passages don't state is logged, never changed), then held to the link
+    allowlist, then to the answer `language` (a `partial` claim's rewritten part read in another domain
+    language goes back to the claim, `unsupported`), then to the canary check (the texts joined as the
+    draft's are, so a canary split across two claims is found), then sent; a canary blocks the run (`L5`).
+    Without a claim left to publish, a repair, or the abstention."""
     after = "repair" if repairs else "answer"  # the step that wrote the claims verify checked
-    held, marks = hold_to_question(
+    marks = question_word_marks(
         verdicted, cited, question, ctx.question_words, lambda text: _text_language(text, ctx), language
     )
     for mark in marks:
         # Codes and numbers only: never the word, the claim, the question or the passages.
         log.info("question_word", language=language, i=mark.i, words=mark.words, after=after)
-    linked = enforce_links(held, cited, ctx.link_hosts)
+    linked = enforce_links(verdicted, cited, ctx.link_hosts)
     checked, sent_back = keep_language(
         linked, cited, lambda text: _text_language(text, ctx), language, ctx.languages
     )

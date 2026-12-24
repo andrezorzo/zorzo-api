@@ -2,7 +2,7 @@
 - id: en-aws-follow-up
   lang: en
   turns:
-    - question: Which AWS services does André work with?
+    - question: Which AWS services has André used?
     - question: What did he build with them?
   expect: {outcomes: [answered]}
 - id: pt-carreira

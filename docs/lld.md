@@ -1296,33 +1296,35 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   (the answer language's code), `read` (the code read), `i` (the claim's place in the answer, from 0, as its
   `claim` event's) and `after` (`answer` or `repair`, the step that wrote the claim); never the claim, the kept
   text, the gap or the question. An eval run's line also carries the case ("Logs").
-- **Question words** (F05-T35): a claim may not hold a word of the question its cited passages don't state, a
-  check in code, since the answer model and the judge each sample and both passed such words (F05-T34's
-  diagnostic run: "jailbreak" where the passages say "prompt injection", "diariamente" from the question's "todo
-  dia"). In verify, after the judge's verdicts are applied and before the link check ("Links"), part of `L6`; on
-  a repair's verification too, and in eval runs. Words are lowercased, letters only, and stemmed by the answer
-  language's Snowball stemmer (`py-rust-stemmers`), then the stem's accents are folded (NFKD, combining marks
-  dropped): Snowball's Portuguese suffixes carry the accents, so "integração" and "integrações" share a stem only
-  when stemmed first, and the folded stem still makes "inglês" and "ingles" one word (owner's decision,
-  2026-12-24, F05-T35's review). A word typed without its accents ("integracoes") stems apart from the accented
-  one, so each word also holds the stem of its folded spelling, and two words match when any of their forms do.
-  A language without a stemmer isn't checked. A claim word is marked when its stem equals, or starts with, the stem of a content
-  word of the standalone question (never the rewritten search query) of at least 3 letters, and neither stem is
-  in a cited passage. Never marked: a word on Snowball's stop word list for the language (a contraction on it, "doesn't",
-  is taken out whole before the text splits into words, so "won" alone is still checked), or a word inside one
-  of the domain's `own_terms` (section 3, "Configuration", domain values), matched in the question and the claim
-  as the whole term by its stems, so "Alert Logic" is exempt while "logic" alone is still checked; a short form
-  the visitor types ("André") or an English plural in a Portuguese answer is a term of its own on the list. A claim is checked only when at least one of its cited
-  passages is in the answer language, read by the local detector at `LANGUAGE_DETECT_MIN` (a passage it can't
-  read counts as another language): a faithful translation repeats the question's words, which an English
-  passage doesn't hold, so a cross-language claim is left to the judge. A marked claim is `unsupported`, whatever
-  its verdict; a `partial` claim is checked on its kept part, and stays `partial` when that part holds no marked
-  word. Its text is never cut in code, since a claim without a word may say something else; with no claim left
-  `supported` or `partial`, the answer is repaired once, then abstains ("Per claim"). The `gap` is never checked:
-  it names what the sources don't state, so it repeats the question's words. It applies to a fresh answer only,
-  as "Partial claim language". Each marked claim logs one `question_word` line at `info`, with `i` (its place in
-  the answer, from 0, as its `claim` event's), `language` (the answer language's code), `words` (how many words
-  were marked) and `after` (`answer` or `repair`); never the word, the claim, the question or the passages. An
+- **Question words** (F05-T35): a measure, not a check: how often a published claim holds a word of the question its
+  cited passages don't state, the addition F05-T34's diagnostic run saw pass both the answer model and the judge
+  ("jailbreak" where the passages say "prompt injection", "diariamente" from the question's "todo dia"). A marked
+  claim keeps its verdict and only logs: removing it, as first planned, emptied 16 of 45 answers in F05-T35's
+  targeted run, most of them restating the question ("já foi feita") or an inflection Snowball doesn't join
+  ("pessoais", "pessoal"), while the faithfulness gate kept passing on the answers left (owner's decision,
+  2026-12-24; F05-T35's `investigation.md`). Acting on it again (a repair that names the words) is a later task's,
+  once the logs show how often a marked word is a real addition. In verify, after the judge's verdicts are applied
+  and before the link check ("Links"), part of `L6`; on a repair's verification too, and in eval runs. Words are
+  lowercased, letters only, and stemmed by the answer language's Snowball stemmer (`py-rust-stemmers`), then the
+  stem's accents are folded (NFKD, combining marks dropped): Snowball's Portuguese suffixes carry the accents, so
+  "integração" and "integrações" share a stem only when stemmed first, and the folded stem still makes "inglês" and
+  "ingles" one word (owner's decision, 2026-12-24, F05-T35's review). A word typed without its accents
+  ("integracoes") stems apart from the accented one, so each word also holds the stem of its folded spelling, and
+  two words match when any of their forms do. A language without a stemmer isn't checked. A claim word is marked
+  when its stem equals, or starts with, the stem of a content word of the standalone question (never the rewritten
+  search query) of at least 3 letters, and neither stem is in a cited passage. Never marked: a word on Snowball's
+  stop word list for the language (a contraction on it, "doesn't", is taken out whole before the text splits into
+  words, so "won" alone is still checked), or a word inside one of the domain's `own_terms` (section 3,
+  "Configuration", domain values), matched in the question and the claim as the whole term by its stems, so "Alert
+  Logic" is exempt while "logic" alone is still checked; a short form the visitor types ("André") or an English
+  plural in a Portuguese answer is a term of its own on the list. A claim is checked only when at least one of its
+  cited passages is in the answer language, read by the local detector at `LANGUAGE_DETECT_MIN` (a passage it can't
+  read counts as another language): a faithful translation repeats the question's words, which an English passage
+  doesn't hold. Only a `supported` claim, or a `partial` one's kept part, is checked; never an `unsupported` claim
+  or the `gap`, which names what the sources don't state and so repeats the question's words. It applies to a fresh
+  answer only, as "Partial claim language". Each marked claim logs one `question_word` line at `info`, with `i` (its
+  place in the answer, from 0, as its `claim` event's), `language` (the answer language's code), `words` (how many
+  words were marked) and `after` (`answer` or `repair`); never the word, the claim, the question or the passages. An
   eval run's line also carries the case ("Logs").
 - **What is sent:** the published answer's claims, each with its verdict (`unsupported` ones too, shown as
   removed), then the `gap` sentence as a last `claim` with no sources and verdict `gap`. After a repair only

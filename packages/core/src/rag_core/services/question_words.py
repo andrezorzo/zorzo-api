@@ -1,5 +1,5 @@
-"""Question words: a claim may not hold a word of the question its cited passages don't state (LLD "6.4 Answer
-contract and verification", "Question words").
+"""Question words: how often a claim holds a word of the question its cited passages don't state (LLD "6.4
+Answer contract and verification", "Question words"), logged and never acted on.
 
 A check in code, not a model's: the answer model and the judge each sample, and both passed such words
 (F05-T34's diagnostic run). Words are lowercased, stemmed by the answer language's Snowball stemmer, then
@@ -11,7 +11,7 @@ and the domain's `own_terms` are never marked.
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib.resources import files
 
 from py_rust_stemmers import SnowballStemmer
@@ -155,35 +155,31 @@ class QuestionWords:
 
 @dataclass(frozen=True)
 class Marked:
-    """A claim the check made `unsupported`: its place in the answer and how many words it marked."""
+    """A claim the check marked: its place in the answer and how many of its words."""
 
     i: int
     words: int
 
 
-def hold_to_question(
+def question_word_marks(
     checked: Sequence[CheckedClaim],
     cited: Sequence[CitedClaim],
     question: str,
     words: QuestionWords,
     read: Callable[[str], str | None],
     language: str,
-) -> tuple[list[CheckedClaim], list[Marked]]:
-    """The claims held to the question's words: a `supported` claim, or a `partial` one's kept part, with a
-    marked word goes back to its own text, `unsupported`. A claim is checked only when one of its cited
-    passages `read` (the local detector) reads in `language`: a faithful translation repeats the question's
-    words, which a passage in another language doesn't hold. Never checked: an `unsupported` claim and the
-    gap. Returns the claims and those marked."""
-    result: list[CheckedClaim] = []
+) -> list[Marked]:
+    """The claims that hold a word of the question their passages don't state: a `supported` claim, or a
+    `partial` one's kept part. Measured, never acted on: removing them emptied a third of the answers, most
+    of them restating the question (owner's decision, 2026-12-24; F05-T35's `investigation.md`). A claim is
+    checked only when one of its cited passages `read` (the local detector) reads in `language`: a faithful
+    translation repeats the question's words, which a passage in another language doesn't hold. Never
+    checked: an `unsupported` claim and the gap."""
     marks: list[Marked] = []
     for i, (claim, drafted) in enumerate(zip(checked, cited, strict=False)):
         texts = [p.content for p in drafted.passages]
         if claim.verdict in ("supported", "partial") and any(read(t) == language for t in texts):
             count = words.marked(question, claim.text, texts, language)
             if count:
-                result.append(replace(claim, text=drafted.text, verdict="unsupported"))
                 marks.append(Marked(i, count))
-                continue
-        result.append(claim)
-    result += checked[len(cited) :]  # the gap, after the claims: never checked
-    return result, marks
+    return marks
