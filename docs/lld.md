@@ -1300,12 +1300,16 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   check in code, since the answer model and the judge each sample and both passed such words (F05-T34's
   diagnostic run: "jailbreak" where the passages say "prompt injection", "diariamente" from the question's "todo
   dia"). In verify, after the judge's verdicts are applied and before the link check ("Links"), part of `L6`; on
-  a repair's verification too, and in eval runs. Words are lowercased, accents folded (NFKD, combining marks
-  dropped), letters only, and stemmed by the answer language's Snowball stemmer (`py-rust-stemmers`); a language
-  without one isn't checked. A claim word is marked when its stem equals, or starts with, the stem of a content
+  a repair's verification too, and in eval runs. Words are lowercased, letters only, and stemmed by the answer
+  language's Snowball stemmer (`py-rust-stemmers`), then the stem's accents are folded (NFKD, combining marks
+  dropped): Snowball's Portuguese suffixes carry the accents, so "integração" and "integrações" share a stem only
+  when stemmed first, and the folded stem still makes "inglês" and "ingles" one word (owner's decision,
+  2026-12-24, F05-T35's review); a language without a stemmer isn't checked. A claim word is marked when its stem equals, or starts with, the stem of a content
   word of the standalone question (never the rewritten search query) of at least 3 letters, and neither stem is
-  in a cited passage. Never marked: a word on Snowball's stop word list for the language, or on the domain's
-  `own_terms` (section 3, "Configuration", domain values). A claim is checked only when at least one of its cited
+  in a cited passage. Never marked: a word on Snowball's stop word list for the language (a contraction's pieces too:
+  "doesn't" reaches the check as "doesn" and "t"), or a word inside one of the domain's `own_terms` (section 3,
+  "Configuration", domain values), matched in the question and the claim as the whole term by its stems, so
+  "Alert Logic" is exempt while "logic" alone is still checked. A claim is checked only when at least one of its cited
   passages is in the answer language, read by the local detector at `LANGUAGE_DETECT_MIN` (a passage it can't
   read counts as another language): a faithful translation repeats the question's words, which an English
   passage doesn't hold, so a cross-language claim is left to the judge. A marked claim is `unsupported`, whatever

@@ -112,6 +112,20 @@ def test_stop_words_and_the_domains_own_terms_are_never_marked(
     assert WORDS.marked(question, claim, [passage], language) == 0
 
 
+@pytest.mark.parametrize(
+    ("asked", "stated"),
+    [("integrações", "integração"), ("aplicações", "aplicação"), ("experiências", "experiência")],
+)
+def test_an_accented_portuguese_inflection_in_the_passages_leaves_the_claim(asked: str, stated: str) -> None:
+    question = f"Ele fez {asked} com AWS?"
+    claim = f"Ele fez {asked} com AWS."
+    assert WORDS.marked(question, claim, [f"Ele fez uma {stated} com AWS."], "pt") == 0
+
+
+def test_a_word_with_or_without_its_accent_is_one_word() -> None:
+    assert WORDS.marked("Ele fala ingles?", "Ele fala inglês.", ["Fala inglês."], "pt") == 0
+
+
 def test_an_english_contraction_in_the_question_is_a_stop_word() -> None:
     question = "Why don't you use Kubernetes?"
     claim = "He has done his deployments with Docker Compose."

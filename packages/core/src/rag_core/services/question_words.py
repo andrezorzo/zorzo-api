@@ -2,10 +2,10 @@
 contract and verification", "Question words").
 
 A check in code, not a model's: the answer model and the judge each sample, and both passed such words
-(F05-T34's diagnostic run). Words are lowercased, accents folded and stemmed by the answer language's Snowball
-stemmer; a claim word is marked when its stem equals, or grows from, the stem of a question content word and
-neither stem is in the cited passages. Stop words (Snowball's lists, vendored in `stopwords/`) and the
-domain's `own_terms` are never marked.
+(F05-T34's diagnostic run). Words are lowercased, stemmed by the answer language's Snowball stemmer, then
+accents folded; a claim word is marked when its stem equals, or grows from, the stem of a question content
+word and neither stem is in the cited passages. Stop words (Snowball's lists, vendored in `stopwords/`)
+and the domain's `own_terms` are never marked.
 """
 
 import re
@@ -49,29 +49,33 @@ class _Language:
         self._stop = stop
         # Each term as its run of stems, longest first: "Alert Logic" is exempt as a name, while "logic" alone
         # is still checked, and "cached answers" matches "cached answer".
-        runs = {tuple(self._stem_all(_WORD.findall(_fold(term)))) for term in own_terms}
+        runs = {tuple(stem for _, stem in self._words(term)) for term in own_terms}
         self._own = sorted(runs - {()}, key=len, reverse=True)
 
-    def _stem_all(self, words: Sequence[str]) -> list[str]:
-        return [self._stemmer.stem_word(w) for w in words]
+    def _words(self, text: str) -> list[tuple[str, str]]:
+        """Each word of the text, folded, with its folded stem. The stem is taken before the accents are
+        folded: Snowball's Portuguese suffixes carry them ("integração" and "integrações" both stem to
+        `integr`, folded first they don't); folding the stem still makes "inglês" and "ingles" one word."""
+        words = _WORD.findall(unicodedata.normalize("NFC", text.lower()))
+        return [(_fold(w), _fold(self._stemmer.stem_word(w))) for w in words]
 
     def stems(self, text: str) -> set[str]:
         """The text's stems, stop words left out."""
-        return {self._stemmer.stem_word(w) for w in _WORD.findall(_fold(text)) if w not in self._stop}
+        return {stem for word, stem in self._words(text) if word not in self._stop}
 
     def checked(self, text: str) -> set[str]:
         """The stems of a question or claim that the check reads: stop words and the domain's own terms left
         out."""
-        words = _WORD.findall(_fold(text))
-        stems = self._stem_all(words)
+        pairs = self._words(text)
+        stems = [stem for _, stem in pairs]
         kept: set[str] = set()
         i = 0
-        while i < len(words):
+        while i < len(pairs):
             run = next((r for r in self._own if tuple(stems[i : i + len(r)]) == r), None)
             if run is not None:
                 i += len(run)
                 continue
-            if words[i] not in self._stop:
+            if pairs[i][0] not in self._stop:
                 kept.add(stems[i])
             i += 1
         return kept
