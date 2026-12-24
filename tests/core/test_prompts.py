@@ -41,8 +41,9 @@ ANSWER_RELATED_FACT_RULE = (
     " asks for a date, a number or a name, only a passage that states that date, number or name answers "
     "it. If the passages state nothing the question asks for, return no claims and `abstained: true`, "
     "even when they hold related facts. The one exception: when the question asks for a judgment the "
-    "passages don't state, the facts they hold about its subject answer that judgment's part (the first "
-    "rule)."
+    "passages don't state, state the facts they hold about its subject in its place, and say in `gap` "
+    "that the sources don't state that judgment (the first rule); a date, a number or a name the question"
+    " asks for still needs a passage that states it."
 )
 # The rule of zorzo's answer prompt that keeps a claim to what its passages state (F05-T34's plan,
 # Decision 1, reworded with the owner on 2026-12-24 after the code review).

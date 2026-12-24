@@ -119,8 +119,9 @@ approved this wording in their place. The plan stays frozen; `docs/lld.md` secti
 - **A judgment asked for, against the related-fact rule**, which abstains when the passages state nothing the
   question asks for: when the passages state facts about the judgment's subject, the answer states them "instead
   of abstaining", and when they state none, it abstains; the related-fact rule keeps its F02-T49 text and ends
-  with its one exception: the facts the passages hold about a judgment's subject answer that judgment's part
-  ("the first rule"), so a date, a number or a name still needs a passage that states it. Three more review
+  with its one exception: the facts the passages hold about a judgment's subject are stated in its place, with
+  the `gap` saying the sources don't state that judgment ("the first rule"), and a date, a number or a name asked
+  for still needs a passage that states it. Three more review
   rounds found the two rules, and LLD 6.4's "Contract" and "Per claim", at odds until then.
 - **The gap is published unverified** and the faithfulness metric skips it, so "name the judgment in `gap`" could
   carry the judgment there: `gap` says "only that the sources don't state that judgment, never the judgment
