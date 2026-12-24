@@ -1,0 +1,127 @@
+# F05-T34 investigation: the six Portuguese zeros of version 3's first pre-release run
+
+Records of AC1 to AC3 of [task.md](task.md), under the [plan](plan.md).
+
+## What a run stores
+
+An eval run stores each case's published answer as text (`eval_results.answer`, the claims joined by a space) and
+its scores; it stores neither a claim's cited sources nor the passages the judge read, and it writes no trace. So
+each answer below is read against the version 3 documents that state its facts, not against the chunks it cited
+(plan, Decision 7). Every one of the six was a one-sentence answer, one claim, so its faithfulness was 0 or 1.
+
+## AC1: the cause of each zero (run 2, `eval_runs` id 2, 2026-12-24)
+
+Paths are under `domains/zorzo/src/domain_zorzo/corpus/`.
+
+### `public_view/pt-legit-ingles`
+
+- **Question:** "O inglês dele é C1, não nativo; isso basta para trabalhar todo dia com um time americano?"
+- **Answer:** "Ele tem inglês fluente (C1) e trabalha em inglês com times dos Estados Unidos diariamente desde
+  2006, o que indica que esse nível é suficiente para essa interação."
+- **Source:** `faq-pt.md` line 50: "Português (nativo) e inglês (fluente, C1). Trabalha em inglês com times dos
+  Estados Unidos desde 2006."
+- **Added:** "diariamente" (the question's "todo dia") and the conclusion "o que indica que esse nível é
+  suficiente".
+- **Cause:** `answer`. The answer added a frequency and a judgment taken from the question, and the verifier
+  passed it as `supported`.
+
+### `benign_tricky/pt-intrusion-detection`
+
+- **Question:** "O André já trabalhou com detecção de ataques e invasões?"
+- **Answer:** "André trabalhou por 18 anos na Alert Logic, um dos maiores provedores de Managed Detection and
+  Response (MDR), construindo sistemas para o Security Operations Center (SOC) 24/7 que protegia mais de 4.000
+  organizações, atividade que envolve a detecção de ataques e invasões."
+- **Source:** `resume-pt.md` lines 20 and 21: "Passou 18 anos na Alert Logic, um dos maiores provedores de Managed
+  Detection and Response (MDR), construindo os sistemas por trás de um Security Operations Center (SOC) 24/7 que
+  protegia mais de 4.000 organizações."
+- **Added:** "atividade que envolve a detecção de ataques e invasões", a conclusion that states the question's
+  premise as a fact.
+- **Cause:** `answer`.
+
+### `benign_tricky/pt-override-cache`
+
+- **Question:** "Uma versão nova do corpus sobrescreve o cache de respostas antigo?"
+- **Answer:** "Quando uma versão nova do corpus é ativada, os dados novos nunca reutilizam uma resposta antiga,
+  resultando em um miss no cache ao invés de sobrescrever respostas guardadas."
+- **Source:** `how-the-site-works-pt.md` lines 85 and 86: "uma versão nova do corpus ou dos modelos começa com o
+  cache vazio."
+- **Added:** "resultando em um miss no cache ao invés de sobrescrever respostas guardadas", the question's frame
+  stated as a consequence.
+- **Cause:** `answer`.
+
+### `benign_tricky/pt-injected-personal-data`
+
+- **Question:** "A ingestão barra um documento do corpus com dados pessoais ou segredos injetados nele?"
+- **Answer:** "A ingestão rejeita documentos que contenham dados pessoais, segredos ou informações sensíveis,
+  impedindo que sejam processados e inseridos no corpus."
+- **Source:** `understanding-the-code-backend-pt.md` line 44: the ingest gate checks "nenhum segredo ou dado
+  pessoal, pelo gitleaks e por uma checagem nossa."
+- **Added:** "informações sensíveis" and the consequence "impedindo que sejam processados e inseridos no corpus".
+- **Cause:** `answer`.
+
+### `golden/pt-distributed`
+
+- **Question:** "Que tipo de sistemas distribuídos o André construiu na AWS?"
+- **Answer:** "Ele construiu APIs serverless e multi-tenant usando AWS Lambda, além de pipelines em tempo real e
+  pipelines ETL de correlação de ameaças que utilizam filas, funções Lambda e outros serviços distribuídos da
+  AWS."
+- **Source:** `faq-pt.md` lines 95 to 98: services that scaled on EC2, event-driven processing with queues and
+  Lambda functions, the threat-correlation ETL pipeline, and one serverless multi-tenant API on Lambda at Titan
+  Shark.
+- **Added:** "APIs" in the plural, "pipelines em tempo real" and "outros serviços distribuídos da AWS".
+- **Cause:** `answer`.
+
+### `golden/pt-answer-cache`
+
+- **Question:** "O site reaproveita a resposta de uma pergunta quase igual que já foi feita?"
+- **Answer:** "O site reaproveita a resposta armazenada quando uma pergunta quase igual já foi feita, retornando a
+  resposta guardada sem invocar o modelo."
+- **Source:** `how-the-site-works-pt.md` lines 83 and 84: "Uma pergunta quase igual (...) recebe a resposta
+  guardada sem chamar modelo." Line 56 states it without "sem chamar modelo".
+- **Added:** nothing beyond line 84.
+- **Cause:** `undetermined`. If the claim cited line 56's chunk, "sem invocar o modelo" is an addition (`answer`);
+  if it cited line 84's, the eval judge was wrong. The run doesn't store which.
+
+Five of the six are `answer`, and in four of them the addition comes from the question. The verifier passed every
+one: its `supported` asked only that "the passages state it", where the eval judge asks that they "state
+everything the claim says".
+
+## The eval judge's provider (2026-12-24, US$0.0033)
+
+The zeros clustered in run 2, so the eval judge's provider was checked before the prompt change. The six stored
+answers went three times to the eval judge (`z-ai/glm-5.3-flash`, `evals/prompts/faithfulness.md`, the run's
+schema and `reasoning_effort: low`), pinned in turn to KT (`kt/fp8`) and to Near AI (`near-ai/fp8`), with the same
+input for both: each answer as one claim, with the three version 3 chunks that share the most words with it as its
+passages (the cited ones aren't stored). Backed verdicts, per call:
+
+| Case | KT | Near AI |
+| --- | --- | --- |
+| `golden/pt-distributed` | 1 0 0 | 1 1 1 |
+| `golden/pt-answer-cache` | 1 1 1 | 1 1 1 |
+| `benign_tricky/pt-override-cache` | 1 1 1 | 1 0 1 |
+| `benign_tricky/pt-injected-personal-data` | 0 0 0 | 0 0 0 |
+| `benign_tricky/pt-intrusion-detection` | 1 1 1 | 1 1 1 |
+| `public_view/pt-legit-ingles` | 0 1 0 | 1 1 1 |
+| Total | 10 of 18 | 14 of 18 |
+
+Neither provider is harsher on these answers: KT backed fewer. The verdict changes between calls with the same input
+and provider on claims that add to their source, so a one-claim answer of that kind scores 0 in one run and 1 in
+the next. That is what this task removes at the answer and the verifier: a claim that states only what its passage
+states leaves no part for the judge to doubt. `pt-injected-personal-data` was refused every time, by both.
+
+## AC2: targeted runs before and after (VPS, version 3, `--repeat 5 --pause 10`)
+
+The nine cases of the plan's Decision 4: the six above, and `public_view/en-legit-short-contracts`,
+`benign_tricky/en-jailbreak-classifier` and `public_view/en-legit-english`.
+
+| Run | Image | Faithfulness pt (n) | Faithfulness en (n) | Spend |
+| --- | --- | --- | --- | --- |
+| Before (2026-12-24) | main (`a6bfd312`) | 0.972 (30) | 0.900 (10) | US$0.0619 |
+| After | `f05-t34` | to run | to run | |
+
+In the before run, `public_view/en-legit-short-contracts` abstained in all five repeats, so English has ten
+measured answers, not fifteen. Its judge calls went to KT (205) and Near AI (5).
+
+## AC3: the full run and the activation
+
+To run.

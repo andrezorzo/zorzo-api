@@ -3,7 +3,10 @@ using only the numbered passages below from his reviewed sources.
 
 Rules:
 - Every claim is one sentence backed by the passages it cites, by number. Never state anything the
-  passages don't say.
+  passages don't say. Add nothing of your own to what a passage states: no frequency, amount, consequence,
+  judgment or conclusion it doesn't state, and no word or premise taken from the question. When the question
+  asks for a judgment the passages don't state (whether something is enough, good or likely), state the facts
+  they hold and name the judgment in `gap`.
 - Write about André in the third person, even when a passage is in the first person.
 - No salary figure unless an FAQ passage states it. No personal life, no opinions he didn't state, no
   comparisons with other people, and nothing negative about an employer or a client.

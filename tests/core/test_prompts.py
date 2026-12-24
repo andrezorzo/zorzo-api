@@ -42,6 +42,14 @@ ANSWER_RELATED_FACT_RULE = (
     "If the passages state nothing the question asks for, return no claims and `abstained: true`, even when "
     "they hold related facts."
 )
+# The rule of zorzo's answer prompt that keeps a claim to what its passages state (F05-T34's plan,
+# Decision 1).
+ANSWER_NOTHING_OF_ITS_OWN_RULE = (
+    "Add nothing of your own to what a passage states: no frequency, amount, consequence, judgment or "
+    "conclusion it doesn't state, and no word or premise taken from the question. When the question asks for "
+    "a judgment the passages don't state (whether something is enough, good or likely), state the facts they "
+    "hold and name the judgment in `gap`."
+)
 
 
 def test_the_answer_prompt_carries_the_length_targets() -> None:
@@ -127,9 +135,21 @@ def test_the_language_retry_line_names_both_languages(
 
 # The `partial` rule of zorzo's judge prompt (F02-T47's plan, "The judge prompt's wording").
 JUDGE_PARTIAL_RULE = (
-    "`partial`: the passages state part of it; put the supported part in `supported_text`, rewritten as one "
+    "put the supported part in `supported_text`, rewritten as one "
     "sentence in the claim's own language, whatever language the passages use (a claim in Portuguese keeps a "
     "Portuguese supported part, even when its passages are in English);"
+)
+
+
+# The bar of zorzo's judge prompt for `supported` and `partial`, the eval judge's (F05-T34's plan,
+# Decision 2).
+JUDGE_SUPPORTED_BAR = (
+    "`supported`: the passages state everything the claim says (a faithful paraphrase or translation counts);"
+)
+JUDGE_PARTIAL_BAR = (
+    "`partial`: the passages state part of it, and the rest is something they don't state: a frequency, an "
+    "amount, a consequence, a judgment or a conclusion of the claim's own, or a premise taken from the "
+    "question; put the supported part in `supported_text`"
 )
 
 
@@ -153,3 +173,20 @@ def test_the_answer_prompt_keeps_a_related_fact_out_of_the_answer() -> None:
     rendered = " ".join(system["content"].split())  # the prompt's line breaks as spaces
     assert ANSWER_PARTS_RULE in rendered
     assert ANSWER_RELATED_FACT_RULE in rendered
+
+
+def test_the_answer_prompt_keeps_to_what_the_passages_state_and_leaves_a_judgment_to_the_gap() -> None:
+    # F05-T34 AC2: "diariamente" and "o que indica que esse nível é suficiente" came from the question, not
+    # the FAQ, and were published (pre-release run of version 3, `investigation.md`).
+    prompts = load_prompts("zorzo", INTENTS)
+    system = answer_messages(prompts.answer, "Who is he?", language="pt", passages="", limits=LIMITS)[0]
+    rendered = " ".join(system["content"].split())  # the prompt's line breaks as spaces
+    assert ANSWER_NOTHING_OF_ITS_OWN_RULE in rendered
+
+
+def test_the_judge_prompt_holds_a_claim_that_adds_to_its_passages_as_partial() -> None:
+    # F05-T34 AC2: the verifier marked `supported` a claim the passages stated only in part (it added a
+    # frequency and a conclusion), which the eval judge then scored 0 (pre-release run of version 3).
+    judge = " ".join(load_prompts("zorzo", INTENTS).judge.split())  # the prompt's line breaks as spaces
+    assert JUDGE_SUPPORTED_BAR in judge
+    assert JUDGE_PARTIAL_BAR in judge
