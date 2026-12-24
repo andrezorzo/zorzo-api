@@ -1,6 +1,6 @@
 # 35: A claim never publishes a word of the question its sources don't state
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** F05-T34 aligned the answer prompt and the production verifier (`prompts/judge.md`, the `verify`
 step, guard layer `L6`) with the eval judge's bar, and the six Portuguese zeros of version 3's first pre-release
