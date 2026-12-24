@@ -33,6 +33,7 @@ from tests.conftest import as_openai_kind, reset_tables, seed_budget, served
 from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import ErrorBody, FakeOpenRouter, Reply
+from tests.fakes.rerank import PAID_RERANK
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")
@@ -42,12 +43,6 @@ MESSAGES = [{"role": "user", "content": "Which AWS services has he used?"}]
 PAID_PRICE = cast(Price, CONFIG.stage("answer").chain[-1].price)  # a paid entry always has one
 ANSWER_MAX_TOKENS = CONFIG.stage("answer").max_tokens
 PROMPT_TOKENS = -(-len(MESSAGES[0]["content"]) // CHARS_PER_TOKEN)
-PAID_RERANK = Entry(
-    provider="openrouter",
-    model="test/rerank-paid",
-    paid=True,
-    price=Price(input_per_mtok=1.0, output_per_mtok=0.0),
-)
 RERANK_QUERY = "which?"  # 6 characters, read once per document
 RERANK_DOCUMENTS = ["alpha", "beta", "gamma"]  # 14 characters
 # (6 x 3 + 14) = 32 characters → 11 tokens at US$1 per million; the 1 output token is priced at 0.

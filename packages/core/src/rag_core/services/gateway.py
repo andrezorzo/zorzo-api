@@ -439,7 +439,7 @@ class ModelGateway:
                 return None
         loop = asyncio.get_running_loop()
         first = walk.window_ends_at is None
-        if walk.window_ends_at is None:
+        if walk.window_ends_at is None:  # tested again, not `first`, so mypy narrows it
             walk.window_ends_at = loop.time() + self._timeouts["rerank"]
         ends_at = walk.ends_at()
         entry_key = entry_id("rerank", entry)
