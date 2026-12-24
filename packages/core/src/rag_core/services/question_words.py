@@ -37,7 +37,8 @@ def _stop_words(name: str) -> frozenset[str]:
     if not path.is_file():
         return frozenset()
     words = (line.split("|")[0].strip() for line in path.read_text(encoding="utf-8").splitlines())
-    return frozenset(_fold(w) for w in words if w)
+    # Tokens are letters only, so "doesn't" arrives as "doesn" and "t": each piece is a stop word too.
+    return frozenset(piece for w in words if w for piece in _WORD.findall(_fold(w)))
 
 
 class _Language:
@@ -46,15 +47,38 @@ class _Language:
     def __init__(self, stemmer: SnowballStemmer, stop: frozenset[str], own_terms: Iterable[str]) -> None:
         self._stemmer = stemmer
         self._stop = stop
-        self._own = {self._stemmer.stem_word(w) for term in own_terms for w in _WORD.findall(_fold(term))}
+        # Each term as its run of stems, longest first: "Alert Logic" is exempt as a name, while "logic" alone
+        # is still checked, and "cached answers" matches "cached answer".
+        runs = {tuple(self._stem_all(_WORD.findall(_fold(term)))) for term in own_terms}
+        self._own = sorted(runs - {()}, key=len, reverse=True)
+
+    def _stem_all(self, words: Sequence[str]) -> list[str]:
+        return [self._stemmer.stem_word(w) for w in words]
 
     def stems(self, text: str) -> set[str]:
         """The text's stems, stop words left out."""
         return {self._stemmer.stem_word(w) for w in _WORD.findall(_fold(text)) if w not in self._stop}
 
+    def checked(self, text: str) -> set[str]:
+        """The stems of a question or claim that the check reads: stop words and the domain's own terms left
+        out."""
+        words = _WORD.findall(_fold(text))
+        stems = self._stem_all(words)
+        kept: set[str] = set()
+        i = 0
+        while i < len(words):
+            run = next((r for r in self._own if tuple(stems[i : i + len(r)]) == r), None)
+            if run is not None:
+                i += len(run)
+                continue
+            if words[i] not in self._stop:
+                kept.add(stems[i])
+            i += 1
+        return kept
+
     def content(self, question: str) -> set[str]:
         """The question's stems that may mark a claim word: not a stop word, not an own term, long enough."""
-        return {s for s in self.stems(question) if len(s) >= MIN_QUESTION_STEM and s not in self._own}
+        return {s for s in self.checked(question) if len(s) >= MIN_QUESTION_STEM}
 
 
 class QuestionWords:
@@ -86,7 +110,7 @@ class QuestionWords:
         stated = set().union(*(lang.stems(p) for p in passages))
         asked = lang.content(question) - stated
         return sum(
-            1 for word in lang.stems(claim) - stated if any(word == q or word.startswith(q) for q in asked)
+            1 for word in lang.checked(claim) - stated if any(word == q or word.startswith(q) for q in asked)
         )
 
 

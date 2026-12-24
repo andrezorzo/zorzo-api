@@ -112,6 +112,24 @@ def test_stop_words_and_the_domains_own_terms_are_never_marked(
     assert WORDS.marked(question, claim, [passage], language) == 0
 
 
+def test_an_english_contraction_in_the_question_is_a_stop_word() -> None:
+    question = "Why don't you use Kubernetes?"
+    claim = "He has done his deployments with Docker Compose."
+    assert WORDS.marked(question, claim, ["Deployments run on Docker Compose."], "en") == 0
+
+
+def test_a_claim_word_on_the_domains_own_terms_is_never_marked() -> None:
+    claim = "He worked at Alert Logic for 18 years."
+    assert WORDS.marked("What logs does he keep?", claim, ["He worked there for 18 years."], "en") == 0
+
+
+def test_a_word_of_a_multi_word_own_term_is_still_checked_alone() -> None:
+    words = QuestionWords(LANGUAGES, ("Titan Shark Technology Group",))
+    question = "Which technology group does he network with?"
+    claim = "He networks with a technology group."
+    assert words.marked(question, claim, ["He talks to people."], "en") == 3
+
+
 def test_a_language_without_a_snowball_stemmer_isnt_checked() -> None:
     assert WORDS.marked(QUESTION_EN, JAILBREAK_EN, [GATE_EN], "xx") == 0
 
