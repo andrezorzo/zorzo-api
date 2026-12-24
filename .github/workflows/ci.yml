@@ -74,7 +74,7 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Shell scripts
         # ShellCheck comes preinstalled on GitHub's Ubuntu runners.
-        run: shellcheck infra/provision.sh
+        run: shellcheck infra/*.sh
       - name: Types
         run: uv run mypy .
       - name: Tests
