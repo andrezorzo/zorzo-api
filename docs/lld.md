@@ -1218,8 +1218,8 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   state every part, so a complete answer never names a gap) and `abstained`. A part is one of the things the
   question asks for; a fact about the same subject that isn't
   one of them (a preference when a date is asked, another number) answers no part: when the passages state
-  none of what the question asks for, the answer abstains, whatever related facts they hold. The `answer`
-  prompt states it (F02-T49); verify checks support, not relevance. `sources` are passage numbers (1 to the
+  none of what the question asks for, the answer abstains, whatever related facts they hold, except a judgment
+  the question asks for ("Per claim"). The `answer` prompt states it (F02-T49); verify checks support, not relevance. `sources` are passage numbers (1 to the
   number of passages in the prompt), which the service maps to chunk ids, and (F04-T02) a passage that isn't
   a chunk to its tool source (section 6.5,
   "Passages of a tool"). The answer streams as JSON: the draft (`token`) is only the new characters of the
@@ -1229,6 +1229,14 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   entry); no more tokens are sent.
 - **Per claim:** a cited id outside this request's retrieval set removes the claim. The judge labels each
   claim `supported`, `partial` or `unsupported` against its cited chunks only (one batched call).
+  `supported` needs the cited chunks to state everything the claim says (a faithful paraphrase or translation
+  counts), the eval judge's bar for faithfulness (section 6.12); a claim that adds what they don't state (for
+  example a frequency, an amount, a consequence, a judgment or a conclusion of its own, or a premise taken from the
+  question) is `partial`, with its stated part, or `unsupported` when they state none of it. The `answer` prompt
+  states the same limit. A judgment the question asks for that the passages don't state ("is that enough?") is
+  not an abstention when they state facts about its subject: the answer states those facts, and `gap` says only
+  that the sources don't state that judgment, never the judgment itself, since a gap is published unverified;
+  when they state none, it abstains (F05-T34: version 3's first pre-release run, `investigation.md`).
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
   replaces the claim's) and that part is not in another of the domain's languages ("Partial claim language").
   If no claim is `supported` or `partial`: repair once (the answer stage again, with

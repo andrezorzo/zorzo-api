@@ -1,6 +1,6 @@
 # 34: Published claims say only what their sources say
 
-**Status:** to do
+**Status:** done
 
 **What to build:** the first full pre-release run of corpus version 3 on the VPS (2026-12-24, `eval_runs` id 2,
 F05-T30 and F05-T33) passed every gated metric but one: faithfulness in Portuguese, 0.898 against
@@ -41,10 +41,17 @@ deadline fix.
 
 **Blocked by:** none. **Blocks:** the activation of corpus version 3 or its successor in production.
 
-- [ ] **AC1** · Each of the six zero-faithfulness Portuguese answers of run 2 has its cause recorded (answer,
-  verifier or eval judge), from its stored claims and cited passages (`investigation.md` in this task folder).
-- [ ] **AC2** · A claim that adds a frequency, a consequence or a conclusion its cited passages don't state is
+- [x] **AC1** · Each of the six zero-faithfulness Portuguese answers of run 2 has its cause recorded (answer,
+  verifier or eval judge), from its stored answer and the version 3 documents that state its facts
+  (`investigation.md` in this task folder).
+- [x] **AC2** · A claim that adds a frequency, a consequence or a conclusion its cited passages don't state is
   not published as `supported`: it is published as its supported part or removed; checked by tests of the
   verify step and by a targeted run on the VPS of the cases AC1 blames on the answer or the verifier.
-- [ ] **AC3** · A pre-release run on the VPS with the fix passes faithfulness in both languages, and the version
+- [ ] ~~**AC3**~~ · A pre-release run on the VPS with the fix passes faithfulness in both languages, and the version
   it measured is activated.
+
+**Closing (owner's decision, 2026-12-24):** AC2 is met by its unit tests; its targeted run is recorded but missed
+its bar (English 0.867 against `FAITHFULNESS_MIN`, and both languages under the before run), and the diagnostic
+run that followed found the residual zeros all one kind, a question word past two sampled models
+(`investigation.md`). AC3, the full run and the activation of version 3, moved to F05-T35, which adds a
+deterministic check for that kind; F05-T36 makes the gate account for its noise.
