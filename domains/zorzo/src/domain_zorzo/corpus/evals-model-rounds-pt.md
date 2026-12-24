@@ -37,8 +37,8 @@ não entra em nenhuma rodada: mede a recuperação do agente, não um modelo.
 
 # O que uma rodada não faz
 
-A etapa de rerank não tem rodada: nenhum reranker remoto gratuito liberado para produção passou numa sonda até
-agora, então ela fica no modelo local. A execução de um candidato é parcial: não guarda nada, não dá veredicto e
+A etapa de rerank não tem rodada: ela roda o reranker pago escolhido por medição, o rerank-2.5 da Voyage AI (ADR
+0022), com o modelo local como reserva. A execução de um candidato é parcial: não guarda nada, não dá veredicto e
 não pode pôr uma versão do corpus no ar.
 
 # Os resultados

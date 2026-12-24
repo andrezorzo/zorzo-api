@@ -90,8 +90,9 @@ um deles. Os que a resposta cita levam o número entre colchetes. Cada um tem o 
 
 - **Similaridade:** quão perto o trecho está da pergunta em significado, o cosseno dos vetores deles. Um traço
   quer dizer que só a busca por palavras o encontrou.
-- **Rerank:** o score do cross-encoder, que escolheu os melhores trechos, ou o score combinado da busca quando
-  nenhum nível de rerank respondeu.
+- **Rerank:** o score do reranker pago, que escolheu os melhores trechos, ou o do cross-encoder local quando o
+  pago não respondeu, ou o score combinado da busca quando nenhum nível de rerank respondeu. A linha de rerank do
+  trace diz qual.
 
 Depois deles, na sequência da numeração, vêm os trechos que só uma ferramenta devolveu, sem scores: um documento
 aberto inteiro ou uma busca por tipo, marcados pela ferramenta e pelo argumento da chamada. Os trechos deles são

@@ -89,8 +89,9 @@ scores:
 
 - **Similarity:** how close the passage is to the question in meaning, the cosine of their vectors. A dash means
   only the word search found it.
-- **Rerank:** the cross-encoder's score, which picked the best passages, or the search's fused score when no
-  rerank level answered.
+- **Rerank:** the paid reranker's score, which picked the best passages, or the local cross-encoder's when the
+  paid one didn't answer, or the search's fused score when no rerank level answered. The trace's rerank row
+  names which.
 
 After them, numbered on, come the passages that only a tool returned, with no scores: a document opened whole or a
 search by kind, marked by the tool and argument of the call. Their excerpts are read from the corpus, which is
