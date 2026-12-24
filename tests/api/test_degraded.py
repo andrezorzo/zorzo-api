@@ -57,6 +57,15 @@ def assert_search_only(client: TestClient, reason: str) -> None:
     assert stream.only("degraded")[0].data == {"mode": "search_only", "reason": reason}
     assert stream.only("retrieval")[0].data["hits"]
     assert len(app.state.openrouter.requests) == before  # no model call, no remote rerank either
+    # F05-T33: the local level ranked, at no cost, and says so on the rerank step.
+    [event] = [e.data for e in stream.only("model")]
+    assert (event["stage"], event["provider"], event["model"], event["cost_usd"]) == (
+        "rerank",
+        "local",
+        "fake",
+        0.0,
+    )
+    assert event["fallback_reason"] is None  # the remote level wasn't tried
 
 
 def test_budget_at_the_cap_answers_search_only_with_no_model_call(

@@ -30,7 +30,7 @@ A configuração `DOMAIN` escolhe o pacote de domínio, carregado na inicializa�
 
 # O app da API
 
-A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:205`
+A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:204`
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração errada
 para tudo antes de servir.
 
@@ -63,22 +63,22 @@ guarda no Postgres pelo id da sessão, com um serializador limitado a tipos simp
 
 # Retrieval
 
-`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:53` calcula o embedding da pergunta,
+`retrieve` em `zorzo-api/packages/core/src/rag_core/services/retrieval.py:123` calcula o embedding da pergunta,
 busca numa versão do corpus e reordena os resultados. A busca é híbrida numa só consulta SQL, a similaridade do
 pgvector e a busca textual do Postgres em cada idioma fundidas por reciprocal rank fusion, em `search` em
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`.
 
 O corpus fica no mesmo Postgres de todo o resto (ADR 0001), em tabelas nossas e não no vector store do LangChain,
 então cada chunk carrega a versão do corpus e ativar uma versão é atômico (ADR 0013). Os embeddings vêm do bge-m3
-no Ollama, na mesma máquina (ADR 0008). O rerank é uma cadeia (ADR 0009):
+no Ollama, na mesma máquina (ADR 0008). O rerank é uma cadeia (ADR 0022):
 
-1. um reranker remoto pelo model gateway,
+1. um reranker pago pelo model gateway, dentro do orçamento diário,
 2. depois um cross-encoder local em ONNX,
 3. depois a ordem fundida, então um nível que falha nunca derruba a pergunta.
 
 # O model gateway
 
-Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:207`.
+Toda chamada de modelo passa por `ModelGateway` em `zorzo-api/packages/core/src/rag_core/services/gateway.py:237`.
 Cada estágio (route, rerank, answer, judge) tem uma cadeia em `zorzo-api/config/models.yaml`.
 
 O gateway a percorre: cada entrada gratuita fora de cooldown, depois a entrada paga se a estimativa couber no que

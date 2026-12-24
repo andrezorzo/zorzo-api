@@ -28,7 +28,6 @@ from rag_core.adapters.factory import (
     build_run_gateway,
     provider_keys,
     refuse_nvidia_in_production,
-    rerank_chain,
 )
 from rag_core.adapters.language import FastTextLanguageDetector
 from rag_core.adapters.pgvector_store import PgCorpusStore, PgVectorStore, check_text_search
@@ -392,7 +391,6 @@ async def build_wiring(
     detector = FastTextLanguageDetector()
     await warm_models(layers, classifier, detector, local)
     vectors = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
-    rerankers = rerank_chain(gateway, local)
     cache = DisabledAnswerCache()  # nothing looked up or stored: a cached answer would measure nothing
     suggestions = Suggestions(load_examples(settings.domain, domain.languages), embedder)
     redactor = Redactor(domain.pii_allowlist, [*settings.secret_values(), canary])
@@ -409,7 +407,7 @@ async def build_wiring(
         gateway=gateway,
         embedder=embedder,
         store=vectors,
-        rerankers=rerankers,
+        rerankers=local,
         limits=limits,
         prompts=prompts,
         intents=config.intents,
@@ -435,7 +433,8 @@ async def build_wiring(
         context=context,
         embedder=embedder,
         vectors=vectors,
-        rerankers=rerankers,
+        rerankers=local,
+        gateway=gateway,  # the retrieval layer's remote rerank level, paid from the run's budget
         limits=limits,
         store=PgEvalStore(db),
         judge=EvalJudge(judge_gateway, config.eval_set.judge_prompts, limits),

@@ -7,14 +7,16 @@ apart by their output schema; the answer streams its JSON; the judge returns ver
 import json
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi.testclient import TestClient
+from rag_core.models_config import Stage, with_stage
+from rag_core.services.gateway import ModelGateway
 from structlog.testing import capture_logs
 
 from tests.api.test_ask import QUESTION, ask
-from tests.conftest import api_settings, build_app, short_reserve_limits
+from tests.conftest import api_settings, build_app, reset_tables, short_reserve_limits, wait_for_cache_writes
 from tests.contract.sse import Stream
 from tests.fakes.agent import (
     language_retries,
@@ -118,7 +120,14 @@ def test_the_draft_streams_before_the_checked_claims(client: TestClient, fake: F
             "tool_sources": [],
         },
     ]
-    assert [e.data["stage"] for e in stream.only("model")] == ["route", "tools", "assess", "answer", "verify"]
+    assert [e.data["stage"] for e in stream.only("model")] == [
+        "route",
+        "rerank",
+        "tools",
+        "assess",
+        "answer",
+        "verify",
+    ]
     usage = stream.only("usage")[0].data
     assert (usage["tokens_in"], usage["tokens_out"], usage["cost_usd"]) == (500, 100, 0.0)
     assert outcome(stream) == "answered"
@@ -686,3 +695,57 @@ def test_a_repaired_answers_sent_back_claim_logs_after_repair(
         (CLAIMS_PT[0][0], "unsupported"),
         (CLAIMS_PT[1][0], "supported"),
     ]
+
+
+# AC5 (F01-T05; F05-T33): the remote rerank level leads in the graph's `retrieve`, and falls to the local one.
+
+
+def hits(stream: Stream) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = stream.only("retrieval")[0].data["hits"]
+    return result
+
+
+def local_hits(client: TestClient, fake: FakeOpenRouter, url: str) -> list[dict[str, Any]]:
+    """The hits with the local level only (the pass-through fake keeps the fused order): the gateway's
+    `rerank` chain emptied for one question, whose cached answer is then dropped so the next one runs."""
+    gateway: ModelGateway = cast(Any, client.app).state.gateway
+    config = gateway.config
+    gateway.config = with_stage(config, "rerank", Stage(max_tokens=1, chain=[]))
+    try:
+        script(fake)
+        found = hits(ask(client))
+    finally:
+        gateway.config = config
+    wait_for_cache_writes(client)
+    reset_tables(url, "answer_cache")
+    return found
+
+
+def test_remote_rerank_leads(client: TestClient, fake: FakeOpenRouter, corpus_database: str) -> None:
+    fake.rerank_scores = lambda docs: [float(i + 1) for i in range(len(docs))]  # the reverse of their order
+    local = local_hits(client, fake, corpus_database)
+    script(fake)
+    remote = hits(ask(client))
+    [request] = [r for r in fake.requests if r.path == "/rerank"]
+    assert request.model == "test/rerank:free"
+    n = len(request.body["documents"])
+    assert n > 1
+    assert [h["score"] for h in remote] == [float(n - i) for i in range(min(n, 6))]
+    assert remote[0]["id"] != local[0]["id"]
+
+
+@pytest.mark.parametrize("failure", ["error", "hang", "malformed"])
+def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: str, failure: str) -> None:
+    fake = FakeOpenRouter()
+    fake.script("test/rerank:free", failure)
+    app = build_app(api_settings(corpus_database), limits={"timeout_rerank": 0.2}, openrouter=fake)
+    with TestClient(app) as client:
+        local = local_hits(client, fake, corpus_database)
+        script(fake)
+        stream = ask(client)
+    assert hits(stream) == local
+    assert stream.names()[-1] == "done"
+    assert len([r for r in fake.requests if r.path == "/rerank"]) == 1
+    [event] = [e.data for e in stream.only("model") if e.data["stage"] == "rerank"]
+    assert (event["provider"], event["model"], event["cost_usd"]) == ("local", "fake", 0.0)
+    assert event["fallback_reason"] == ("timeout" if failure == "hang" else "failed")

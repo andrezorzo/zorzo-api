@@ -4,6 +4,8 @@ from rag_core.ports import SearchHit
 
 
 class FakeReranker:
+    name = "fake"
+
     def warm(self) -> None:
         pass
 

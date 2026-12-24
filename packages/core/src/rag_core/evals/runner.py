@@ -106,9 +106,17 @@ from rag_core.ports import (
     VectorStore,
 )
 from rag_core.services import retrieval
-from rag_core.services.gateway import OK, CallRecord, CallStats
+from rag_core.services.gateway import OK, CallRecord, CallStats, ModelGateway, RequestSpend
 from rag_core.services.redact import Redactor
-from rag_core.services.trace import ROUTE_STEP, TOOLS_STEP, FanOutSink, TraceRecorder, redacted_trace
+from rag_core.services.retrieval import RemoteRerank
+from rag_core.services.trace import (
+    ANSWER_STEP,
+    ROUTE_STEP,
+    TOOLS_STEP,
+    FanOutSink,
+    TraceRecorder,
+    redacted_trace,
+)
 from rag_core.services.verification import claims_text
 from rag_core.tools import ToolRegistry
 from rag_core.units import MS_PER_S
@@ -189,7 +197,10 @@ class EvalWiring:
     context: Callable[[TraceSink, UUID, float], AgentContext]
     embedder: Embedder
     vectors: VectorStore
-    rerankers: Sequence[Reranker]  # the rerank chain, for the retrieval layer
+    rerankers: Sequence[Reranker]  # the local rerank levels, for the retrieval layer
+    # The agent's gateway, whose `rerank` stage is the retrieval layer's remote level (F05-T33); None: the
+    # local levels alone.
+    gateway: ModelGateway | None
     limits: Limits
     store: EvalStore
     judge: Judge  # the eval judge's judgments (LLD "6.12 Eval run", "Eval judge") and their usage
@@ -492,6 +503,10 @@ async def _retrieval(
     passages judged relevant to it or not by the eval judge (context relevancy)."""
     assert case.question is not None
     limits = wiring.limits
+    remote = None
+    if wiring.gateway is not None:  # a spend of its own per case, and a request's deadline from its start
+        deadline_at = asyncio.get_running_loop().time() + limits.request_deadline
+        remote = RemoteRerank(wiring.gateway, RequestSpend(limits.request_cost_cap_usd), deadline_at)
     hits = await retrieval.retrieve(
         case.question,
         version,
@@ -501,6 +516,7 @@ async def _retrieval(
         wiring.rerankers,
         limits,
         lang=case.lang,
+        remote=remote,
     )
     found = await wiring.store.sources(version, [hit.id for hit in hits])
     keys = [found[hit.id].doc_key for hit in hits if hit.id in found]
@@ -1052,7 +1068,8 @@ def _step_line(step: str, latency: StepLatency) -> str:
     parts = [f"{latency.n} spans"]
     parts += [_times(latency)] if latency.n else []
     parts += [f"{latency.cut} cut"] if latency.cut else []
-    return f"  step {step}: {', '.join(parts)}"
+    levels = ", ".join(f"{level} {n}" for level, n in latency.levels.items())
+    return f"  step {step}: {', '.join(parts)}" + (f"; levels {levels}" if levels else "")
 
 
 def _targeted_lines(report: RunReport) -> list[str]:
@@ -1061,17 +1078,35 @@ def _targeted_lines(report: RunReport) -> list[str]:
     question or the answer, then the cases that failed to measure, why the budget stopped it and the
     verdict."""
     lines: list[str] = []
+    runs: dict[str, list[CaseScore]] = {}
+    for score in report.scores:
+        runs.setdefault(case_key(score.dataset, score.case_id), []).append(score)
     for t in case_tallies(report.scores):
         outcomes = ", ".join(f"{outcome} {n}" for outcome, n in t.outcomes.items()) or "none"
         lines.append(
             f"  case {t.case} ({t.lang}): {t.runs} runs; language match {t.language_match},"
             f" missed {t.language_missed}, not measured {t.language_unmeasured}; outcomes {outcomes}"
         )
+        lines += [_run_line(n, score) for n, score in enumerate(runs[t.case], start=1)]
     lines += [f"  failed to measure: {case}" for case in report.metrics.get("failed_to_measure", [])]
     if report.stopped:
         lines.append(f"stopped: {report.stopped}")
     lines.append(f"verdict: {TARGETED_VERDICT}")
     return lines
+
+
+def _run_line(n: int, score: CaseScore) -> str:
+    """One run of a targeted case (F05-T33): its outcome and `degraded` reason, its last turn's steps in start
+    order with their times and the `rerank` level, and when `answer` started; never the question or the
+    answer."""
+    outcome = score.outcome or "none"
+    if score.degraded_reason is not None:
+        outcome += f" ({score.degraded_reason})"
+    spans = sorted(score.spans, key=lambda t: t.offset_ms)
+    steps = ", ".join(f"{t.step} {t.ms} ms" + (f" ({t.level})" if t.level is not None else "") for t in spans)
+    answer = min((t.offset_ms for t in spans if t.step == ANSWER_STEP), default=None)
+    started = "no answer step" if answer is None else f"answer starts at {answer} ms"
+    return f"    run {n}: {outcome}; {steps or 'no step'}; {started}"
 
 
 def _retried_lines(report: RunReport, unmeasured: Collection[str]) -> list[str]:

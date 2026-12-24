@@ -271,52 +271,6 @@ def test_a_hung_search_in_the_agent_ends_with_error_then_done(
     assert hung_search(client, monkeypatch).names()[-2:] == ["error", "done"]
 
 
-# AC5 (F01-T05): the remote rerank level leads, and falls to the local one.
-
-
-def hits(stream: Stream) -> list[dict[str, Any]]:
-    result: list[dict[str, Any]] = stream.only("retrieval")[0].data["hits"]
-    return result
-
-
-def local_hits(client: TestClient) -> list[dict[str, Any]]:
-    """The hits with the local level only (the pass-through fake keeps the fused order)."""
-    app: Any = client.app
-    chain = app.state.rerankers
-    app.state.rerankers = app.state.local_rerankers
-    try:
-        return hits(ask(client))
-    finally:
-        app.state.rerankers = chain
-
-
-def test_remote_rerank_leads(client: TestClient) -> None:
-    app: Any = client.app
-    fake: FakeOpenRouter = app.state.openrouter
-    fake.rerank_scores = lambda docs: [float(i + 1) for i in range(len(docs))]  # the reverse of their order
-    local = local_hits(client)
-    remote = hits(ask(client))
-    [request] = [r for r in fake.requests if r.path == "/rerank"]
-    assert request.path == "/rerank" and request.model == "test/rerank:free"
-    n = len(request.body["documents"])
-    assert n > 1
-    assert [h["score"] for h in remote] == [float(n - i) for i in range(min(n, 6))]
-    assert remote[0]["id"] != local[0]["id"]
-
-
-@pytest.mark.parametrize("failure", ["error", "hang", "malformed"])
-def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: str, failure: str) -> None:
-    fake = FakeOpenRouter()
-    fake.script("test/rerank:free", failure)
-    app = build_app(api_settings(corpus_database), limits={"timeout_rerank": 0.2}, openrouter=fake)
-    with TestClient(app) as client:
-        local = local_hits(client)
-        stream = ask(client)
-    assert hits(stream) == local
-    assert stream.names()[-1] == "done"
-    assert len([r for r in fake.requests if r.path == "/rerank"]) == 1
-
-
 def test_a_mirrored_document_reaches_the_answer_once(mirrored_database: str) -> None:
     fake = FakeOpenRouter()
     route = {"intent": "about_andre", "standalone_question": QUESTION_PT, "language": "pt",

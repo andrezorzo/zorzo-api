@@ -281,6 +281,8 @@ async def retrieve_step(state: AgentState, runtime: AgentRuntime) -> dict[str, A
         ctx.intents[state["route"].intent].kinds or None,  # the intent's document kinds, or all
         vectors=ctx.vectors,  # kept for the suggestion of an abstention
         lang=_language(state, ctx),  # keeps a mirrored document in the answer's language
+        remote=ctx.remote_rerank(),  # the paid reranker first (ADR 0022)
+        on_model=ctx.record_model,
     )
     # A rewritten query that finds nothing keeps the passages the first one found.
     if not ranked and state.get("passages"):
@@ -633,7 +635,8 @@ async def repair_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any
 
 
 async def search_only_step(state: AgentState, runtime: AgentRuntime) -> dict[str, Any]:
-    """The passages already found, or a retrieval of the question, as a search-only answer."""
+    """The passages already found, or a retrieval of the question, as a search-only answer: ranked by the
+    local levels only, since search-only makes no model call (LLD "6.3 Agent run", "Rerank")."""
     ctx = runtime.context
     routed = state.get("route")  # absent when `route` itself failed: the best hit picks a mirrored document
     hits = ctx.found or await retrieval.retrieve(

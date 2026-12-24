@@ -9,9 +9,11 @@
 # the site's privacy page must say so. The paid entry is OpenRouter's gpt-oss-120b, measured on every stage on
 # 2026-12-04 and 2026-12-05 (the record above). Its price is a ceiling, not the cheapest provider's, and it
 # sorts its providers (`sort`; why: docs/lld.md "Configuration"); at OpenRouter's prices of 2026-12-08 the
-# ceiling keeps Groq and Cerebras (US$0.33+ per Mtok in) out. The rerank chain is empty (only the local
-# cross-encoder runs): OpenRouter's Nemotron rerank answered 422. NVIDIA's hosted trial is for
-# testing only, never production (ADR 0017).
+# ceiling keeps Groq and Cerebras (US$0.33+ per Mtok in) out. The rerank chain is one paid entry, Voyage AI's
+# rerank-2.5 on OpenRouter, within the daily budget, with the local cross-encoder as its fallback (ADR 0022;
+# measured in docs/features/05-site-in-production/tasks/33-request-deadline-on-the-vps/); OpenRouter's free
+# Nemotron rerank stays out (422 in November, 400 on 2026-12-23). NVIDIA's hosted trial is for testing only,
+# never production (ADR 0017).
 providers:
   groq:  # the chains' first entries
     base_url: https://api.groq.com/openai/v1
@@ -35,7 +37,9 @@ stages:
          price: {input_per_mtok: 0.10, output_per_mtok: 0.50}}
   rerank:
     max_tokens: 1  # a rerank call writes no text
-    chain: []
+    chain:
+      - {provider: openrouter, model: "mongodb/rerank-2.5", paid: true,
+         price: {input_per_mtok: 0.05, output_per_mtok: 0}}
   answer:
     max_tokens: 1000  # room for ANSWER_WORDS_MAX words in Portuguese plus the contract's JSON
     chain:

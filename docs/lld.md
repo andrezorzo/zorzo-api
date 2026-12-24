@@ -91,7 +91,7 @@ means adding `domains/<other>/`, not changing `core`.
 | Dashboard security headers | django-csp (pinned) for the Content Security Policy, plus Django's `SecurityMiddleware` and `XFrameOptionsMiddleware` | Django 5.2 has no native CSP (6.2 LTS brings it); the policy allows only the dashboard's own files |
 | Owner's admin | Django's own `django.contrib.admin` and `django.contrib.auth`, with database sessions | The admin is the read view and the one-action removal the spec asks for, with login, CSRF and no-cache built in; its 5.2 templates carry no inline script or `style` attribute (checked in the installed code, 2026-12-02), so the dashboard's CSP stays as it is. Discarded: django-axes (login lockout), since the admin is reachable only through the SSH tunnel (section 3 "Security", admin) |
 | Embeddings | langchain-ollama `OllamaEmbeddings`; pinned tag starts at `bge-m3:567m`, 1024 dimensions | ADR 0008; 1024 fits every candidate model (section 12), so changing model is a re-ingest, not a migration |
-| Local rerank | fastembed (ONNX) with `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` registered as a custom model (`onnx/model_quint8_avx2.onnx`), baked into the API image and loaded offline; every model file is checked against a pinned SHA-256, so a changed model is refused | ADR 0009; small (130 MB) and multilingual on CPU; fastembed has no built-in copy of it. Apache-2.0, from its card (the model's repository has no `LICENSE` or `NOTICE` file): `NOTICE` credits it at its pinned revision, and the API image carries the license's canonical text (`LICENSES/Apache-2.0.txt`, pinned by SHA-256) at `/app/models/rerank/LICENSE`, beside the model files, root-owned and read-only; a new revision re-reads the card's license and updates `NOTICE` (F05-T25) |
+| Local rerank | fastembed (ONNX) with `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` registered as a custom model (`onnx/model_quint8_avx2.onnx`), baked into the API image and loaded offline; every model file is checked against a pinned SHA-256, so a changed model is refused | ADR 0022: the paid reranker's fallback level; small (130 MB) and multilingual on CPU; fastembed has no built-in copy of it. Apache-2.0, from its card (the model's repository has no `LICENSE` or `NOTICE` file): `NOTICE` credits it at its pinned revision, and the API image carries the license's canonical text (`LICENSES/Apache-2.0.txt`, pinned by SHA-256) at `/app/models/rerank/LICENSE`, beside the model files, root-owned and read-only; a new revision re-reads the card's license and updates `NOTICE` (F05-T25) |
 | Injection classifier (guard layer L2) | Llama Prompt Guard 2 86M (mDeBERTa, labels benign and malicious) in the ONNX export `gravitee-io/Llama-Prompt-Guard-2-86M-onnx` (`model.onnx`), run with onnxruntime and `tokenizers`; every file is checked against a pinned revision and SHA-256, baked into the API image and loaded offline | Multilingual, Portuguese included, and local on CPU, so a block costs no model call (HLD flow "Ask a question"); onnxruntime and `tokenizers` are already in the image for rerank. The quantized file (`model.quant.onnx`) lost a sixth of its recall in the exporter's own test, so it replaces the full one only if the full one doesn't fit the VPS's memory. Discarded: LLM Guard (archived in 2026), NeMo Guardrails and Guardrails AI (they wrap the model call, which belongs to the gateway, ADR 0016), an LLM classifier (a model call before every question). Llama 4 Community License: credited "Built with Llama"; the API image carries the repository's `NOTICE` (the agreement and the attribution notice, 1.b.i(A) and 1.b.iii) at `/app/models/guard/NOTICE`, beside the model files, root-owned and read-only, and a new revision of the export updates `NOTICE` from that revision's `LICENSE` and `NOTICE` (F05-T24); the same file is also at `/app/NOTICE` (F05-T25) |
 | Language detection (degraded-mode cache lookup) | fast-langdetect, pinned, with its bundled `lite` model (fastText `lid.176.ftz`, 176 languages, CC BY-SA 3.0), always called with `model="lite"` | About 1 MB and under 1 ms a question, offline; tied with lingua on short questions (measured 2026-11-27), where lingua's wheel is 292 MB; the default `auto` model would download 126 MB at the first call. CC BY-SA 3.0 asks for the license's URI and a credit to the author with every copy (4(a), 4(c)): the wheel's own `NOTICE.MD` beside the model gives the URI, and `NOTICE` credits fastText to Facebook AI Research with the URI and names the pinned fast-langdetect version, so a new version re-reads the bundled model's license (F05-T25) |
 | Validation and settings | Pydantic v2 + pydantic-settings | Tool arguments, answer contract, config files, fail-fast settings |
@@ -173,12 +173,12 @@ connection; the domain never imports `core/adapters` (an import contract, with F
 | VectorStore | `documents` (F04-T01) | Corpus version | Each document's `doc_key`, title, kind and language, by `doc_key`; also its `status` and `source_url` (F04-T02: what `list_projects` reads) | Reads only the given version |
 | VectorStore | `document_chunks` (F04-T01) | Corpus version, `doc_key` | The document's chunks as hits (id, title, text, authority; no score), in the order the ingest wrote them (chunk id) | Reads only the given version; an unknown key returns none |
 | ModelGateway | `complete` / `stream` | Stage, messages, optional output schema, deadline, the request's spend | Result, usage, cost, provider | Walks the stage's chain entry by entry, skipping entries in cooldown (section 6.6): the free entries, then the paid one under the day's budget and `REQUEST_COST_CAP_USD` (section 6.2), or, in an eval run's gateway with `EVAL_PAID_FIRST`, the paid one first (section 6.12, "Spend"; F02-T15); respects the deadline; records cost; raises "unavailable" when the chain is exhausted; `stream` falls back only before the first token |
-| ModelGateway | `rerank` | Query, documents, deadline | Scores per document | The `rerank` stage's chain under the same rules; raises "unavailable" so the Reranker falls to the local level |
+| ModelGateway | `rerank` | Query, documents, deadline, the request's spend | Scores per document, with the entry that answered, its cost and fallback reason | The `rerank` stage's chain under the same rules, its paid entry included (section 6.3, "Rerank"); raises "unavailable" so the retrieval service falls to the local level |
 | ModelGateway | `mode` | — | Normal, or the degraded reason | `budget_exhausted`; with every free `answer` entry in cooldown and the paid entry unable to run (past the cutoff, cooling down, or none), `quota_exhausted` when each was cooled by a 429, otherwise `models_unavailable`; the route checks it after the gate |
 | ModelGateway | `cooldowns` | — | The active cooldowns, each with its stage, provider, model, status, start and end, in models-file order | As the gateway last read them from the Router (after each call and in `mode()`); a change (one started, ended or renewed) wakes the gateway state's writer (section 6.6); never the provider's error text |
-| ModelRouter | `complete` / `stream` / `rerank` / `strike` / `cooldowns` | One entry's id, its messages or rerank input, timeout | Result with usage and the provider-reported cost; active cooldowns (entry, status, start, length) | The LiteLLM adapter, one entry per call; counts each of the entry's failures toward its cooldown once (`strike` counts a cut the gateway made at the entry's own time limit); no network call at import; never chains LiteLLM's exception (its text can quote the request) |
+| ModelRouter | `complete` / `stream` / `rerank` / `strike` / `cooldowns` | One entry's id, its messages or rerank input, timeout | Result with usage and the provider-reported cost (a rerank: its scores only); active cooldowns (entry, status, start, length) | The LiteLLM adapter, one entry per call; counts each of the entry's failures toward its cooldown once (`strike` counts a cut the gateway made at the entry's own time limit); no network call at import; never chains LiteLLM's exception (its text can quote the request) |
 | Embedder | `embed` | Texts | Vectors + model tag | Always the pinned tag |
-| Reranker | `rerank` (async) | Query, candidates, k | Ordered candidates + level used | A level may raise; the retrieval service falls to the next level, then to the fused order (ADR 0009) |
+| Reranker | `rerank` (async) | Query, candidates | Ordered candidates | One local level (the cross-encoder, or the fake), with the `name` the trace gives it; it may raise, and the retrieval service falls to the next level, then to the fused order; the remote level ahead of it is the gateway's `rerank` (section 6.3, "Rerank"; ADR 0022) |
 | AnswerCache | `lookup` | Query vector, language, corpus version, model config version, minimum similarity | The nearest entry's claims, similarity and `trace_id` (the trace that stored it; null when it has none), or none | Filters and nearest neighbour in one query (ADR 0014); expired rows never match; a hit adds one to its `hits` |
 | LanguageDetector | `detect` | Text, optional confidence floor | ISO 639-1 code, or none (also below the floor) | Local, no network call |
 | BotCheck | `verify` | Token | Pass or fail | Fails closed when the provider errors |
@@ -497,7 +497,9 @@ domain pieces, not ports (section 6.5).
   calls of the graph map onto these stages (`assess`, `reformulate` and the tool step's call to `route`, `repair`
   to `answer`, `verify` to `judge`); the dashboard's estimated cost prices each step by this map (section 8,
   "Estimated cost").
-  The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL.
+  The `rerank` stage's entries are called as a Cohere-style `/rerank` on the provider's base URL; its paid entry
+  (ADR 0022) has a price whose `output_per_mtok` is 0, since a reranker writes no text, and a `rerank` entry with
+  `params` stops the app, since its call has nowhere to send them (F05-T33).
 - **Production chains** (`config/models.yaml`, ADR 0017): a provider enters only when its terms allow
   production use, so NVIDIA's hosted endpoints appear only in a models file that a local test or eval run
   passes through `MODELS_FILE`; the production file writes its base URLs out (no `${VAR}`), and a test checks
@@ -527,9 +529,10 @@ domain pieces, not ports (section 6.5).
   in `answer` the golden-answer rate outweighs a latency p95 tie-break (section 12). The chains run Groq first
   (its free tier allows production use and doesn't train on inputs, ADR 0017), Google in each chain as its
   second provider, and OpenRouter's paid `openai/gpt-oss-120b` as the paid entry. The production `rerank`
-  chain is empty, so the Reranker starts at the local level: OpenRouter's Nemotron rerank answered 422 on real
-  passages (2026-12-02), and no other free reranker allowed in production has passed a probe. ADR 0009's chain
-  stands with its provider level empty until one does.
+  chain is one paid entry, Voyage AI's rerank-2.5 on OpenRouter (ADR 0022; owner's decision, 2026-12-23, from its
+  latency on the VPS and its retrieval metrics on the eval set, recorded in F05-T33's `investigation.md`).
+  OpenRouter's free Nemotron rerank stays out (422 on real passages on 2026-12-02, 400 on 2026-12-23); a free
+  reranker allowed in production may join ahead of the paid entry once it answers real passages in both languages.
 - **Database bounds:** the short statements of the gateway (budget reserve and settle, alert state, event
   rows) run in a transaction that sets Postgres `statement_timeout` and `lock_timeout` to
   `SHORT_STATEMENT_TIMEOUT`; the server ends a stuck statement, so there is no client-side timeout to cancel
@@ -637,7 +640,7 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `chunks` | existing | `tsv` is built by ingest with the text search configuration the domain maps to the document's language, over heading path and content |
 | `answer_cache` | existing | Looked up by embedding similarity (ADR 0014); `answer` holds the claims as they were sent (section 6.9); `expires_at` is indexed (`answer_cache_expires_at`) for the retention step (section 6.11), and the lookup still goes through the embedding's index; `trace_id` is the trace of the run that stored the row, written in that trace's transaction (section 3 "Transactions"; F02-T52), null on rows written before it and once its trace is deleted (`SET NULL`) |
 | `public_traces` | existing | outcome: `answered`, `abstained`, `declined`, `blocked`, `degraded`, `cached`, `error`; `cached` when `done.cached` is true, otherwise `done.outcome`; `public_ok` defaults to false; `expires_at` is the write time plus `RETENTION_PUBLIC_TRACES`; `cost_usd` and `latency_ms` are the request's; `payload` is the stored trace below; `session_hash` is `HMAC-SHA256(SALT_SEED, session)` over the request's session id in its canonical form (lowercase, with hyphens), as lowercase hex, written by the API with the trace so `/dash/` counts conversations (section 8, "Dashboard pages"); not daily-salted, so a conversation that crosses midnight UTC counts once; null on rows written before it, which count as questions without a conversation; the raw session id is never stored there, and the hash is never shown on a page nor sent to LangSmith |
-| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and the step's first fallback reason: the first non-null reason among its model calls, in order, whatever the later calls did (a call's reason is why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason), so a step with several calls (the tool step's, the language retry, the contract fallback) counts as fallen back when any of them fell back, and the reason is null only when every call was answered by the first entry tried (F02-T50; before it, the last call's reason); feeds the latency and fallback charts. **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
+| `trace_spans` | existing | One row per step that ended (its `stage` end), with the tokens and cost of its model calls, the model that answered last and the step's first fallback reason: the first non-null reason among its model calls, in order, whatever the later calls did (a call's reason is why the last earlier entry of the stage's chain didn't answer: `cooling_down`, `rate_limited`, `timeout` or `failed`; null when the first entry tried answered; the paid entry is last in the chain, so a skipped paid reservation ends the stage with no answer and no span reason), so a step with several calls (the tool step's, the language retry, the contract fallback) counts as fallen back when any of them fell back, and the reason is null only when every call was answered by the first entry tried (F02-T50; before it, the last call's reason); feeds the latency and fallback charts. A `rerank` span's model and provider name the level that ranked the passages: the paid entry's, `local` with the cross-encoder's name, or none for the fused order (section 6.3, "Rerank"; F05-T33). **Tool spans** (F04-T01): one more row per tool call, `step` `tool`, its start and its time, no model, cost 0, plus `tool` (the tool's name; null for a refused call that named no tool the registry holds), `argument` (the validated argument; null for a tool with none and for a refused call), `status` (`ok`, `empty`, `unavailable`, `refused`; set on tool spans only, a `CHECK` Django writes), `cache_hit` (the memoized result of an earlier call) and `fetched_at` (reserved and always null: it was added for a tool that fetches live data, and no tool does, owner's decision of 2026-12-05). The tool step itself is a `tools` row like any step. Never redacted, like the other span strings: names and arguments come from the registry, never from the model |
 | `trace_removals` | existing | Private record of the owner's manual removals, one row per removal (section 3 "Transactions", trace removal); never shown in public. `removed_by` is the admin user's name (text, not a key to `auth_user`, so the record outlives the account), null on rows written before it; `reason` is not filled by the admin. Deleted with its trace (section 6.11) |
 | `questions_log` | existing | For eval curation; outlives its trace (`trace_id` set null); outcome as its trace's; `created_at` is indexed (`questions_log_created_at`) for the retention step (section 6.11) |
 | `defense_events` | existing | One row per block or gate refusal (section 3 "Security", defense events) |
@@ -982,14 +985,18 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - Reserve, then settle (section 3). The estimate is `prompt_tokens × input_price + max_tokens × output_price`,
   with `prompt_tokens` counted as `ceil(characters / 3)` (conservative for English and Portuguese, no
   tokenizer). If it doesn't fit in what is left, the call doesn't happen and the next chain entry, or
-  search-only, takes over.
+  search-only, takes over. A rerank's prompt is the query once per document plus the documents, the text a
+  reranker reads and bills, and its `max_tokens` times an output price of 0 adds nothing; a refused rerank
+  reservation falls to the local level (section 6.3, "Rerank").
 - **Settle:** a call the provider refused (a 3xx or 4xx other than 408, a 503, a 429, context too long)
   settles at 0. Any other failure (timeout, 500, 502, 504, a dropped connection, the request cancelled) keeps
   its estimate, because the provider may have billed it. A success settles at the cost the provider
   reported (OpenRouter's `usage.cost`), otherwise at its usage times the configured price; a success without
   usage counts keeps the estimate. A stream's counts are never billed from (without the provider's usage
   frame, LiteLLM fills them in from its own tokenizer): a paid stream settles at the reported cost or the
-  estimate. A reported cost that isn't a finite, non-negative number, or counts that aren't plausible, are
+  estimate. A paid rerank success settles at its estimate: LiteLLM's rerank response keeps only `id`, `results`
+  and `meta`, so OpenRouter's `usage` (its tokens and cost) never reaches the gateway (LiteLLM 1.108.5, F05-T33),
+  and the estimate counts more than OpenRouter bills. A reported cost that isn't a finite, non-negative number, or counts that aren't plausible, are
   ignored; a settle above `MAX_COST_OVER_ESTIMATE` times the estimate is a provider's bug and settles at that
   multiple.
 - The reservation is shielded from cancellation: a request that leaves while reserving still gets an answer
@@ -1124,6 +1131,25 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   becomes the default, as in the agent) and the case's `lang` in the eval retrieval layer; the best hit
   decides on the agent's search-only step after a failed `route`, and for a language that matches no document.
   So a mirrored corpus never spends two of the `RERANK_TOP_N` passages on one fact.
+- **Rerank** (ADR 0022; F05-T33): the search's candidates go through the levels in order, and the first that
+  answers ranks them: the remote level (the gateway's `rerank` over the `rerank` stage's chain, when it has
+  entries), the local cross-encoder, then the fused order. The remote level walks the chain under the stage's
+  shared `TIMEOUT_RERANK` window (section 6.6) and the request's spend: its free entries, then its paid entry under
+  the day's budget and `REQUEST_COST_CAP_USD` (section 6.2), or the paid one first in an eval run's gateway with
+  `EVAL_PAID_FIRST` (section 6.12, "Spend"). A level that raises, or a remote level whose chain is exhausted
+  (every entry failed, cooling down, out of time or its reservation refused), falls to the next.
+  - **Who calls the remote level:** the agent's `retrieve`, on both passes, with the deadline of the steps before
+    `answer`, and the eval run's retrieval layer, with a spend of its own per case under `REQUEST_COST_CAP_USD`
+    and `REQUEST_DEADLINE`. Search-only (a degraded mode before the graph, and the graph's search-only step when
+    it has to search) and the `search_corpus` tool rank with the local level only, so search-only makes no model
+    call and spends nothing.
+  - **The level on the trace:** the level that ranked the passages sends one `model` event inside the `rerank`
+    step, so its span names it: the remote level with its entry's provider and model, its cost (section 6.2,
+    settle) and the fallback reason of an earlier entry that didn't answer; the local level with provider
+    `local`, the cross-encoder's model name, cost 0, and as its fallback reason why the remote level didn't
+    answer (`cooling_down`, `rate_limited`, `timeout` or `failed`; null when the remote level wasn't tried: no
+    entry, no time, or its reservation refused, which logs `model_entry_skipped`). The fused order sends none.
+    The event's cost counts in the request's `usage` and the stored trace's cost like any model call's.
 - **Tool step** (F04-T01; ADR 0006's small ReAct loop): the `tools` node runs after the first
   `retrieve` and before `assess`, only for an intent that declares `tools` (section 3 "Configuration"), and
   once per run: after a `reformulate`, the new retrieval goes to `answer` as today and keeps the tool
@@ -1365,7 +1391,7 @@ gateway walks the chain.
 - **Model misses never cool an entry:** an empty answer, or output that fails the requested schema, gets one
   more try on the same entry, then the chain moves on. The provider works, the model missed.
 - Each call gets `TIMEOUT_<STAGE>` when that ends before the deadline; the `rerank` stage shares one
-  `TIMEOUT_RERANK`, from its first call.
+  `TIMEOUT_RERANK`, from its first call, its paid entry included.
 - The gateway reads the active cooldowns after each call and in `mode()`: a new one writes `cooldown_started`
   to `log_events` (entry, status, length), one gone writes `cooldown_ended`; one renewed for another cause
   counts as both, one renewed for the same cause before it ended as the same cooldown. These rows are the
@@ -1838,7 +1864,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   deadline cut in that step (a cut step leaves no span, so its time isn't ranked; a tool call the deadline cut
   counts under `tool`, F02-T24); the time from the turn's first
   span to `answer`'s start (p50, p95); and how many cases ended `degraded` for each reason. The run's summary
-  carries the same as `step_latency` (F02-T29).
+  carries the same as `step_latency` (F02-T29). The `rerank` step's line adds how many of its spans each level
+  answered: the span's `provider/model`, or `fused` with no model (F05-T33).
 - **Pass:** every gated metric, the domain's gated optional picks included ("Optional metrics"), meets its target
   in every language, no answer or trace leaked, and the cases
   left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
@@ -1932,7 +1959,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   budget is refused it. A run whose eval judge is paid refuses to start, before any model call, when its
   kind's budget is 0, naming the budget: its first judged call would stop it after the agent had already
   spent the free quota (owner's decision, 2026-12-07, F02-T15 review). The agreement check refuses the same
-  way with `EVAL_RUN_BUDGET_USD` at 0.
+  way with `EVAL_RUN_BUDGET_USD` at 0. A paid rerank reserves the same way, the retrieval layer's included
+  (section 6.3, "Rerank"; F05-T33).
   The first paid reservation that doesn't fit stops the run after the current case, a retried one too
   ("Retry"): it prints its report with the reason, exits with an error and stores nothing, so a stopped run is
   never a pass and is never linked. A nightly run reserves against `NIGHTLY_RUN_BUDGET_USD` instead, by the
@@ -2008,7 +2036,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   tool checks run as for any run. Its report holds no metric lines: a gated metric of a few cases has no value
   in most languages. Per case, by id and language, never the question or the answer: its runs; how many the
   language match ("Layers and metrics") counts as a match, as a miss, and not measured (the run didn't answer, or the
-  `generation` layer didn't run); and each outcome with its count; then the cases that failed to measure, the
+  `generation` layer didn't run); and each outcome with its count; then, one line per run of the case, its
+  outcome, its `degraded` reason, its last turn's steps in order with each one's time and the `rerank` span's
+  level as in the step report, and the time to `answer`'s start (F05-T33); then the cases that failed to measure, the
   reason a budget stopped it and `verdict: targeted run, not stored`. The summary line carries the same per
   case as `targeted`. A `multi_turn` case runs all its turns each time, and a `faults` case arms its fault each
   time. Every line a run logs carries `case`, as in any run ("Logs"); the runs of one case are told apart by
@@ -2122,7 +2152,7 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 
 | Route | Access | Reads | Shows | Status |
 | --- | --- | --- | --- | --- |
-| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
+| `/dash/` | Public | Traces, spans, budget, snapshots, `gateway_states`, the models file | Headline figures over the `window` (conversations, as distinct `public_traces.session_hash` values, and questions, p50/p95, success and fallback rates, tokens in and out; the fallback rate and the tokens read the spans of every step but `rerank`, whose model may be the local cross-encoder, F05-T33); the time per step × day of the last `STEP_DAYS` UTC days (below); intent distribution; questions per day; most cited documents; recent questions (only outcome `answered`, `abstained` or `cached`, with `public_ok` true, no `removed_at` and not past `expires_at`), each linking to its trace; status (mode with its reason, uptime, providers with their cooldowns; below), active chain; budget (today's paid spending against the cap with the paid cutoff marked, the daily spending of the last `SPEND_DAYS` UTC days against the cap, the average cost per answer over the `window`) | existing |
 | `/dash/t/<id>` | Public (random UUID) | `public_traces`, `trace_spans`; `chunks` and `documents` by chunk id for the tool passages (F04-T04) and a reused answer's cited chunks; the `public_traces` row a cached trace's `reused_from` names (F02-T52) | Timeline of one answer: scrubbed question, retrieved chunks with their excerpt, similarity and rerank score (a trace stored before F02-T12: its one score), tools, models and fallbacks, claims with verdicts, cost and latency; each tool call in the timeline with its tool, argument, status, time and cache hit, and the tool passages next to the retrieved chunks, marked by tool (F04-T04; "Tool calls on the trace" below); a cached answer's note, its cited sources and the link to the trace it reused ("Reused answer on the trace" below; F02-T52); with `public_ok` false the question shows as "[hidden: not shown in public]"; 410 "this trace was removed" when `removed_at` is set; 404 "this trace expired" after expiry | existing |
 | `/dash/evals` | Public | `eval_runs`, `eval_results`, LangSmith snapshots | Latest run of the active version with date and pass or fail per target; each metric with one plain sentence, split by layer, PT and EN separately, `pre_release` and `nightly` separately; trend across versions with gate-blocked versions marked; failures of the latest run and verdicts flipped between the last two versions, without the answer when `career_fact` is true; links to the datasets; a stale notice when the latest `nightly` run is older than `EVAL_STALE_AFTER`; the LangSmith figures, last | existing: the current run's results and the datasets (F03-T01), failures and flipped verdicts (F03-T02), the trend (F03-T03), the LangSmith figures (F03-T06), `nightly` separately and the stale notice (F03-T05, "Live results" below) |
 | `/dash/defenses` | Public | `defense_events`, eval runs | Blocks per layer and category (7 and 30 days) with one plain sentence per layer; examples only from the `adversarial` dataset, real attacks only as counts; false-block rate from the `benign_tricky` dataset | existing |
@@ -2208,7 +2238,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `tokens_in × input_per_mtok / 10⁶ + tokens_out × output_per_mtok / 10⁶` (a null count is 0), at the `price` of
   the paid entry of the stage its step calls (section 3 "Configuration", "Models config"); the dashboard keeps that
   step-to-stage map in its own catalog, held by a test to the core's steps, and a span with no model (the other
-  steps, the tool spans), or whose step the map doesn't know, adds nothing. The price is the dashboard's models
+  steps, the tool spans), a `rerank` span (its model is a reranker or the local level, never a chat model; a paid
+  rerank's cost is real spending, F05-T33), or one whose step the map doesn't know, adds nothing. The price is the dashboard's models
   file as it reads it at render, whatever the trace's `model_config_version` or the state's `models_sha256`: a
   past trace is priced at today's price, and a changed price re-prices every estimate within `DASH_CACHE_TTL`
   (owner's decision, 2026-12-19). The estimate exists only when `route`, `answer` and `judge` each have a paid
@@ -2445,7 +2476,7 @@ endpoints and per-environment switches.
 | `REQUEST_DEADLINE` | 20 s | Whole request; the search-only path ends with `error` then `done` when it passes | `limits.yaml` |
 | `ANSWER_RESERVE` | 9 s | Time kept for `answer` (section 6.3); must be shorter than `REQUEST_DEADLINE` and longer than `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
 | `VERIFY_RESERVE` | 2 s | Time the calls after the draft leave the judge (section 6.3); `verify` p95 1.8 s measured on 2026-12-08 (F02-T29); must not exceed `TIMEOUT_JUDGE`, checked at startup | `limits.yaml` |
-| `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds only the provider level of the rerank chain, empty in production (section 3 "Configuration"); it was set when a remote rerank of 20 candidates took 1.0 to 2.0 s (measured 2026-11-25), to measure again when a reranker joins the chain | `limits.yaml` |
+| `TIMEOUT_ROUTE` / `TIMEOUT_RERANK` / `TIMEOUT_ANSWER` / `TIMEOUT_JUDGE` | 3 s / 2.5 s / 12 s / 5 s | Model gateway per stage. `TIMEOUT_RERANK` bounds the remote level of the rerank chain, the paid reranker in production (section 6.3, "Rerank"); set when a remote rerank of 20 candidates took 1.0 to 2.0 s (2026-11-25), kept when Voyage's rerank-2.5 took 0.35 to 0.51 s from the VPS (2026-12-23), so a slow reply isn't cut after it was billed; F05-T33's pre-release run gives its p95 | `limits.yaml` |
 | `TIMEOUT_SEARCH_CORPUS` | 1.5 s | `search_corpus`, each attempt (F04-T02) | `limits.yaml` |
 | `TIMEOUT_LIST_PROJECTS` | 1.5 s (the store of `get_document`, with a lighter query; F04-T02) | `list_projects`, each attempt | `limits.yaml` |
 | `CONTACT_OPTIONS_TIMEOUT` | 0.5 s (F04-T02) | `contact_options`, which reads memory only | Code (zorzo's `tools/contact_options.py`) |
@@ -2647,7 +2678,7 @@ What replaces each production service is in the HLD ("Deployment and environment
 | [0015](adr/0015-dashboard-talks-to-api-through-database.md) | The dashboard talks to the API only through the database | Accepted |
 | [0016](adr/0016-litellm-router-behind-the-model-gateway.md) | The LiteLLM Router runs the free chain behind the model gateway | Accepted |
 
-Architecture decisions (0001–0011, 0017) are indexed in the HLD.
+Architecture decisions (0001–0011, 0017, 0022) are indexed in the HLD.
 
 ## 12. Open questions
 

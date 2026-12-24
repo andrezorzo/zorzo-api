@@ -33,6 +33,9 @@ SUCCESS_OUTCOMES = ("answered", "cached", "abstained")
 PUBLISHED_VERDICTS = ("supported", "partial")
 MEDIAN, P95 = 0.5, 0.95
 STEP_DAYS = 14  # STEP_DAYS (LLD "9. Values and configuration")
+# The step the headline's model figures leave out: its model may be the local cross-encoder, never a chat
+# model, so the fallback rate and the tokens stay the chat models' (F05-T33).
+RERANK_STEP = "rerank"
 # The pipeline's order of the steps, the stream schema's; the dashboard doesn't import `core` (ADR 0015).
 STEP_ORDER = (
     "guard",
@@ -56,7 +59,7 @@ WITH w AS (
 ), s AS (
     SELECT trace_id, bool_or(model IS NOT NULL) AS called, bool_or(fallback_reason IS NOT NULL) AS fell_back,
            sum(tokens_in) AS tokens_in, sum(tokens_out) AS tokens_out
-    FROM trace_spans WHERE trace_id IN (SELECT id FROM w) GROUP BY trace_id
+    FROM trace_spans WHERE trace_id IN (SELECT id FROM w) AND step <> %(rerank)s GROUP BY trace_id
 )
 SELECT count(*), count(DISTINCT w.session_hash),
        percentile_disc(%(median)s) WITHIN GROUP (ORDER BY w.latency_ms),
@@ -201,7 +204,13 @@ def activity(window: int, now: datetime | None = None) -> Activity:
 
 
 def _headline(start: datetime) -> Headline:
-    params: dict[str, Any] = {"start": start, "median": MEDIAN, "p95": P95, "success": list(SUCCESS_OUTCOMES)}
+    params: dict[str, Any] = {
+        "start": start,
+        "median": MEDIAN,
+        "p95": P95,
+        "success": list(SUCCESS_OUTCOMES),
+        "rerank": RERANK_STEP,
+    }
     with connection.cursor() as cursor:
         cursor.execute(HEADLINE_SQL, params)
         row = cursor.fetchone()

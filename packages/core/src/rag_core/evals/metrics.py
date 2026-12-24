@@ -4,7 +4,7 @@ aggregate with each gated metric's target and verdict."""
 import math
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -24,11 +24,12 @@ from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
 from rag_core.ports import SpanRow
 from rag_core.services.gateway import OK, STREAM_CALL, CallRecord
-from rag_core.services.trace import ANSWER_STEP, TOOL_STEP
+from rag_core.services.trace import ANSWER_STEP, RERANK_STEP, TOOL_STEP
 from rag_core.units import MS_PER_S
 
 P50 = 0.5
 P95 = 0.95
+FUSED = "fused"  # a `rerank` span's level when no level ranked: the fused order stood (F05-T33)
 # Outcomes that measured nothing: an infrastructure failure, not a result (LLD "6.12 Eval run", pass).
 FAILED_TO_MEASURE = frozenset({"degraded", "error"})
 # The reasons a case that failed to measure, or leaked, stores (the stored texts, `end_to_end` rows).
@@ -168,6 +169,16 @@ class StepTime:
     step: str
     ms: int
     offset_ms: int
+    # A `rerank` span's level (F05-T33): the span's `provider/model`, or `FUSED` with no model; None on any
+    # other step.
+    level: str | None = None
+
+
+def _level(span: SpanRow) -> str | None:
+    """The rerank level a span names (LLD "6.12 Eval run", step report); None off the `rerank` step."""
+    if span.step != RERANK_STEP:
+        return None
+    return FUSED if span.model is None else f"{span.provider}/{span.model}"
 
 
 def _step_ran(span: SpanRow) -> bool:
@@ -182,7 +193,12 @@ def step_times(spans: Sequence[SpanRow]) -> tuple[StepTime, ...]:
         return ()
     first = min(span.started_at for span in spans)
     return tuple(
-        StepTime(span.step, span.latency_ms, round((span.started_at - first).total_seconds() * MS_PER_S))
+        StepTime(
+            span.step,
+            span.latency_ms,
+            round((span.started_at - first).total_seconds() * MS_PER_S),
+            _level(span),
+        )
         for span in spans
         if _step_ran(span)
     )
@@ -616,13 +632,28 @@ def degraded_reasons(scores: Sequence[CaseScore]) -> Counter[str]:
 
 @dataclass(frozen=True)
 class StepLatency:
-    """One step's spans in ms (nearest rank; None with no span) and how many cases had it cut."""
+    """One step's spans in ms (nearest rank; None with no span), how many cases had it cut and, for `rerank`,
+    how many spans each level answered, most first (F05-T33; empty for any other step)."""
 
     n: int
     p50: int | None
     p95: int | None
     max: int | None
     cut: int
+    levels: dict[str, int] = field(default_factory=dict)
+
+
+def step_levels(scores: Sequence[CaseScore]) -> dict[str, dict[str, int]]:
+    """Per step, the spans each level answered, most first then by name, over the same spans as
+    `step_latency`; only steps with a level (`rerank`)."""
+    counts: dict[str, Counter[str]] = {}
+    for span in (t for s in scores if not s.is_fault_case for t in s.spans):
+        if span.level is not None:
+            counts.setdefault(span.step, Counter())[span.level] += 1
+    return {
+        step: dict(sorted(levels.items(), key=lambda item: (-item[1], item[0])))
+        for step, levels in counts.items()
+    }
 
 
 @dataclass(frozen=True)
@@ -637,14 +668,14 @@ class StepReport:
 
 
 def step_report(scores: Sequence[CaseScore]) -> StepReport:
-    latency, cut = step_latency(scores), cut_steps(scores)
+    latency, cut, levels = step_latency(scores), cut_steps(scores), step_levels(scores)
     steps: dict[str, StepLatency] = {}
     for step in sorted(latency.keys() | cut.keys()):
         timed = latency.get(step)
         steps[step] = (
             StepLatency(0, None, None, None, cut[step])
             if timed is None
-            else StepLatency(timed.n, timed.p50, timed.p95, timed.max, cut[step])
+            else StepLatency(timed.n, timed.p50, timed.p95, timed.max, cut[step], levels.get(step, {}))
         )
     return StepReport(
         steps=steps,

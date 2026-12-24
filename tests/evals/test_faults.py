@@ -158,7 +158,8 @@ async def test_the_model_error_reaches_no_other_step_and_nothing_when_disarmed()
     switch.disarm()
     step[0] = "assess"
     assert await _complete(gateway) == REPLY
-    assert await gateway.rerank("query", ["a", "b"], deadline_at=_deadline()) == [1.0, 1.0]
+    reranked = await gateway.rerank("query", ["a", "b"], deadline_at=_deadline(), spend=RequestSpend(0.0))
+    assert reranked.scores == [1.0, 1.0]
     assert switch.fired == 0
     assert inner.calls == [
         ("complete", FIRST_ANSWER),

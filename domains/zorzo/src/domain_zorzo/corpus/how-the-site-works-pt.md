@@ -36,8 +36,9 @@ O backend é Python 3.13: FastAPI para a API com streaming, LangGraph e LangChai
 painéis, LiteLLM para chamar os modelos e LangSmith para os traces.
 
 Um Postgres 17 com pgvector guarda o corpus, os vetores, os limites, o orçamento, as conversas e os traces. O
-Ollama calcula os embeddings (bge-m3), um cross-encoder local reordena os trechos, e o Llama Prompt Guard 2 examina
-as perguntas (Built with Llama). O front é gerado pelo Astro, com Three.js no cérebro.
+Ollama calcula os embeddings (bge-m3), um reranker pago (rerank-2.5, com um cross-encoder local de reserva) ordena
+os trechos, e o Llama Prompt Guard 2 examina as perguntas (Built with Llama). O front é gerado pelo Astro, com
+Three.js no cérebro.
 
 O front é servido pelo Cloudflare Pages. O backend roda com docker compose numa VPS na Contabo, em US East,
 alcançada só por um Cloudflare Tunnel, sem expor porta web. O custo recorrente fica abaixo de US$10 por mês, sem
@@ -51,10 +52,10 @@ fechado. As perguntas são normalizadas e limitadas a 500 caracteres. Depois:
 
 1. **Guard:** um classificador local bloqueia um prompt injection antes de qualquer chamada a modelo.
 2. **Route:** um modelo escolhe a intenção (carreira, valores, o site, projetos, contato ou fora do tema) e
-   transforma uma pergunta de seguimento numa pergunta completa.
+   completa uma pergunta de seguimento.
 3. **Cache:** uma pergunta quase igual já verificada recebe a resposta guardada.
 4. **Retrieve:** uma busca híbrida funde as listas de vetores e de texto completo e fica com 20 candidatos; o
-   cross-encoder escolhe os seis melhores.
+   reranker escolhe os seis melhores.
 5. **Tools:** o agente pode abrir um documento inteiro ou buscar de novo num tipo, só leitura.
 6. **Assess:** confere se os trechos respondem, e pode reformular a busca uma vez.
 7. **Answer:** um modelo escreve afirmações, cada uma citando os trechos que a sustentam.
@@ -79,11 +80,10 @@ texto para o visitante bloqueia a resposta, porque mostra que o prompt está vaz
 
 # O answer cache
 
-Respostas verificadas ficam guardadas, indexadas pelo embedding da pergunta. Uma pergunta quase igual
-(similaridade de cosseno de 0,95 ou mais), no mesmo idioma e para o mesmo corpus e os mesmos modelos, recebe a
-resposta guardada sem chamar modelo. Uma resposta guardada passa de novo pelas checagens de link e de canário, e
-uma versão nova do corpus ou dos modelos começa com o cache vazio. Abstenções, bloqueios e respostas degradadas
-nunca são guardados.
+Respostas verificadas ficam guardadas, indexadas pelo embedding da pergunta. Uma pergunta quase igual (cosseno de
+0,95 ou mais), no mesmo idioma, corpus e modelos, recebe a resposta guardada sem chamar modelo. Uma resposta
+guardada passa de novo pelas checagens de link e de canário, e uma versão nova do corpus ou dos modelos começa com
+o cache vazio. Abstenções, bloqueios e respostas degradadas nunca são guardados.
 
 # Defesas e custo
 
@@ -108,10 +108,10 @@ ainda carrega e avisa.
 
 # Quem responde as perguntas
 
-Uma pergunta, com os trechos dela, vai para os planos gratuitos do Groq e do Google AI Studio e, quando esses
-falham, para uma reserva paga no OpenRouter, que a repassa ao provedor do modelo. O Google pode usar o que o
-plano gratuito dele recebe para melhorar os produtos, então não escreva dados pessoais numa pergunta. O
-endereço IP nunca é enviado.
+Uma pergunta e seus trechos vão para o reranker (Voyage AI, via OpenRouter), para os planos gratuitos do Groq e do
+Google AI Studio e, quando esses falham, para uma reserva paga no OpenRouter, que a repassa ao provedor do modelo.
+O Google pode usar o que o plano gratuito dele recebe para melhorar os produtos, então não escreva dados pessoais
+numa pergunta. O IP nunca é enviado.
 
 # O que fica guardado e por quanto tempo
 

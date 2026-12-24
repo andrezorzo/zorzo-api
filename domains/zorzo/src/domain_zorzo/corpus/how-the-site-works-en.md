@@ -35,8 +35,9 @@ The backend is Python 3.13: FastAPI for the streaming API, LangGraph and LangCha
 dashboards, LiteLLM for the model calls and LangSmith for tracing.
 
 One Postgres 17 with pgvector holds the corpus, vectors, limits, budget, conversations and traces. Ollama computes
-the embeddings (bge-m3), a local cross-encoder reranks passages, and Llama Prompt Guard 2 screens questions (Built
-with Llama). The front is built by Astro, with Three.js for the brain.
+the embeddings (bge-m3), a paid reranker (Voyage AI's rerank-2.5 on OpenRouter, with a local cross-encoder when it
+can't) ranks the passages, and Llama Prompt Guard 2 screens questions (Built with Llama). The front is built by
+Astro, with Three.js for the brain.
 
 The front is served by Cloudflare Pages. The backend runs with docker compose on one VPS at Contabo, in US
 East, reached only through a Cloudflare Tunnel, so it opens no web port. Recurring cost stays under US$10 a
@@ -53,7 +54,7 @@ normalized and capped at 500 characters. Then:
    follow-up into a standalone question.
 3. **Cache:** a near-identical verified question gets the stored answer.
 4. **Retrieve:** a hybrid search fuses vector and full-text rankings and keeps 20 candidates; the
-   cross-encoder picks the best six.
+   reranker picks the best six.
 5. **Tools:** the agent may open a whole document or search one kind again, read-only.
 6. **Assess:** checks the passages can answer, and may reformulate the search once.
 7. **Answer:** a model writes claims, each citing the passages that back it.
@@ -105,9 +106,10 @@ still loads and says so.
 
 # Who answers the questions
 
-A question, with its passages, goes to the free tiers of Groq and Google AI Studio and, when those fail, to a
-paid fallback on OpenRouter, which passes it to the model's provider. Google may use what its free tier
-receives to improve its products, so don't write personal data in a question. The IP address is never sent.
+A question, with its passages, goes to the free tiers of Groq and Google AI Studio and, when those fail, to a paid
+fallback on OpenRouter, which passes it to the model's provider. The reranker, Voyage AI by MongoDB through
+OpenRouter, receives the question with the candidate passages. Google may use what its free tier receives to
+improve its products, so don't write personal data in a question. The IP address is never sent.
 
 # What is stored and for how long
 

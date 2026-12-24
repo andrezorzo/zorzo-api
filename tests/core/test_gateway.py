@@ -16,7 +16,7 @@ from rag_core.adapters.litellm_models import FAILS_BEFORE_COOLDOWN
 from rag_core.adapters.postgres import Database
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.limits import Limits
-from rag_core.models_config import Entry, Price, load_models
+from rag_core.models_config import Entry, Price, Stage, load_models, with_stage
 from rag_core.ports import Cooldown
 from rag_core.services.gateway import (
     CHARS_PER_TOKEN,
@@ -25,6 +25,7 @@ from rag_core.services.gateway import (
     ModelGateway,
     ModelsUnavailableError,
     RequestSpend,
+    RerankResult,
 )
 from structlog.testing import capture_logs
 
@@ -32,6 +33,7 @@ from tests.conftest import as_openai_kind, reset_tables, seed_budget, served
 from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import ErrorBody, FakeOpenRouter, Reply
+from tests.fakes.rerank import PAID_RERANK
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = load_models(ROOT / "tests/fixtures/models.test.yaml")
@@ -41,6 +43,10 @@ MESSAGES = [{"role": "user", "content": "Which AWS services has he used?"}]
 PAID_PRICE = cast(Price, CONFIG.stage("answer").chain[-1].price)  # a paid entry always has one
 ANSWER_MAX_TOKENS = CONFIG.stage("answer").max_tokens
 PROMPT_TOKENS = -(-len(MESSAGES[0]["content"]) // CHARS_PER_TOKEN)
+RERANK_QUERY = "which?"  # 6 characters, read once per document
+RERANK_DOCUMENTS = ["alpha", "beta", "gamma"]  # 14 characters
+# (6 x 3 + 14) = 32 characters → 11 tokens at US$1 per million; the 1 output token is priced at 0.
+RERANK_ESTIMATE = 11 / 1e6
 ESTIMATE = (PROMPT_TOKENS * PAID_PRICE.input_per_mtok + ANSWER_MAX_TOKENS * PAID_PRICE.output_per_mtok) / 1e6
 
 
@@ -62,6 +68,16 @@ class Rig:
             deadline_at=kwargs.pop("deadline_at", self.deadline()),
             spend=spend or RequestSpend(LIMITS.request_cost_cap_usd),
             **kwargs,
+        )
+
+    async def rerank(
+        self, query: str, documents: list[str], spend: RequestSpend | None = None
+    ) -> RerankResult:
+        return await self.gateway.rerank(
+            query,
+            documents,
+            deadline_at=self.deadline(),
+            spend=spend or RequestSpend(LIMITS.request_cost_cap_usd),
         )
 
     async def stream(self, spend: float = 0.01, deadline: float = 10) -> list[str | Completion]:
@@ -252,7 +268,7 @@ async def test_a_hanging_remote_rerank_cools_on_the_third(rig: Rig) -> None:
     rig.fake.always(RERANK, "hang")
     for _ in range(FAILS_BEFORE_COOLDOWN + 1):
         with pytest.raises(ModelsUnavailableError):
-            await rig.gateway.rerank("q", ["a", "b"])
+            await rig.rerank("q", ["a", "b"])
     await settle_litellm()
     assert f"rerank:openrouter/{RERANK}" in await rig.gateway.models.cooldowns()
 
@@ -268,7 +284,7 @@ async def test_a_later_rerank_entry_cut_by_the_shared_window_is_not_counted(rig:
     started = time.monotonic()
     for _ in range(FAILS_BEFORE_COOLDOWN + 1):
         with pytest.raises(ModelsUnavailableError):
-            await rig.gateway.rerank("q", ["a"])
+            await rig.rerank("q", ["a"])
     assert time.monotonic() - started < 3 * 0.3 + 1  # each question within its window
     await settle_litellm()
     assert f"rerank:openrouter/{second.model}" not in await rig.gateway.models.cooldowns()
@@ -284,7 +300,7 @@ async def test_with_the_first_rerank_entry_cooling_the_next_is_the_first_call(ri
     rig.fake.always(second.model, "hang")
     for _ in range(FAILS_BEFORE_COOLDOWN + 2):  # the first question: A cools and B is cut by the window
         with pytest.raises(ModelsUnavailableError):
-            await rig.gateway.rerank("q", ["a"])
+            await rig.rerank("q", ["a"])
     await settle_litellm()
     assert f"rerank:openrouter/{second.model}" in await rig.gateway.models.cooldowns()
 
@@ -298,7 +314,7 @@ async def test_a_rerank_entry_refused_as_cooling_leaves_the_window_to_the_next(r
     rig.fake.always(RERANK, "unauthorized")
     rig.fake.always(second.model, "hang")
     with pytest.raises(ModelsUnavailableError):
-        await rig.gateway.rerank("q", ["a"])  # A cools; B, a later call here, is cut uncounted
+        await rig.rerank("q", ["a"])  # A cools; B, a later call here, is cut uncounted
     real_cooldowns = rig.gateway.models.cooldowns
 
     async def stale() -> dict[str, Cooldown]:  # this request hasn't seen A cool: A is called and refused
@@ -307,7 +323,7 @@ async def test_a_rerank_entry_refused_as_cooling_leaves_the_window_to_the_next(r
     rig.gateway.models.cooldowns = stale  # type: ignore[method-assign]
     for _ in range(FAILS_BEFORE_COOLDOWN + 1):
         with pytest.raises(ModelsUnavailableError):
-            await rig.gateway.rerank("q", ["a"])
+            await rig.rerank("q", ["a"])
     await settle_litellm()
     assert f"rerank:openrouter/{second.model}" in await real_cooldowns()
 
@@ -709,8 +725,14 @@ async def test_the_apis_gateway_walks_the_free_entries_first(rig: Rig) -> None:
 
 
 async def test_reranks_remotely(rig: Rig) -> None:
-    scores = await rig.gateway.rerank("q", ["a", "b", "c"], deadline_at=rig.deadline())
-    assert scores == [3.0, 2.0, 1.0]
+    result = await rig.rerank("q", ["a", "b", "c"])
+    assert result.scores == [3.0, 2.0, 1.0]
+    assert (result.provider, result.model, result.cost_usd, result.fallback_reason) == (
+        "openrouter",
+        RERANK,
+        0.0,
+        None,
+    )
     request = rig.fake.requests[0]
     assert request.path == "/rerank"
     body = request.body
@@ -727,8 +749,98 @@ async def test_a_hanging_remote_rerank_ends_within_its_timeout(rig: Rig) -> None
     rig.fake.script(RERANK, "hang")
     started = time.monotonic()
     with pytest.raises(ModelsUnavailableError):
-        await rig.gateway.rerank("q", ["a", "b"])
+        await rig.rerank("q", ["a", "b"])
     assert time.monotonic() - started < 1  # the local level still has time
+
+
+# -- F05-T33: the paid rerank entry (ADR 0022) ---------------------------------------------------------------
+
+
+def with_rerank_chain(rig: Rig, *entries: Entry, paid_first: bool = False, **limits: Any) -> Rig:
+    config = with_stage(CONFIG, "rerank", Stage(max_tokens=1, chain=list(entries)))
+    rig.gateway = build_gateway(
+        served(config, rig.fake),
+        {"openrouter": "test-key"},
+        rig.db,
+        rig.alerter,
+        LIMITS.model_copy(update=limits),
+    )
+    rig.gateway.paid_first = paid_first  # an eval run's gateway's walk (build_run_gateway)
+    return rig
+
+
+async def test_a_paid_rerank_entry_reserves_its_estimate_and_settles_at_it(rig: Rig) -> None:
+    with_rerank_chain(rig, PAID_RERANK)
+    spend = RequestSpend(LIMITS.request_cost_cap_usd)
+    result = await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS, spend=spend)
+    assert result.scores == [3.0, 2.0, 1.0]
+    assert (result.provider, result.model, result.fallback_reason) == ("openrouter", PAID_RERANK.model, None)
+    assert result.cost_usd == pytest.approx(RERANK_ESTIMATE)
+    assert rig.spent_today() == pytest.approx(RERANK_ESTIMATE)
+    assert spend.spent == pytest.approx(RERANK_ESTIMATE)
+    assert rig.fake.requests[0].path == "/rerank"
+
+
+@pytest.mark.parametrize(("why", "budget_row", "cap"), [("budget", 0.08, 0.01), ("request_cap", 0.0, 0.0)])
+async def test_a_paid_rerank_that_doesnt_fit_the_budget_or_the_requests_cap_is_not_called(
+    rig: Rig, why: str, budget_row: float, cap: float
+) -> None:
+    with_rerank_chain(rig, PAID_RERANK)
+    rig.seed_budget(budget_row, paid_disabled=budget_row > 0)
+    with capture_logs() as logs, pytest.raises(ModelsUnavailableError) as raised:
+        await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS, spend=RequestSpend(cap))
+    assert raised.value.reason is None
+    assert rig.fake.requests == []
+    skipped = [line for line in logs if line["event"] == "model_entry_skipped"]
+    assert [(line["stage"], line["why"]) for line in skipped] == [("rerank", why)]
+
+
+async def test_a_paid_rerank_refused_by_the_provider_settles_at_0(rig: Rig) -> None:
+    with_rerank_chain(rig, PAID_RERANK)
+    rig.fake.script(PAID_RERANK.model, "bad_request")
+    with pytest.raises(ModelsUnavailableError) as raised:
+        await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    assert raised.value.reason == "failed"
+    assert rig.spent_today() == 0.0
+
+
+async def test_a_paid_rerank_that_timed_out_keeps_its_estimate(rig: Rig) -> None:
+    with_rerank_chain(rig, PAID_RERANK, timeout_rerank=0.2)
+    rig.fake.script(PAID_RERANK.model, "hang")
+    with pytest.raises(ModelsUnavailableError) as raised:
+        await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    assert raised.value.reason == "timeout"
+    assert rig.spent_today() == pytest.approx(RERANK_ESTIMATE)
+
+
+async def test_a_paid_rerank_cooling_down_is_skipped_with_cooling_down(rig: Rig) -> None:
+    with_rerank_chain(rig, PAID_RERANK)
+    rig.fake.script(PAID_RERANK.model, "unauthorized")  # a 401 cools the entry at once
+    with pytest.raises(ModelsUnavailableError):
+        await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    await settle_litellm()
+    called = len(rig.fake.requests)
+    with pytest.raises(ModelsUnavailableError) as raised:
+        await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    assert raised.value.reason == "cooling_down"
+    assert len(rig.fake.requests) == called
+
+
+async def test_a_free_rerank_that_fails_hands_its_reason_to_the_paid_entry(rig: Rig) -> None:
+    free = Entry(provider="openrouter", model=RERANK)
+    with_rerank_chain(rig, free, PAID_RERANK)
+    rig.fake.script(RERANK, "error")
+    result = await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    assert (result.model, result.fallback_reason) == (PAID_RERANK.model, "failed")
+    assert rig.fake.models_called() == [RERANK, PAID_RERANK.model]
+
+
+async def test_an_eval_gateway_with_paid_first_calls_the_reranks_paid_entry_first(rig: Rig) -> None:
+    free = Entry(provider="openrouter", model=RERANK)
+    with_rerank_chain(rig, free, PAID_RERANK, paid_first=True)
+    result = await rig.rerank(RERANK_QUERY, RERANK_DOCUMENTS)
+    assert (result.model, result.fallback_reason) == (PAID_RERANK.model, None)
+    assert rig.fake.models_called() == [PAID_RERANK.model]
 
 
 # -- AC5: mode, alerts and the cooldown log ------------------------------------------------------------------

@@ -37,9 +37,9 @@ agent's recovery, not a model.
 
 # What a round doesn't do
 
-The rerank step has no round: no free remote reranker allowed in production has passed a probe yet, so it stays on
-the local model. A candidate's run is a partial run: it stores nothing, gives no verdict and can't make a corpus
-version go live.
+The rerank step has no round: it runs the paid reranker chosen by measurement, Voyage AI's rerank-2.5 (ADR 0022),
+with the local model as its fallback. A candidate's run is a partial run: it stores nothing, gives no verdict and
+can't make a corpus version go live.
 
 # The results
 

@@ -29,7 +29,7 @@ The `DOMAIN` setting picks the domain package, loaded at startup by `load_domain
 
 # The API app
 
-The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:205`
+The API is a FastAPI app in `zorzo-api/apps/api/`. `create_app` at `zorzo-api/apps/api/src/rag_api/main.py:204`
 validates the settings, loads the domain and wires the adapters into the core's services, so a bad setting stops it
 before it serves.
 
@@ -62,22 +62,22 @@ imports LangGraph.
 
 # Retrieval
 
-`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:53` embeds the question, searches one
+`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:123` embeds the question, searches one
 corpus version and reranks the hits. The search is hybrid in one SQL query, pgvector's similarity and Postgres
 full-text search in each language fused by reciprocal rank fusion, in `search` at
 `zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`.
 
 The corpus lives in the same Postgres as everything else (ADR 0001), in our own tables rather than LangChain's
 vector store, so every chunk carries its corpus version and activating a version is atomic (ADR 0013). The
-embeddings come from bge-m3 in Ollama on the same machine (ADR 0008). The rerank is a chain (ADR 0009):
+embeddings come from bge-m3 in Ollama on the same machine (ADR 0008). The rerank is a chain (ADR 0022):
 
-1. a remote reranker through the model gateway,
+1. a paid reranker through the model gateway, within the daily budget,
 2. then a local cross-encoder on ONNX,
 3. then the fused order, so a failed level never fails the question.
 
 # The model gateway
 
-Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:207`.
+Every model call goes through `ModelGateway` at `zorzo-api/packages/core/src/rag_core/services/gateway.py:237`.
 Each stage (route, rerank, answer, judge) has a chain in `zorzo-api/config/models.yaml`.
 
 The gateway walks it: each free entry not cooling down, then the paid entry if its estimate fits what the day's

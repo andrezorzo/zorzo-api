@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect, named_cases
-from rag_core.evals.metrics import CaseScore
+from rag_core.evals.metrics import CaseScore, StepTime
 from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring, RunReport, report_lines, run_eval, save
 from rag_core.events import Claim, Hit, Retrieval
@@ -178,7 +178,11 @@ def test_the_targeted_report_gives_each_cases_language_match_and_outcomes() -> N
         "eval set t@0 on corpus version 7: 4 cases",
         "  case golden/pt-a (pt): 3 runs; language match 1, missed 1, not measured 1;"
         " outcomes answered 2, abstained 1",
+        "    run 1: answered; no step; no answer step",
+        "    run 2: answered; no step; no answer step",
+        "    run 3: abstained; no step; no answer step",
         "  case golden/en-b (en): 1 runs; language match 1, missed 0, not measured 0; outcomes answered 1",
+        "    run 1: answered; no step; no answer step",
         "  failed to measure: golden/pt-c (degraded)",
         "stopped: the run's budget (EVAL_RUN_BUDGET_USD) was reached",
         "verdict: targeted run, not stored",
@@ -190,6 +194,34 @@ def test_the_targeted_report_gives_each_cases_language_match_and_outcomes() -> N
         {"case": "golden/en-b", "lang": "en", "runs": 1, "language_match": 1, "language_missed": 0,
          "language_unmeasured": 0, "outcomes": {"answered": 1}},
     ]  # fmt: skip
+
+
+def test_a_targeted_run_prints_each_runs_steps_and_rerank_level() -> None:
+    # F05-T33: per run of a case, its outcome, `degraded` reason, steps in order with their times, the rerank
+    # level and when `answer` started; ids only, never the question or the answer.
+    paid, local = "openrouter/mongodb/rerank-2.5", "local/fake"
+    answered = CaseScore(
+        "golden", "pt-a", "pt", ("answered",), outcome="answered",
+        spans=(
+            StepTime("guard", 1_700, 0), StepTime("route", 700, 1_710), StepTime("retrieve", 40, 2_420),
+            StepTime("rerank", 500, 2_470, level=paid), StepTime("answer", 3_000, 3_000),
+        ),
+    )  # fmt: skip
+    cut = CaseScore(
+        "golden", "pt-a", "pt", ("answered",), outcome="degraded", degraded_reason="deadline",
+        spans=(StepTime("guard", 1_700, 0), StepTime("rerank", 5_800, 2_400, level=local)),
+    )  # fmt: skip
+    report = RunReport("t@0", 7, partial=True, scores=[answered, cut], targeted=True, picks=NO_PICKS)
+    lines = report_lines(report)
+    at = lines.index(
+        "  case golden/pt-a (pt): 2 runs; language match 0, missed 0, not measured 2; outcomes answered 1,"
+        " degraded 1"
+    )
+    assert lines[at + 1 : at + 3] == [
+        f"    run 1: answered; guard 1700 ms, route 700 ms, retrieve 40 ms, rerank 500 ms ({paid}),"
+        " answer 3000 ms; answer starts at 3000 ms",
+        f"    run 2: degraded (deadline); guard 1700 ms, rerank 5800 ms ({local}); no answer step",
+    ]
 
 
 def test_a_run_that_isnt_targeted_has_no_targeted_summary() -> None:

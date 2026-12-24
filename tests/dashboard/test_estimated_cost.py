@@ -201,7 +201,8 @@ def test_a_trace_answered_by_free_entries_shows_its_estimate_at_the_paid_price_b
     models = tmp_path / "models.yaml"
     models.write_text(PAID_PRICES_FILE)
     trace = stored(corpus_database, ask(api, ask_for(fake=fake, url=corpus_database, api=api)))
-    called = [span for span in trace["spans"] if span["model"] is not None]
+    # The model spans the estimate prices: a rerank span names its level but is never priced (F05-T33).
+    called = [span for span in trace["spans"] if span["model"] is not None and span["step"] != "rerank"]
     assert called and trace["cost_usd"] == 0
 
     with override_settings(MODELS_FILE=models):

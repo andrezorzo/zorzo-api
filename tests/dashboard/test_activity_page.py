@@ -205,6 +205,24 @@ def test_the_headline_figures_follow_the_window(pages: Any, db: str) -> None:
         assert current_window(response.content.decode()) == [window]
 
 
+def test_a_rerank_span_counts_in_neither_the_fallback_rate_nor_the_questions_that_called_a_model(
+    pages: Any, db: str
+) -> None:
+    # F05-T33: a rerank span's model may be the local cross-encoder; the headline reads the chat models only.
+    paid_rerank = Span("rerank", "mongodb/rerank-2.5", 0, 0)
+    local_rerank = Span("rerank", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1", 0, 0, "timeout")
+    seed(
+        db,
+        [
+            Row(today_start() + EDGE, "answered", 1000, "s1", spans=[Span(), paid_rerank]),
+            Row(today_start() + EDGE, "degraded", 4000, "s2", spans=[local_rerank]),  # search-only
+        ],
+    )
+    text = text_of(open_activity(pages, window="7"))
+    assert "Fallback 0 %" in text  # one question called a model, and it didn't fall back
+    assert "Input tokens 100" in text
+
+
 @pytest.mark.parametrize("query", [{}, {"window": "14"}, {"window": "abc"}, {"window": ""}])
 def test_a_missing_or_invalid_window_is_30_days(pages: Any, db: str, query: dict[str, str]) -> None:
     seed(db, headline_rows())

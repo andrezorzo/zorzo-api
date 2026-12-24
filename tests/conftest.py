@@ -28,7 +28,7 @@ from psycopg.types.json import Jsonb
 from rag_api.main import create_app
 from rag_api.settings import ApiSettings
 from rag_api.wiring import wire_tools
-from rag_core.adapters.factory import build_gateway, rerank_chain
+from rag_core.adapters.factory import build_gateway
 from rag_core.adapters.litellm_models import LiteLLMModels
 from rag_core.adapters.turnstile import TurnstileBotCheck
 from rag_core.limits import Limits
@@ -533,7 +533,6 @@ def build_app(
     app.state.gateway = build_gateway(
         config, {"openrouter": "test-key"}, app.state.db, app.state.alerter, gate.limits
     )
-    app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
     # The tools again, with the test limits (their timeouts).
     state = app.state
     state.tools = wire_tools(
@@ -542,7 +541,7 @@ def build_app(
         state.intents,
         state.vector_store,
         state.embedder,
-        state.local_rerankers,
+        state.rerankers,
         gate.limits,
     )
     default_tool_step(fake)

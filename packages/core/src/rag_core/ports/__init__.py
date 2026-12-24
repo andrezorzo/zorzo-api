@@ -209,7 +209,10 @@ class VectorStore(Protocol):
 
 
 class Reranker(Protocol):
-    """One rerank level; it may raise, and the retrieval service falls to the next level (ADR 0009)."""
+    """One local rerank level; it may raise, and the retrieval service falls to the next level (ADR 0022).
+    `name` is the model the trace names for it (its `model` event, with provider `local`)."""
+
+    name: str
 
     async def rerank(self, query: str, hits: list[SearchHit]) -> list[SearchHit]: ...
 
