@@ -133,23 +133,18 @@ def test_the_language_retry_line_names_both_languages(
     assert retry == [*asked, turn, {"role": "user", "content": line}]
 
 
-# The `partial` rule of zorzo's judge prompt (F02-T47's plan, "The judge prompt's wording").
-JUDGE_PARTIAL_RULE = (
-    "put the supported part in `supported_text`, rewritten as one "
-    "sentence in the claim's own language, whatever language the passages use (a claim in Portuguese keeps a "
-    "Portuguese supported part, even when its passages are in English);"
-)
-
-
 # The bar of zorzo's judge prompt for `supported` and `partial`, the eval judge's (F05-T34's plan,
-# Decision 2).
+# Decision 2), and the `partial` rule's supported part in the claim's language (F02-T47's plan, "The judge
+# prompt's wording").
 JUDGE_SUPPORTED_BAR = (
     "`supported`: the passages state everything the claim says (a faithful paraphrase or translation counts);"
 )
-JUDGE_PARTIAL_BAR = (
+JUDGE_PARTIAL_RULE = (
     "`partial`: the passages state part of it, and the rest is something they don't state: a frequency, an "
     "amount, a consequence, a judgment or a conclusion of the claim's own, or a premise taken from the "
-    "question; put the supported part in `supported_text`"
+    "question; put the supported part in `supported_text`, rewritten as one sentence in the claim's own "
+    "language, whatever language the passages use (a claim in Portuguese keeps a Portuguese supported part, "
+    "even when its passages are in English);"
 )
 
 
@@ -189,4 +184,4 @@ def test_the_judge_prompt_holds_a_claim_that_adds_to_its_passages_as_partial() -
     # frequency and a conclusion), which the eval judge then scored 0 (pre-release run of version 3).
     judge = " ".join(load_prompts("zorzo", INTENTS).judge.split())  # the prompt's line breaks as spaces
     assert JUDGE_SUPPORTED_BAR in judge
-    assert JUDGE_PARTIAL_BAR in judge
+    assert JUDGE_PARTIAL_RULE in judge
