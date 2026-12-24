@@ -193,9 +193,9 @@ class ModelsConfig(BaseModel):
                     raise ValueError(f"stage {name}: only an OpenRouter entry sorts its providers")
                 if entry.filters_providers and self.providers[entry.provider].kind != "openrouter":
                     raise ValueError(f"stage {name}: only an OpenRouter entry filters its providers")
+                if name == "rerank" and entry.params is not None:  # its call has nowhere to send them
+                    raise ValueError(f"stage rerank: entry {entry.model} can't have params")
             paid = [i for i, e in enumerate(stage.chain) if e.paid]
-            if name == "rerank" and paid:
-                raise ValueError("stage rerank can't have a paid entry")
             if len(paid) > 1 or (paid and paid[0] != len(stage.chain) - 1):
                 raise ValueError(f"stage {name}: one paid entry at most, last in the chain")
         return self

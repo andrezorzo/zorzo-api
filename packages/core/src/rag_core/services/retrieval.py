@@ -1,17 +1,36 @@
-"""Retrieval (ADR 0001, ADR 0009): hybrid search over one corpus version, then the rerank chain."""
+"""Retrieval (ADR 0001, ADR 0022): hybrid search over one corpus version, then the rerank levels: the remote
+one (the gateway's `rerank` stage), the local ones, then the fused order (LLD "6.3 Agent run", "Rerank")."""
 
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Callable, MutableMapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 import structlog
 
-from rag_core.events import StageName
+from rag_core.events import Model, StageName
 from rag_core.limits import Limits
 from rag_core.ports import Embedder, Reranker, SearchHit, TraceSink, VectorStore
 from rag_core.services.stream import stage
+from rag_core.services.trace import RERANK_STEP
 from rag_core.tools import Search
 
+if TYPE_CHECKING:  # the gateway imports the models config, which loads the domain, which imports this module
+    from rag_core.services.gateway import ModelGateway, RequestSpend
+
 log = structlog.get_logger()
+
+LOCAL_PROVIDER = "local"  # a local level's provider on its `model` event and span
+
+
+@dataclass(frozen=True)
+class RemoteRerank:
+    """The remote rerank level: the gateway's `rerank` stage under the request's spend and deadline (loop
+    time). Only the agent's `retrieve` and the eval run's retrieval layer pass one."""
+
+    gateway: "ModelGateway"
+    spend: "RequestSpend"
+    deadline_at: float
 
 
 async def search(
@@ -36,17 +55,59 @@ async def search(
 
 
 async def rerank(
-    question: str, hits: list[SearchHit], *, rerankers: Sequence[Reranker], limits: Limits
+    question: str,
+    hits: list[SearchHit],
+    *,
+    rerankers: Sequence[Reranker],
+    limits: Limits,
+    remote: RemoteRerank | None = None,
+    on_model: Callable[[Model], None] | None = None,
+    sink: TraceSink | None = None,
 ) -> list[SearchHit]:
-    """The best `rerank_top_n`; a failing level falls to the next, and last to the fused order."""
+    """The best `rerank_top_n`: the remote level when given and its chain has entries, then the local
+    levels, then the fused order. The level that ranked sends one `model` event, to `on_model` (the agent's
+    `record_model`) or else to `sink`; the fused order sends none."""
+    from rag_core.services.gateway import ModelsUnavailableError  # at call time: see the imports
+
     if not hits:
         return []
+
+    def ranked_by(event: Model, ranked: list[SearchHit]) -> list[SearchHit]:
+        if on_model is not None:
+            on_model(event)
+        elif sink is not None:
+            sink.record(event)
+        return ranked[: limits.rerank_top_n]
+
+    reason: str | None = None  # why the remote level didn't answer, when it was tried
+    if remote is not None and remote.gateway.config.stage("rerank").chain:
+        try:
+            result = await remote.gateway.rerank(
+                question, [h.content for h in hits], deadline_at=remote.deadline_at, spend=remote.spend
+            )
+        except ModelsUnavailableError as exc:
+            reason = exc.reason
+            log.warning("rerank_level_failed", level="remote", reason=reason)
+        except Exception:
+            log.warning("rerank_level_failed", level="remote", exc_info=True)
+        else:
+            scored = [replace(h, score=s) for h, s in zip(hits, result.scores, strict=True)]
+            event = Model(
+                stage=RERANK_STEP,
+                model=result.model,
+                provider=result.provider,
+                cost_usd=result.cost_usd,
+                fallback_reason=result.fallback_reason,
+            )
+            return ranked_by(event, sorted(scored, key=lambda h: h.score, reverse=True))
     for level in rerankers:
         try:
             ranked = await level.rerank(question, hits)
-            return ranked[: limits.rerank_top_n]
         except Exception:
             log.warning("rerank_level_failed", level=type(level).__name__, exc_info=True)
+            continue
+        event = Model(stage=RERANK_STEP, model=level.name, provider=LOCAL_PROVIDER, fallback_reason=reason)
+        return ranked_by(event, ranked)
     return hits[: limits.rerank_top_n]
 
 
@@ -61,8 +122,11 @@ async def retrieve(
     kinds: Sequence[str] | None = None,
     vectors: MutableMapping[str, list[float]] | None = None,
     lang: str | None = None,
+    remote: RemoteRerank | None = None,
+    on_model: Callable[[Model], None] | None = None,
 ) -> list[SearchHit]:
-    """Search, then rerank; with a `sink`, each as a step of its stream."""
+    """Search, then rerank; with a `sink`, each as a step of its stream, the rerank level's `model` event
+    inside the `rerank` step (to `on_model` when given)."""
     with _stage(sink, "retrieve"):
         hits = await search(
             question,
@@ -74,8 +138,10 @@ async def retrieve(
             vectors=vectors,
             lang=lang,
         )
-    with _stage(sink, "rerank"):
-        return await rerank(question, hits, rerankers=rerankers, limits=limits)
+    with _stage(sink, RERANK_STEP):
+        return await rerank(
+            question, hits, rerankers=rerankers, limits=limits, remote=remote, on_model=on_model, sink=sink
+        )
 
 
 def pipeline(embedder: Embedder, store: VectorStore, rerankers: Sequence[Reranker], limits: Limits) -> Search:

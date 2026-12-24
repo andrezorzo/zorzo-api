@@ -154,8 +154,6 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
     except TimeoutError as exc:
         log.warning("deadline_exceeded", stage="mode")
         raise ApiError(ErrorCode.UNAVAILABLE) from exc
-    # In a degraded mode the question makes no model call: the rerank chain is the local level only.
-    rerankers = state.rerankers if reason is None else state.local_rerankers
     left = deadline_at - loop.time()
     if left <= 0:
         log.warning("deadline_exceeded", stage="mode")
@@ -188,7 +186,7 @@ async def ask(body: AskRequest, request: Request) -> EventSourceResponse:
                             sink=sink,
                             embedder=state.embedder,
                             store=state.vector_store,
-                            rerankers=rerankers,
+                            rerankers=state.rerankers,  # local only: search-only makes no model call
                             limits=state.limits,
                             reason=reason,
                             deadline_at=deadline_at,

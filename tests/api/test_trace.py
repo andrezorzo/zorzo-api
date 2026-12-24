@@ -22,13 +22,13 @@ import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
-from rag_core.adapters.factory import build_gateway, rerank_chain
+from rag_core.adapters.factory import build_gateway
 from rag_core.adapters.fake_embedder import HashEmbedder
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER
 from rag_core.adapters.pgvector_store import from_vector
 from rag_core.events import StreamEvent
 from rag_core.limits import Limits
-from rag_core.models_config import Entry
+from rag_core.models_config import Entry, Stage, with_stage
 from rag_core.ports import StoredTrace, StoreUnavailableError
 from rag_core.services.redact import SECRET_MARK, Redactor
 from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK
@@ -48,6 +48,7 @@ from tests.conftest import (
 from tests.contract.sse import Stream
 from tests.fakes.langsmith import FakeLangSmith
 from tests.fakes.openrouter import FakeOpenRouter, Reply
+from tests.fakes.rerank import PAID_RERANK
 
 PAID = "test/answer-paid"
 PAID_COST = 0.000321
@@ -113,12 +114,7 @@ def test_the_stored_trace_comes_from_the_streams_events(
             assert (span["model"], span["provider"]) == (event["model"], event["provider"])
             assert (span["tokens_in"], span["tokens_out"]) == (event["tokens_in"], event["tokens_out"])
             assert span["cost_usd"] == Decimal(str(event["cost_usd"]))
-    assert {s["step"] for s in trace["spans"] if s["model"] is None} == {
-        "guard",
-        "cache",
-        "retrieve",
-        "rerank",
-    }
+    assert {s["step"] for s in trace["spans"] if s["model"] is None} == {"guard", "cache", "retrieve"}
 
     spent = sum(e.data["cost_usd"] for e in stream.only("model"))
     assert spent == pytest.approx(PAID_COST) == stream.only("usage")[0].data["cost_usd"]
@@ -289,6 +285,45 @@ def test_every_ending_leaves_the_trace_done_names(
     assert logged == [(outcome,)]
 
 
+# -- F05-T33: the paid reranker on the rerank span -----------------------------------------------------------
+
+
+def with_paid_rerank(app: FastAPI) -> None:
+    """The rerank chain as production's: one paid OpenRouter entry (ADR 0022), here on the fake."""
+    discard_models(app.state.gateway)  # as `build_app` does for the gateway it replaces
+    config = with_stage(app.state.gateway.config, "rerank", Stage(max_tokens=1, chain=[PAID_RERANK]))
+    app.state.gateway = build_gateway(
+        config, {"openrouter": "test-key"}, app.state.db, app.state.alerter, app.state.limits
+    )
+
+
+def test_an_answered_questions_rerank_span_names_the_paid_reranker_and_its_cost_counts(
+    client: TestClient, fake: FakeOpenRouter, corpus_database: str
+) -> None:
+    with_paid_rerank(cast(FastAPI, client.app))
+    script(fake)
+    stream = ask(client)
+    trace = trace_of(corpus_database, stream)
+    [event] = [e.data for e in stream.only("model") if e.data["stage"] == "rerank"]
+    assert (event["provider"], event["model"], event["fallback_reason"]) == (
+        "openrouter",
+        PAID_RERANK.model,
+        None,
+    )
+    assert event["cost_usd"] > 0
+    [span] = [s for s in trace["spans"] if s["step"] == "rerank"]
+    assert (span["provider"], span["model"]) == ("openrouter", PAID_RERANK.model)
+    assert span["cost_usd"] == Decimal(str(event["cost_usd"]))
+    assert stream.only("usage")[0].data["cost_usd"] == pytest.approx(
+        event["cost_usd"]
+    )  # every other call free
+    assert trace["cost_usd"] == sum(
+        s["cost_usd"] for s in trace["spans"]
+    )  # the eval's trace consistency rule
+    assert trace["cost_usd"] > 0
+    assert [r.path for r in fake.requests].count("/rerank") == 1
+
+
 # -- AC5: a fallback is recorded in the model event and the span -------------------------------------------
 
 
@@ -308,7 +343,6 @@ def with_two_route_entries(app: FastAPI, fake: FakeOpenRouter) -> None:
         app.state.alerter,
         app.state.limits,
     )
-    app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
 
 
 @pytest.mark.parametrize(
@@ -394,7 +428,11 @@ def test_langsmith_gets_the_same_steps(corpus_database: str, fake: FakeOpenRoute
     assert [m["extra"]["metadata"]["ls_model_name"] for m in models] == [
         e.data["model"] for e in stream.only("model")
     ]
-    assert all(m["outputs"]["usage_metadata"]["input_tokens"] == 100 for m in models)
+    # The chat calls' usage as the fake reports it; the rerank's model event carries none (F05-T33).
+    events = stream.only("model")
+    assert [m["outputs"]["usage_metadata"]["input_tokens"] for m in models] == [
+        0 if e.data["stage"] == "rerank" else 100 for e in events
+    ]
 
 
 def test_langsmith_is_off_without_a_key(

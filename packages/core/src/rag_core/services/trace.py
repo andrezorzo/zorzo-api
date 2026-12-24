@@ -28,6 +28,8 @@ TOOL_STEP = "tool"  # the `step` of a tool call's span (LLD "4. Data", `trace_sp
 ROUTE_STEP: Final[StageName] = "route"
 TOOLS_STEP: Final[StageName] = "tools"
 ANSWER_STEP: Final[StageName] = "answer"
+# The step whose `model` event names the rerank level that ranked (F05-T33), which the step report counts.
+RERANK_STEP: Final[StageName] = "rerank"
 
 
 def hashed_session(session: UUID, key: bytes) -> str:

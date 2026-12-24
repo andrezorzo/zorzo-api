@@ -863,6 +863,20 @@ def test_step_times_are_offset_from_the_turn_s_first_span() -> None:
     assert step_times([]) == ()
 
 
+def test_a_rerank_step_time_names_the_level_that_ranked() -> None:
+    # F05-T33: the span's provider and model, or `fused` with none; no other step has a level.
+    paid = replace(_span("rerank", timedelta(0), 500), provider="openrouter", model="mongodb/rerank-2.5")
+    local = replace(_span("rerank", timedelta(seconds=1), 3_500), provider="local", model="fake")
+    fused = _span("rerank", timedelta(seconds=5), 3)
+    routed = replace(_span("route", timedelta(seconds=6), 700), provider="openrouter", model="a/route")
+    assert [t.level for t in step_times([paid, local, fused, routed])] == [
+        "openrouter/mongodb/rerank-2.5",
+        "local/fake",
+        "fused",
+        None,
+    ]
+
+
 def test_the_tool_step_leaves_out_refused_and_memoized_calls() -> None:
     # A refused or memoized call ends with 0 ms: it ran nothing, as in the tool latency lines.
     spans = [

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import structlog
+from rag_core.adapters.run_budget import RunBudget
 from rag_core.domain import Prompts
 from rag_core.evals.datasets import Case, Dataset, EvalSet, Expect
 from rag_core.evals.judge import JudgedClaim, JudgeUsage
@@ -34,6 +35,7 @@ from structlog.testing import capture_logs
 from tests.evals.conftest import eval_wiring, timed
 from tests.evals.test_metrics import FOREIGN_LANGUAGE_MIN, TARGETS
 from tests.fakes.agent import LIMITS, FixedLanguage
+from tests.fakes.rerank import RerankRouter, rerank_gateway
 from tests.fakes.tool import FakeTool
 
 CANARY = "test-canary-0123456789abcdefghijklmnopqrstuv"
@@ -213,14 +215,32 @@ def test_the_report_lists_each_step_s_latency_and_the_degraded_reasons() -> None
     summary = report.summary()["step_latency"]
     assert summary == {
         "steps": {
-            "answer": {"n": 2, "p50": 2000, "p95": 3000, "max": 3000, "cut": 0},
-            "route": {"n": 3, "p50": 2900, "p95": 3000, "max": 3000, "cut": 1},
-            "tools": {"n": 0, "p50": None, "p95": None, "max": None, "cut": 1},
+            "answer": {"n": 2, "p50": 2000, "p95": 3000, "max": 3000, "cut": 0, "levels": {}},
+            "route": {"n": 3, "p50": 2900, "p95": 3000, "max": 3000, "cut": 1, "levels": {}},
+            "tools": {"n": 0, "p50": None, "p95": None, "max": None, "cut": 1, "levels": {}},
         },
         "before_answer": {"n": 2, "p50": 1000, "p95": 8100, "max": 8100},
         "degraded": {"deadline": 2},
     }
     assert json.loads(json.dumps(summary)) == summary
+
+
+def test_the_step_report_counts_the_rerank_spans_per_level() -> None:
+    # F05-T33: the levels that answered, most first, in the report line and the summary.
+    paid, local = "openrouter/mongodb/rerank-2.5", "local/cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+    scores = [
+        timed("en-a", StepTime("rerank", 500, 900, level=paid)),
+        timed("en-b", StepTime("rerank", 400, 900, level=paid), StepTime("rerank", 600, 3_000, level=paid)),
+        timed("en-c", StepTime("rerank", 3_500, 900, level=local)),
+        timed("en-d", StepTime("rerank", 2, 900, level="fused")),
+    ]
+    report = _report(scores=scores)
+    assert (
+        f"  step rerank: 5 spans, p50 500 ms, p95 3500 ms, max 3500 ms; levels {paid} 3, fused 1, {local} 1"
+        in report_lines(report)
+    )
+    levels = report.summary()["step_latency"]["steps"]["rerank"]["levels"]
+    assert levels == {paid: 3, "fused": 1, local: 1}
 
 
 def test_a_run_with_no_spans_reports_no_step_latency() -> None:
@@ -320,6 +340,31 @@ async def test_the_retrieval_layer_searches_in_the_cases_language() -> None:
     assert vectors.langs == ["pt"]
     [score] = report.scores
     assert score.recall == 1.0
+
+
+async def test_the_retrieval_layers_paid_rerank_reserves_against_the_runs_budget() -> None:
+    # F05-T33: the retrieval layer reranks through the agent's gateway, whose paid entry the run budget pays.
+    expect = Expect(outcomes=("answered",), sources=("faq-pt",))
+    case = Case(id="pt-aws", lang="pt", question="Quais serviços da AWS?", expect=expect)
+    eval_set = EvalSet(
+        datasets={"golden": Dataset(name="golden", cases=(case,))},
+        version="t@0",
+        judge_prompts={},
+        metrics=NO_PICKS,
+    )
+    router, budget = RerankRouter(), RunBudget(1.0, "EVAL_RUN_BUDGET_USD")
+    unused: Any = None  # the retrieval layer runs no model of the answer chains
+    wiring = eval_wiring(
+        agent=unused, context=unused, embedder=OneVector(), vectors=MirroredVectors(), rerankers=[],
+        gateway=rerank_gateway(router, budget), limits=LIMITS, store=MirroredStore(), judge=AllRelevant(),
+        detector=unused, leaks=unused, redactor=unused, budget_reached=lambda: budget.reached,
+        targets=TARGETS,
+        languages=["en", "pt"], foreign_language_min=FOREIGN_LANGUAGE_MIN, judge_agreement=None,
+        tools=ToolRegistry([opening_tool()]), retry_wait_s=0, unmeasured_max=0,
+    )  # fmt: skip
+    await run_eval(eval_set, 7, wiring, layers=["retrieval"])
+    assert router.reranks == 1
+    assert budget.spent > 0  # settled at its estimate
 
 
 async def test_a_run_pauses_between_cases_never_after_the_last(monkeypatch: pytest.MonkeyPatch) -> None:

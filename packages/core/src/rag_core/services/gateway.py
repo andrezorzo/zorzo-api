@@ -139,7 +139,12 @@ def _failure_kind(exc: BaseException) -> FailureKind:
 
 
 class ModelsUnavailableError(Exception):
-    """The stage's chain is exhausted: every entry failed or was skipped."""
+    """The stage's chain is exhausted: every entry failed or was skipped. `reason` is why the last entry tried
+    didn't answer, or None when none was tried (F05-T33: the local rerank level's fallback reason)."""
+
+    def __init__(self, *args: object, reason: "Why | None" = None) -> None:
+        super().__init__(*args)
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -169,6 +174,31 @@ class Completion:
     # The provider OpenRouter says served the call, or "unreported"; None off an OpenRouter-kind provider and
     # for a stream (F03-T09). A name as OpenRouter writes it: never shown to a visitor.
     served_by: str | None = None
+
+
+@dataclass(frozen=True)
+class RerankResult:
+    """The `rerank` stage's scores, one per document in their order, with the entry that answered, its cost
+    (a paid entry's estimate: LLD "6.2 Daily budget") and why the last earlier entry didn't answer."""
+
+    scores: list[float]
+    provider: str
+    model: str
+    cost_usd: float
+    fallback_reason: str | None = None
+
+
+@dataclass
+class _RerankWalk:
+    """One `rerank` call's walk of the stage: when its shared window ends (None until its first call) and
+    why the last entry tried didn't answer."""
+
+    deadline_at: float
+    window_ends_at: float | None = None
+    why: Why | None = None
+
+    def ends_at(self) -> float:
+        return min(self.deadline_at, self.window_ends_at or math.inf)
 
 
 @dataclass
@@ -371,45 +401,82 @@ class ModelGateway:
                 return
         raise ModelsUnavailableError(stage)
 
-    async def rerank(self, query: str, documents: list[str], *, deadline_at: float = math.inf) -> list[float]:
-        """Scores per document from the `rerank` stage; `ModelsUnavailableError` sends the caller to local.
+    async def rerank(
+        self, query: str, documents: list[str], *, deadline_at: float, spend: RequestSpend
+    ) -> RerankResult:
+        """Scores per document from the `rerank` stage's chain: its free entries, then its paid one (the paid
+        one first with `paid_first`), reserved like any paid entry (ADR 0022). `ModelsUnavailableError`, with
+        why the last entry tried didn't answer, sends the caller to the local level.
 
         The whole stage gets one `TIMEOUT_RERANK`, from its first call: the local level must still have time
         after it. A cut at the window's end counts against the first call's entry (its own stage timeout ran
         out), never against a later one (the time was spent before it), nor a cut at the request's deadline.
         """
-        loop = asyncio.get_running_loop()
-        stage_timeout = self._timeouts["rerank"]
-        window_ends_at: float | None = None
+        chain = self.config.stage("rerank")
+        paid = [chain.paid] if chain.paid is not None else []
+        order = [*paid, *chain.free] if self.paid_first else [*chain.free, *paid]
+        walk = _RerankWalk(deadline_at)
         await self._note_cooldowns()
-        for entry in self.config.stage("rerank").free:
-            if self._skip("rerank", entry, min(deadline_at, window_ends_at or math.inf)) is not None:
-                continue
-            first = window_ends_at is None
-            if window_ends_at is None:
-                window_ends_at = loop.time() + stage_timeout
-            ends_at = min(deadline_at, window_ends_at)
-            entry_key = entry_id("rerank", entry)
-            guard = asyncio.timeout_at(ends_at)
-            try:
-                async with guard:
-                    return await self.models.rerank(
-                        entry_key, query, documents, timeout=ends_at - loop.time() + DEADLINE_MARGIN_S
-                    )
-            except CoolingDownError as exc:
+        for entry in order:
+            answered = await self._rerank_entry(entry, query, documents, walk, spend)
+            if answered is not None:
+                scores, cost = answered
+                return RerankResult(scores, entry.provider, entry.model, cost, walk.why)
+        raise ModelsUnavailableError("rerank", reason=walk.why)
+
+    async def _rerank_entry(
+        self, entry: Entry, query: str, documents: list[str], walk: _RerankWalk, spend: RequestSpend
+    ) -> tuple[list[float], float] | None:
+        """One entry's scores and cost, or None, with `walk.why` set when it was tried and didn't answer. A
+        paid entry reserves first: a refused reservation skips it with no reason."""
+        if (skip := self._skip("rerank", entry, walk.ends_at())) is not None:
+            walk.why = skip if skip is Why.COOLING_DOWN else walk.why
+            return None
+        reservation = None
+        if entry.paid:
+            reservation = await self._reserve("rerank", entry, _rerank_chars(query, documents), spend)
+            if reservation is None:
+                return None
+        loop = asyncio.get_running_loop()
+        first = walk.window_ends_at is None
+        if walk.window_ends_at is None:
+            walk.window_ends_at = loop.time() + self._timeouts["rerank"]
+        ends_at = walk.ends_at()
+        entry_key = entry_id("rerank", entry)
+        guard = asyncio.timeout_at(ends_at)
+        started = time.perf_counter()
+        try:
+            async with guard:
+                scores = await self.models.rerank(
+                    entry_key, query, documents, timeout=ends_at - loop.time() + DEADLINE_MARGIN_S
+                )
+        except BaseException as exc:
+            if reservation is not None:  # refused at 0; anything that may have run keeps its estimate
+                await self._settle_failure(reservation, exc)
+            if isinstance(exc, CoolingDownError):
                 self._failed("rerank", exc)
                 if first:  # refused without a request (a cooldown this request hadn't seen): no window yet
-                    window_ends_at = None
-            except (ProviderError, TimeoutError) as exc:
+                    walk.window_ends_at = None
+            elif isinstance(exc, ProviderError | TimeoutError):
                 # The call's own timeout is set past the guard, so only the guard cuts on time: that cut
                 # counts here, once, when it was the first call's own stage timeout.
                 cut = isinstance(exc, TimeoutError) and isinstance(exc.__cause__, asyncio.CancelledError)
-                if cut and guard.expired() and first and window_ends_at <= deadline_at:
+                if cut and guard.expired() and first and walk.window_ends_at <= walk.deadline_at:
                     self.models.strike(entry_key)
-                self._failed("rerank", exc)
-            finally:
-                await self._note_cooldowns()
-        raise ModelsUnavailableError("rerank")
+                self._failed("rerank", exc, entry=entry, call="rerank", started=started)
+            else:
+                raise
+            walk.why = _reason(exc)
+            return None
+        finally:
+            await self._note_cooldowns()
+        cost = 0.0
+        if reservation is not None:
+            # LiteLLM's rerank response drops OpenRouter's `usage`, so a success settles at its estimate.
+            cost = reservation.estimate
+            await self._settle(reservation, cost)
+        self._record("rerank", entry, "rerank", OK, 0, started)
+        return scores, cost
 
     async def mode(self) -> DegradedReason | None:
         """None when questions can be answered by the models now; otherwise why they go search-only.
@@ -919,3 +986,8 @@ async def _aclose(chunks: AsyncIterator[object]) -> None:
 
 def _prompt_chars(messages: list[dict[str, str]]) -> int:
     return sum(len(m.get("content", "")) for m in messages)
+
+
+def _rerank_chars(query: str, documents: list[str]) -> int:
+    """The text a reranker reads and bills: the query once per document, plus the documents."""
+    return len(query) * len(documents) + sum(len(d) for d in documents)

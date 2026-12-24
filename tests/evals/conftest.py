@@ -123,8 +123,9 @@ class NoCalls:
 
 
 def eval_wiring(**fields: Any) -> EvalWiring:
-    """An `EvalWiring` with the unit tests' defaults: no model calls recorded, no optional metric picked."""
-    return EvalWiring(**{"calls": NoCalls(), "picks": NO_PICKS, **fields})
+    """An `EvalWiring` with the unit tests' defaults: no model calls recorded, no optional metric picked, no
+    remote rerank level."""
+    return EvalWiring(**{"calls": NoCalls(), "picks": NO_PICKS, "gateway": None, **fields})
 
 
 def timed(

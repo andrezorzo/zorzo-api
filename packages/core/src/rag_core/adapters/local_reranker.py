@@ -1,4 +1,5 @@
-"""Local rerank level (ADR 0009): a small multilingual cross-encoder, ONNX on CPU.
+"""Local rerank level (ADR 0022: the paid reranker's fallback): a small multilingual cross-encoder, ONNX on
+CPU.
 
 fastembed has no built-in copy of this model, so it is registered as a custom model from its Hugging Face
 repository (Apache-2.0). The API image bakes the files into `RERANK_CACHE_DIR` and loads them offline.
@@ -56,6 +57,8 @@ def _cross_encoder_class() -> Any:
 
 
 class LocalReranker(shared.LazyModel[Any]):
+    name = MODEL
+
     def __init__(self, cache_dir: Path) -> None:
         super().__init__(cache_dir, RERANK_SLOTS)
 

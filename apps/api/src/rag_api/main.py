@@ -21,7 +21,6 @@ from rag_core.adapters.factory import (
     build_rerankers,
     build_tracer,
     provider_keys,
-    rerank_chain,
 )
 from rag_core.adapters.langsmith_tracer import CLOSE_MIN_S
 from rag_core.adapters.language import FastTextLanguageDetector
@@ -91,7 +90,7 @@ async def _warm_rerankers(app: FastAPI) -> None:
         try:
             await anyio.to_thread.run_sync(level.warm)
         except Exception:
-            # Not fatal: the rerank chain falls to the next level at question time (ADR 0009).
+            # Not fatal: the rerank falls to the next level at question time (ADR 0022).
             log.warning("rerank_warmup_failed", level=type(level).__name__, exc_info=True)
 
 
@@ -256,9 +255,9 @@ def create_app(settings: ApiSettings) -> FastAPI:
     app.state.gateway, app.state.model_config_version, app.state.models_sha256 = _gateway(
         settings, limits, db, loaded_prompts, app.state.intents
     )
-    # Degraded questions use the local levels only, so they make no model call.
-    app.state.local_rerankers = build_rerankers(settings)
-    app.state.rerankers = rerank_chain(app.state.gateway, app.state.local_rerankers)
+    # The local rerank levels; the graph's `retrieve` puts the gateway's paid reranker ahead of them, and
+    # search-only and the tools use them alone (LLD "6.3 Agent run", "Rerank").
+    app.state.rerankers = build_rerankers(settings)
     app.state.vector_store = PgVectorStore(db, limits.rrf_k, limits.search_min_similarity, domain.languages)
     # The domain's tools, read through the store and the retrieval pipeline; an intent naming a tool it lacks
     # stops the API.
@@ -268,7 +267,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
         app.state.intents,
         app.state.vector_store,
         app.state.embedder,
-        app.state.local_rerankers,
+        app.state.rerankers,
         limits,
     )
     # The session hash's key (LLD "4. Data", `public_traces`): the salt seed itself, as the daily IP salt's.

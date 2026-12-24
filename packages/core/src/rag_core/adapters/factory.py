@@ -174,14 +174,6 @@ def _gateway(
     )
 
 
-def rerank_chain(gateway: ModelGateway, local: list[Reranker]) -> list[Reranker]:
-    """The remote level when the `rerank` stage has entries, then the local ones (ADR 0009)."""
-    from rag_core.services.gateway_reranker import GatewayReranker
-
-    remote: list[Reranker] = [GatewayReranker(gateway)] if gateway.config.stage("rerank").chain else []
-    return [*remote, *local]
-
-
 def build_tracer(api_key: str | None, project: str | None, endpoint: str | None) -> "LangSmithTracer":
     """LangSmith's tracer: it sends runs only when `api_key` is set, and is a no-op otherwise."""
     from rag_core.adapters.langsmith_tracer import LangSmithTracer

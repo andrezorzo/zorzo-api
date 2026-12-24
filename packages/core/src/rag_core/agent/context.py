@@ -27,6 +27,7 @@ from rag_core.services.answer_cache import AnswerCaching
 from rag_core.services.gateway import Completion, ModelGateway, ModelsUnavailableError, RequestSpend
 from rag_core.services.guard import CanaryWatch
 from rag_core.services.redact import Redactor
+from rag_core.services.retrieval import RemoteRerank
 from rag_core.services.route import RouteResult, route_schema
 from rag_core.services.suggestion import Suggestions
 from rag_core.tools import ToolRegistry, ToolSession
@@ -37,7 +38,7 @@ class AgentContext:
     gateway: ModelGateway
     embedder: Embedder
     store: VectorStore
-    rerankers: Sequence[Reranker]
+    rerankers: Sequence[Reranker]  # the local levels; the remote one is the gateway's (`remote_rerank`)
     limits: Limits
     prompts: Prompts
     intents: Mapping[str, Intent]  # the domain's intents: what each one retrieves and does
@@ -106,10 +107,7 @@ class AgentContext:
 
     def record(self, step: StageName, completion: Completion) -> None:
         """Add a model call's usage and cost, and tell the visitor which model answered."""
-        self.tokens_in += completion.usage.tokens_in
-        self.tokens_out += completion.usage.tokens_out
-        self.cost_usd += completion.cost_usd
-        self.sink.record(
+        self.record_model(
             Model(
                 stage=step,
                 model=completion.model,
@@ -120,6 +118,18 @@ class AgentContext:
                 fallback_reason=completion.fallback_reason,
             )
         )
+
+    def record_model(self, event: Model) -> None:
+        """Add a `model` event's tokens and cost to the request's totals and send it (the rerank level's
+        too: LLD "6.3 Agent run", "Rerank")."""
+        self.tokens_in += event.tokens_in
+        self.tokens_out += event.tokens_out
+        self.cost_usd += event.cost_usd
+        self.sink.record(event)
+
+    def remote_rerank(self) -> RemoteRerank:
+        """The remote rerank level for the steps before `answer`: the request's spend, their deadline."""
+        return RemoteRerank(self.gateway, self.spend, self.before_answer)
 
     async def call(
         self,

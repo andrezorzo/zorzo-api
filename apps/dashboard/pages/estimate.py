@@ -29,8 +29,9 @@ STEP_STAGES = {
     "repair": "answer",
     "verify": "judge",
 }
-# The steps that make no model call (a tool span included); with `STEP_STAGES`, every step of the core's
-# stream.
+# The steps the estimate doesn't price (a tool span included): no model call, or `rerank`, whose model is a
+# reranker or the local cross-encoder and whose paid cost is real spending, shown as such (F05-T33); with
+# `STEP_STAGES`, every step of the core's stream.
 NO_MODEL_STEPS = ("guard", "cache", "retrieve", "rerank", "finish", "tool")
 TOKENS_PER_MTOK = 1_000_000
 

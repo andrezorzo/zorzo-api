@@ -75,8 +75,12 @@ SPREAD_STAGES: tuple[StageName, ...] = (
     "route",
     "answer",
     "judge",
-)  # rerank's production chain is empty (local only)
+)  # rerank's production chain is one paid entry (ADR 0022)
 PAID_THEN_FREE = f"{PAID}\n{FREE}"
+FREE_RERANK = '{provider: openrouter, model: "a/rr:free"}'
+PAID_RERANK = (
+    '{provider: openrouter, model: "a/rr", paid: true, price: {input_per_mtok: 0.05, output_per_mtok: 0}}'
+)
 # The paid entry, asking OpenRouter for its fastest provider under the entry's price.
 PAID_SORTED = PAID.replace("paid: true,", "paid: true, params: {sort: throughput},")
 
@@ -173,9 +177,13 @@ def test_any_key_naming_nvidia_or_ngc_is_nvidias(base_url: str, key_env: str | N
         ),  # the paid entry must come last: the free ones run on the Router first
         (
             "rerank: {max_tokens: 1, chain: []}",
-            'rerank: {max_tokens: 1, chain: [{provider: openrouter, model: "a/rr", paid: true,'
-            " price: {input_per_mtok: 0.1, output_per_mtok: 0}}]}",
-        ),  # no paid rerank
+            f"rerank: {{max_tokens: 1, chain: [{PAID_RERANK}, {FREE_RERANK}]}}",
+        ),  # a rerank's paid entry comes last, as any stage's
+        (
+            "rerank: {max_tokens: 1, chain: []}",
+            'rerank: {max_tokens: 1, chain: [{provider: openrouter, model: "a/rr:free",'
+            " params: {reasoning_effort: low}}]}",
+        ),  # a rerank call has nowhere to send params (F05-T33)
         # A price is a finite number, as the dashboard reads it (F02-T51): never text, a bool or infinity.
         ("input_per_mtok: 0.1, output_per_mtok: 0.4", 'input_per_mtok: "0.1", output_per_mtok: 0.4'),
         ("input_per_mtok: 0.1, output_per_mtok: 0.4", "input_per_mtok: true, output_per_mtok: 0.4"),
@@ -284,6 +292,24 @@ def test_the_version_follows_an_entrys_params(tmp_path: Path) -> None:
     base = config_version(load_models(write(tmp_path, VALID)), LIMITS, PROMPTS, INTENTS)
     with_params = VALID.replace(ROUTE_FREE, ROUTE_WITH_PARAMS)
     assert config_version(load_models(write(tmp_path, with_params)), LIMITS, PROMPTS, INTENTS) != base
+
+
+def test_a_rerank_stage_may_have_one_paid_entry_last(tmp_path: Path) -> None:
+    text = VALID.replace(
+        "rerank: {max_tokens: 1, chain: []}",
+        f"rerank: {{max_tokens: 1, chain: [{FREE_RERANK}, {PAID_RERANK}]}}",
+    )
+    rerank = load_models(write(tmp_path, text)).stage("rerank")
+    assert [e.model for e in rerank.free] == ["a/rr:free"]
+    assert rerank.paid is not None and rerank.paid.model == "a/rr"
+
+
+def test_the_production_rerank_chain_is_one_paid_openrouter_entry_that_writes_nothing() -> None:
+    models = load_models(ROOT / "config/models.yaml")
+    [entry] = models.stage("rerank").chain
+    assert entry.paid and models.providers[entry.provider].kind == "openrouter"
+    assert entry.price is not None and entry.price.output_per_mtok == 0
+    assert entry.params is None
 
 
 def test_the_production_models_file_spreads_each_stages_free_entries_across_at_least_two_providers() -> None:
