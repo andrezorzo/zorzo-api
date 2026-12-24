@@ -24,6 +24,8 @@ DEFAULT_SWAPPINESS = "60"  # the kernel's default
 SWAPPINESS = "10"  # LLD section 9, VM_SWAPPINESS
 SCRIPT_TIMEOUT_S = 30
 SEEDED_FSTAB = "# /etc/fstab: static file system information.\nUUID=abc / ext4 defaults 0 1\n"
+MEM_AVAILABLE_KIB = 4 * 1024 * 1024  # free memory on the machine: 4 GiB
+PROC_SWAPS_HEADER = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
 SWAP_CALLS = ("mkswap", "swapoff", "swapon ")  # swapon's --show queries change nothing
 
 # The stubs. STUB_STATE holds `active` (one path per line), `swappiness`, `log` and, when a test asks for it,
@@ -79,6 +81,7 @@ class Machine:
     swap_file: Path
     fstab: Path
     sysctl_file: Path
+    proc_swaps: Path
     env: dict[str, str]
 
     def run(self) -> subprocess.CompletedProcess[str]:
@@ -104,13 +107,16 @@ class Machine:
     def clear_log(self) -> None:
         (self.state / "log").unlink(missing_ok=True)
 
-    def make_swap(self, size: int, *, active: bool) -> None:
-        """A swap file left by an earlier run."""
+    def make_swap(self, size: int, *, active: bool, used_kib: int = 0) -> None:
+        """A swap file left by an earlier run; when active, `used_kib` of it hold pages (`/proc/swaps`)."""
         with self.swap_file.open("wb") as file:
             file.truncate(size)
         self.swap_file.chmod(SWAP_MODE)
         if active:
             (self.state / "active").write_text(f"{self.swap_file}\n")
+            self.proc_swaps.write_text(
+                f"{PROC_SWAPS_HEADER}{self.swap_file}\t\t\t\tfile\t\t{size // 1024}\t\t{used_kib}\t\t-2\n"
+            )
 
 
 @pytest.fixture
@@ -127,6 +133,13 @@ def machine(tmp_path: Path) -> Machine:
     (state / "swappiness").write_text(f"{DEFAULT_SWAPPINESS}\n")
     fstab = tmp_path / "fstab"
     fstab.write_text(SEEDED_FSTAB)
+    proc_swaps = tmp_path / "proc/swaps"
+    proc_meminfo = tmp_path / "proc/meminfo"
+    proc_swaps.parent.mkdir()
+    proc_swaps.write_text(PROC_SWAPS_HEADER)
+    proc_meminfo.write_text(
+        f"MemTotal:        8126464 kB\nMemFree:          512000 kB\nMemAvailable:   {MEM_AVAILABLE_KIB} kB\n"
+    )
     swap_file = tmp_path / "swap.img"
     sysctl_file = tmp_path / "sysctl.d/90-zorzo-swap.conf"
     env = {
@@ -136,8 +149,10 @@ def machine(tmp_path: Path) -> Machine:
         "SWAP_SIZE_BYTES": str(SIZE_BYTES),
         "FSTAB": str(fstab),
         "SYSCTL_FILE": str(sysctl_file),
+        "PROC_SWAPS": str(proc_swaps),
+        "PROC_MEMINFO": str(proc_meminfo),
     }
-    return Machine(state, swap_file, fstab, sysctl_file, env)
+    return Machine(state, swap_file, fstab, sysctl_file, proc_swaps, env)
 
 
 def fstab_line(machine: Machine) -> str:
@@ -249,3 +264,29 @@ def test_the_swap_step_runs_in_phase_one() -> None:
     assert '"$REPO_DIR/infra/swap.sh"' in script
     assert script.index('"$REPO_DIR/infra/swap.sh"') < phase_one_exit
     assert SWAP_SH.stat().st_mode & 0o777 == 0o755
+
+
+def test_a_swap_file_whose_used_pages_fit_in_free_memory_is_replaced(machine: Machine) -> None:
+    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB)
+
+    result = machine.run()
+
+    assert result.returncode == 0, result.stderr
+    assert machine.swap_file.stat().st_size == SIZE_BYTES
+    assert machine.active() == [str(machine.swap_file)]
+
+
+def test_a_swap_file_whose_used_pages_dont_fit_in_free_memory_is_left_on_and_the_run_stops(
+    machine: Machine,
+) -> None:
+    """swapoff would OOM-kill rather than fail on Ubuntu's overcommit mode 0 (LLD section 9, SWAP_SIZE)."""
+    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB + 1)
+
+    result = machine.run()
+
+    assert result.returncode != 0
+    assert "not enough free memory" in result.stderr
+    assert "run again when no eval run is running" in result.stderr
+    assert machine.active() == [str(machine.swap_file)]
+    assert machine.swap_file.stat().st_size == OLD_SIZE_BYTES
+    assert [call for call in machine.log() if call.startswith(SWAP_CALLS)] == []

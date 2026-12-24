@@ -7,9 +7,12 @@ SWAP_FILE=${SWAP_FILE:-/swap.img}
 SWAP_SIZE_BYTES=${SWAP_SIZE_BYTES:-$((4 * 1024 * 1024 * 1024))} # 4 GiB, SWAP_SIZE
 FSTAB=${FSTAB:-/etc/fstab}
 SYSCTL_FILE=${SYSCTL_FILE:-/etc/sysctl.d/90-zorzo-swap.conf}
+PROC_SWAPS=${PROC_SWAPS:-/proc/swaps}
+PROC_MEMINFO=${PROC_MEMINFO:-/proc/meminfo}
 SWAPPINESS=10 # VM_SWAPPINESS
 
 FSTAB_LINE="$SWAP_FILE none swap sw 0 0"
+SWAPOFF_REFUSED="can't turn $SWAP_FILE off: not enough free memory to take its pages back; run again when no eval run is running"
 SYSCTL_CONTENT="vm.swappiness = $SWAPPINESS"
 
 die() {
@@ -28,8 +31,15 @@ if [[ $active == true && -f $SWAP_FILE ]] && [[ $(stat -c %s "$SWAP_FILE") == "$
 	echo "Swap file $SWAP_FILE: already on at $SWAP_SIZE_BYTES bytes."
 else
 	if [[ $active == true ]]; then
-		swapoff "$SWAP_FILE" ||
-			die "can't turn $SWAP_FILE off: not enough free memory to take its pages back; run again when no eval run is running"
+		# On Ubuntu's overcommit mode 0, swapoff seldom fails for lack of memory: it takes the pages back and the
+		# OOM killer makes room. So it runs only when the file's used pages fit in MemAvailable (LLD section 9,
+		# SWAP_SIZE). Both in KiB; a value that can't be read stops the run too.
+		used_kib=$(FILE=$SWAP_FILE awk '$1 == ENVIRON["FILE"] { print $4 }' "$PROC_SWAPS")
+		available_kib=$(awk '$1 == "MemAvailable:" { print $2 }' "$PROC_MEMINFO")
+		[[ $used_kib =~ ^[0-9]+$ && $available_kib =~ ^[0-9]+$ ]] ||
+			die "can't read $SWAP_FILE's used pages in $PROC_SWAPS or MemAvailable in $PROC_MEMINFO"
+		((used_kib <= available_kib)) || die "$SWAPOFF_REFUSED"
+		swapoff "$SWAP_FILE" || die "$SWAPOFF_REFUSED"
 	fi
 	rm -f "$SWAP_FILE"
 	mkswap --file --size "$SWAP_SIZE_BYTES" "$SWAP_FILE"
