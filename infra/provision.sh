@@ -24,9 +24,10 @@ DOCKER_GPG_URL=https://download.docker.com/linux/ubuntu/gpg
 # Docker's release signing key, as Docker's install docs publish it.
 DOCKER_GPG_FINGERPRINT=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 AUTO_UPGRADES=/etc/apt/apt.conf.d/20auto-upgrades
-# Installed but not enabled until launch (owner's decision, 2026-12-08): a nightly run spends on the paid entry
-# with no visitor to protect yet. F05-T05 enables it at launch and removes this exception.
-TIMER_NOT_ENABLED=zorzo-nightly-eval.timer
+# Installed but not enabled until launch: an eval run spends on the paid entries with no visitor to protect yet.
+# The nightly run (owner's decision, 2026-12-08) and the weekly full run (2026-12-24, F05-T31). F05-T05 enables
+# them at launch and removes this exception.
+TIMERS_NOT_ENABLED=(zorzo-nightly-eval.timer zorzo-weekly-eval.timer)
 OLLAMA_WAIT_S=60 # how long the new ollama container may take to answer before the pull
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -211,7 +212,7 @@ done
 systemctl daemon-reload
 for timer in "$UNITS_DIR"/*.timer; do
 	name=$(basename "$timer")
-	if [[ $name == "$TIMER_NOT_ENABLED" ]]; then
+	if [[ " ${TIMERS_NOT_ENABLED[*]} " == *" $name "* ]]; then
 		echo "Left $name installed but not enabled (until launch, F05-T05)."
 		continue
 	fi
@@ -224,7 +225,9 @@ step "Summary"
 ufw status verbose
 compose ps
 systemctl list-timers 'zorzo-*'
-echo "$TIMER_NOT_ENABLED: $(systemctl is-enabled "$TIMER_NOT_ENABLED" || true)"
+for name in "${TIMERS_NOT_ENABLED[@]}"; do
+	echo "$name: $(systemctl is-enabled "$name" || true)"
+done
 free -m
 swapon --show
 sysctl vm.swappiness

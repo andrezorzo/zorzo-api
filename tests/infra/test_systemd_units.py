@@ -4,6 +4,7 @@ NIGHTLY_EVAL_SCHEDULE (F03-T05 AC3), the weekly full eval run at WEEKLY_EVAL_SCH
 under the VPS lock (F05-T31 AC3)."""
 
 import configparser
+import re
 import shlex
 from pathlib import Path
 
@@ -160,3 +161,21 @@ def test_the_weekly_eval_timer_runs_the_full_mode_at_weekly_eval_schedule_under_
     assert timer["OnCalendar"] == "Sun *-*-* 05:00:00 UTC"  # WEEKLY_EVAL_SCHEDULE (LLD 9)
     assert timer["Persistent"] == "true"
     assert timer["Unit"] == "zorzo-weekly-eval.service"
+
+
+TIMERS_NOT_ENABLED = re.compile(r"^TIMERS_NOT_ENABLED=\((?P<names>[^)]*)\)$", re.M)
+
+
+def test_the_provisioning_holds_back_every_eval_timer_until_launch() -> None:
+    """F05-T31 (owner's decision, 2026-12-24): like the nightly run, the weekly full run spends on the paid
+    entries, so `infra/provision.sh` installs both eval timers but enables neither until launch (F05-T05)."""
+    match = TIMERS_NOT_ENABLED.search((ROOT / "infra/provision.sh").read_text())
+    assert match is not None, "provision.sh lost its TIMERS_NOT_ENABLED list"
+    held = set(match["names"].split())
+    eval_timers = {
+        timer.name
+        for timer in UNITS.glob("*.timer")
+        if "evals" in shlex.split(parse(UNITS / parse(timer)["Timer"]["Unit"])["Service"]["ExecStart"])
+    }
+    assert eval_timers == {"zorzo-nightly-eval.timer", "zorzo-weekly-eval.timer"}
+    assert held == eval_timers
