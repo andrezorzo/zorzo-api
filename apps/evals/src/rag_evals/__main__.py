@@ -260,8 +260,8 @@ async def _live_short_run(run: Run, config: RunConfig) -> int | None:
     full run, or when it can't be read: naming it never stops the alert."""
     try:
         linked = await PgCorpusStore(run.db, config.domain.languages).active_linked_run()
-    except Exception:
-        log.warning("short_run_unread", exc_info=True)
+    except Exception as exc:
+        log.warning("short_run_unread", error=type(exc).__name__)  # its type only, as `eval_failed`
         return None
     return linked.id if linked is not None and linked.run_kind == SHORT else None
 
