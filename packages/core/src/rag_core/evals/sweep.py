@@ -86,8 +86,9 @@ async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
         try:
             ranked, level = (await reranker.rerank(case.question, hits))[: limits.rerank_top_n], n
             break
-        except Exception:
-            log.warning("rerank_level_failed", level=type(reranker).__name__, exc_info=True)
+        except Exception as exc:
+            # The type only: a hosted reranker's error text can repeat the request (the question, passages).
+            log.warning("rerank_level_failed", level=type(reranker).__name__, error=type(exc).__name__)
     found = await ports.store.sources(version, [hit.id for hit in ranked])
     return _Side([found[hit.id].doc_key for hit in ranked if hit.id in found], level)
 
