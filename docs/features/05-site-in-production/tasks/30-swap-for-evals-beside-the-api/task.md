@@ -24,7 +24,7 @@ missing).
 **Blocked by:** none. **Blocks:** F05-T05's enabling of `zorzo-nightly-eval.timer` and its ingest and smoke runs on
 the VPS.
 
-- [ ] **AC1** · `provision.sh` creates and enables the swap file and sets `vm.swappiness`, and a re-run leaves them
+- [x] **AC1** · `provision.sh` creates and enables the swap file and sets `vm.swappiness`, and a re-run leaves them
   unchanged; checked by the provisioning tests.
 - [ ] **AC2** · On the VPS, a pre-release eval run completes with the API, the dashboard and Ollama up, with no
   OOM kill (`docker inspect` and `free` recorded in this task folder).
