@@ -4,9 +4,9 @@
 #
 #   sudo /opt/zorzo-api/infra/provision.sh
 #
-# Phase one (no infra/.env yet): packages, Docker, the user `zorzo`, SSH, the firewall; then it prints the next
-# owner step and exits 0. Phase two (infra/.env written): the stack is built and started and the systemd units
-# installed. Commands and owner steps: infra/AGENTS.md, "Provisioning".
+# Phase one (no infra/.env yet): packages, Docker, the user `zorzo`, SSH, the firewall, the swap file; then it
+# prints the next owner step and exits 0. Phase two (infra/.env written): the stack is built and started and the
+# systemd units installed. Commands and owner steps: infra/AGENTS.md, "Provisioning".
 set -euo pipefail
 
 REPO_DIR=/opt/zorzo-api
@@ -153,7 +153,12 @@ ufw default allow outgoing
 ufw limit 22/tcp
 ufw --force enable
 
-# 7. The checkout and the env file.
+# 7. Swap, so an eval run fits beside the running API (F05-T30): the file, its fstab line and vm.swappiness.
+# In phase one, so on a fresh VPS it is on before phase two builds the images.
+step "Swap"
+"$REPO_DIR/infra/swap.sh"
+
+# 8. The checkout and the env file.
 step "The checkout and the env file"
 chown -R "$OPERATOR:$OPERATOR" "$REPO_DIR"
 if [[ ! -f $ENV_FILE ]]; then
@@ -169,7 +174,7 @@ chown "$OPERATOR:$OPERATOR" "$ENV_FILE"
 chmod 0600 "$ENV_FILE"
 compose config -q
 
-# 8. The stack, and the embedding model inside Ollama (the tag compose gives it, EMBED_MODEL_TAG).
+# 9. The stack, and the embedding model inside Ollama (the tag compose gives it, EMBED_MODEL_TAG).
 step "The stack"
 compose build
 compose up -d
@@ -182,7 +187,7 @@ done
 compose exec -T ollama sh -c \
 	'ollama list | awk "NR > 1 { print \$1 }" | grep -qxF "$EMBED_MODEL_TAG" || ollama pull "$EMBED_MODEL_TAG"'
 
-# 9. The units: every service and timer in infra/systemd/, each service with its COMPOSE_FILE drop-in. A
+# 10. The units: every service and timer in infra/systemd/, each service with its COMPOSE_FILE drop-in. A
 # zorzo-* unit the folder no longer holds is disabled and removed. Later tasks add units to the folder only.
 step "The systemd units"
 shopt -s nullglob
@@ -214,9 +219,12 @@ for timer in "$UNITS_DIR"/*.timer; do
 done
 shopt -u nullglob
 
-# 10. The summary.
+# 11. The summary.
 step "Summary"
 ufw status verbose
 compose ps
 systemctl list-timers 'zorzo-*'
 echo "$TIMER_NOT_ENABLED: $(systemctl is-enabled "$TIMER_NOT_ENABLED" || true)"
+free -m
+swapon --show
+sysctl vm.swappiness

@@ -45,6 +45,8 @@ DATABASE_URL = (
 )
 # Throwaway values for every required variable, so compose renders with no env file read.
 REQUIRED_ENV = dict.fromkeys(SECRETS, "x")
+EVAL_OOM_SCORE_ADJ = 500  # LLD section 9
+MEMORY_LIMITS = ("mem_limit", "memswap_limit")
 ALL_PROFILES = ["--profile", "ingest", "--profile", "evals", "--profile", "streamcheck"]
 VARIABLE = re.compile(r"\$\{([A-Z0-9_]+)")
 
@@ -134,6 +136,19 @@ def test_every_app_runs_in_production_with_the_production_models() -> None:
     assert admin["DJANGO_ALLOWED_HOSTS"] == "localhost,127.0.0.1"
     assert admin["DASH_ADMIN"] == "on"
     assert "DASH_ADMIN" not in all_services["dashboard"]["environment"]
+
+
+def test_the_eval_run_is_the_process_the_kernel_kills_first_and_no_service_has_a_memory_limit() -> None:
+    """F05-T30: when RAM and swap are both full, the OOM killer picks the run, never the API or Postgres;
+    and no service has a memory limit, which on the API would turn a peak into an outage."""
+    all_services = services()
+
+    assert all_services["evals"]["oom_score_adj"] == EVAL_OOM_SCORE_ADJ
+    assert {name for name, service in all_services.items() if "oom_score_adj" in service} == {"evals"}
+    for name, service in all_services.items():
+        for key in MEMORY_LIMITS:
+            assert key not in service, f"{name}.{key}"
+        assert "memory" not in service.get("deploy", {}).get("resources", {}).get("limits", {}), name
 
 
 def test_registry_images_are_the_local_stacks() -> None:

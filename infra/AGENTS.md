@@ -78,6 +78,7 @@ step does is in its comments. The stack is `infra/compose.production.yaml`, with
 | Second run and any re-run, as `zorzo` | `sudo /opt/zorzo-api/infra/provision.sh` |
 | Compose on the VPS, from `/opt/zorzo-api` | `docker compose -f infra/compose.production.yaml ps` (or `logs`, `exec`, `run --rm`) |
 | The admin, from the owner's machine | `ssh -L 8002:127.0.0.1:8002 zorzo@<vps>`, then `http://127.0.0.1:8002/dash/admin/` |
+| The swap file and the swappiness (values in LLD section 9, `SWAP_SIZE` and `VM_SWAPPINESS`) | `free -m`, `swapon --show` and `sysctl vm.swappiness` |
 
 **The stream check** (F05-T03 AC6), on the VPS from `/opt/zorzo-api`, with `C="docker compose -f
 infra/compose.production.yaml"`: the slow fake stream stands in for the API under its name, so the Tunnel reaches
@@ -107,4 +108,4 @@ $C start api
 
 From the repository root, with no credentials: `terraform -chdir=infra/terraform fmt -check -recursive &&
 terraform -chdir=infra/terraform init -backend=false && terraform -chdir=infra/terraform validate`, and
-`shellcheck infra/provision.sh`.
+`shellcheck infra/*.sh`.

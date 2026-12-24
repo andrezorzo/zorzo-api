@@ -182,6 +182,9 @@ services:
     image: ${IMAGE_REPO:-zorzo-api}/api:${IMAGE_TAG:-local}
     profiles: ["evals"]
     entrypoint: ["python", "-m", "rag_evals"]
+    # When RAM and swap are both full, the kernel's OOM killer picks the eval run first, never the API or
+    # Postgres (LLD section 9, EVAL_OOM_SCORE_ADJ; F05-T30). No service has a memory limit, on purpose.
+    oom_score_adj: 500
     environment:
       <<: [*app_env, *ollama_env]
       DOMAIN: zorzo
