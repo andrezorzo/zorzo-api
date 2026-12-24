@@ -27,9 +27,9 @@ from tests.fakes.agent import (
 from tests.fakes.openrouter import FakeOpenRouter, Reply
 
 ANSWER_A, ANSWER_B, JUDGE = "test/answer-a:free", "test/answer-b:free", "test/judge:free"
-# Its words are in the passages the claims cite ("He works with … on AWS"): a claim may not hold a word of the
-# question its passages don't state (F05-T35).
-STANDALONE = "Which AWS services does André work with?"
+# No claim holds a question word its passages don't state ("used" would be, in the first claim): a claim may
+# not (F05-T35). "tried" is in no passage, so the retrieval matches the question F02's traces were built on.
+STANDALONE = "Which AWS services has André tried?"
 REWRITTEN = "AWS Lambda Kinesis serverless"  # what `reformulate` returns: the search query
 # A request whose answer reserve leaves one second for the steps before the answer.
 SHORT_DEADLINE_S, LONG_RESERVE_S = 4, 3
@@ -755,7 +755,7 @@ def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: 
 
 # -- F05-T35 AC1: a claim never publishes a word of the question its passages don't state -------------------
 
-DAILY_QUESTION = "Which AWS services does André work with daily?"  # "daily": in no passage of the corpus
+DAILY_QUESTION = "Which AWS services has André tried daily?"  # "daily": in no passage of the corpus
 
 
 def test_a_claim_with_a_question_word_its_passages_dont_state_is_published_unsupported(
