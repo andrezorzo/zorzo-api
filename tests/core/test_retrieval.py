@@ -1,9 +1,12 @@
 """F01 AC4: the retrieval service orders hits by the reranker and falls back to the fused order;
 F02-T12 AC1: the excerpt a `retrieval` hit carries."""
 
+import asyncio
 import math
 import random
+import time
 from collections.abc import Sequence
+from dataclasses import replace
 
 import pytest
 from rag_core.adapters.run_budget import RunBudget
@@ -11,7 +14,7 @@ from rag_core.evals.runner import CollectingSink
 from rag_core.events import Model, Stage
 from rag_core.models_config import Entry, ModelsConfig, with_stage
 from rag_core.models_config import Stage as ModelStage
-from rag_core.ports import DocumentInfo, SearchHit
+from rag_core.ports import DocumentInfo, Reranker, SearchHit
 from rag_core.services.gateway import RequestSpend
 from rag_core.services.retrieval import RemoteRerank, rerank, retrieve, search
 from rag_core.services.stream import EXCERPT_CHARS, EXCERPT_MARK, excerpt
@@ -27,6 +30,7 @@ RANDOM_TEXT_MAX_CHARS = 400
 # Letters, the whitespace `str.split` collapses (Unicode's too) and punctuation, for the random texts.
 RANDOM_ALPHABET = "ab xyz\t\n\r\x0b\x0c\x1c\x1d\x1e\x1f\x85\u00a0\u2003\u3000.-/é"
 RUN_BUDGET_USD = 1.0
+SLOW_LEVEL_S = 2.0  # a local level slower than the time left before `answer`
 
 
 class Embedder:
@@ -167,6 +171,31 @@ async def test_with_no_level_answering_the_fused_order_and_no_model_event() -> N
     sink = CollectingSink()
     remote = remote_level(RerankRouter(TimeoutError()))
     hits = await retrieve("q", 7, sink, Embedder(), Store(), [Broken()], LIMITS, remote=remote)
+    assert [h.id for h in hits] == [1, 2, 3]
+    assert rerank_models(sink) == []
+
+
+class Slow:
+    name = "slow"
+
+    def warm(self) -> None:
+        pass
+
+    async def rerank(self, query: str, hits: list[SearchHit]) -> list[SearchHit]:
+        await asyncio.sleep(SLOW_LEVEL_S)
+        return list(reversed(hits))
+
+
+@pytest.mark.parametrize(("level", "left_s"), [(Reverse(), -1.0), (Slow(), 0.1)])
+async def test_the_local_level_runs_within_the_remote_levels_deadline(level: Reranker, left_s: float) -> None:
+    # Plan item 12: in the agent's `retrieve` the local level ranks only with time left before `answer`;
+    # past it, the fused order stands and the answer keeps its reserve.
+    deadline_at = asyncio.get_running_loop().time() + left_s
+    remote = replace(remote_level(RerankRouter(TimeoutError())), deadline_at=deadline_at)
+    sink = CollectingSink()
+    started = time.monotonic()
+    hits = await retrieve("q", 7, sink, Embedder(), Store(), [level], LIMITS, remote=remote)
+    assert time.monotonic() - started < SLOW_LEVEL_S
     assert [h.id for h in hits] == [1, 2, 3]
     assert rerank_models(sink) == []
 

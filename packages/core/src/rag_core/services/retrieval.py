@@ -1,6 +1,7 @@
 """Retrieval (ADR 0001, ADR 0022): hybrid search over one corpus version, then the rerank levels: the remote
 one (the gateway's `rerank` stage), the local ones, then the fused order (LLD "6.3 Agent run", "Rerank")."""
 
+import asyncio
 from collections.abc import Callable, MutableMapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
@@ -100,9 +101,17 @@ async def rerank(
                 fallback_reason=result.fallback_reason,
             )
             return ranked_by(event, sorted(scored, key=lambda h: h.score, reverse=True))
+    # With a remote level (the agent's `retrieve`), a local one ranks only within its deadline, the steps'
+    # before `answer`, so the answer keeps its reserve; past it, the fused order stands (F05-T33's plan,
+    # item 12).
+    local_deadline = remote.deadline_at if remote is not None else None
     for level in rerankers:
+        if local_deadline is not None and asyncio.get_running_loop().time() >= local_deadline:
+            log.warning("rerank_level_skipped", level=type(level).__name__, why="out_of_time")
+            break
         try:
-            ranked = await level.rerank(question, hits)
+            async with asyncio.timeout_at(local_deadline):
+                ranked = await level.rerank(question, hits)
         except Exception:
             log.warning("rerank_level_failed", level=type(level).__name__, exc_info=True)
             continue
