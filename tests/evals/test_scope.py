@@ -4,7 +4,7 @@ ports."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -312,20 +312,24 @@ class _Side:
 
 @dataclass
 class _Ports:
-    """Fake retrieval ports: a search per version, a store that names each hit's document, and a rerank
-    chain whose first level fails for the questions in `fallback[version]`."""
+    """Fake retrieval ports: a search per version, a store that names each hit's document, two local rerank
+    levels whose first fails for the questions in `fallback[version]`, and, with `remote`, the gateway's
+    `rerank` stage, answered by the entry `remote[version]` names (F05-T33)."""
 
     sides: Mapping[int, _Side]
     fallback: Mapping[int, set[str]] = field(default_factory=dict)
+    remote: Mapping[int, str] | None = None
     limits: Any = LIMITS
     calls: list[tuple[int, str]] = field(default_factory=list)  # each search, (version, question)
     keys: dict[int, str] = field(default_factory=dict)  # each hit's document, by chunk id
+    versions: dict[int, int] = field(default_factory=dict)  # each hit's version, by chunk id
 
     def __post_init__(self) -> None:
         self.embedder = _Embedder()
         self.vectors = _Vectors(self)
         self.store = _Store(self)
-        self.rerankers = [_Level(self, first=True), _Level(self, first=False)]
+        self.rerankers = [_Level(self, "first-level"), _Level(self, "second-level")]
+        self.gateway = None if self.remote is None else _Gateway(self)
 
 
 class _Embedder:
@@ -345,7 +349,8 @@ class _Vectors:
         for key in self.ports.sides[version].found.get(query, []):
             chunk_id = len(self.ports.keys) + 1
             self.ports.keys[chunk_id] = key
-            hits.append(SearchHit(chunk_id, key, query, 0.0, 1))
+            self.ports.versions[chunk_id] = version
+            hits.append(SearchHit(chunk_id, key, f"{version}:{query}", 0.0, 1))  # the version, for `_Gateway`
         return hits
 
 
@@ -361,14 +366,36 @@ class _Store:
 
 
 class _Level:
-    def __init__(self, ports: _Ports, *, first: bool) -> None:
-        self.ports, self.first = ports, first
+    def __init__(self, ports: _Ports, name: str) -> None:
+        self.ports, self.name = ports, name
 
     async def rerank(self, query: str, hits: list[SearchHit]) -> list[SearchHit]:
-        version = self.ports.calls[-1][0]
-        if self.first and query in self.ports.fallback.get(version, set()):
+        version = self.ports.versions[hits[0].id]
+        if self.name == "first-level" and query in self.ports.fallback.get(version, set()):
             raise RuntimeError("the first level failed")
         return list(hits)
+
+
+@dataclass(frozen=True)
+class _Reranked:
+    scores: list[float]
+    model: str
+    provider: str = "openrouter"
+    cost_usd: float = 0.0
+    fallback_reason: str | None = None
+
+
+class _Gateway:
+    """The gateway's `rerank` stage: the entry `remote[version]` answers, keeping the search's order."""
+
+    def __init__(self, ports: _Ports) -> None:
+        self.ports = ports
+        self.config = SimpleNamespace(stage=lambda name: SimpleNamespace(chain=["paid", "free"]))
+
+    async def rerank(self, query: str, documents: list[str], **kwargs: Any) -> _Reranked:
+        version = int(documents[0].split(":", 1)[0])
+        assert self.ports.remote is not None
+        return _Reranked([float(-n) for n in range(len(documents))], self.ports.remote[version])
 
 
 ACTIVE, CANDIDATE = 1, 2
@@ -409,6 +436,28 @@ async def test_a_case_reranked_at_two_levels_is_unmeasured() -> None:
     assert result.unmeasured == ["golden/en-levels"]
     assert result.languages["en"] == {"mrr_active": 1.0, "mrr_candidate": 1.0, "n": 1}  # left out of both
     assert sweep_passed(result, EVALS.sweep_mrr_drop_max)  # its unmeasured count is the run's to judge
+
+
+@pytest.mark.parametrize(
+    ("entries", "unmeasured"),
+    [
+        (
+            {ACTIVE: "paid/rerank", CANDIDATE: "free/rerank"},
+            ["golden/en-faq", "golden/en-levels", "golden/pt-story"],
+        ),
+        ({ACTIVE: "paid/rerank", CANDIDATE: "paid/rerank"}, []),
+    ],
+    ids=["paid against free", "paid on both"],
+)
+async def test_two_entries_of_the_remote_rerank_stage_are_two_levels(
+    entries: dict[int, str], unmeasured: list[str]
+) -> None:
+    """F05-T31 on F05-T33: the level is the entry that ranked, read from its `model` event, so the paid
+    reranker on one side and a free one on the other are not compared."""
+    found = {"q-faq": ["faq-en"], "q-story": ["narrativa-pt"], "q-levels": ["faq-en"]}
+    ports = _Ports({ACTIVE: _Side(found, DOCS), CANDIDATE: _Side(found, DOCS)}, remote=entries)
+    result = await _sweep(ports)
+    assert sorted(result.unmeasured) == unmeasured
 
 
 async def test_a_case_that_loses_an_expected_source_fails_the_sweep() -> None:

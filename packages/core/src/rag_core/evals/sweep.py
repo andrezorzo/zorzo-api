@@ -1,6 +1,7 @@
 """A short run's retrieval sweep (LLD "6.12 Eval run", "Short run", "Retrieval sweep"; F05-T31): the retrieval
 layer alone (search and rerank, no eval judge) for every case with expected sources whose sources are all in
-both versions, once on the active version and once on the candidate, through the run's own rerank chain. It
+both versions, once on the active version and once on the candidate, through the run's own rerank levels (the
+gateway's `rerank` stage, then the local ones, then the fused order; F05-T33). It
 catches a changed or new document that pushes another document's chunks out of a case the short run didn't
 choose, before the version goes live."""
 
@@ -9,21 +10,21 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-import structlog
 from structlog.contextvars import bound_contextvars
 
 from rag_core.evals.datasets import Case, EvalSet, cases
 from rag_core.evals.metrics import case_key, mean, reciprocal_rank
+from rag_core.events import Model
 from rag_core.limits import Limits
 from rag_core.ports import Embedder, EvalStore, Reranker, VectorStore
 from rag_core.services import retrieval
-
-log = structlog.get_logger()
+from rag_core.services.gateway import ModelGateway, RequestSpend
 
 # Digits a reciprocal rank drop is rounded to before the comparison, so a drop of exactly the limit (1.0 to
 # 0.95) passes despite floating-point error.
 DROP_DIGITS = 9
-FUSED_ORDER = -1  # the level that answered when every rerank level failed: the search's fused order
+# The level that answered when every rerank level failed (no `model` event): the search's fused order.
+FUSED_ORDER: tuple[str, str] = ("fused", "")
 
 
 class SweepPorts(Protocol):
@@ -35,6 +36,8 @@ class SweepPorts(Protocol):
     def vectors(self) -> VectorStore: ...
     @property
     def rerankers(self) -> Sequence[Reranker]: ...
+    @property
+    def gateway(self) -> ModelGateway | None: ...
     @property
     def limits(self) -> Limits: ...
     @property
@@ -65,15 +68,15 @@ class SweepResult:
 @dataclass(frozen=True)
 class _Side:
     keys: list[str]  # the reranked hits' `doc_key`s, in rank order
-    level: (
-        int | None
-    )  # the rerank level that answered (its index in the chain, or `FUSED_ORDER`); None: no hit
+    # The rerank level that ranked, as its `model` event names it (provider, model), so two entries of the
+    # gateway's stage are two levels; `FUSED_ORDER` when none did; None: no hit.
+    level: tuple[str, str] | None
 
 
 async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
-    """The case's question searched and reranked on `version`, as the retrieval layer does, with the level of
-    the rerank chain that answered: a failing level falls to the next, and last to the fused order. It mirrors
-    `retrieval.rerank`'s fallback, which returns no level; keep the two in step."""
+    """The case's question searched and reranked on `version` through `retrieval.rerank`, as the retrieval
+    layer does (a spend and a request's deadline of its own, the remote level first), with the level that
+    ranked, read from the `model` event it sends (LLD "6.3 Agent run", "Rerank")."""
     assert case.question is not None
     limits = ports.limits
     hits = await retrieval.search(
@@ -81,14 +84,20 @@ async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
     )
     if not hits:
         return _Side([], None)
-    ranked, level = hits[: limits.rerank_top_n], FUSED_ORDER
-    for n, reranker in enumerate(ports.rerankers):
-        try:
-            ranked, level = (await reranker.rerank(case.question, hits))[: limits.rerank_top_n], n
-            break
-        except Exception as exc:
-            # The type only: a hosted reranker's error text can repeat the request (the question, passages).
-            log.warning("rerank_level_failed", level=type(reranker).__name__, error=type(exc).__name__)
+    remote = None
+    if ports.gateway is not None:
+        deadline_at = asyncio.get_running_loop().time() + limits.request_deadline
+        remote = retrieval.RemoteRerank(ports.gateway, RequestSpend(limits.request_cost_cap_usd), deadline_at)
+    ranked_by: list[Model] = []
+    ranked = await retrieval.rerank(
+        case.question,
+        hits,
+        rerankers=ports.rerankers,
+        limits=limits,
+        remote=remote,
+        on_model=ranked_by.append,
+    )
+    level = (ranked_by[0].provider, ranked_by[0].model) if ranked_by else FUSED_ORDER
     found = await ports.store.sources(version, [hit.id for hit in ranked])
     return _Side([found[hit.id].doc_key for hit in ranked if hit.id in found], level)
 
