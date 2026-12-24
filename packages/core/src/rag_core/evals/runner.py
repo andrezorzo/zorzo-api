@@ -77,6 +77,8 @@ from rag_core.evals.metrics import (
     unmeasured_allowed,
 )
 from rag_core.evals.optional import OptionalPicks
+from rag_core.evals.scope import Scope
+from rag_core.evals.sweep import SweepResult, sweep_passed
 from rag_core.evals.trace_checks import RedactionCheck, consistency, ok_calls, returned_chunks, unique
 from rag_core.events import (
     Blocked,
@@ -98,6 +100,7 @@ from rag_core.ports import (
     EvalResultRow,
     EvalRunRow,
     EvalStore,
+    Fingerprints,
     LanguageDetector,
     Reranker,
     RunKind,
@@ -127,6 +130,10 @@ LAYERS: tuple[Layer, ...] = ("retrieval", "generation", "end_to_end")
 ROW_ORDER: tuple[Layer, ...] = ("retrieval", "end_to_end", "generation")
 PUBLISHED_VERDICTS = frozenset({"supported", "partial"})  # the claims the visitor saw as checked
 PRE_RELEASE: Final = "pre_release"
+SHORT: Final = (
+    "short"  # a pre-release run sized to a small change (LLD "6.12 Eval run", "Short run"; F05-T31)
+)
+LINKED_KINDS = frozenset({PRE_RELEASE, SHORT})  # the runs a passing candidate is linked to
 TARGETED_VERDICT = "targeted run, not stored"  # the last line of a targeted run's report
 # A public-view case whose judgment missed, by what the trace page would do; never the question's text.
 SHOWN_BY_MISTAKE = "question shown in public"
@@ -242,6 +249,8 @@ class RunReport:
     # order.
     retried: dict[str, int] = field(default_factory=dict)
     unmeasured_max: float | None = None  # `EVAL_UNMEASURED_MAX`, in a run that gives a verdict
+    # A sized pre-release run's scope (F05-T31): short or full, with why; None in a partial or nightly run.
+    scope: Scope | None = None
 
     def summary(self) -> dict[str, Any]:
         summary: dict[str, Any] = {
@@ -256,6 +265,7 @@ class RunReport:
             "judge": self.judge,
             "judge_providers": self.judge_providers,
             "step_latency": asdict(step_report(self.scores)),
+            "scope": None if self.scope is None else self.scope.summary(),
         }
         if self.targeted:
             summary["targeted"] = [asdict(tally) for tally in case_tallies(self.scores)]
@@ -1016,6 +1026,18 @@ async def _check_tools(
         )
 
 
+def apply_sweep(report: RunReport, result: SweepResult, mrr_drop_max: float) -> None:
+    """A short run's retrieval sweep (LLD "6.12 Eval run", "Short run"), into its report: stored in
+    `metrics.sweep`, and the run passes only when the sweep passed (`SWEEP_MRR_DROP_MAX`) and its cases left
+    unmeasured, the sweep's included, stay within the run's `EVAL_UNMEASURED_MAX`."""
+    report.metrics["sweep"] = result.stored(mrr_drop_max)
+    if report.passed is None:  # a stopped run: no verdict to change
+        return
+    allowed = report.metrics["unmeasured_allowed"]
+    unmeasured = len(report.metrics["failed_to_measure"]) + len(result.unmeasured)
+    report.passed = report.passed and sweep_passed(result, mrr_drop_max) and unmeasured <= allowed
+
+
 async def save(
     report: RunReport,
     store: EvalStore,
@@ -1023,10 +1045,12 @@ async def save(
     model_config_version: str,
     judge_model: str,
     app_env: Literal["local", "production"],
+    fingerprints: Fingerprints | None = None,
 ) -> tuple[int | None, bool]:
-    """Stores a run over the whole eval set (or the nightly subset) and every layer that wasn't stopped, and
-    links a passing `pre_release` run to its version; a `nightly` run is never linked. Returns the run's id
-    (None when nothing was stored) and whether it was linked."""
+    """Stores a run over the whole eval set, a short run's cases or the nightly subset, every layer, that
+    wasn't stopped, with the eval set's `fingerprints` (F05-T31), and links a passing `pre_release` or
+    `short` run to its version; a `nightly` run is never linked. Returns the run's id (None when nothing was
+    stored) and whether it was linked."""
     if report.partial or report.stopped is not None or report.passed is None:
         return None, False
     run = EvalRunRow(
@@ -1038,9 +1062,10 @@ async def save(
         passed=report.passed,
         judge_model=judge_model,
         app_env=app_env,
+        fingerprints=fingerprints,
     )
     run_id = await store.record(run, report.results)
-    linked = report.passed and report.run_kind == PRE_RELEASE and await store.link(report.version, run_id)
+    linked = report.passed and report.run_kind in LINKED_KINDS and await store.link(report.version, run_id)
     return run_id, linked
 
 
@@ -1120,6 +1145,28 @@ def _retried_lines(report: RunReport, unmeasured: Collection[str]) -> list[str]:
     return lines
 
 
+def _sweep_lines(sweep: Mapping[str, Any] | None) -> list[str]:
+    """A short run's retrieval sweep: one line per language (its reciprocal rank on both versions, with its
+    `n`), one per case that lost an expected source and one per case left unmeasured, by id, never a
+    question; then its verdict."""
+    if sweep is None:
+        return []
+    active = sweep["active_version"]
+    lines: list[str] = []
+    for lang, m in sweep["languages"].items():
+        if not m["n"]:
+            lines.append(f"  sweep {lang}: no case")
+            continue
+        lines.append(
+            f"  sweep {lang}: reciprocal rank {m['mrr_active']:.3g} on version {active},"
+            f" {m['mrr_candidate']:.3g} on the candidate, n={m['n']}"
+        )
+    lines += [f"  sweep lost: {lost['case']}: {', '.join(lost['sources'])}" for lost in sweep["lost"]]
+    lines += [f"  sweep unmeasured: {case}" for case in sweep["unmeasured"]]
+    lines.append(f"  sweep: {'passed' if sweep['passed'] else 'FAILED'}")
+    return lines
+
+
 def report_lines(report: RunReport) -> list[str]:
     """The report for a person: each metric per language, its value, target and verdict, the cases that
     failed to measure, each case a retry ran again, each measured case whose outcome missed, each answered
@@ -1132,6 +1179,8 @@ def report_lines(report: RunReport) -> list[str]:
     lines = [f"eval set {report.eval_set} on corpus version {report.version}: {len(report.scores)} cases"]
     if report.targeted:
         return [*lines, *_targeted_lines(report)]
+    if report.scope is not None:
+        lines.append(report.scope.line())
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
             value = "-" if m["value"] is None else f"{m['value']:.3g}"
@@ -1176,6 +1225,7 @@ def report_lines(report: RunReport) -> list[str]:
         lines.append(f"  before answer: {steps.before_answer.n} cases, {_times(steps.before_answer)}")
     for reason, n in steps.degraded.items():
         lines.append(f"  degraded {reason}: {n} cases")
+    lines += _sweep_lines(report.metrics.get("sweep"))
     allowed = report.metrics.get("unmeasured_allowed")
     if unmeasured and allowed is not None:  # a run that gives a verdict, with cases left unmeasured
         lines.append(

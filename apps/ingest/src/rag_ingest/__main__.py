@@ -36,6 +36,8 @@ from rag_core.domain import (
 )
 from rag_core.evals.config import load_eval_config
 from rag_core.evals.datasets import load_eval_set
+from rag_core.evals.nightly import load_nightly
+from rag_core.evals.scope import fingerprints
 from rag_core.ingest.pipeline import (
     ActivationGate,
     ActivationRefusedError,
@@ -161,15 +163,23 @@ async def _run(args: argparse.Namespace, settings: IngestSettings, config: _Conf
 
 def _gate(settings: IngestSettings, domain: DomainConfig, limits: Limits) -> ActivationGate:
     """The live models config's version, as the API computes it, `JUDGE_AGREEMENT_MIN`, and the repository's
-    eval set version, as the eval command computes it."""
+    eval set version, as the eval command computes it; for a linked short run (F05-T31), the eval set, its
+    base set (the nightly subset: a broken one stops a gated activation before any change), its fingerprints
+    and `SHORT_RUN_MAX_DOCUMENTS`."""
     intents = load_intents(settings.domain, domain.document_kinds)
     live = config_version(
         load_models(settings.models_path), limits, load_prompts(settings.domain, intents), intents
     )
+    evals = load_eval_config(settings.evals_file)
+    eval_set = load_eval_set(settings.domain, domain.languages)
     return ActivationGate(
         live_config_version=live,
-        judge_agreement_min=load_eval_config(settings.evals_file).judge_agreement_min,
-        eval_set_version=load_eval_set(settings.domain, domain.languages).version,
+        judge_agreement_min=evals.judge_agreement_min,
+        eval_set_version=eval_set.version,
+        eval_set=eval_set,
+        base_set=load_nightly(settings.domain, eval_set, domain.languages),
+        fingerprints=fingerprints(eval_set, evals),
+        max_documents=evals.short_run_max_documents,
     )
 
 

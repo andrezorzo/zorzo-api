@@ -183,6 +183,15 @@ def create_corpus_database() -> str:
     return _url_for(name)
 
 
+def copy_database(template_url: str) -> str:
+    """A new database copied from the one at `template_url` (no session may be connected to it); returns its
+    URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{make_url(template_url).database}"')
+    return _url_for(name)
+
+
 def drop_database(url: str) -> None:
     name = make_url(url).database
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
@@ -211,9 +220,10 @@ def run_ingest(
     embedder: str = "fake",
     domain: str = "zorzo",
     domains_dir: Path | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
-    folder of test domain packages on the path."""
+    folder of test domain packages on the path; `env` is laid over the command's environment last."""
     path = with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
@@ -229,6 +239,7 @@ def run_ingest(
             "OLLAMA_URL": "http://127.0.0.1:9",
             "DATA_DIR": str(data_dir),
             **path,
+            **(env or {}),
         },
         capture_output=True,
         text=True,

@@ -138,10 +138,18 @@ class EvalConfig(BaseModel):
     # `EVAL_UNMEASURED_MAX`: the share of a run's cases that may stay unmeasured after the retries, rounded
     # down, with the run still passing (LLD "6.12 Eval run", "Pass").
     unmeasured_max: float = Field(ge=0, lt=1)
+    # `SHORT_RUN_MAX_DOCUMENTS`: more changed and new documents than this need a full run (LLD "6.12 Eval
+    # run", "Short run"; F05-T31).
+    short_run_max_documents: int = Field(ge=0)
+    # `SWEEP_MRR_DROP_MAX`: the largest drop of a language's mean reciprocal rank a short run's retrieval
+    # sweep allows (F05-T31).
+    sweep_mrr_drop_max: float = Field(ge=0, le=1)
 
-    def budget(self, run_kind: RunKind) -> tuple[float, str]:
-        """The paid spend cap a run of `run_kind` reserves against, and its value's name."""
-        if run_kind == "nightly":
+    def budget(self, run_kind: RunKind, *, whole_set: bool = False) -> tuple[float, str]:
+        """The paid spend cap a run of `run_kind` reserves against, and its value's name: a nightly run over
+        its subset has its own; every other run, the weekly full run (`whole_set`, F05-T31) included, has
+        `EVAL_RUN_BUDGET_USD`."""
+        if run_kind == "nightly" and not whole_set:
             return self.nightly_run_budget_usd, "NIGHTLY_RUN_BUDGET_USD"
         return self.run_budget_usd, "EVAL_RUN_BUDGET_USD"
 

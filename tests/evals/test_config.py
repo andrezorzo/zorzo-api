@@ -206,3 +206,39 @@ def test_the_judges_name_carries_its_provider_filters_and_its_price_ceiling() ->
     assert _config(paid=True, price=dearer, params={"sort": "latency", **FILTERS}).judge.name.startswith(
         "openrouter/test/eval-judge (max_price=0.1/0.5, only"
     )
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"short_run_max_documents": -1},
+        {"short_run_max_documents": 1.5},
+        {"sweep_mrr_drop_max": -0.01},
+        {"sweep_mrr_drop_max": 1.01},
+    ],
+    ids=["negative-documents", "fractional-documents", "negative-drop", "over-one-drop"],
+)
+def test_the_eval_config_refuses_a_short_run_limit_out_of_range(changes: dict[str, float]) -> None:
+    """F05-T31: `SHORT_RUN_MAX_DOCUMENTS` is a whole number from 0, `SWEEP_MRR_DROP_MAX` from 0 to 1."""
+    raw = {**yaml.safe_load(EVAL_CONFIG.read_text()), **changes}
+    with pytest.raises(ValidationError, match=next(iter(changes))):
+        EvalConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize("key", ["short_run_max_documents", "sweep_mrr_drop_max"])
+def test_the_eval_config_needs_the_short_run_limits(key: str) -> None:
+    raw = yaml.safe_load(EVAL_CONFIG.read_text())
+    del raw[key]
+    with pytest.raises(ValidationError, match=key):
+        EvalConfig.model_validate(raw)
+
+
+def test_a_weekly_full_run_reserves_against_the_pre_release_budget() -> None:
+    """F05-T31: the nightly subset keeps `NIGHTLY_RUN_BUDGET_USD`; a short run and the weekly full run reserve
+    against `EVAL_RUN_BUDGET_USD`."""
+    config = EvalConfig.model_validate(
+        {**yaml.safe_load(EVAL_CONFIG.read_text()), "run_budget_usd": 0.5, "nightly_run_budget_usd": 0.05}
+    )
+    assert config.budget("nightly") == (0.05, "NIGHTLY_RUN_BUDGET_USD")
+    assert config.budget("nightly", whole_set=True) == (0.5, "EVAL_RUN_BUDGET_USD")
+    assert config.budget("short") == (0.5, "EVAL_RUN_BUDGET_USD")

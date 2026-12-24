@@ -5,6 +5,7 @@ Vectors travel as pgvector's text form (`[1,2,3]`) with explicit casts, so no dr
 
 from collections.abc import AsyncIterator, Collection, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
+from types import MappingProxyType
 
 import structlog
 from pgvector import Vector
@@ -18,6 +19,7 @@ from rag_core.ports import (
     ChunkRow,
     DocumentInfo,
     DocumentRow,
+    Fingerprints,
     LinkedRun,
     PublishedChunk,
     SearchHit,
@@ -204,10 +206,12 @@ class PgVectorStore:
             return [SearchHit(r.id, r.title, r.content, 0.0, r.authority) for r in rows]
 
 
-# Only full runs are stored (LLD "6.12 Eval run"), so a later row of the same version is a newer full run.
+# A candidate's stored runs are its full and short runs (LLD "6.12 Eval run"; nightly runs are of the active
+# version), so a later row of the same version is a newer pre-release run of either kind, which overrides it.
 _RUN_COLUMNS = """
     r.id, r.corpus_version, r.passed, r.judge_model, r.model_config_version, r.dataset, r.app_env,
-    r.metrics -> 'judge_agreement' AS judge_agreement,
+    r.metrics -> 'judge_agreement' AS judge_agreement, r.run_kind, r.fingerprints,
+    r.metrics -> 'sweep' -> 'active_version' AS swept_version,
     (SELECT max(n.id) FROM eval_runs n WHERE n.corpus_version = r.corpus_version AND n.id > r.id) AS newer_run
 """
 LINKED_RUN = text(
@@ -218,6 +222,19 @@ ACTIVE_LINKED_RUN = text(
     f"SELECT {_RUN_COLUMNS} FROM corpus_versions v JOIN eval_runs r ON r.id = v.eval_run_id"
     " WHERE v.status = 'active'"
 )
+DOCUMENT_HASHES = text("SELECT doc_key, hash FROM documents WHERE corpus_version = :v")
+RUN_CASES = text("SELECT DISTINCT dataset, question_id FROM eval_results WHERE eval_run_id = :id")
+
+
+def _fingerprints(value: object) -> Fingerprints | None:
+    """`eval_runs.fingerprints` as the eval writer stores it; None for a row stored before it (F05-T31) or one
+    of another shape."""
+    if not isinstance(value, dict):
+        return None
+    ruler, cases = value.get("ruler"), value.get("cases")
+    if not isinstance(ruler, str) or not isinstance(cases, dict):
+        return None
+    return Fingerprints(ruler, MappingProxyType({str(k): str(v) for k, v in cases.items()}))
 
 
 class PgCorpusStore:
@@ -352,7 +369,25 @@ class PgCorpusStore:
             judge_agreement=float(agreement) if isinstance(agreement, int | float) else None,
             app_env=row.app_env,
             newer_run=row.newer_run,
+            run_kind=row.run_kind,
+            fingerprints=_fingerprints(row.fingerprints),
+            swept_version=row.swept_version if isinstance(row.swept_version, int) else None,
         )
+
+    async def active_version(self) -> int | None:
+        async with self.db.engine.connect() as conn:
+            version = await conn.scalar(text("SELECT version FROM corpus_versions WHERE status = 'active'"))
+        return None if version is None else int(version)
+
+    async def document_hashes(self, version: int) -> dict[str, str]:
+        async with self.db.engine.connect() as conn:
+            rows = await conn.execute(DOCUMENT_HASHES, {"v": version})
+            return {r.doc_key: r.hash for r in rows}
+
+    async def run_cases(self, run_id: int) -> frozenset[str]:
+        async with self.db.engine.connect() as conn:
+            rows = await conn.execute(RUN_CASES, {"id": run_id})
+            return frozenset(f"{r.dataset}/{r.question_id}" for r in rows)
 
     async def activate(self, version: int) -> None:
         async with self.db.engine.begin() as conn:

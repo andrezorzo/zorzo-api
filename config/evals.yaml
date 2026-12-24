@@ -69,3 +69,13 @@ retry_wait_s: 60
 # leaked (owner's decision, 2026-12-13, F02-T48): 4 of a pre-release run's 238 cases, none of the nightly
 # subset's 26 (LLD "6.12 Eval run", "Pass").
 unmeasured_max: 0.02
+# SHORT_RUN_MAX_DOCUMENTS: a candidate with more changed and new documents than this, against the active
+# version, gets a full pre-release run instead of a short one (LLD "6.12 Eval run", "Short run"). 4 is two
+# en/pt pairs, the size of the FAQ review of 2026-12-23 (owner's decision, 2026-12-23, F05-T31); it has no
+# measured basis yet and is revisited with F05-T31's AC2 times. 0 brings back a full run for every change.
+short_run_max_documents: 4
+# SWEEP_MRR_DROP_MAX: a short run's retrieval sweep fails when a language's mean reciprocal rank, over the
+# cases with expected sources in both versions, drops by more than this from the active version to the
+# candidate (owner's decision, 2026-12-23, F05-T31): the rule of the project's local retrieval checks
+# (F03-T08, F05-T14, F05-T21).
+sweep_mrr_drop_max: 0.05

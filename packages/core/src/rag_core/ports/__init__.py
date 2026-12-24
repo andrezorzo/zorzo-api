@@ -1,6 +1,6 @@
 """Ports: interfaces for what lives outside the core (LLD "Components and dependencies")."""
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -377,7 +377,12 @@ class Budget(Protocol):
 
 
 AlertKind = Literal[
-    "budget_exhausted", "providers_down", "backup_failed", "restore_failed", "eval_regression"
+    "budget_exhausted",
+    "providers_down",
+    "backup_failed",
+    "restore_failed",
+    "eval_regression",
+    "eval_regression_full",
 ]
 
 
@@ -468,6 +473,20 @@ class PublishedChunk:
     embedding: list[float]
 
 
+# `eval_runs.run_kind` (LLD "6.12 Eval run"): a full run, a nightly run (its subset, or with `--full` the
+# whole eval set), or a short run (F05-T31, "Short run").
+RunKind = Literal["pre_release", "nightly", "short"]
+
+
+@dataclass(frozen=True)
+class Fingerprints:
+    """The eval set as a run measured it (`eval_runs.fingerprints`, LLD "6.12 Eval run", "Short run"): the
+    ruler's fingerprint, and each case's by `<dataset>/<case id>`, every case of the eval set."""
+
+    ruler: str
+    cases: Mapping[str, str]
+
+
 @dataclass(frozen=True)
 class LinkedRun:
     """The eval run linked to a corpus version, as activation reads it."""
@@ -481,6 +500,9 @@ class LinkedRun:
     judge_agreement: float | None  # `metrics.judge_agreement`
     app_env: str
     newer_run: int | None  # a later stored run of the same version, which overrides this one
+    run_kind: RunKind = "pre_release"
+    fingerprints: Fingerprints | None = None  # null in runs stored before F05-T31
+    swept_version: int | None = None  # a short run's `metrics.sweep.active_version`: the version it compared
 
 
 class CorpusStore(Protocol):
@@ -508,6 +530,15 @@ class CorpusStore(Protocol):
     async def active_linked_run(self) -> LinkedRun | None:
         """The eval run linked to the active version; None when there is no active version or it has none."""
 
+    async def active_version(self) -> int | None:
+        """The active corpus version; None when none is active."""
+
+    async def document_hashes(self, version: int) -> dict[str, str]:
+        """Each document of the version, `doc_key` to its file's SHA-256 (`documents.hash`)."""
+
+    async def run_cases(self, run_id: int) -> frozenset[str]:
+        """The cases a stored run asked (its `eval_results` rows), each `<dataset>/<case id>`."""
+
     async def activate(self, version: int) -> None:
         """The candidate becomes active and the previous active retired, in one transaction.
 
@@ -526,9 +557,6 @@ class ChunkSource:
     text: str
 
 
-RunKind = Literal["pre_release", "nightly"]  # `eval_runs.run_kind` (LLD "6.12 Eval run")
-
-
 @dataclass(frozen=True)
 class EvalRunRow:
     """One `eval_runs` row (LLD "6.12 Eval run")."""
@@ -541,6 +569,7 @@ class EvalRunRow:
     passed: bool
     judge_model: str
     app_env: Literal["local", "production"]  # a `local` run never activates a version
+    fingerprints: Fingerprints | None = None  # every stored run's (F05-T31); None only in tests' rows
 
 
 @dataclass(frozen=True)
@@ -714,6 +743,7 @@ __all__ = [
     "EvalStore",
     "EventLog",
     "Finding",
+    "Fingerprints",
     "HealthProbe",
     "LinkedRun",
     "ModelRouter",

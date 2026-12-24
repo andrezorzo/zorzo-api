@@ -33,6 +33,8 @@ FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
 STAGE_DOMAIN = "stage"
+EVAL_HOOKS = ROOT / "tests" / "fakes" / "eval_hooks.py"  # records traces, ends the breaker at a retry round
+HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set (test_harness.py, test_short_run.py)
 EVAL_JUDGE = "test/eval-judge"  # the test eval config's judge
 JUDGE_MAX_TOKENS = 200
 JUDGE_TIMEOUT_S = 15  # as tests/fixtures/evals.test.yaml
@@ -83,6 +85,39 @@ def stage_domain(tmp_path_factory: pytest.TempPathFactory) -> Iterator[StageDoma
     finally:
         sys.path.remove(str(folder))
         sys.modules.pop(f"domain_{STAGE_DOMAIN}", None)
+
+
+@dataclass(frozen=True)
+class Harness:
+    """The test domain: the folder holding its package, and its eval set."""
+
+    domains_dir: Path
+    eval_set: EvalSet
+    name: str = HARNESS_DOMAIN  # the domain's name: another for a copy with its own `metrics.yaml`
+
+    @property
+    def cases(self) -> list[tuple[str, Case]]:
+        return [(name, case) for name, dataset in self.eval_set.datasets.items() for case in dataset.cases]
+
+    @property
+    def multi_turn_case(self) -> Case:
+        return next(case for name, case in self.cases if name == "multi_turn")
+
+
+@pytest.fixture(scope="session")
+def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
+    folder = tmp_path_factory.mktemp("domains")
+    package = folder / f"domain_{HARNESS_DOMAIN}"
+    shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
+    for dataset in FIXTURE_EVALS.glob("*.yaml"):
+        shutil.copy(dataset, package / "evals" / dataset.name)
+    shutil.copy(EVAL_HOOKS, folder / "sitecustomize.py")  # on the eval command's path
+    sys.path.insert(0, str(folder))
+    try:
+        yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
+    finally:
+        sys.path.remove(str(folder))
+        sys.modules.pop(f"domain_{HARNESS_DOMAIN}", None)
 
 
 @pytest.fixture

@@ -5,14 +5,19 @@
         [--pause SECONDS]
     python -m rag_evals --version N --case DATASET/ID [--case ...] [--repeat R] [--layer LAYER]
         [--models FILE] [--pause SECONDS]
-    python -m rag_evals --nightly [--pause SECONDS]
+    python -m rag_evals --version N --full [--models FILE] [--pause SECONDS]
+    python -m rag_evals --nightly [--full] [--pause SECONDS]
 
 Runs the domain's eval set on corpus version N (a candidate too), prints the report and one JSON summary line,
-stores a full run and links it to its candidate when it passes. Exits 0 on a passing run (or a partial run
+stores the run and links it to its candidate when it passes. The run is sized to the change (F05-T31): a short
+run of the cases the change can move, with a retrieval sweep, when nothing needs the full run; otherwise, or
+with `--full`, the full run. Exits 0 on a passing run (or a partial run
 that finished) and 1 on a failing run or any failure. A stage-candidate run (F02-T14) pins the stage to the
 candidate alone, probes it, runs the stage's datasets and writes the results file; it stores nothing.
 `--nightly` runs the domain's nightly subset on the active version with the API's models file, stores it as a
-`nightly` run, links nothing and opens or closes the `eval_regression` alert (F03-T05). A targeted run
+`nightly` run, links nothing and opens or closes the `eval_regression` alert (F03-T05); with `--full`, the
+weekly full run over the whole eval set, against the pre-release budget, with its own `eval_regression_full`
+alert (F05-T31). A targeted run
 (`--case`, F02-T47) runs only the named cases, each `--repeat` times, reports each one's language match and
 outcomes and stores nothing. The contract is in apps/evals/AGENTS.md ("Commands").
 """
@@ -30,20 +35,24 @@ from pathlib import Path
 import structlog
 from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
 from rag_core.adapters.factory import ConfigError
+from rag_core.adapters.pgvector_store import PgCorpusStore
 from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS, NightlySubset, named_cases
-from rag_core.evals.nightly import nightly_alert
+from rag_core.evals.nightly import EVAL_REGRESSION, EVAL_REGRESSION_FULL, nightly_alert
 from rag_core.evals.runner import (
     LAYERS,
+    SHORT,
     Layer,
     MissingSourcesError,
     RunReport,
     ToolExpectationError,
+    apply_sweep,
     check_sources,
     report_lines,
     run_eval,
     save,
 )
+from rag_core.evals.scope import Scope, choose_scope, forced_full, read_baseline
 from rag_core.evals.stage import (
     CANDIDATE_STAGES,
     STAGE_DATASETS,
@@ -53,7 +62,8 @@ from rag_core.evals.stage import (
     stage_metrics,
     write_results,
 )
-from rag_core.ports import RunKind
+from rag_core.evals.sweep import sweep
+from rag_core.ports import AlertKind, RunKind
 from rag_core.services.alerts import Alerts
 from rag_core.services.gateway import EntryStats
 
@@ -87,9 +97,12 @@ COMMIT_UNKNOWN = "unknown"  # the results file's commit when git can't tell
 GIT_TIMEOUT_S = 10
 STAGE_OPTIONS = ("stage", "candidate", "results")  # all three together, or none
 NIGHTLY = "--nightly"
+FULL = "--full"
 # What a nightly run decides itself (the active version, the API's models file, every dataset and layer, its
 # subset's cases once each, no stage candidate), so none of them is accepted with it.
 NOT_WITH_NIGHTLY = ("version", "models", "dataset", "layer", "case", "repeat", *STAGE_OPTIONS)
+# What a full run can't be: a partial run (some datasets, a layer, named cases) or a stage-candidate run.
+NOT_WITH_FULL = ("dataset", "layer", "case", "repeat", *STAGE_OPTIONS)
 CASE_SEPARATOR = "/"  # a targeted run's case: `<dataset>/<id>`, split at the first one
 
 
@@ -111,15 +124,20 @@ def _layers(args: argparse.Namespace) -> list[Layer]:
 
 
 def _run_options(
-    args: argparse.Namespace, config: RunConfig, named: NightlySubset | None = None
+    args: argparse.Namespace,
+    config: RunConfig,
+    named: NightlySubset | None = None,
+    scope: Scope | None = None,
 ) -> RunOptions:
-    """`run_eval`'s keyword arguments for the command's options and config, and a targeted run's cases."""
+    """`run_eval`'s keyword arguments for the command's options and config, a targeted run's cases and a
+    sized run's scope (a short run asks its own cases)."""
+    short = scope is not None and scope.kind == "short"
     return RunOptions(
         datasets=args.dataset,
         layers=_layers(args),
         pause_s=args.pause,
-        subset=config.nightly,
-        run_kind=config.run_kind,
+        subset=scope.cases if short and scope is not None else config.nightly,
+        run_kind=SHORT if short else config.run_kind,
         named=named,
         repeat=args.repeat or 1,  # `--repeat` is None unless given with `--case`
     )
@@ -134,22 +152,27 @@ async def _main(args: argparse.Namespace, started: Started, named: NightlySubset
         ) as run:
             if args.stage:
                 return await _stage_run(args, config, run)
-            options = _run_options(args, config, named)
+            scope, active = await _scope(args, config, run) if _sized(args) else (None, None)
+            options = _run_options(args, config, named, scope)
             report = await run_eval(
                 config.eval_set,
                 run.version,
                 run.wiring,
                 **vars(options),  # exactly what `_run_options` built
             )
+            report.scope = scope
+            if options.run_kind == SHORT and active is not None and report.stopped is None:
+                await _sweep(config, run, report, active)
             run_id, linked = await save(
                 report,
                 run.store,
                 model_config_version=config.model_config_version,
                 judge_model=config.evals.judge.name,
                 app_env=settings.app_env,
+                fingerprints=config.fingerprints,
             )
             _emit(report, run, run_id, linked)  # before the alert step: a failure there keeps the report
-            if config.nightly is not None:
+            if config.run_kind == "nightly":
                 await _nightly_alert(started, run, report, run_id)
     except (VersionRefusedError, MissingSourcesError, ToolExpectationError, DomainError) as exc:
         log.error("eval_refused", reason=str(exc))
@@ -165,23 +188,71 @@ async def _main(args: argparse.Namespace, started: Started, named: NightlySubset
     return 0 if finished else 1
 
 
+def _sized(args: argparse.Namespace) -> bool:
+    """Whether the run is a pre-release run sized to the change (LLD "6.12 Eval run", "Short run"):
+    `--version` with no partial or stage-candidate option, not `--nightly`."""
+    return not args.nightly and not any(getattr(args, name) for name in NOT_WITH_FULL)
+
+
+async def _scope(args: argparse.Namespace, config: RunConfig, run: Run) -> tuple[Scope, int | None]:
+    """The sized run's scope, before any model call, and the active version a short run's sweep compares with:
+    the full run with `--full`; otherwise the scope rule over the candidate, the active version and its linked
+    run."""
+    if args.full:
+        return forced_full(config.eval_set), None
+    corpus = PgCorpusStore(run.db, config.domain.languages)
+    baseline = await read_baseline(corpus)
+    tag = await corpus.embed_model_tag(run.version)
+    # `open_run` checked the version; `start` read the base set and the fingerprints.
+    assert tag is not None and config.base_set is not None and config.fingerprints is not None
+    scope = choose_scope(
+        await corpus.document_hashes(run.version),
+        tag,
+        baseline,
+        config.eval_set,
+        config.base_set,
+        config.fingerprints,
+        model_config_version=config.model_config_version,
+        judge_model=config.evals.judge.name,
+        max_documents=config.evals.short_run_max_documents,
+    )
+    return scope, None if baseline is None else baseline.version
+
+
+async def _sweep(config: RunConfig, run: Run, report: RunReport, active: int) -> None:
+    """A short run's retrieval sweep, after its cases (LLD "6.12 Eval run", "Short run"): its result and
+    verdict go into the report; a paid rerank call its budget refused stops the run, which then stores
+    nothing."""
+    result = await sweep(config.eval_set, active, run.version, run.wiring, tuple(config.domain.languages))
+    reached = run.wiring.budget_reached()
+    if reached is not None:
+        report.stopped = reached
+        return
+    apply_sweep(report, result, config.evals.sweep_mrr_drop_max)
+
+
 def _paid_first(args: argparse.Namespace, config: RunConfig) -> bool:
     """Whether the run calls each stage's paid entry first (LLD "6.12 Eval run", "Spend"): a pre-release,
     partial or nightly run with `EVAL_PAID_FIRST` and a budget above 0. A budget of 0 keeps the chain's order,
     so it never spends; a stage-candidate run keeps it in its fixed stages."""
     if not config.evals.paid_first or args.stage:
         return False
-    cap, _ = config.evals.budget(config.run_kind)
+    cap, _ = config.budget()
     return cap > 0
 
 
 async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: int | None) -> None:
-    """Opens or closes `eval_regression` over `alert_states` (LLD "6.10 Alerts"): Telegram in production (both
-    values were checked at start-up), a log line locally."""
+    """Opens or closes `eval_regression`, or the weekly full run's `eval_regression_full`, over `alert_states`
+    (LLD "6.10 Alerts"): Telegram in production (both values were checked at start-up), a log line locally.
+    The message names the short run the active version went live on, when it did."""
     alerter = build_alerter(started.settings)
+    config = started.config
     try:
-        alerts = Alerts(PostgresAlertStore(run.db), alerter, started.config.limits)
-        await nightly_alert(report, run_id, alerts)  # never raises: a failure is logged
+        alerts = Alerts(PostgresAlertStore(run.db), alerter, config.limits)
+        linked = await PgCorpusStore(run.db, config.domain.languages).active_linked_run()
+        short_run = linked.id if linked is not None and linked.run_kind == SHORT else None
+        kind: AlertKind = EVAL_REGRESSION_FULL if config.weekly else EVAL_REGRESSION
+        await nightly_alert(report, run_id, alerts, kind=kind, short_run=short_run)  # never raises
     finally:
         await alerter.close()
 
@@ -308,6 +379,11 @@ def _parser() -> argparse.ArgumentParser:
         " nightly run",
     )
     parser.add_argument(
+        FULL,
+        action="store_true",
+        help="the full run, whatever the change (with --nightly: the weekly full run, the whole eval set)",
+    )
+    parser.add_argument(
         "--dataset", action="append", choices=DATASETS, help="only this dataset (repeatable); not stored"
     )
     parser.add_argument("--layer", choices=LAYERS, help="only this layer; not stored")
@@ -347,6 +423,10 @@ def _parse(argv: Sequence[str] | None = None) -> argparse.Namespace:
         return args
     if args.version is None:
         parser.error(f"the following arguments are required: --version (or {NIGHTLY})")
+    if args.full:
+        for name in NOT_WITH_FULL:
+            if getattr(args, name) is not None:
+                parser.error(f"argument --{name}: not allowed with argument {FULL}")
     given = [name for name in STAGE_OPTIONS if getattr(args, name) is not None]
     if given and len(given) != len(STAGE_OPTIONS):
         parser.error("--stage, --candidate and --results go together")
@@ -365,7 +445,13 @@ def main() -> None:
     args = _parse()
     candidate = (args.stage, args.candidate) if args.stage else None
     started = start(
-        PROG, args.models, candidate, check=check_probe_cases if candidate else None, nightly=args.nightly
+        PROG,
+        args.models,
+        candidate,
+        check=check_probe_cases if candidate else None,
+        nightly=args.nightly,
+        weekly=args.nightly and args.full,
+        sized=_sized(args),
     )
     if args.results is not None:  # a stage-candidate run: before the database or any model call
         try:

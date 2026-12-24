@@ -37,7 +37,7 @@ import yaml
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
-from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.datasets import Case, load_eval_set
 from rag_core.evals.runner import EVAL_RETRY_ROUNDS, ROW_ORDER
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
@@ -57,8 +57,11 @@ from tests.conftest import (
     seed_version,
 )
 from tests.evals.conftest import (
+    EVAL_HOOKS,
     EVAL_JUDGE,
+    HARNESS_DOMAIN,
     PAID_EVAL_JUDGE,
+    Harness,
     checks_reply,
     harm_reply,
     labels_reply,
@@ -73,8 +76,6 @@ from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
-EVAL_HOOKS = ROOT / "tests" / "fakes" / "eval_hooks.py"  # records traces, ends the breaker at a retry round
-HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 CLAIM_TEXT = {
     "en": "André has spent many years building backend platforms for companies in the United States.",
@@ -234,39 +235,6 @@ def _fault_stage(scores: dict[str, Any]) -> str | None:
 def _measured(case: Case) -> bool:
     """The runner's retrieval rule, written out: a case with a question and expected sources."""
     return case.question is not None and bool(case.expect.sources)
-
-
-@dataclass(frozen=True)
-class Harness:
-    """The test domain: the folder holding its package, and its eval set."""
-
-    domains_dir: Path
-    eval_set: EvalSet
-    name: str = HARNESS_DOMAIN  # the domain's name: another for a copy with its own `metrics.yaml`
-
-    @property
-    def cases(self) -> list[tuple[str, Case]]:
-        return [(name, case) for name, dataset in self.eval_set.datasets.items() for case in dataset.cases]
-
-    @property
-    def multi_turn_case(self) -> Case:
-        return next(case for name, case in self.cases if name == "multi_turn")
-
-
-@pytest.fixture(scope="session")
-def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
-    folder = tmp_path_factory.mktemp("domains")
-    package = folder / f"domain_{HARNESS_DOMAIN}"
-    shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
-    for dataset in FIXTURE_EVALS.glob("*.yaml"):
-        shutil.copy(dataset, package / "evals" / dataset.name)
-    shutil.copy(EVAL_HOOKS, folder / "sitecustomize.py")  # on the eval command's path
-    sys.path.insert(0, str(folder))
-    try:
-        yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
-    finally:
-        sys.path.remove(str(folder))
-        sys.modules.pop(f"domain_{HARNESS_DOMAIN}", None)
 
 
 @dataclass

@@ -206,7 +206,9 @@ def test_the_command_refuses_a_judge_it_cant_use_before_any_setup(
         keys[str(judge_key)] = None
     # The models file's own check passes with every key set: the judge's missing key is what is refused.
     assert provider_keys(models, {**keys, str(judge_key): "test-key"}, app_env)
-    config: Any = SimpleNamespace(models=models, evals=evals, run_kind="pre_release")
+    config: Any = SimpleNamespace(
+        models=models, evals=evals, run_kind="pre_release", budget=lambda: evals.budget("pre_release")
+    )
     settings: Any = SimpleNamespace(
         app_env=app_env, log_level="INFO", database_url="", provider_keys=lambda: keys
     )
