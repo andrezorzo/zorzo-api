@@ -1,6 +1,6 @@
 # 34: Published claims say only what their sources say
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** the first full pre-release run of corpus version 3 on the VPS (2026-12-24, `eval_runs` id 2,
 F05-T30 and F05-T33) passed every gated metric but one: faithfulness in Portuguese, 0.898 against
@@ -42,7 +42,8 @@ deadline fix.
 **Blocked by:** none. **Blocks:** the activation of corpus version 3 or its successor in production.
 
 - [ ] **AC1** · Each of the six zero-faithfulness Portuguese answers of run 2 has its cause recorded (answer,
-  verifier or eval judge), from its stored claims and cited passages (`investigation.md` in this task folder).
+  verifier or eval judge), from its stored answer and the version 3 documents that state its facts
+  (`investigation.md` in this task folder).
 - [ ] **AC2** · A claim that adds a frequency, a consequence or a conclusion its cited passages don't state is
   not published as `supported`: it is published as its supported part or removed; checked by tests of the
   verify step and by a targeted run on the VPS of the cases AC1 blames on the answer or the verifier.
