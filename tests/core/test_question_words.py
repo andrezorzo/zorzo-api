@@ -150,6 +150,7 @@ def test_a_word_of_a_multi_word_own_term_is_still_checked_alone() -> None:
     [
         ("Onde o André trabalhou?", "André trabalhou na Alert Logic.", "Ele trabalhou na Alert Logic.", "pt"),
         ("Does André use Terraform?", "André uses Terraform.", "He uses Terraform for all infra.", "en"),
+        ("Where did Andre work?", "Andre worked at Alert Logic.", "He worked at Alert Logic.", "en"),
         (
             "Como funcionam as cached answers?",
             "As cached answers ficam salvas.",
@@ -176,11 +177,11 @@ def test_an_accented_claim_word_grown_from_an_unaccented_question_word_is_marked
     assert WORDS.marked("Ele tem experiencia com Rust?", claim, ["Ele usa Rust."], "pt") == 1
 
 
-@pytest.mark.parametrize("apostrophe", ["'", "\u2019"])
+@pytest.mark.parametrize("apostrophe", ["'", "\u2019", "\u2018", "\u00b4", "`", "\uff07"])
 def test_only_a_whole_contraction_is_a_stop_word(apostrophe: str) -> None:
-    question = f"What awards has he won? Why didn{apostrophe}t he say?"
-    claim = "He won the hackathon."
-    assert WORDS.marked(question, claim, ["He was first in a hackathon."], "en") == 1
+    question = f"What awards has he won? Why don{apostrophe}t he say?"
+    claim = "He won the hackathon and donated the prize."
+    assert WORDS.marked(question, claim, ["He was first in a hackathon and gave the prize away."], "en") == 1
 
 
 def test_a_language_without_a_snowball_stemmer_isnt_checked() -> None:

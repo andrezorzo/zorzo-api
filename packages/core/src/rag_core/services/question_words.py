@@ -22,7 +22,8 @@ from rag_core.services.verification import CheckedClaim, CitedClaim
 MIN_QUESTION_STEM = 3  # letters; a shorter stem is too common to mark a word that grows from it
 _STOPWORDS = files("rag_core.services").joinpath("stopwords")
 _WORD = re.compile(r"[^\W\d_]+")  # letters only: digits and punctuation split words
-_APOSTROPHE = re.compile("[\u2019\u02bc]")  # typographic apostrophes, read as "'"
+# Apostrophes as typed: typographic, the acute accent of Brazilian keyboards, the backtick, the full-width one
+_APOSTROPHE = re.compile("[\u2018\u2019\u02bc\u00b4`\uff07]")
 
 
 def _lower(text: str) -> str:
@@ -66,7 +67,7 @@ class _Language:
         self._stop, self._contractions = _stop_words(stop_words)
         # Each term as its run of stems, longest first: "Alert Logic" is exempt as a name, while "logic" alone
         # is still checked.
-        runs = {tuple(self._stem(w) for w in _WORD.findall(_lower(term))) for term in own_terms}
+        runs = {tuple(w.forms for w in self._words(term)) for term in own_terms}
         self._own = sorted(runs - {()}, key=len, reverse=True)
 
     def _stem(self, word: str) -> str:
@@ -107,8 +108,8 @@ class _Language:
         return kept
 
     @staticmethod
-    def _starts(words: Sequence[_Word], run: tuple[str, ...]) -> bool:
-        return len(words) >= len(run) and all(stem in w.forms for stem, w in zip(run, words, strict=False))
+    def _starts(words: Sequence[_Word], run: tuple[frozenset[str], ...]) -> bool:
+        return len(words) >= len(run) and all(forms & w.forms for forms, w in zip(run, words, strict=False))
 
 
 class QuestionWords:
