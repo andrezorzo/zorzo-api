@@ -57,8 +57,8 @@ MUST_BE_EMPTY = ("corpus_versions", "eval_runs", "eval_results", "defense_events
 # The store's statements (`rag_core.adapters.eval_store`), with the run's `created_at` set and no `answer`.
 RUN_INSERT = (
     "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset,"
-    " metrics, passed, judge_model, app_env)"
-    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
+    " metrics, passed, judge_model, app_env, fingerprints)"
+    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id"
 )
 RESULT_INSERT = (
     "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, career_fact,"
@@ -387,6 +387,7 @@ def insert_run(conn: psycopg.Connection, run: Run, scene: Scene) -> int:
             passed(metrics),
             scene.judge_model,
             APP_ENV,
+            None,  # no fingerprints: a seeded run is never a short run's baseline (F05-T31)
         ),
     ).fetchone()
     if row is None:

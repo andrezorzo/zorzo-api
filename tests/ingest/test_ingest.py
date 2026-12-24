@@ -10,7 +10,7 @@ import signal
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -19,7 +19,9 @@ import psycopg
 import pytest
 import yaml
 from rag_core.domain import load_domain, load_intents, load_prompts
-from rag_core.evals.datasets import load_eval_set
+from rag_core.evals.config import load_eval_config
+from rag_core.evals.datasets import DATASETS, load_eval_set
+from rag_core.evals.scope import fingerprints
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
 from rag_core.ports import EMBEDDING_DIM
@@ -361,17 +363,42 @@ def seed_run(
     agreement: float | None = None,
     app_env: str = "production",
     link: bool = True,
+    run_kind: str = "pre_release",
+    fingerprints: dict[str, Any] | None = None,
+    asked: Collection[str] = (),
+    swept: int | None = None,
 ) -> int:
     """A stored eval run of `of_version` (the version by default), linked to `version` as it stands in the
-    database (unless `link` is false), whatever the eval command would have linked."""
-    metrics = json.dumps({"languages": {}, "judge_agreement": agreement})
+    database (unless `link` is false), whatever the eval command would have linked; with its `fingerprints`,
+    an `end_to_end` result row per `asked` case (`<dataset>/<id>`) and, for a short run, the version its
+    sweep compared (`swept`)."""
+    metrics: dict[str, Any] = {"languages": {}, "judge_agreement": agreement}
+    if swept is not None:
+        metrics["sweep"] = {"active_version": swept, "passed": True}
     with psycopg.connect(db) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
-            " judge_model, app_env) VALUES (%s, %s, 'pre_release', %s, %s, %s, %s, %s) RETURNING id",
-            (of_version or version, config, eval_set, metrics, passed, judge, app_env),
+            " judge_model, app_env, fingerprints) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                of_version or version,
+                config,
+                run_kind,
+                eval_set,
+                json.dumps(metrics),
+                passed,
+                judge,
+                app_env,
+                None if fingerprints is None else json.dumps(fingerprints),
+            ),
         ).fetchone()
         assert row is not None
+        for case in asked:
+            dataset, case_id = case.split("/", 1)
+            conn.execute(
+                "INSERT INTO eval_results (eval_run_id, dataset, question_id, lang, layer, passed)"
+                " VALUES (%s, %s, %s, 'en', 'end_to_end', true)",
+                (row[0], dataset, case_id),
+            )
         if link:
             conn.execute("UPDATE corpus_versions SET eval_run_id = %s WHERE version = %s", (row[0], version))
     return int(row[0])
@@ -627,3 +654,131 @@ def test_refuses_a_text_search_configuration_postgres_lacks(
     assert result.returncode == 1
     assert "klingon" in result.stderr
     assert rows(db, "SELECT version FROM corpus_versions") == []
+
+
+# -- F05-T31 AC1: a linked short run, checked again at activation ------------------------------------------
+
+ZORZO_EVALS = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "evals"
+FINGERPRINTS = fingerprints(
+    load_eval_set("zorzo", load_domain("zorzo").languages), load_eval_config(ROOT / "config" / "evals.yaml")
+)
+CURRENT_FINGERPRINTS = {"ruler": FINGERPRINTS.ruler, "cases": dict(FINGERPRINTS.cases)}
+CHANGED = "faq-en"  # the fixture corpus document the candidate changes
+SHORT_RUN_MAX_DOCUMENTS = 4  # config/evals.yaml
+
+
+def _chosen() -> list[str]:
+    """The zorzo eval set's base set (its nightly subset) and each case expecting `CHANGED`, read from the
+    files as written, in the eval set's order."""
+    subset = yaml.safe_load((ZORZO_EVALS / "nightly.yaml").read_text())
+    chosen: list[str] = []
+    for dataset in DATASETS:
+        for case in yaml.safe_load((ZORZO_EVALS / f"{dataset}.yaml").read_text()):
+            if case["id"] in subset.get(dataset, []) or CHANGED in case["expect"].get("sources", []):
+                chosen.append(f"{dataset}/{case['id']}")
+    return chosen
+
+
+def _active_and_short(
+    db: str,
+    source: Path,
+    tmp_path: Path,
+    *,
+    active_run: dict[str, Any] | None = None,
+    edit: Callable[[Path], None] | None = None,
+    **short: Any,
+) -> tuple[int, int, int]:
+    """Version 1 active, linked to a full run (`active_run` changes its fields), and version 2, the fixture
+    corpus with `CHANGED` changed (and `edit` made to it), linked to a passing short run that asked every
+    chosen case and swept version 1 (`short` changes its fields). Returns both versions and the short run's
+    id."""
+    active = candidate(db, source, tmp_path)
+    seed_run(db, active, **{"fingerprints": CURRENT_FINGERPRINTS, **(active_run or {})})
+    rows(db, "UPDATE corpus_versions SET status = 'active' WHERE version = %s RETURNING version", active)
+    changed = source / f"{CHANGED}.md"
+    changed.write_text(changed.read_text() + "\nOne more line.\n")
+    if edit is not None:
+        edit(source)
+    version = candidate(db, source, tmp_path)
+    fields: dict[str, Any] = {
+        "run_kind": "short",
+        "fingerprints": CURRENT_FINGERPRINTS,
+        "asked": _chosen(),
+        "swept": active,
+        **short,
+    }
+    return active, version, seed_run(db, version, **fields)
+
+
+def test_activates_a_candidate_with_a_short_run_that_asked_every_chosen_case(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    assert len(_chosen()) > len(yaml.safe_load((ZORZO_EVALS / "nightly.yaml").read_text()))
+    active, version, _ = _active_and_short(db, source, tmp_path)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 0, run.output
+    assert (status(db, active), status(db, version)) == ("retired", "active")
+
+
+def test_refuses_a_short_run_that_misses_a_chosen_case_naming_it(
+    db: str, source: Path, tmp_path: Path
+) -> None:
+    chosen = _chosen()
+    missed = [case for case in chosen if case.endswith(tuple(f"/{c}" for c in _expecting_changed()))][:1]
+    assert missed  # a case the change chose, not one of the base set's
+    _, version, run_id = _active_and_short(
+        db, source, tmp_path, asked=[case for case in chosen if case not in missed]
+    )
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1, run.output
+    assert f"the linked short run {run_id} didn't ask {missed[0]}" in run.output
+    assert status(db, version) == "candidate"
+
+
+def _expecting_changed() -> set[str]:
+    found: set[str] = set()
+    for dataset in DATASETS:
+        for case in yaml.safe_load((ZORZO_EVALS / f"{dataset}.yaml").read_text()):
+            if CHANGED in case["expect"].get("sources", []):
+                found.add(case["id"])
+    return found
+
+
+def _remove_a_document(source: Path) -> None:
+    (source / "site-en.md").unlink()
+
+
+def _add_documents(source: Path) -> None:
+    for n in range(SHORT_RUN_MAX_DOCUMENTS + 1):
+        write_doc(source, f"extra-{n}.md", f"Extra document {n}.")
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"active_run": {"config": OLD_CONFIG}}, "a full run is needed (models config changed)"),
+        ({"active_run": {"judge": JUDGE_2}, "agreement": 1.0}, "a full run is needed (eval judge changed)"),
+        ({"edit": _remove_a_document}, "a full run is needed (documents removed: site-design)"),
+        (
+            {"edit": _add_documents},
+            f"a full run is needed (6 documents changed or new, more than SHORT_RUN_MAX_DOCUMENTS"
+            f" ({SHORT_RUN_MAX_DOCUMENTS}))",
+        ),
+        ({"active_run": {"fingerprints": None}}, "has no fingerprints"),
+        (
+            {"active_run": {"fingerprints": {**CURRENT_FINGERPRINTS, "ruler": "f" * 12}}},
+            "a full run is needed (eval ruler changed)",
+        ),
+        ({"swept": 99}, "swept version 99, and version"),
+    ],
+    ids=["models", "judge", "removed", "too many", "no fingerprints", "ruler", "another active version"],
+)
+def test_refuses_a_short_run_when_the_change_needs_a_full_run_naming_the_reason(
+    db: str, source: Path, tmp_path: Path, change: dict[str, Any], reason: str
+) -> None:
+    active, version, run_id = _active_and_short(db, source, tmp_path, **change)
+    run = activate_in_production(db, version, tmp_path)
+    assert run.code == 1, run.output
+    assert "activation_refused" in run.output and f"short run {run_id}" in run.output
+    assert reason in run.output
+    assert (status(db, active), status(db, version)) == ("active", "candidate")

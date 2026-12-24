@@ -183,6 +183,15 @@ def create_corpus_database() -> str:
     return _url_for(name)
 
 
+def copy_database(template_url: str) -> str:
+    """A new database copied from the one at `template_url` (no session may be connected to it); returns its
+    URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}" TEMPLATE "{make_url(template_url).database}"')
+    return _url_for(name)
+
+
 def drop_database(url: str) -> None:
     name = make_url(url).database
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
@@ -211,9 +220,10 @@ def run_ingest(
     embedder: str = "fake",
     domain: str = "zorzo",
     domains_dir: Path | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
-    folder of test domain packages on the path."""
+    folder of test domain packages on the path; `env` is laid over the command's environment last."""
     path = with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
@@ -229,6 +239,7 @@ def run_ingest(
             "OLLAMA_URL": "http://127.0.0.1:9",
             "DATA_DIR": str(data_dir),
             **path,
+            **(env or {}),
         },
         capture_output=True,
         text=True,
@@ -627,12 +638,14 @@ def seed_eval_run(
     eval_set: str = "zorzo@abc",
     judge_model: str = "fake/judge",
     app_env: str = "local",
+    fingerprints: Any = None,
 ) -> int:
     """An `eval_runs` row of `version` (the clock's now unless `created_at`); returns its id."""
     with connection(target) as conn:
         row = conn.execute(
             "INSERT INTO eval_runs (created_at, corpus_version, model_config_version, run_kind, dataset, "
-            "metrics, passed, judge_model, app_env) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            "metrics, passed, judge_model, app_env, fingerprints)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 created_at or datetime.now(UTC),
                 version,
@@ -643,6 +656,7 @@ def seed_eval_run(
                 passed,
                 judge_model,
                 app_env,
+                None if fingerprints is None else Jsonb(fingerprints),
             ),
         ).fetchone()
     assert row is not None

@@ -9,6 +9,9 @@ from data.models import CorpusVersion, CorpusVersionQuerySet, EvalResult, EvalRu
 from django.db.models import Exists, OuterRef, Q
 
 PRE_RELEASE = "pre_release"
+SHORT = (
+    "short"  # a short run (F05-T31): it may let a version go live, so it may be the previous version's run
+)
 PUBLIC_VIEW = "public_view"  # its rows say whether the case's question may appear in public
 
 
@@ -54,13 +57,13 @@ def current_run() -> tuple[EvalRun | None, bool]:
 
 
 def previous_run(current: EvalRun) -> EvalRun | None:
-    """The previous version's run (F03-T02 and T05 read it): the newest `pre_release` run created before
-    `current` that let another corpus version go live, the `eval_run_id` of an `active` or `retired` version;
-    on an equal `created_at` the lower id is earlier."""
+    """The previous version's run (F03-T02 and T05 read it): the newest `pre_release` or `short` (F05-T31) run
+    created before `current` that let another corpus version go live, the `eval_run_id` of an `active` or
+    `retired` version; on an equal `created_at` the lower id is earlier."""
     another = went_live().exclude(version=current.corpus_version)
     earlier = Q(created_at__lt=current.created_at) | Q(created_at=current.created_at, id__lt=current.pk)
     return (
-        EvalRun.objects.filter(earlier, Exists(another), run_kind=PRE_RELEASE)
+        EvalRun.objects.filter(earlier, Exists(another), run_kind__in=(PRE_RELEASE, SHORT))
         .order_by("-created_at", "-id")
         .first()
     )

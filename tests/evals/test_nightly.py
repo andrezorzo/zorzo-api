@@ -6,11 +6,12 @@ fake keys and a database URL where nothing listens."""
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from rag_core.evals.metrics import GATED, missed
-from rag_core.evals.nightly import EVAL_REGRESSION, nightly_alert
+from rag_core.evals.nightly import EVAL_REGRESSION, EVAL_REGRESSION_FULL, nightly_alert
 from rag_core.evals.optional import NO_PICKS, parse_picks
 from rag_core.evals.runner import RunReport
 from rag_evals import __main__ as command
@@ -128,3 +129,59 @@ async def test_a_met_gated_optional_pick_adds_nothing_to_the_alert() -> None:
     await nightly_alert(report, 9, alerts)  # type: ignore[arg-type]
 
     assert alerts.raised == []  # failed on cases that failed to measure only: the alert stays as it is
+
+
+@pytest.mark.parametrize(
+    ("kind", "run_name"),
+    [(EVAL_REGRESSION, "nightly run"), (EVAL_REGRESSION_FULL, "weekly full run")],
+    ids=["subset", "weekly"],
+)
+async def test_a_regression_on_a_version_that_went_live_on_a_short_run_names_that_run(
+    kind: str, run_name: str
+) -> None:
+    """F05-T31: each alert names the short run the active version went live on, when it did."""
+    report = _nightly_report({"value": 0.5, "target": 0.9, "passed": False, "n": 6})
+    alerts = RecordingAlerts()
+
+    await nightly_alert(report, 9, alerts, kind=kind, short_run=4)  # type: ignore[arg-type]
+
+    assert alerts.raised == [
+        (
+            kind,
+            f"{run_name} 9 on corpus version 3 (live on short run 4) missed: format_adherence en 0.5"
+            " (target 0.9)",
+        )
+    ]
+
+
+async def test_the_alert_goes_out_when_the_short_run_cant_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F05-T31 code review: naming the short run is extra; a failed read of it never stops the alert."""
+
+    class BrokenStore:
+        def __init__(self, *args: Any) -> None:
+            pass
+
+        async def active_linked_run(self) -> None:
+            raise RuntimeError("the database went away")
+
+    class Alerter:
+        async def close(self) -> None:
+            pass
+
+    sent: list[dict[str, Any]] = []
+
+    async def record(report: RunReport, run_id: int | None, alerts: Any, **kwargs: Any) -> None:
+        sent.append({"run_id": run_id, **kwargs})
+
+    monkeypatch.setattr(command, "PgCorpusStore", BrokenStore)
+    monkeypatch.setattr(command, "build_alerter", lambda settings: Alerter())
+    monkeypatch.setattr(command, "PostgresAlertStore", lambda db: None)
+    monkeypatch.setattr(command, "Alerts", lambda *args: None)
+    monkeypatch.setattr(command, "nightly_alert", record)
+    config = SimpleNamespace(limits=None, domain=SimpleNamespace(languages=("en", "pt")), weekly=True)
+    started: Any = SimpleNamespace(settings=None, config=config)
+    run: Any = SimpleNamespace(db=None)
+
+    await command._nightly_alert(started, run, _nightly_report({"value": 1.0}), 9)
+
+    assert sent == [{"run_id": 9, "kind": EVAL_REGRESSION_FULL, "short_run": None}]

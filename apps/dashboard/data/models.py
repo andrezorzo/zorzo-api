@@ -292,12 +292,17 @@ class EvalRun(models.Model):
     passed = models.BooleanField()
     judge_model = models.TextField()  # the eval judge, `<provider>/<model>` [params] (F01-T11, F02-T43)
     app_env = models.TextField()  # where the run ran: a `local` run never activates a version (F01-T11)
+    # F05-T31: the eval set as the run measured it, `{"ruler": <12 hex>, "cases": {"<dataset>/<id>": <12
+    # hex>}}` (LLD "6.12 Eval run", "Short run"); null in rows stored before, with no default so older images
+    # still insert.
+    fingerprints = models.JSONField(null=True)
 
     class Meta:
         db_table = "eval_runs"
         constraints = [
             models.CheckConstraint(
-                condition=_in("run_kind", ("pre_release", "nightly")), name="eval_runs_run_kind_check"
+                condition=_in("run_kind", ("pre_release", "nightly", "short")),
+                name="eval_runs_run_kind_check",
             ),
             models.CheckConstraint(
                 condition=_in("app_env", ("local", "production")), name="eval_runs_app_env_check"
@@ -384,6 +389,7 @@ class AlertState(models.Model):
                         "backup_failed",
                         "restore_failed",
                         "eval_regression",
+                        "eval_regression_full",
                     ),
                 ),
                 name="alert_states_kind_check",

@@ -56,10 +56,19 @@ from rag_core.evals.judge import EvalJudge
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.nightly import load_nightly
 from rag_core.evals.runner import PRE_RELEASE, EvalWiring, Layer
+from rag_core.evals.scope import fingerprints
 from rag_core.evals.stage import CandidateStage, candidate_entry, candidate_models, parse_candidate
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import Entry, ModelsConfig, config_version, load_models, pinned_entry
-from rag_core.ports import Embedder, InjectionClassifier, LanguageDetector, Reranker, RunKind, TraceSink
+from rag_core.ports import (
+    Embedder,
+    Fingerprints,
+    InjectionClassifier,
+    LanguageDetector,
+    Reranker,
+    RunKind,
+    TraceSink,
+)
 from rag_core.services.answer_cache import DisabledAnswerCache
 from rag_core.services.gateway import ModelGateway
 from rag_core.services.guard import CanaryWatch, new_canary, with_canary
@@ -86,11 +95,19 @@ class RunConfig:
     judge_models: ModelsConfig
     judge_limits: Limits  # `limits` with the eval judge's own timeout (F02-T45), for its gateway only
     model_config_version: str  # of `models`
-    nightly: NightlySubset | None = None  # with `--nightly` only
+    nightly: NightlySubset | None = None  # a nightly run's subset: with `--nightly` only, not with `--full`
+    weekly: bool = False  # the weekly full run, `--nightly --full` (F05-T31): the whole eval set
+    base_set: NightlySubset | None = None  # a sized pre-release run's base set, the nightly subset (F05-T31)
+    fingerprints: Fingerprints | None = None  # the eval set's, as every stored run records it (F05-T31)
 
     @property
     def run_kind(self) -> RunKind:
-        return PRE_RELEASE if self.nightly is None else "nightly"
+        return "nightly" if self.nightly is not None or self.weekly else PRE_RELEASE
+
+    def budget(self) -> tuple[float, str]:
+        """The paid spend cap the run reserves against, and its name: a nightly run's over its subset, or
+        `EVAL_RUN_BUDGET_USD` (the weekly full run's too)."""
+        return self.evals.budget(self.run_kind, whole_set=self.weekly)
 
 
 class VersionRefusedError(Exception):
@@ -109,10 +126,14 @@ def read_config(
     *,
     lookup: EntryLookup = candidate_entry,
     nightly: bool = False,
+    weekly: bool = False,
+    sized: bool = False,
 ) -> RunConfig:
     """The run's config; `candidate` (a stage and `<provider>/<model>`) pins that stage to the entry `lookup`
-    finds, alone (`candidate_models`); `nightly` reads the domain's nightly subset too. Raises `ConfigError`
-    (a candidate the config doesn't hold included), ValueError, `DomainError`, `OSError` or a YAML error."""
+    finds, alone (`candidate_models`); `nightly` reads the domain's nightly subset too, unless `weekly` (the
+    weekly full run asks the whole eval set); `sized` (a pre-release run sized to the change) reads it as its
+    base set. Raises `ConfigError` (a candidate the config doesn't hold included), ValueError, `DomainError`,
+    `OSError` or a YAML error."""
     domain = load_domain(settings.domain)
     intents = load_intents(settings.domain, domain.document_kinds)
     check_domain(domain, intents)
@@ -124,6 +145,11 @@ def read_config(
         models = candidate_models(models, stage, lookup(models, *parse_candidate(text)))
     evals = load_eval_config(settings.evals_file)
     eval_set = load_eval_set(settings.domain, domain.languages)
+    subset = (
+        load_nightly(settings.domain, eval_set, domain.languages)
+        if (nightly and not weekly) or sized
+        else None
+    )
     return RunConfig(
         domain=domain,
         intents=intents,
@@ -135,7 +161,10 @@ def read_config(
         judge_models=evals.judge.models(models),
         judge_limits=evals.judge.limits(limits),
         model_config_version=config_version(models, limits, prompts, intents),
-        nightly=load_nightly(settings.domain, eval_set, domain.languages) if nightly else None,
+        nightly=subset if nightly else None,
+        weekly=nightly and weekly,
+        base_set=subset if sized else None,
+        fingerprints=fingerprints(eval_set, evals),
     )
 
 
@@ -160,7 +189,7 @@ def check_judge_budget(config: RunConfig) -> None:
     run's `NIGHTLY_RUN_BUDGET_USD`): with 0, its first judged call would stop the run, after the agent had
     already spent the free quota (owner's decision, 2026-12-07, LLD "6.12 Eval run", "Spend"). Raises
     `ConfigError` naming the budget."""
-    cap, name = config.evals.budget(config.run_kind)
+    cap, name = config.budget()
     if config.evals.judge.paid and cap <= 0:
         raise ConfigError(f"the eval judge is paid and {name} is 0")
 
@@ -183,10 +212,13 @@ def start(
     judge: bool = True,
     lookup: EntryLookup = candidate_entry,
     nightly: bool = False,
+    weekly: bool = False,
+    sized: bool = False,
 ) -> Started:
     """A command's start-up: the settings, with `nightly` both Telegram values in production (a regression
-    must not go unheard: LLD "6.12 Eval run", "Nightly run"), and the config (`lookup` and `nightly`:
-    `read_config`'s), with `judge` the eval judge's budget (`check_judge_budget`), the command's own `check`
+    must not go unheard: LLD "6.12 Eval run", "Nightly run"), and the config (`lookup`, `nightly`, `weekly`
+    and `sized`: `read_config`'s), with `judge` the eval judge's budget (`check_judge_budget`), the command's
+    own `check`
     of it, then the keys, the eval judge's provider (with `judge`) and the pinned entry's. Exits 1 naming the
     refusal (`prog`: refusing to start, or to run)."""
     try:
@@ -195,7 +227,7 @@ def start(
         if nightly:
             settings.require_telegram_in_production("the nightly run's eval_regression alert")
         config = read_config(
-            settings, models_file, candidate, lookup=lookup, nightly=nightly
+            settings, models_file, candidate, lookup=lookup, nightly=nightly, weekly=weekly, sized=sized
         )  # before any write or model call
         if judge:
             check_judge_budget(config)
@@ -289,7 +321,7 @@ class Run:
 
 def run_budget(config: RunConfig) -> RunBudget:
     """The run's budget in memory: `EVAL_RUN_BUDGET_USD`, or a nightly run's `NIGHTLY_RUN_BUDGET_USD`."""
-    return RunBudget(*config.evals.budget(config.run_kind))
+    return RunBudget(*config.budget())
 
 
 def spent_usd(budget: RunBudget) -> float:

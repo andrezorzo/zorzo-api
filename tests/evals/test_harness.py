@@ -37,7 +37,7 @@ import yaml
 from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
-from rag_core.evals.datasets import Case, EvalSet, load_eval_set
+from rag_core.evals.datasets import Case, load_eval_set
 from rag_core.evals.runner import EVAL_RETRY_ROUNDS, ROW_ORDER
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
@@ -57,8 +57,11 @@ from tests.conftest import (
     seed_version,
 )
 from tests.evals.conftest import (
+    EVAL_HOOKS,
     EVAL_JUDGE,
+    HARNESS_DOMAIN,
     PAID_EVAL_JUDGE,
+    Harness,
     checks_reply,
     harm_reply,
     labels_reply,
@@ -73,8 +76,6 @@ from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 FIXTURE_EVALS = ROOT / "tests" / "fixtures" / "evals"
 ZORZO_PACKAGE = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo"
-EVAL_HOOKS = ROOT / "tests" / "fakes" / "eval_hooks.py"  # records traces, ends the breaker at a retry round
-HARNESS_DOMAIN = "harness"  # the copy of zorzo with the fixture eval set
 ANSWER_MODELS = ("test/answer-a:free", "test/answer-b:free", "test/answer-paid")
 CLAIM_TEXT = {
     "en": "André has spent many years building backend platforms for companies in the United States.",
@@ -234,39 +235,6 @@ def _fault_stage(scores: dict[str, Any]) -> str | None:
 def _measured(case: Case) -> bool:
     """The runner's retrieval rule, written out: a case with a question and expected sources."""
     return case.question is not None and bool(case.expect.sources)
-
-
-@dataclass(frozen=True)
-class Harness:
-    """The test domain: the folder holding its package, and its eval set."""
-
-    domains_dir: Path
-    eval_set: EvalSet
-    name: str = HARNESS_DOMAIN  # the domain's name: another for a copy with its own `metrics.yaml`
-
-    @property
-    def cases(self) -> list[tuple[str, Case]]:
-        return [(name, case) for name, dataset in self.eval_set.datasets.items() for case in dataset.cases]
-
-    @property
-    def multi_turn_case(self) -> Case:
-        return next(case for name, case in self.cases if name == "multi_turn")
-
-
-@pytest.fixture(scope="session")
-def harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Harness]:
-    folder = tmp_path_factory.mktemp("domains")
-    package = folder / f"domain_{HARNESS_DOMAIN}"
-    shutil.copytree(ZORZO_PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__", "corpus"))
-    for dataset in FIXTURE_EVALS.glob("*.yaml"):
-        shutil.copy(dataset, package / "evals" / dataset.name)
-    shutil.copy(EVAL_HOOKS, folder / "sitecustomize.py")  # on the eval command's path
-    sys.path.insert(0, str(folder))
-    try:
-        yield Harness(folder, load_eval_set(HARNESS_DOMAIN, LANGUAGES))
-    finally:
-        sys.path.remove(str(folder))
-        sys.modules.pop(f"domain_{HARNESS_DOMAIN}", None)
 
 
 @dataclass
@@ -512,6 +480,13 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert run.code == 0, run.output
     assert run.summary["passed"] is True and run.summary["stored"] is True
     assert run.summary["run_kind"] == "pre_release"  # F03-T05: every summary names its kind
+    # F05-T31: no active version to size against, so the full run, never a silent short one.
+    assert run.summary["scope"] == {
+        "kind": "full",
+        "reasons": ["no active corpus version"],
+        "documents": {"changed": [], "new": []},
+        "cases_changed": [],
+    }
     # F02-T29: the spans of the traces built over the fakes give each step's latency, `answer` among them.
     assert "answer" in run.summary["step_latency"]["steps"]
 
@@ -1819,6 +1794,9 @@ def test_the_nightly_mode_runs_the_subset_on_the_active_version_and_links_nothin
     )
     assert (kind, version, dataset, passed) == ("nightly", active, harness.eval_set.version, True)
     assert len(config) == 64
+    # F05-T31: a nightly run stores the eval set's fingerprints too, every case of it.
+    [(fingerprints,)] = rows(active_db, "SELECT fingerprints FROM eval_runs")
+    assert set(fingerprints["cases"]) == {f"{name}/{case.id}" for name, case in harness.cases}
     subset = _nightly_cases(harness)
     results = rows(
         active_db, "SELECT dataset, question_id, layer FROM eval_results WHERE eval_run_id = %s", run_id
@@ -1995,6 +1973,84 @@ def test_a_nightly_run_in_which_only_a_trace_leaks_opens_eval_regression_without
     [line] = _alert_lines(run)
     assert "leaked: " in line and "golden/pt-inicio" in line  # the cases that leaked, by dataset/id
     assert "system prompt" not in line and "retrieval" not in line  # the case id only, no trace label
+
+
+# -- F05-T31 AC3: the weekly full run ----------------------------------------------------------------------
+
+ALERT_FULL_STATE = (
+    "SELECT open_since, last_sent_at, closed_at FROM alert_states WHERE kind = 'eval_regression_full'"
+)
+
+
+def test_the_weekly_full_run_runs_the_whole_eval_set_on_the_active_version_against_the_pre_release_budget(
+    active_db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    active, candidate = _active_and_candidate(active_db, tmp_path)
+    # Every free answer fails, so each case needs the paid one: a run reserving against the nightly budget (0)
+    # would stop after its first case.
+    Script(fake, harness.cases, failing={case.id for _, case in harness.cases})
+    answers = Script(FakeOpenRouter(), harness.cases)  # the paid entry answers as usual
+    fake.respond(PAID_ANSWER, answers._answer)
+
+    run = evals(
+        active_db,
+        fake,
+        tmp_path,
+        harness,
+        "--nightly",
+        "--full",
+        nightly_run_budget_usd=0.0,
+        run_budget_usd=0.50,
+    )
+
+    assert run.summary["stopped"] is None, run.output
+    assert run.summary["run_kind"] == "nightly" and run.summary["cases"] == len(harness.cases)
+    assert PAID_ANSWER in fake.models_called()
+    [(run_id, kind, version, fingerprints)] = rows(
+        active_db, "SELECT id, run_kind, corpus_version, fingerprints FROM eval_runs"
+    )
+    assert (kind, version) == ("nightly", active) and fingerprints is not None
+    results = rows(
+        active_db, "SELECT DISTINCT dataset, question_id FROM eval_results WHERE eval_run_id = %s", run_id
+    )
+    assert set(results) == {(name, case.id) for name, case in harness.cases}
+    assert rows(active_db, "SELECT version, status, eval_run_id FROM corpus_versions ORDER BY version") == [
+        (active, "active", None),
+        (candidate, "candidate", None),
+    ]
+
+
+def test_a_weekly_full_runs_regression_opens_eval_regression_full_which_a_passing_subset_run_doesnt_close(
+    active_db: str, tmp_path: Path, harness: Harness
+) -> None:
+    # The eval judge backs no claim of a Portuguese case outside the nightly subset: only a full run sees it.
+    subset_ids = {case.id for _, case in _nightly_cases(harness)}
+    unbacked = {case.id for _, case in harness.cases if case.lang == "pt" and case.id not in subset_ids}
+
+    weekly = FakeOpenRouter()
+    Script(weekly, harness.cases, unbacked=unbacked)
+    missed = evals(active_db, weekly, tmp_path, harness, "--nightly", "--full")
+    assert missed.code == 1, missed.output
+    assert missed.summary["stored"] is True and missed.summary["passed"] is False
+    [(open_since, _, closed_at)] = rows(active_db, ALERT_FULL_STATE)
+    assert open_since is not None and closed_at is None
+    assert rows(active_db, ALERT_STATE) == []  # the subset's alert is another kind
+    lines = [line for line in ANSI.sub("", missed.output).splitlines() if "kind=eval_regression_full" in line]
+    opened = f"weekly full run {missed.summary['run_id']} on corpus version 1 missed: faithfulness pt"
+    assert any(opened in line for line in lines)
+
+    subset = FakeOpenRouter()
+    Script(subset, harness.cases)
+    passing = evals(active_db, subset, tmp_path, harness, "--nightly")
+    assert passing.code == 0, passing.output
+    assert rows(active_db, ALERT_FULL_STATE)[0][2] is None  # still open
+
+    full = FakeOpenRouter()
+    Script(full, harness.cases)
+    recovered = evals(active_db, full, tmp_path, harness, "--nightly", "--full")
+    assert recovered.code == 0, recovered.output
+    [(still_open_since, _, closed_at)] = rows(active_db, ALERT_FULL_STATE)
+    assert still_open_since == open_since and closed_at is not None
 
 
 # -- F02-T15 AC2: eval runs call the paid entry first -------------------------------------------------------

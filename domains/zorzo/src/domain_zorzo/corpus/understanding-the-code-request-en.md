@@ -62,10 +62,10 @@ imports LangGraph.
 
 # Retrieval
 
-`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:123` embeds the question, searches one
+`retrieve` at `zorzo-api/packages/core/src/rag_core/services/retrieval.py:124` embeds the question, searches one
 corpus version and reranks the hits. The search is hybrid in one SQL query, pgvector's similarity and Postgres
 full-text search in each language fused by reciprocal rank fusion, in `search` at
-`zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:158`.
+`zorzo-api/packages/core/src/rag_core/adapters/pgvector_store.py:160`.
 
 The corpus lives in the same Postgres as everything else (ADR 0001), in our own tables rather than LangChain's
 vector store, so every chunk carries its corpus version and activating a version is atomic (ADR 0013). The

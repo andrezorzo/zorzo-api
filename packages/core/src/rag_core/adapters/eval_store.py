@@ -7,7 +7,7 @@ from dataclasses import asdict
 from sqlalchemy import text
 
 from rag_core.adapters.postgres import Database
-from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow
+from rag_core.ports import ChunkSource, EvalResultRow, EvalRunRow, Fingerprints
 
 SOURCES = text("""
 SELECT c.id, d.doc_key, d.lang, c.content FROM chunks c JOIN documents d ON d.id = c.document_id
@@ -18,9 +18,9 @@ LANGS = text("SELECT doc_key, lang FROM documents WHERE corpus_version = :v AND 
 
 INSERT_RUN = text("""
 INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed, judge_model,
-                       app_env)
+                       app_env, fingerprints)
 VALUES (:corpus_version, :model_config_version, :run_kind, :dataset, CAST(:metrics AS jsonb), :passed,
-        :judge_model, :app_env)
+        :judge_model, :app_env, CAST(:fingerprints AS jsonb))
 RETURNING id
 """)
 
@@ -38,6 +38,13 @@ UPDATE corpus_versions v SET eval_run_id = r.id
 FROM eval_runs r
 WHERE v.version = :v AND v.status = 'candidate' AND r.id = :run_id AND r.passed AND r.corpus_version = :v
 """)
+
+
+def _json(fingerprints: Fingerprints | None) -> str | None:
+    """`eval_runs.fingerprints` (LLD "4. Data"): `{"ruler": ..., "cases": {...}}`, or null."""
+    if fingerprints is None:
+        return None
+    return json.dumps({"ruler": fingerprints.ruler, "cases": dict(fingerprints.cases)})
 
 
 class PgEvalStore:
@@ -60,7 +67,13 @@ class PgEvalStore:
 
     async def record(self, run: EvalRunRow, results: Sequence[EvalResultRow]) -> int:
         async with self.db.engine.begin() as conn:
-            run_id = int(await conn.scalar(INSERT_RUN, {**asdict(run), "metrics": json.dumps(run.metrics)}))
+            # `vars`, not `asdict`: a shallow copy; `asdict` would deep-copy the fingerprints' read-only map.
+            values = {
+                **vars(run),
+                "metrics": json.dumps(run.metrics),
+                "fingerprints": _json(run.fingerprints),
+            }
+            run_id = int(await conn.scalar(INSERT_RUN, values))
             if results:
                 await conn.execute(
                     INSERT_RESULT,

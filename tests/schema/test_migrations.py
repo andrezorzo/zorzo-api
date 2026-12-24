@@ -128,6 +128,7 @@ EXPECTED_COLUMNS: dict[str, set[str]] = {
         "passed",
         "judge_model",  # F01-T11
         "app_env",
+        "fingerprints",  # F05-T31
     },
     "eval_results": {
         "id",
@@ -283,6 +284,36 @@ def test_an_eval_run_records_a_known_environment(database_url: str) -> None:
             "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
             " judge_model, app_env) VALUES (1, 'c', 'pre_release', 'z@a', '{}', true, 'p/m', 'staging')"
         )
+
+
+def test_an_eval_run_is_a_full_nightly_or_short_run_and_an_older_insert_leaves_its_fingerprints_null(
+    database_url: str,
+) -> None:
+    """F05-T31: `run_kind` gains `short`, any other kind is refused, and `fingerprints` is nullable with no
+    default, so the image before it still inserts."""
+    insert = (
+        "INSERT INTO eval_runs (corpus_version, model_config_version, run_kind, dataset, metrics, passed,"
+        " judge_model, app_env) VALUES (1, 'c', %s, 'z@a', '{}', true, 'p/m', 'production')"
+        " RETURNING fingerprints"
+    )
+    with psycopg.connect(database_url) as conn:
+        assert [_one(conn.execute(insert, (kind,))) for kind in ("pre_release", "nightly", "short")] == [
+            None
+        ] * 3
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(insert, ("weekly",))
+        conn.rollback()
+
+
+def test_the_weekly_full_runs_alert_is_a_known_kind(database_url: str) -> None:
+    """F05-T31: `alert_states` accepts `eval_regression_full` beside `eval_regression`, and no other kind."""
+    insert = "INSERT INTO alert_states (kind) VALUES (%s)"
+    with psycopg.connect(database_url) as conn:
+        conn.execute(insert, ("eval_regression",))
+        conn.execute(insert, ("eval_regression_full",))
+        with pytest.raises(psycopg.errors.CheckViolation):
+            conn.execute(insert, ("eval_regression_weekly",))
+        conn.rollback()
 
 
 def test_a_tool_span_needs_a_known_status_and_another_steps_span_has_none(database_url: str) -> None:

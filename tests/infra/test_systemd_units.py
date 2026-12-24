@@ -1,8 +1,10 @@
 """The systemd units of the background jobs (LLD "7. Background processes"): the retention job nightly
 (F01-T15 AC6), the snapshot pull every SNAPSHOT_INTERVAL (F02-T03 AC4) and the nightly eval run at
-NIGHTLY_EVAL_SCHEDULE (F03-T05 AC3)."""
+NIGHTLY_EVAL_SCHEDULE (F03-T05 AC3), the weekly full eval run at WEEKLY_EVAL_SCHEDULE and both eval runs
+under the VPS lock (F05-T31 AC3)."""
 
 import configparser
+import re
 import shlex
 from pathlib import Path
 
@@ -18,6 +20,9 @@ POSTGRES_WAIT = (
     " /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0;"
     " sleep 5; done; exit 1"
 )
+# The VPS lock of deploy.sh and ingest.sh (F05-T05), waited for up to DEPLOY_LOCK_WAIT (3 h) (F05-T31).
+VPS_LOCK = ["/usr/bin/flock", "-w", "10800", "/run/lock/zorzo-deploy.lock"]
+EVALS_RUN = ["/usr/bin/docker", "compose", "run", "--rm", "--no-deps", "-T", "evals"]
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -86,9 +91,7 @@ def test_the_nightly_eval_timer_runs_the_nightly_mode_at_nightly_eval_schedule()
     assert service["Type"] == "oneshot"
     command = shlex.split(service["ExecStart"])
     # The `evals` service's entrypoint is the eval command: the arguments follow the service name.
-    assert command[1:7] == ["compose", "run", "--rm", "--no-deps", "-T", "evals"]
-    assert command[7:] == ["--nightly", "--pause", "30"]  # NIGHTLY_EVAL_PAUSE (LLD 9)
-    assert service["TimeoutStartSec"] == "100min"  # three estimated runs (87 min) plus the wait (5 min)
+    assert command == [*VPS_LOCK, *EVALS_RUN, "--nightly", "--pause", "30"]  # NIGHTLY_EVAL_PAUSE (LLD 9)
     assert timer["OnCalendar"] == "*-*-* 04:00:00 UTC"  # NIGHTLY_EVAL_SCHEDULE (LLD 9), after retention
     assert timer["Persistent"] == "true"  # a run missed while the VPS was off runs at boot
     assert timer["Unit"] == "zorzo-nightly-eval.service"
@@ -120,4 +123,59 @@ def test_the_nightly_eval_service_waits_for_postgres_before_running() -> None:
     assert checks[1] == COMPOSE_CONFIG_CHECK  # an error waiting can't fix fails once, not for the whole wait
     assert checks[2] == ["/bin/sh", "-c", POSTGRES_WAIT]
     command = shlex.split(parse(unit)["Service"]["ExecStart"])
-    assert command[1:] == ["compose", "run", "--rm", "--no-deps", "-T", "evals", "--nightly", "--pause", "30"]
+    assert command == [*VPS_LOCK, *EVALS_RUN, "--nightly", "--pause", "30"]
+
+
+def test_the_nightly_eval_unit_runs_under_the_vps_lock() -> None:
+    """F05-T31: one eval process at a time beside the API; the run waits for a deploy or an ingest up to
+    DEPLOY_LOCK_WAIT, then fails without running."""
+    service = parse(UNITS / "zorzo-nightly-eval.service")["Service"]
+
+    assert shlex.split(service["ExecStart"])[:4] == VPS_LOCK
+    assert service["TimeoutStartSec"] == "280min"  # the lock wait (3 h) plus the 100 min the run had
+
+
+def test_the_weekly_eval_timer_runs_the_full_mode_at_weekly_eval_schedule_under_the_vps_lock() -> None:
+    unit = UNITS / "zorzo-weekly-eval.service"
+    service = parse(unit)["Service"]
+    timer = parse(UNITS / "zorzo-weekly-eval.timer")["Timer"]
+
+    assert service["Type"] == "oneshot"
+    # WEEKLY_EVAL_PAUSE (LLD 9): the whole eval set, reserving against EVAL_RUN_BUDGET_USD.
+    assert shlex.split(service["ExecStart"]) == [
+        *VPS_LOCK,
+        *EVALS_RUN,
+        "--nightly",
+        "--full",
+        "--pause",
+        "10",
+    ]
+    assert service["TimeoutStartSec"] == "7h"  # the lock wait, 1.5 times the run's estimate and the wait
+    # The nightly unit's checks: the compose file, the compose setup, then the wait for Postgres.
+    assert "COMPOSE_FILE" not in service.get("Environment", "")
+    assert exec_start_pre(unit) == [
+        ["/bin/sh", "-c", COMPOSE_FILE_CHECK],
+        COMPOSE_CONFIG_CHECK,
+        ["/bin/sh", "-c", POSTGRES_WAIT],
+    ]
+    assert timer["OnCalendar"] == "Sun *-*-* 05:00:00 UTC"  # WEEKLY_EVAL_SCHEDULE (LLD 9)
+    assert timer["Persistent"] == "true"
+    assert timer["Unit"] == "zorzo-weekly-eval.service"
+
+
+TIMERS_NOT_ENABLED = re.compile(r"^TIMERS_NOT_ENABLED=\((?P<names>[^)]*)\)$", re.M)
+
+
+def test_the_provisioning_holds_back_every_eval_timer_until_launch() -> None:
+    """F05-T31 (owner's decision, 2026-12-24): like the nightly run, the weekly full run spends on the paid
+    entries, so `infra/provision.sh` installs both eval timers but enables neither until launch (F05-T05)."""
+    match = TIMERS_NOT_ENABLED.search((ROOT / "infra/provision.sh").read_text())
+    assert match is not None, "provision.sh lost its TIMERS_NOT_ENABLED list"
+    held = set(match["names"].split())
+    eval_timers = {
+        timer.name
+        for timer in UNITS.glob("*.timer")
+        if "evals" in shlex.split(parse(UNITS / parse(timer)["Timer"]["Unit"])["Service"]["ExecStart"])
+    }
+    assert eval_timers == {"zorzo-nightly-eval.timer", "zorzo-weekly-eval.timer"}
+    assert held == eval_timers

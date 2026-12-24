@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/understanding-the-code-backend/
-updated: 2026-12-19
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Entendendo o código
 part: 2
@@ -35,7 +35,7 @@ todas as chamadas juntas, sem limite (LLD "1. Code structure", ADR 0006). As fer
 
 O ingest transforma a pasta do corpus numa versão nova do corpus. O pipeline fica em
 `zorzo-api/packages/core/src/rag_core/ingest/`, conduzido por `run_ingest` em
-`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:60`. Um gate confere a pasta inteira antes de qualquer
+`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:64`. Um gate confere a pasta inteira antes de qualquer
 embedding:
 
 - front matter válido,
@@ -46,7 +46,7 @@ embedding:
 Depois cada documento é dividido pelos títulos e pelo tamanho, vira embedding e é gravado como candidato.
 
 > Em produção a ativação tem portão: `activation_refusal` em
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181` recusa uma versão sem uma execução de evals
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238` recusa uma versão sem uma execução de evals
 > aprovada, feita com a configuração de modelos que vai ao ar e o eval set do repositório.
 
 Então o publisher grava os dados do cérebro e do corpus para o front, cada chunk posicionado por um PCA 3D do
@@ -56,7 +56,7 @@ embedding, numa pasta endereçada pelo conteúdo e depois o manifesto (ADRs 0013
 # Evals
 
 O harness de evals fica em `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` em
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:863` passa cada caso dos datasets do domínio pelo mesmo grafo
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:870` passa cada caso dos datasets do domínio pelo mesmo grafo
 do agente que a API roda, no próprio processo, contra uma versão do corpus, e calcula as métricas e o veredito por
 idioma.
 
@@ -113,7 +113,7 @@ ali.
 zorzo-site conferem os streams gravados contra uma cópia dele, que o gravador de streams atualiza.
 
 `zorzo-api/infra/` guarda o Dockerfile, um target por imagem, o arquivo do compose, as units e timers do systemd
-para a retenção, os snapshots e as evals noturnas, e o Terraform da borda na Cloudflare.
+para a retenção, os snapshots, as evals noturnas e a rodada completa semanal, e o Terraform da borda na Cloudflare.
 
 O backend roda numa VPS alcançada só por um Cloudflare Tunnel, e o front fica no Cloudflare Pages, no plano
 gratuito (ADRs 0018, 0019, 0020). Os documentos de projeto ficam em `zorzo-api/docs/`; a série "Como este site foi

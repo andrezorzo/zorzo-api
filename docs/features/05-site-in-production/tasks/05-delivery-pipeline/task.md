@@ -12,6 +12,9 @@
 **Decisions consumed from other tasks:**
 - The provisioning script and the production compose (03).
 - The R2 adapter of the DataPublisher (04).
+- Both eval timers held back until launch, `zorzo-nightly-eval.timer` and `zorzo-weekly-eval.timer` (F05-T31; LLD
+  section 7, "Nightly eval" and "Weekly full eval"): where this task's plan names only the nightly timer (lines 17,
+  418 and 489), launch removes the held-back list, enables both and checks both (owner's decision, 2026-12-24).
 
 **Blocked by:** 03 Backend live behind the Tunnel; 04 Data and backups on R2; 24 The API image ships the Llama license and notice; 25 The images ship their models' licenses; 26 The images ship their tools' licenses.
 

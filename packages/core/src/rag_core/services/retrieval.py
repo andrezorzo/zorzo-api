@@ -89,8 +89,9 @@ async def rerank(
         except ModelsUnavailableError as exc:
             reason = exc.reason
             log.warning("rerank_level_failed", level="remote", reason=reason)
-        except Exception:
-            log.warning("rerank_level_failed", level="remote", exc_info=True)
+        except Exception as exc:
+            # The type only: a hosted reranker's error text can repeat the request (the question, passages).
+            log.warning("rerank_level_failed", level="remote", error=type(exc).__name__)
         else:
             scored = [replace(h, score=s) for h, s in zip(hits, result.scores, strict=True)]
             event = Model(
@@ -112,8 +113,8 @@ async def rerank(
         try:
             async with asyncio.timeout_at(local_deadline):
                 ranked = await level.rerank(question, hits)
-        except Exception:
-            log.warning("rerank_level_failed", level=type(level).__name__, exc_info=True)
+        except Exception as exc:
+            log.warning("rerank_level_failed", level=type(level).__name__, error=type(exc).__name__)
             continue
         event = Model(stage=RERANK_STEP, model=level.name, provider=LOCAL_PROVIDER, fallback_reason=reason)
         return ranked_by(event, ranked)

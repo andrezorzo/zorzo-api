@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/evals-the-eval-set/
-updated: 2026-12-10
+updated: 2026-12-23
 reviewed_by_owner: true
 series: How the site is evaluated
 part: 1
@@ -19,8 +19,10 @@ harmless, a reworded prompt, a new model in a chain or a new post, can make it g
 an attack through.
 
 So every change is measured against a fixed set of questions before it goes live, and the live site is measured
-again every night. This series explains how: this part covers what is measured, parts 2 and 3 how it is scored,
-parts 4 and 5 when it runs and what it decides, part 6 how to read the evals page, and part 7 the model rounds.
+again every night, and in full every week.
+
+This series explains how: this part covers what is measured, parts 2 and 3 how it is scored, parts 4 and 5 when it
+runs and what it decides, part 6 how to read the evals page, and part 7 the model rounds.
 
 # The eval set
 

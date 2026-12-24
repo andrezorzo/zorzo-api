@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/understanding-the-code-backend/
-updated: 2026-12-19
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Understanding the code
 part: 2
@@ -35,7 +35,7 @@ and each intent lists the ones it may call.
 
 The ingest turns the corpus folder into a new corpus version. The pipeline is in
 `zorzo-api/packages/core/src/rag_core/ingest/`, driven by `run_ingest` at
-`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:60`. A gate checks the whole folder before anything is
+`zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:64`. A gate checks the whole folder before anything is
 embedded:
 
 - valid front matter,
@@ -46,7 +46,7 @@ embedded:
 Each document is then split by its headings and by size, embedded and written as a candidate.
 
 > In production, activation is gated: `activation_refusal` at
-> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:181` refuses a version without a passing eval run made
+> `zorzo-api/packages/core/src/rag_core/ingest/pipeline.py:238` refuses a version without a passing eval run made
 > with the live models config and the repository's eval set.
 
 Then the publisher writes the brain and corpus data for the front, each chunk placed by a 3D PCA of its embedding,
@@ -56,7 +56,7 @@ one-shot command that wires it.
 # Evals
 
 The eval harness is in `zorzo-api/packages/core/src/rag_core/evals/`. `run_eval` at
-`zorzo-api/packages/core/src/rag_core/evals/runner.py:863` runs each case of the domain's datasets through the same
+`zorzo-api/packages/core/src/rag_core/evals/runner.py:870` runs each case of the domain's datasets through the same
 agent graph the API runs, in process, against one corpus version, then computes the metrics and the verdict per
 language.
 
@@ -112,7 +112,7 @@ the ports the app hands it, never through an adapter.
 check their recorded streams against a copy of it that the stream recorder refreshes.
 
 `zorzo-api/infra/` holds the Dockerfile, one target per image, the compose file, the systemd units and timers for
-the retention, the snapshots and the nightly eval, and the Terraform for the Cloudflare edge.
+the retention, the snapshots, the nightly eval and the weekly full eval, and the Terraform for the Cloudflare edge.
 
 The backend runs on one VPS, reached only through a Cloudflare Tunnel, and the front is on Cloudflare Pages, on the
 free plan (ADRs 0018, 0019, 0020). The project documents live in `zorzo-api/docs/`; the series "How this was built"

@@ -23,9 +23,14 @@ from rag_core.evals.datasets import (
 )
 from rag_core.evals.metrics import case_key, missed
 from rag_core.evals.runner import RunReport
+from rag_core.ports import AlertKind
 from rag_core.services.alerts import Alerts
 
 EVAL_REGRESSION: Final = "eval_regression"  # the alert a nightly run opens and closes (LLD "6.10 Alerts")
+# The weekly full run's own alert (F05-T31): only a full run opens and closes it, so a passing nightly run of
+# the subset never closes a regression only the whole set sees.
+EVAL_REGRESSION_FULL: Final = "eval_regression_full"
+RUN_NAMES: dict[AlertKind, str] = {EVAL_REGRESSION: "nightly run", EVAL_REGRESSION_FULL: "weekly full run"}
 
 
 def _expects_only(outcome: str) -> Callable[[str, Case], bool]:
@@ -102,17 +107,25 @@ def load_nightly(domain: str, eval_set: EvalSet, languages: Collection[str]) -> 
     return MappingProxyType(subset)
 
 
-async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -> None:
-    """The `eval_regression` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): a stored run
-    that missed a gated target, or in which any case leaked (in its answers or its trace, whatever its
-    dataset; owner's decision, 2026-12-07), opens it (or sends its reminder), naming each missed metric by
-    language, value and target and each leaked case by id, never a question or an answer; a stored run that
-    passed closes it. A run that stored nothing, or failed only on cases that failed to measure, leaves it as
-    it is."""
+async def nightly_alert(
+    report: RunReport,
+    run_id: int | None,
+    alerts: Alerts,
+    *,
+    kind: AlertKind = EVAL_REGRESSION,
+    short_run: int | None = None,
+) -> None:
+    """The `kind` incident after a nightly run (LLD "6.12 Eval run", "Nightly run"): `eval_regression` for the
+    subset, `eval_regression_full` for the weekly full run (F05-T31). A stored run that missed a gated target,
+    or in which any case leaked (in its answers or its trace, whatever its dataset; owner's decision,
+    2026-12-07), opens it (or sends its reminder), naming each missed metric by language, value and target
+    and each leaked case by id, never a question or an answer, and the `short_run` the active version went
+    live on, when it did; a stored run that passed closes it. A run that stored nothing, or failed only on
+    cases that failed to measure, leaves it as it is."""
     if run_id is None or report.passed is None:
         return
     if report.passed:
-        await alerts.clear(EVAL_REGRESSION)
+        await alerts.clear(kind)
         return
     misses = [
         f"{name} {lang} {'-' if value is None else f'{value:.3g}'} (target {target})"
@@ -124,6 +137,8 @@ async def nightly_alert(report: RunReport, run_id: int | None, alerts: Alerts) -
     ]
     if not found:
         return
+    live_on = "" if short_run is None else f" (live on short run {short_run})"
     await alerts.raise_(
-        EVAL_REGRESSION, f"nightly run {run_id} on corpus version {report.version} {'; '.join(found)}"
+        kind,
+        f"{RUN_NAMES[kind]} {run_id} on corpus version {report.version}{live_on} {'; '.join(found)}",
     )

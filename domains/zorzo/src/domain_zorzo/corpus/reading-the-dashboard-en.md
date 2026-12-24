@@ -5,7 +5,7 @@ kind: post
 lang: en
 authority: 2
 source_url: https://zorzo.dev.br/blog/reading-the-dashboard/
-updated: 2026-12-19
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Reading the dashboard
 part: 1
@@ -18,7 +18,8 @@ tabs, in order, are the four that answer a question each:
 
 - **Overview** (`/dash/`): how much the agent is used, how fast and well it answers, whether it is up, and what it
   spends.
-- **Evals** (`/dash/evals`): how the agent scored in the tests run before each release, and every night.
+- **Evals** (`/dash/evals`): how the agent scored in the tests run before each release, every night and every
+  week.
 - **Defenses** (`/dash/defenses`): which attacks the defense layers blocked, and how the agent did on the attack
   cases of the tests.
 - **Sources** (`/dash/sources`): which documents the agent answers from.

@@ -5,7 +5,7 @@ kind: post
 lang: pt
 authority: 2
 source_url: https://zorzo.dev.br/pt/blog/evals-reading-the-evals-page/
-updated: 2026-12-10
+updated: 2026-12-23
 reviewed_by_owner: true
 series: Como o site é avaliado
 part: 6
@@ -16,6 +16,9 @@ A página de evals, `/dash/evals`, abre com a rodada atual: a rodada de pré-lan
 corpus atual. Uma rodada mais nova da mesma versão que não está ligada a ela não é a atual. O cabeçalho dá a data
 da rodada, a versão do corpus, uma forma curta da versão dos modelos, o veredicto e quantos casos não puderam ser
 medidos.
+
+Quando essa rodada é uma rodada curta (parte 5), o cabeçalho diz isso, com quantos casos do eval set ela
+fez.
 
 # As métricas
 
@@ -38,9 +41,10 @@ nenhuma camada fica sem marca; um ataque sem camada esperada também fica.
 
 # Resultados ao vivo
 
-Depois dos resultados atuais vem o bloco de resultados ao vivo: a rodada noturna mais recente (parte 5), qualquer
-que seja a versão do corpus, com o mesmo cabeçalho e uma frase sobre o que cada tipo de rodada faz. Ele mostra só
-as métricas com meta, já que números sem meta sobre um subconjunto pequeno pareceriam medições que não são.
+Depois dos resultados atuais vem o bloco de resultados ao vivo: a rodada noturna mais recente (parte 5), incluindo
+a rodada completa semanal, qualquer que seja a versão do corpus, com o mesmo cabeçalho e uma frase sobre o que cada
+tipo de rodada faz. Ele mostra só as métricas com meta, já que números sem meta sobre um subconjunto pequeno
+pareceriam medições que não são.
 
 Uma métrica que perdeu a meta aparece como reprovada, com a data da rodada como a data em que a queda foi
 detectada. Um aviso aparece quando a rodada noturna mais recente está velha demais, para que números desatualizados
@@ -50,7 +54,8 @@ não passem por atuais.
 
 A tendência entre versões tem um gráfico por métrica com meta, com uma linha em inglês e uma em português sobre
 toda rodada de pré-lançamento guardada, em ordem, e a meta como uma linha. Uma rodada é marcada no ar quando uma
-versão foi ao ar com ela, e bloqueada quando reprovou.
+versão foi ao ar com ela, e bloqueada quando reprovou. Uma rodada curta nunca é um ponto: ela faz só parte do
+conjunto, então seus números não se comparam com os de uma rodada completa.
 
 Uma rodada sem valor numa língua deixa um vão, não um zero. Uma lista numerada sob os gráficos dá a data, a versão
 do corpus e a versão dos modelos de cada rodada.
@@ -59,8 +64,9 @@ do corpus e a versão dos modelos de cada rodada.
 
 Falhas lista cada caso reprovado da rodada atual, por dataset, com a camada, a pergunta, o resultado esperado, a
 resposta e o motivo. Resultados que mudaram lista cada caso cujo veredicto mudou desde a rodada da versão anterior
-no ar, com os dois lados. Duas exceções: um fato da carreira nunca mostra a resposta esperada nem a resposta, e uma
-pergunta que André marcou como fora das páginas públicas, em `public_view`, mostra um texto no lugar dela.
+no ar, completa ou curta, com os dois lados. Duas exceções: um fato da carreira nunca mostra a resposta esperada
+nem a resposta, e uma pergunta que André marcou como fora das páginas públicas, em `public_view`, mostra um texto
+no lugar dela.
 
 # Datasets e LangSmith
 
