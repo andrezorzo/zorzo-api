@@ -37,10 +37,10 @@ ANSWER_PARTS_RULE = (
     "those and put in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null."
 )
 ANSWER_RELATED_FACT_RULE = (
-    "- A fact about the same subject that the question doesn't ask for is not part of the answer: when it "
-    "asks for a date, a number or a name, only a passage that states that date, number or name answers it. "
-    "If the passages state nothing the question asks for, return no claims and `abstained: true`, even when "
-    "they hold related facts."
+    "- A fact about the same subject that the question doesn't ask for is not part of the answer: when it"
+    " asks for a date, a number or a name, only a passage that states that date, number or name answers "
+    "it. If the passages state nothing the question asks for, return no claims and `abstained: true`, "
+    "even when they hold related facts (a judgment the question asks for is the exception above)."
 )
 # The rule of zorzo's answer prompt that keeps a claim to what its passages state (F05-T34's plan,
 # Decision 1, reworded with the owner on 2026-12-24 after the code review).
@@ -48,9 +48,9 @@ ANSWER_NOTHING_OF_ITS_OWN_RULE = (
     "Add nothing of your own to what a passage states: no frequency, amount, consequence, judgment or "
     "conclusion it doesn't state, and nothing from the question (a word, a fact or a premise) that the "
     "passages don't state. When the question asks for a judgment the passages don't state (whether "
-    "something is enough, good or likely), state the facts they hold about its subject instead of "
-    "abstaining, and say in `gap` only that the sources don't state that judgment, never the judgment "
-    "itself."
+    "something is enough, good or likely) and they state facts about its subject, state those facts "
+    "instead of abstaining, and say in `gap` only that the sources don't state that judgment, never the "
+    "judgment itself; when they state none, abstain."
 )
 
 

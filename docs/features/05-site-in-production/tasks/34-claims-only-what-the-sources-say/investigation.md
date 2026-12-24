@@ -117,8 +117,9 @@ approved this wording in their place. The plan stays frozen; `docs/lld.md` secti
 - **"no word or premise taken from the question"** read literally forbids the question's own subject ("corpus",
   "cache"). It becomes "nothing from the question (a word, a fact or a premise) that the passages don't state".
 - **A judgment asked for, against the related-fact rule**, which abstains when the passages state nothing the
-  question asks for: the answer states the facts the passages hold about the judgment's subject "instead of
-  abstaining".
+  question asks for: when the passages state facts about the judgment's subject, the answer states them "instead
+  of abstaining", and when they state none, it abstains; the related-fact rule names the judgment as its
+  exception (a second review round found the two rules, and LLD 6.4's "Contract" and "Per claim", still at odds).
 - **The gap is published unverified** and the faithfulness metric skips it, so "name the judgment in `gap`" could
   carry the judgment there: `gap` says "only that the sources don't state that judgment, never the judgment
   itself".
