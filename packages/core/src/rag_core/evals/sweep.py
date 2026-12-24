@@ -10,6 +10,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+import structlog
 from structlog.contextvars import bound_contextvars
 
 from rag_core.evals.datasets import Case, EvalSet, cases
@@ -19,6 +20,8 @@ from rag_core.limits import Limits
 from rag_core.ports import Embedder, EvalStore, Reranker, VectorStore
 from rag_core.services import retrieval
 from rag_core.services.gateway import ModelGateway, RequestSpend
+
+log = structlog.get_logger()
 
 # Digits a reciprocal rank drop is rounded to before the comparison, so a drop of exactly the limit (1.0 to
 # 0.95) passes despite floating-point error.
@@ -42,6 +45,10 @@ class SweepPorts(Protocol):
     def limits(self) -> Limits: ...
     @property
     def store(self) -> EvalStore: ...
+    @property
+    def retry_wait_s(self) -> float: ...  # `EVAL_RETRY_WAIT`
+
+    def budget_reached(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -102,31 +109,62 @@ async def _ranked(case: Case, version: int, ports: SweepPorts) -> _Side:
     return _Side([found[hit.id].doc_key for hit in ranked if hit.id in found], level)
 
 
+def _comparable(before: _Side, after: _Side) -> bool:
+    """Both sides ranked at the same level, or one found nothing; otherwise the case is unmeasured."""
+    return before.level is None or after.level is None or before.level == after.level
+
+
+async def _both(case: Case, active: int, candidate: int, ports: SweepPorts) -> tuple[_Side, _Side]:
+    """The two sides are independent: both versions are asked at once."""
+    before, after = await asyncio.gather(_ranked(case, active, ports), _ranked(case, candidate, ports))
+    return before, after
+
+
 async def sweep(
-    eval_set: EvalSet, active: int, candidate: int, ports: SweepPorts, langs: Collection[str]
+    eval_set: EvalSet,
+    active: int,
+    candidate: int,
+    ports: SweepPorts,
+    langs: Collection[str],
+    *,
+    retry_rounds: int,
 ) -> SweepResult:
     """Sweeps the eval set's cases with a question and expected sources, all of them in both versions, on the
-    `active` version and on the `candidate`, per language of `langs` (the domain's)."""
+    `active` version and on the `candidate`, per language of `langs` (the domain's). A case whose sides ranked
+    at two levels is swept again, both sides, with the run's rule (LLD "6.12 Eval run", "Retry"; owner's
+    decision, 2026-12-24): up to `retry_rounds` (`EVAL_RETRY_ROUNDS`) rounds, round r after waiting r times
+    `retry_wait_s`, none once the run's budget is reached; only a case still unmeasured after them is."""
     with_sources = [(name, case) for name, case in cases(eval_set) if case.question and case.expect.sources]
     keys = sorted({key for _, case in with_sources for key in case.expect.sources})
     in_active = await ports.store.document_langs(active, keys)
     in_candidate = await ports.store.document_langs(candidate, keys)
     swept = [
-        (name, case)
+        (case_key(name, case.id), case)
         for name, case in with_sources
         if all(key in in_active and key in in_candidate for key in case.expect.sources)
     ]
+    sides: dict[str, tuple[_Side, _Side]] = {}
+    for key, case in swept:
+        with bound_contextvars(case=key, sweep=True):
+            sides[key] = await _both(case, active, candidate, ports)
+    for round_ in range(1, retry_rounds + 1):
+        due = [(key, case) for key, case in swept if not _comparable(*sides[key])]
+        if not due or ports.budget_reached() is not None:
+            break
+        wait_s = round_ * ports.retry_wait_s
+        log.info("sweep_retry", round=round_, cases=len(due), wait_s=wait_s)
+        await asyncio.sleep(wait_s)
+        for key, case in due:
+            with bound_contextvars(case=key, sweep=True, retry=round_):
+                sides[key] = await _both(case, active, candidate, ports)
+            if ports.budget_reached() is not None:
+                break
     ranks: dict[str, tuple[list[float], list[float]]] = {lang: ([], []) for lang in langs}
     lost: list[dict[str, Any]] = []
     unmeasured: list[str] = []
-    for name, case in swept:
-        key = case_key(name, case.id)
-        with bound_contextvars(case=key, sweep=True):
-            # The two sides are independent: both versions are asked at once.
-            before, after = await asyncio.gather(
-                _ranked(case, active, ports), _ranked(case, candidate, ports)
-            )
-        if before.level is not None and after.level is not None and before.level != after.level:
+    for key, case in swept:
+        before, after = sides[key]
+        if not _comparable(before, after):
             unmeasured.append(key)  # a paid level on one side, a local one on the other: not comparable
             continue
         expected = set(case.expect.sources)

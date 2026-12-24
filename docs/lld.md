@@ -1681,7 +1681,9 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   new conversation (a `faults` case arms its fault again), and the case's result is its last attempt: its
   score and its rows take the earlier attempt's place, so the metrics, the stored rows (one per case and
   layer) and `failed_to_measure` agree and never mix two attempts. Only a result that measured nothing is
-  replaced: a measured case is never run again, whatever it scored. The retries spend against the run's
+  replaced: a measured case is never run again, whatever it scored. A short run's retrieval sweep (below,
+  "Short run") retries its cases reranked at two levels with the same rounds and waits, both sides each time,
+  and none once the run's budget is reached (owner's decision, 2026-12-24). The retries spend against the run's
   budget, and one that doesn't fit stops the run as any case does ("Spend"). Every line a retried case logs
   carries `retry`, its round, besides `case` ("Logs"); each round logs `eval_retry` at `info` before its wait
   (`round`, `cases`, `wait_s`), and each retried case `eval_case_retried` at `info` when it ends (`round`,
@@ -2068,8 +2070,11 @@ visitors; a task that changes a rule a part states updates that part, and the ga
     candidate's), or when a language's mean reciprocal rank over the sweep's cases drops by more than
     `SWEEP_MRR_DROP_MAX`. It catches a changed or new document that pushes another document's chunks out of a
     case the short run didn't choose, before the version goes live. A case whose two sides were reranked at
-    different levels of the rerank chain (a paid level on one, the local one on the other) is unmeasured, not
-    compared, and counts toward the run's `EVAL_UNMEASURED_MAX` like any case. The run stores the sweep in
+    different levels (the level is the one whose `model` event names it, provider and model, or the fused
+    order when none ranked, so the paid entry, a free one and the local cross-encoder are three levels) is not
+    compared: it is swept again, both sides, with the rule of "Retry" (owner's decision, 2026-12-24), and only
+    a case still at two levels after the last round is unmeasured, counting toward the run's
+    `EVAL_UNMEASURED_MAX` like any case. The run stores the sweep in
     `eval_runs.metrics.sweep`: the active version compared, each language's reciprocal rank on both sides with
     its `n`, the cases that lost a source and the unmeasured ones, and its verdict; the report prints one line
     per language and one per lost case, by id, never a question.

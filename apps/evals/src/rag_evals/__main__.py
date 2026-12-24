@@ -40,6 +40,7 @@ from rag_core.domain import DomainError
 from rag_core.evals.datasets import DATASETS, NightlySubset, named_cases
 from rag_core.evals.nightly import EVAL_REGRESSION, EVAL_REGRESSION_FULL, nightly_alert
 from rag_core.evals.runner import (
+    EVAL_RETRY_ROUNDS,
     LAYERS,
     Layer,
     MissingSourcesError,
@@ -222,7 +223,10 @@ async def _sweep(config: RunConfig, run: Run, report: RunReport, active: int) ->
     """A short run's retrieval sweep, after its cases (LLD "6.12 Eval run", "Short run"): its result and
     verdict go into the report; a paid rerank call its budget refused stops the run, which then stores
     nothing."""
-    result = await sweep(config.eval_set, active, run.version, run.wiring, tuple(config.domain.languages))
+    langs = tuple(config.domain.languages)
+    result = await sweep(
+        config.eval_set, active, run.version, run.wiring, langs, retry_rounds=EVAL_RETRY_ROUNDS
+    )
     reached = run.wiring.budget_reached()
     if reached is not None:
         report.stopped = reached

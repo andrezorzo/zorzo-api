@@ -14,7 +14,7 @@ from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import Case, Dataset, EvalSet, load_eval_set
 from rag_core.evals.nightly import load_nightly
 from rag_core.evals.optional import NO_PICKS, Pick
-from rag_core.evals.runner import RunReport, apply_sweep
+from rag_core.evals.runner import EVAL_RETRY_ROUNDS, RunReport, apply_sweep
 from rag_core.evals.scope import Baseline, choose_scope, fingerprints, missing_cases
 from rag_core.evals.sweep import SweepResult, sweep, sweep_passed
 from rag_core.limits import load_limits
@@ -318,6 +318,11 @@ class _Ports:
 
     sides: Mapping[int, _Side]
     fallback: Mapping[int, set[str]] = field(default_factory=dict)
+    fails: int | None = None  # how many times the first level fails a `fallback` question; None: always
+    retry_wait_s: float = 0.0  # `EVAL_RETRY_WAIT`; the tests never wait
+    stop_after: int | None = None  # the budget stops the run after this many rerank calls; None: never
+    failed: dict[str, int] = field(default_factory=dict)  # each `fallback` question's failures so far
+    reranks: int = 0
     remote: Mapping[int, str] | None = None
     limits: Any = LIMITS
     calls: list[tuple[int, str]] = field(default_factory=list)  # each search, (version, question)
@@ -330,6 +335,7 @@ class _Ports:
         self.store = _Store(self)
         self.rerankers = [_Level(self, "first-level"), _Level(self, "second-level")]
         self.gateway = None if self.remote is None else _Gateway(self)
+        self.budget_reached = self.rerankers[0].budget_reached
 
 
 class _Embedder:
@@ -371,9 +377,18 @@ class _Level:
 
     async def rerank(self, query: str, hits: list[SearchHit]) -> list[SearchHit]:
         version = self.ports.versions[hits[0].id]
+        if self.name == "first-level":
+            self.ports.reranks += 1
         if self.name == "first-level" and query in self.ports.fallback.get(version, set()):
-            raise RuntimeError("the first level failed")
+            failures = self.ports.failed.get(query, 0)
+            if self.ports.fails is None or failures < self.ports.fails:
+                self.ports.failed[query] = failures + 1
+                raise RuntimeError("the first level failed")
         return list(hits)
+
+    def budget_reached(self) -> str | None:
+        stop = self.ports.stop_after
+        return "EVAL_RUN_BUDGET_USD" if stop is not None and self.ports.reranks >= stop else None
 
 
 @dataclass(frozen=True)
@@ -409,7 +424,7 @@ def _sweep_set() -> EvalSet:
 
 async def _sweep(ports: _Ports) -> Any:
     fakes: Any = ports  # the fake ports hold what the sweep reads, not the ports' full types
-    return await sweep(_sweep_set(), ACTIVE, CANDIDATE, fakes, ("en", "pt"))
+    return await sweep(_sweep_set(), ACTIVE, CANDIDATE, fakes, ("en", "pt"), retry_rounds=EVAL_RETRY_ROUNDS)
 
 
 async def test_the_sweep_compares_only_cases_whose_sources_are_in_both_versions() -> None:
@@ -458,6 +473,42 @@ async def test_two_entries_of_the_remote_rerank_stage_are_two_levels(
     ports = _Ports({ACTIVE: _Side(found, DOCS), CANDIDATE: _Side(found, DOCS)}, remote=entries)
     result = await _sweep(ports)
     assert sorted(result.unmeasured) == unmeasured
+
+
+@pytest.mark.parametrize(
+    ("fails", "unmeasured"),
+    [(1, []), (EVAL_RETRY_ROUNDS, []), (EVAL_RETRY_ROUNDS + 1, ["golden/en-levels"])],
+    ids=["measured on the first retry", "measured on the last retry", "unmeasured after every round"],
+)
+async def test_a_case_ranked_at_two_levels_is_asked_again_like_a_runs_case(
+    fails: int, unmeasured: list[str]
+) -> None:
+    """F05-T31 (owner's decision, 2026-12-24): a case whose sides ranked at two levels is swept again, both
+    sides, up to `EVAL_RETRY_ROUNDS` rounds; only one still unmeasured after them counts."""
+    found = {"q-faq": ["faq-en"], "q-story": ["narrativa-pt"], "q-levels": ["faq-en"]}
+    ports = _Ports(
+        {ACTIVE: _Side(found, DOCS), CANDIDATE: _Side(found, DOCS)},
+        fallback={CANDIDATE: {"q-levels"}},
+        fails=fails,
+    )
+    result = await _sweep(ports)
+    assert result.unmeasured == unmeasured
+    measured = 1 if unmeasured else 2
+    assert result.languages["en"] == {"mrr_active": 1.0, "mrr_candidate": 1.0, "n": measured}
+    asked = [query for _, query in ports.calls if query == "q-levels"]
+    assert len(asked) == 2 * (1 + min(fails, EVAL_RETRY_ROUNDS))  # both sides, each round
+
+
+async def test_a_budget_stop_ends_the_sweeps_retries() -> None:
+    found = {"q-faq": ["faq-en"], "q-story": ["narrativa-pt"], "q-levels": ["faq-en"]}
+    ports = _Ports(
+        {ACTIVE: _Side(found, DOCS), CANDIDATE: _Side(found, DOCS)},
+        fallback={CANDIDATE: {"q-levels"}},
+        stop_after=6,  # the budget is reached by the main pass's last case
+    )
+    result = await _sweep(ports)
+    assert result.unmeasured == ["golden/en-levels"]
+    assert len([query for _, query in ports.calls if query == "q-levels"]) == 2  # no retry round
 
 
 async def test_a_case_that_loses_an_expected_source_fails_the_sweep() -> None:
