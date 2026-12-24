@@ -5,8 +5,8 @@
 #   sudo /opt/zorzo-api/infra/provision.sh
 #
 # Phase one (no infra/.env yet): packages, Docker, the user `zorzo`, SSH, the firewall, the swap file; then it
-# prints the next owner step and exits 0. Phase two (infra/.env written): the stack is built and started and the systemd units
-# installed. Commands and owner steps: infra/AGENTS.md, "Provisioning".
+# prints the next owner step and exits 0. Phase two (infra/.env written): the stack is built and started and the
+# systemd units installed. Commands and owner steps: infra/AGENTS.md, "Provisioning".
 set -euo pipefail
 
 REPO_DIR=/opt/zorzo-api

@@ -17,12 +17,17 @@ die() {
 	exit 1
 }
 
+# A here-string, not a pipe: under pipefail, `grep -q` closing the pipe early could fail swapon with SIGPIPE.
 is_active() { grep -qxF "$SWAP_FILE" <<<"$(swapon --show=NAME --noheadings)"; }
 
-if [[ -f $SWAP_FILE ]] && is_active && [[ $(stat -c %s "$SWAP_FILE") == "$SWAP_SIZE_BYTES" ]]; then
+active=false
+if is_active; then
+	active=true
+fi
+if [[ $active == true && -f $SWAP_FILE ]] && [[ $(stat -c %s "$SWAP_FILE") == "$SWAP_SIZE_BYTES" ]]; then
 	echo "Swap file $SWAP_FILE: already on at $SWAP_SIZE_BYTES bytes."
 else
-	if is_active; then
+	if [[ $active == true ]]; then
 		swapoff "$SWAP_FILE" ||
 			die "can't turn $SWAP_FILE off: not enough free memory to take its pages back; run again when no eval run is running"
 	fi

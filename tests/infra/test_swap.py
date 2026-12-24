@@ -59,7 +59,6 @@ mv "$STUB_STATE/active.new" "$STUB_STATE/active"
 """,
     "sysctl": r"""#!/usr/bin/env bash
 set -eu
-echo "sysctl $*" >>"$STUB_STATE/log"
 if [[ $1 == -n && $2 == vm.swappiness ]]; then
 	cat "$STUB_STATE/swappiness"
 elif [[ $1 == -p ]]; then
@@ -76,7 +75,6 @@ fi
 class Machine:
     """A machine with no swap and `vm.swappiness` at 60, in `tmp_path`."""
 
-    root: Path
     state: Path
     swap_file: Path
     fstab: Path
@@ -139,7 +137,7 @@ def machine(tmp_path: Path) -> Machine:
         "FSTAB": str(fstab),
         "SYSCTL_FILE": str(sysctl_file),
     }
-    return Machine(tmp_path, state, swap_file, fstab, sysctl_file, env)
+    return Machine(state, swap_file, fstab, sysctl_file, env)
 
 
 def fstab_line(machine: Machine) -> str:
