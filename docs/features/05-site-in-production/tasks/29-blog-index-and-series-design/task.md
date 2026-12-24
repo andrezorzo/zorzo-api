@@ -1,6 +1,6 @@
 # 29: The blog's index and series pages take the posts' design
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** in zorzo-site, the blog's index (`/blog/`, `/pt/blog/`) and its series pages
 (`/blog/series/<series>/`, `/pt/blog/series/<series>/`) are plain lists of text, while a post page (for example
