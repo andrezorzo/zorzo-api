@@ -212,7 +212,7 @@ Rectangles are containers that run; cylinders store data; external systems sit o
 | Local models | Embeddings; in the local profile, also answers | Ollama |
 | Ingest job | Corpus → database; brain data → R2 | Python, one-shot |
 | Backup job | Dumps the database to the backup bucket every night, and once a month restores the latest dump into a scratch database and checks it, alerting the owner when either fails (details in the LLD, section "7. Background processes") | Python, one-shot |
-| Eval job | Eval set → metrics and verdict in the database: the whole set before a corpus version goes live, a fixed subset every night on the live version, which alerts the owner on a regression (details in the LLD, section "6.12 Eval run") | Python, one-shot |
+| Eval job | Eval set → metrics and verdict in the database: before a corpus version goes live, a run sized to the change (the cases a few changed documents or eval cases can move, or the whole set when the models, prompts or eval judge changed); on the live version, a fixed subset every night and the whole set once a week, which alert the owner on a regression (details in the LLD, section "6.12 Eval run") | Python, one-shot |
 
 The local reranker (ONNX) runs inside the API as a module, not as a container.
 
@@ -325,7 +325,10 @@ deployed before and runs the ingest job on the VPS over SSH, with the image just
 embedded by the same Ollama model that embeds queries (ADR 0008). The job rejects documents
 not reviewed by the owner and those where the scan finds secrets or personal data. It then extracts,
 chunks, embeds and upserts by content hash into a new, inactive corpus version, and runs the evals
-against it. If they pass, one transaction makes it the active version (ADR 0001). The job then rebuilds
+against it, sized to the change: a few changed documents are measured by the cases they can move, so a small
+edit goes live in minutes rather than hours, a retrieval check over every case with expected sources blocks it if
+another document's passages are pushed out, and a weekly run measures the whole set on the live version (LLD,
+section "6.12 Eval run", "Short run"). If they pass, one transaction makes it the active version (ADR 0001). The job then rebuilds
 the brain and corpus data from that version, writes it to R2 under a hashed path and updates the
 manifest, so the front lights the same chunks the API serves, without a front deploy (ADR 0010).
 

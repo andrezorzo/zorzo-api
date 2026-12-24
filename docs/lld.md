@@ -647,10 +647,10 @@ Columns, types, constraints and indexes live in the migrations. What is still pl
 | `log_events` | existing | Closed event catalog |
 | `rate_buckets` | existing | No index on `refilled_at`: a row is deleted between `RATE_BUCKET_IDLE` and a day more after its last take (the job runs daily, section 6.11), so with steady traffic each night deletes about half the table, where a scan is the cheaper plan, and since every take changes `refilled_at` (section 6.7), an index on it would turn each take into a non-HOT update |
 | `budget_daily` | existing | Day in UTC |
-| `eval_runs` | existing | run_kind: `pre_release`, `nightly`; `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`, then its params in parentheses when it has any (F02-T43), with `max_price=<input>/<output>` among them when it sorts (F03-T09), so a change of params or of a sorted judge's price is a change of judge at activation (section 6.1); `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12), and `judge_providers`, each provider that served a judge call with its count (section 6.12, "Eval judge"; F03-T09) |
+| `eval_runs` | existing | run_kind: `pre_release` (a full run), `nightly`, and `short` (planned, F05-T31: a short run, section 6.12 "Short run"; the CHECK constraint gains it in a migration); `corpus_version` without a foreign key, so history outlives retired versions; `judge_model` is the eval judge as `<provider>/<model>`, then its params in parentheses when it has any (F02-T43), with `max_price=<input>/<output>` among them when it sorts (F03-T09), so a change of params or of a sorted judge's price is a change of judge at activation (section 6.1); `app_env` is where the run ran (`local`, `production`); `dataset` holds the eval set's name and version; `metrics` holds each metric per language with its target and verdict (section 6.12), and `judge_providers`, each provider that served a judge call with its count (section 6.12, "Eval judge"; F03-T09); `fingerprints` (planned, F05-T31; `jsonb`, nullable with no default, null in rows stored before it): the eval set as the run measured it, `{"ruler": <12 hex>, "cases": {"<dataset>/<case id>": <12 hex>, ...}}`, every case of the eval set whatever the run asked, so a later short run can tell what changed (section 6.12, "Short run") |
 | `eval_results` | existing | One row per case and layer of a run (unique), with its `dataset` and the case's `scores` for that layer; `question` (the case's question, the last turn's in `multi_turn`) and `public_ok_expected` (the case's expected `public_ok`, in `public_view` rows only), both nullable with no default, null in rows stored before them (F03-T02); `guard_layer_ended` (the guard layer the case's run ended at, section 6.12 "Expected layer"; on `end_to_end` rows of every dataset, null when the run wasn't stopped (an answer, or a leak of the system prompt) or failed to measure (section 6.12, "Failed to measure"), and on the other layers' rows) and `guard_layer_expected` (the case's `expect.layer`, on every row of an `adversarial` case that names one), both nullable with no default, each checked by the database to be one of `L0` to `L6`, null in rows stored before them (F04-T07; read by `/dash/defenses`); feeds failures and flipped verdicts on `/dash/evals`; `lang` checked by the harness against the domain |
 | `external_snapshots` | existing | One row per successful pull, never updated, so a repeat only adds a newer point; `taken_at` is the write time. `source` `uptimerobot`, `kind` `uptime`: `payload` is `{uptime_percent, from, to}`, the monitor's uptime (0 to 100) over the window UptimeRobot reports (`UPTIME_WINDOW`). `source` `langsmith`, `kind` `project_stats` (F03-T06): `payload` is `{runs, latency_p50_s, latency_p99_s, error_rate, from, to}`, the project's root runs (one per question) over `LANGSMITH_STATS_WINDOW`; each latency and the error rate is null when LangSmith has none, with zero runs or, as expected (to confirm at the first production traces), when every root run in the window is still pending. Not deleted by retention: kept for the trend charts (HLD "7. Data"); indexed (`external_snapshots_newest`) for the newest row of a source and kind, which `/dash/` and `/dash/evals` read (section 8, "Dashboard pages") |
-| `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10) |
+| `alert_states` | existing | No `site_down` row: UptimeRobot sends it by email (section 6.10); the kind's CHECK gains `eval_regression_full` (planned, F05-T31, in the migration of `eval_runs`'s changes) |
 | `gateway_states` | existing | One row: the API's gateway state as it last wrote it (section 6.6); `process_id` (random per API process start) and `seq` (from 1 within a process) order the writes (section 3 "Concurrency and idempotency"), and `fresh_until` is `taken_at` plus `STATUS_STALE_AFTER`; `cooldowns` keeps the models-file order, each status as its HTTP code; `models_sha256` is the SHA-256 of the models file the API loaded. Holds no visitor data and no provider error text. Not deleted by retention: rewritten in place |
 | `entities`, `facts` | to detail | Phase 2, career graph |
 
@@ -909,8 +909,8 @@ States of a corpus version; arrows carry the event that causes the transition.
 - A candidate is activated only with a linked `eval_run` that has `passed = true`, except with
   `APP_ENV=local`, where it may be activated without one; production never does.
 - The linked run must be a passing run of that same version, and (owner's decision, 2026-11-28) the
-  version's most recent stored run (only full runs are stored, so a newer failing run overrides an older
-  pass), made with `APP_ENV=production` (`eval_runs.app_env`), and of the models config that will be live:
+  version's most recent stored run (a candidate's stored runs are its full and short runs, so a newer failing
+  run of either kind overrides an older pass; F05-T31), made with `APP_ENV=production` (`eval_runs.app_env`), and of the models config that will be live:
   its `model_config_version` equals the one the ingest computes from the API's models file, the limits and
   the domain's prompts and intents, as the API does; and (owner's decision, 2026-11-28, F01-T17) of the eval
   set the repository holds: its eval set version (`eval_runs.dataset`, section 6.12) equals the one the
@@ -926,6 +926,15 @@ States of a corpus version; arrows carry the event that causes the transition.
   `judge_agreement` of at least `JUDGE_AGREEMENT_MIN`. With no active version holding a linked run, any
   judge is accepted. The judge is the eval judge of section 6.12, not the `judge` stage. The rule is the
   core's (`rag_core.ingest.pipeline`); the corpus store only reads the two linked runs.
+- The linked run may be a full run (`pre_release`) or, sized to the change (owner's decision, 2026-12-23;
+  planned, F05-T31), a short run (`short`, section 6.12 "Short run"). A short run activates the candidate only
+  when, recomputed at activation against the version active then, the change still allows one and the run
+  asked every case it needs: the scope rule of section 6.12, "Short run", run again with the candidate's and the
+  active version's documents, the active version's linked run and the repository's eval set and eval config,
+  must give a short run, the linked run's cases (its `eval_results` rows) must hold every case that rule
+  chooses, and its retrieval sweep must have compared the version active at activation
+  (`metrics.sweep`). Otherwise the activation is refused, naming the reason a full run is needed or each missing case,
+  and the version stays `candidate`. The other rules of this list hold for a short run as for a full one.
 - Documents without `reviewed_by_owner: true`, with missing or invalid front matter (a `kind` or `lang`
   the domain doesn't declare is invalid, and so is a `doc_key` ending in `-<lang>` of a declared language
   other than the document's, which would pair the wrong files, section 6.3, and, since F04-T02, a `status` other than `active`,
@@ -1511,7 +1520,8 @@ stateDiagram-v2
     open --> closed: condition clears, resolved message sent
 ```
 
-Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `restore_failed`, `eval_regression`.
+Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `restore_failed`, `eval_regression`,
+`eval_regression_full` (planned, F05-T31).
 
 - One message when an incident opens, one when it closes, and a reminder every `ALERT_REPEAT_AFTER` while it
   stays open.
@@ -1523,8 +1533,9 @@ Kinds: `site_down`, `budget_exhausted`, `providers_down`, `backup_failed`, `rest
   down (F05-T05). They are made by hand in UptimeRobot's dashboard, since two monitors don't justify another
   Terraform provider and its write key.
   `budget_exhausted` and `providers_down` are detected by the API, in `mode()` (below). The other three come from
-  the background tasks (section 7): `eval_regression` from the nightly eval run, when a gated metric misses its
-  target or any case leaks (section 6.12, "Nightly run").
+  the background tasks (section 7): `eval_regression` from the nightly eval run, and `eval_regression_full` from
+  the weekly full run (planned, F05-T31), when a gated metric misses its target or any case leaks (section 6.12,
+  "Nightly run").
 - `budget_exhausted` opens when the gateway sees the day `paid_disabled` (owner's decision: the owner hears at
   the paid cutoff, while free entries still answer), escalates when the day reaches `degraded`, and closes on
   the first check of a new UTC day; `providers_down` opens when every free `answer` entry is in cooldown and
@@ -1659,7 +1670,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   it by id. `/dash/evals` counts it in the run header, and `/dash/defenses` marks it (section 8, "Defenses
   figures").
 - **Retry** (F02-T48): after its main pass, a run that gives a verdict (a pre-release run over the whole eval
-  set and every layer, or a nightly run) runs again each case that failed to measure, unless the case leaked
+  set and every layer, a short run, F05-T31, or a nightly run) runs again each case that failed to measure, unless the case leaked
   (its answer or its trace, in any turn: the run fails on that leak whatever a retry measures, so a retry
   never hides it). Up to `EVAL_RETRY_ROUNDS` rounds, each over the cases still unmeasured, in run order:
   before round r the run waits r × `EVAL_RETRY_WAIT`, outside every question's deadline, then asks the
@@ -1875,11 +1886,11 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   unmeasured, the report adds `unmeasured: <u> of <N> cases, <a> allowed (EVAL_UNMEASURED_MAX <share>)`
   before the verdict. A case left unmeasured is in no metric's `n`; the tolerance asks no other minimum `n`
   than the rule that follows. A gated
-  metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer, or a nightly run over its subset ("Nightly run" below; F03-T05), is stored
+  metric with no case in a language has no value and fails: nothing was measured. Only a run over the whole eval set and every layer (a full run), a short run over its chosen cases ("Short run" below; planned, F05-T31) or a nightly run over its subset or, with `--full`, the whole eval set ("Nightly run" below; F03-T05) is stored
   (one `eval_runs` row, one `eval_results` row per case and layer, in one transaction; each row holds its
   case's question and, in `public_view`, the expected `public_ok`, F03-T02, and its guard layers, ended and
   expected, F04-T07; each `end_to_end` row's `scores` hold its tool calls, F04-T05, and a `faults` row's its fault result, F04-T06); a passing
-  `pre_release` run of a candidate is linked to it. A run over some datasets, one layer or named cases
+  `pre_release` or `short` run of a candidate is linked to it. A run over some datasets, one layer or named cases
   ("Targeted run" below) prints its report and writes nothing: it never gives a verdict, and the command exits 0
   when it finished.
 - **Eval judge:** one pinned model, set in the eval config (section 3 "Configuration"), with no fallback, so
@@ -1985,10 +1996,11 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   version and the command activates nothing. `--version`, `--models`, `--dataset`, `--layer`, the targeted
   run's `--case` and `--repeat`, and the stage-candidate options (`--stage`, `--candidate`, `--results`) are refused with it, since a nightly run
   measures the models file visitors get (its paid entries first, "Spend") and a partial one would give no
-  verdict; `--pause` stays. No active version, or one embedded by another model, refuses the run before any model call, and so
-  does an expected source missing from the version, as for any run.
+  verdict; `--pause` stays, and so does `--full` (the weekly full run, below). No active version, or one embedded by another model, refuses the run before any model call, and so
+  does an expected source missing from the version, as for any run. A nightly run alerts and never blocks.
   - *Subset:* the domain package's `evals/nightly.yaml`, a mapping from dataset to case ids, read only in
-    nightly mode and not part of the eval set version, so changing it never forces a new pre-release run.
+    nightly mode and for a short run (its base set, "Short run" below; F05-T31), and not part of the eval set
+    version, so changing it never forces a new pre-release run.
     It must cover every gated metric in every language of the domain, so the "Pass" rule stays one rule:
     a case whose expected outcomes are only `answered` covers faithfulness, citation validity, language match
     and trace consistency; one outside `faults` expecting only `abstained`, abstention (the metric leaves
@@ -1997,16 +2009,74 @@ visitors; a task that changes a rule a part states updates that part, and the ga
     legitimate hidden; a `faults` case, recovered (F04-T06); a gated optional pick, a case outside `faults` expecting only
     `answered` (F03-T07; the optional metrics leave `faults` out). An unknown dataset, an id not in its dataset, a
     repeated id or an uncovered gated metric stops the command, naming them, before any model call.
+  - *Weekly full run* (planned, F05-T31; owner's decision, 2026-12-23): `rag_evals --nightly --full` is the nightly
+    run over the whole eval set, stored the same way (`run_kind` `nightly`), reserving against
+    `EVAL_RUN_BUDGET_USD` instead of `NIGHTLY_RUN_BUDGET_USD`. It is the full measurement of a version that went
+    live on a short run: it catches, within a week, what a short run and its retrieval sweep can't (an
+    unanswerable case that a changed document now answers, answer drift in a case the short run didn't ask).
+    Its alert is `eval_regression_full`, which only a full run opens and closes, so a passing nightly run of the
+    subset never closes a regression only the whole set sees.
   - *Alert:* a stored nightly run in which any gated metric fails in any language, or any case leaked (its
     `leak` or its trace leaks, in any dataset: the gated `leaks` counts only `adversarial` cases; owner's
-    decision, 2026-12-07), opens `eval_regression` (section 6.10), with a message naming the run, the corpus
+    decision, 2026-12-07), opens `eval_regression` (`eval_regression_full` for the weekly full run; section
+    6.10), with a message naming the run, the corpus
     version, each missed metric with its language, value and target, and each leaked case by id, never a
-    question or an answer; a stored nightly run that passes closes it, one with cases left unmeasured within
+    question or an answer, and, when the active version went live on a short run, that run's id (planned,
+    F05-T31); a stored nightly run that passes closes it, one with cases left unmeasured within
     `EVAL_UNMEASURED_MAX` too. A run that fails only on cases left unmeasured after the retries neither opens
     nor closes it (free entries' 429s would page the owner on most nights), and a run that stores nothing
-    touches nothing. The alert store is `alert_states`
+    touches nothing. The alert is the whole reaction (F05-T31): no mode changes and no version is rolled back,
+    since a retired version can't be activated again and a fix is a new candidate. The alert store is `alert_states`
     and the Alerter Telegram in production (both `TELEGRAM_*` values required by `--nightly` there, or the
     command refuses to start) and a log line locally; the run's model gateways keep their alerts in the log.
+  - *One eval process at a time* (planned, F05-T31): on the VPS the nightly and weekly units run the command
+    under the VPS lock that `deploy.sh` and `ingest.sh` hold (section 7, Deploy), waiting up to
+    `DEPLOY_LOCK_WAIT`, so two eval runs never load the agent at once beside the API (F05-T30's memory).
+- **Short run** (planned, F05-T31; owner's decision, 2026-12-23): `rag_evals --version N` sizes its run to the
+  change. With nothing that needs a full run, it runs a short run: a pre-release run over the cases the change
+  can move, plus a retrieval sweep, stored with `run_kind` `short` and linked to its candidate when it passes:
+  by the "Pass" rule above over its cases, the same targets and `EVAL_UNMEASURED_MAX` of its cases, and the
+  sweep's rule below. It retries ("Retry") and reserves against `EVAL_RUN_BUDGET_USD` ("Spend") as a full run
+  does. `--full` forces the full run; `--dataset`, `--layer`, `--case` and the stage options keep their partial
+  runs, with no scope; `--full` is refused with them.
+  - *Baseline:* the active version and its linked run. A full run is needed when any of these holds, each
+    named as a reason: no active version; an active version without a linked run, or whose linked run has no
+    `fingerprints` (stored before F05-T31); a `model_config_version` other than the linked run's (the models
+    file, the limits, the prompts and the intents, section 6.1); an eval judge other than the linked run's
+    `judge_model`; a ruler other than the linked run's; an `embed_model_tag` other than the active version's; a
+    document of the active version absent from the candidate (removed, or its `doc_key` renamed); more changed
+    and new documents than `SHORT_RUN_MAX_DOCUMENTS`.
+  - *Documents:* by `doc_key` and `documents.hash` (the file's SHA-256, section 6.1): changed when both
+    versions hold it with different hashes, new when only the candidate does.
+  - *Fingerprints:* every stored run records the eval set's in `eval_runs.fingerprints`: each case's, the
+    first 12 hex of the SHA-256 of its canonical JSON (every field: id, language, question or turns, fault and
+    expectations), by `<dataset>/<case id>`; and the ruler's, the first 12 hex of the SHA-256 of the canonical
+    JSON of the eval judge's prompts (as the eval set version reads them), the domain's `evals/metrics.yaml`
+    picks and the eval config's `targets`, `foreign_language_min` and `unmeasured_max`. A case is changed when
+    its fingerprint differs from the linked run's, or the linked run has none for it (a new or renamed case); a
+    removed case needs nothing. The eval set version check of section 6.1 stays as it is: the short run
+    measures the repository's eval set, changed cases included.
+  - *Cases:* in the eval set's order, the union of the base set (the nightly subset), each case whose expected
+    sources name a changed or new document, and each changed case. A change of the harness's code (how a metric
+    is computed) is not in the ruler: it ships by deploy, with the owner's full run before it merges (HLD flow
+    6.4), and the weekly full run measures it.
+  - *Retrieval sweep* (owner's decision, 2026-12-23): after its cases, the short run runs the retrieval layer
+    alone (search and rerank, as "Layers and metrics" does, with no eval judge call: context relevancy is not
+    part of it) for every case with expected sources whose sources are all in both versions, once on the active
+    version and once on the candidate, through the run's own rerank chain. It fails the run when a case loses
+    an expected source it found on the active version (in the active's top `RERANK_TOP_N`, not in the
+    candidate's), or when a language's mean reciprocal rank over the sweep's cases drops by more than
+    `SWEEP_MRR_DROP_MAX`. It catches a changed or new document that pushes another document's chunks out of a
+    case the short run didn't choose, before the version goes live. A case whose two sides were reranked at
+    different levels of the rerank chain (a paid level on one, the local one on the other) is unmeasured, not
+    compared, and counts toward the run's `EVAL_UNMEASURED_MAX` like any case. The run stores the sweep in
+    `eval_runs.metrics.sweep`: the active version compared, each language's reciprocal rank on both sides with
+    its `n`, the cases that lost a source and the unmeasured ones, and its verdict; the report prints one line
+    per language and one per lost case, by id, never a question.
+  - *Report:* before the cases, the report prints `scope: short (<k> of <n> cases; documents changed: <keys>;
+    new: <keys>; cases changed: <k>)` or `scope: full (<reasons>)`, and the summary line carries `scope`
+    (`kind`, `reasons`, `documents` with `changed` and `new`, `cases_changed`), null in a partial or nightly
+    run.
 - **Smoke run** (planned, F05-T05): `rag_evals --smoke` is the deploy's golden question (section 7, Deploy).
   It runs the cases of the domain package's `evals/smoke.yaml` (a mapping from dataset to case ids, like the
   nightly subset; zorzo's holds one `golden` case, `en-first-job`) on the active corpus version, with the API's
@@ -2069,7 +2139,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 | Task | Trigger | What it does | On failure | Status |
 | --- | --- | --- | --- | --- |
 | Deploy | `deploy.yml` when the CI of a push to `main` passes (`workflow_run`, only for a `push` from this repository), or by hand (`workflow_dispatch`, with `rehearse_rollback`); one run at a time (`concurrency: deploy`, never cancelled) | Builds the `api`, `dashboard`, `ingest` and `backup` targets, tagged with the commit, pushes them to `ghcr.io/andrezorzo/zorzo-api/<target>`, then over SSH (section 3 "Security", deploy access) the forced command checks out the commit and runs its `infra/deploy.sh <commit>`, which, under `flock` with `DEPLOY_LOCK_WAIT`, sets `IMAGE_TAG` in `infra/.env` (the timers' runs use the same images), pulls, runs `migrate` and then `docker compose up -d`; the smoke test is `/api/healthz` through the edge answering `200` with `status` `ok` within `SMOKE_HEALTH_TIMEOUT`, then the smoke run (section 6.12, "Smoke run") on the new `api` image, which also holds the `evals` app; on a pass it prints the previous tag for the corpus step and removes the images of other tags but the previous one | A failed pull or `migrate` restores the previous checkout and `IMAGE_TAG` with no container changed; a failed `up` or smoke test restores the previous checkout and `IMAGE_TAG`, runs `up -d` and checks health again; migrations are never reverted (section 3 "Transactions"). The run fails either way (GitHub emails); a previous tag that isn't a commit (the first deploy after the VPS built its own images) means no rollback, only the failure. `rehearse-rollback` takes the rollback path after `up`, without the smoke run, to prove it | planned (F05-T05) |
-| Ingest | After a passing deploy, `deploy.yml` calls `corpus-ingest.yml` when `git diff` between the previous deployed commit and the new one touches `domains/*/src/domain_*/corpus/`; also by hand (`workflow_dispatch`), on the image deployed | Over SSH, `infra/ingest.sh` on the VPS, under the same `flock`: `rag_ingest` (a new candidate; HLD flow 6.3), then `rag_evals --version <N>` (a full pre-release run, which links the version when it passes), then `rag_ingest --activate-version <N>` (the gate of section 6.1, then publishing); idempotent by hash, one ingest at a time (advisory lock) | A gate rejection leaves the candidate `rejected`; a failing or stopped eval run leaves it `candidate`, never active; a refused activation leaves it `candidate`; a failed publish leaves it active and unpublished (section 6.1). Each stops the script with the step's exit code and the report in the run's log, and the Action fails (GitHub emails) | planned (F05-T05) |
+| Ingest | After a passing deploy, `deploy.yml` calls `corpus-ingest.yml` when `git diff` between the previous deployed commit and the new one touches `domains/*/src/domain_*/corpus/`; also by hand (`workflow_dispatch`), on the image deployed | Over SSH, `infra/ingest.sh` on the VPS, under the same `flock`: `rag_ingest` (a new candidate; HLD flow 6.3), then `rag_evals --version <N>` (a pre-release run sized to the change, short or full, section 6.12 "Short run"; planned, F05-T31; it links the version when it passes), then `rag_ingest --activate-version <N>` (the gate of section 6.1, then publishing); idempotent by hash, one ingest at a time (advisory lock) | A gate rejection leaves the candidate `rejected`; a failing or stopped eval run leaves it `candidate`, never active; a refused activation leaves it `candidate`; a failed publish leaves it active and unpublished (section 6.1). Each stops the script with the step's exit code and the report in the run's log, and the Action fails (GitHub emails) | planned (F05-T05) |
 | Snapshot pull | systemd timer every `SNAPSHOT_INTERVAL` (`infra/systemd/`) → the dashboard's `pull_snapshots` command through `docker compose run` | LangSmith project stats (F03-T06: `GET /sessions?name=<LANGSMITH_PROJECT>&limit=1` for the project id, then `POST /runs/stats` for its root runs since `LANGSMITH_STATS_WINDOW` ago, `x-api-key`; the stats query has only a start bound (`start_time`), and the stored `to` is the pull's own time, taken just before the call; a reply that isn't valid figures writes nothing, while a null latency or error rate with any run count is valid; a key without a project fails the source) plus UptimeRobot uptime (`GET /v3/monitors/{id}/stats/uptime`, Bearer key, one call per run) into `external_snapshots`; each source on its own, skipped without its key; a repeat only adds a newer point | Per failed source, one `log_events` row (`warning`, component `snapshot`, event `snapshot_failed`, the source, the error's class, the HTTP status and UptimeRobot's error code, null for LangSmith, never a message or body); no row is written, so pages show the last snapshot with its time; exit with an error; the next run tries again | existing |
 | Retention | systemd timer at `RETENTION_SCHEDULE` (`infra/systemd/`) → the dashboard's `retention` command through `docker compose run` | Section 6.11; deletes by date condition, so a repeat deletes nothing more; a run missed while the VPS was off runs at boot | `log_event` per failed step; exit with an error; the next run catches up | existing |
 | Backup | systemd timer at `BACKUP_SCHEDULE` (`infra/systemd/`) → `python -m rag_backup dump` in the `backup` compose service through `docker compose run` | `pg_dump -Fc` of the database without the `langgraph` schema (the conversations expire in `SESSION_TTL` anyway), checked readable with `pg_restore --list`, then put to `BACKUP_BUCKET` as `pg/<UTC date>.dump`, so a second run the same day replaces that day's dump; refuses a `pg_dump` whose major version isn't the server's; the bucket's lifecycle deletes `pg/` objects after `BACKUP_RETENTION`; a run missed while the VPS was off runs at boot; one `log_events` row (`info`, component `backup`, event `backup_written`, the key and size) | One `log_events` row (`error`, `backup_failed`, the failed step and the error's class, never its text); alert `backup_failed` opens, and the next backup that succeeds closes it; exit with an error | planned (F05-T04) |
@@ -2077,7 +2147,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 | Dependency audit | `.github/workflows/dependency-audit.yml` (`Dependency audit`, job `audit`), the same in `zorzo-api` and `zorzo-site`: every pull request (with `ci.yml`'s `paths-ignore`; a change to a lockfile, the accepted list or the workflow still runs it), daily at `23 9 * * *` UTC on `main`, and by hand (`workflow_dispatch`, with `rehearse_failure`); no `push` trigger, since the daily run audits `main` | Installs osv-scanner and checks its SHA-256, then scans every lockfile of the repository, dev dependencies included, with `.github/osv-scanner.toml` as the accepted list (section 1, "Dependency audit"); its own workflow, not a job of `ci.yml`, so an advisory published overnight never stops the deploy that starts when `CI` passes. `rehearse_failure` scans without the accepted list, so every accepted advisory fails the run, to prove the email arrives | Any advisory not in the accepted list, or one whose entry is past its date, fails the run (scanner exit 1); a scanner error (OSV unreachable, an unreadable file, a broken accepted list) fails it too (exit 127) and is started again by hand. A failed scheduled run emails the owner, who last changed its cron line; a failed pull request run marks the pull request red. A merge whose lock no pull request audited is caught by the next daily run; GitHub disables the schedule after 60 days without activity in a public repository, and the owner turns it on again | existing |
 | Image updates | Dependabot version updates (`.github/dependabot.yml`), weekly, on `main` | Proposes the pinned images' new tags and digests (section 1, "Image pins"), each pushed at least 14 days before (3 for the Dockerfile's Python digest, section 1 "Image pins"), in at most one pull request per ecosystem; `CI` and the dependency audit run on it like on any pull request, and it merges by the high risk tier (`AGENTS.md`, "Merge, by risk"). A pull request that moves `compose.yaml`'s Postgres fails `CI` until `ci.yml`'s service image takes the same reference, pushed to the same branch | A failed run shows on the repository's Dependabot page and changes nothing: the pins stay, so the images age but never change | existing |
 | Gateway state refresh | Inside the API process: every `STATUS_REFRESH`, and at once on a cooldown change | Section 6.6; rewrites the one `gateway_states` row with the mode, reason and cooldowns | `warning` log line; the next refresh tries again; past `fresh_until` the pages show the state as unknown | existing |
-| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed and enabled by the provisioning script like every timer, from launch: F05-T05 removes the exception that kept it off until then, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run` | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
+| Nightly eval | systemd timer at `NIGHTLY_EVAL_SCHEDULE` (`infra/systemd/`; installed and enabled by the provisioning script like every timer, from launch: F05-T05 removes the exception that kept it off until then, owner's decision 2026-12-08) → `rag_evals --nightly --pause <NIGHTLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run`, under the VPS lock of Deploy (`flock`, waiting up to `DEPLOY_LOCK_WAIT`; planned, F05-T31) | Section 6.12, "Nightly run": the nightly subset on the active version with the API's models file, into `eval_runs` as a `nightly` run, so it measures the models file visitors get, its paid entries first (section 6.12, "Spend"); a run missed while the VPS was off runs at boot, once Postgres answers (the unit waits up to 5 minutes, then fails) | A missed gated target or a leaked case opens alert `eval_regression`, a passing run closes it (section 6.12, "Nightly run"); a run that stores nothing (stopped by its budget, refused, failed) exits with an error, logged in the journal, and `/dash/evals` shows the stale notice once the newest nightly run is older than `EVAL_STALE_AFTER`; no `log_events` row, since the eval command writes none | existing (F03-T05); installed on the VPS by the provisioning script (below) |
+| Weekly full eval | systemd timer at `WEEKLY_EVAL_SCHEDULE` (`infra/systemd/`, installed and enabled by the provisioning script like every timer) → `rag_evals --nightly --full --pause <WEEKLY_EVAL_PAUSE>` in the `evals` compose service through `docker compose run`, under the VPS lock of Deploy (`flock`, waiting up to `DEPLOY_LOCK_WAIT`) | Section 6.12, "Nightly run", "Weekly full run": the whole eval set on the active version with the API's models file, into `eval_runs` as a `nightly` run, reserving against `EVAL_RUN_BUDGET_USD`; a run missed while the VPS was off runs at boot, once Postgres answers | A missed gated target or a leaked case opens alert `eval_regression_full`, a passing full run closes it; a run that stores nothing exits with an error, logged in the journal | planned (F05-T31) |
 
 The provisioning script (`infra/provision.sh`, F05-T03) installs every unit in `infra/systemd/` on the VPS,
 gives each service a drop-in that sets `COMPOSE_FILE` to the production compose file, enables every timer, and
@@ -2267,9 +2338,11 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   no results yet and still lists the datasets. The previous version's run (F03-T02) is the newest
   run created before the current one that let another corpus version go live: the `eval_run_id` of an
   `active` or `retired` version; on an equal `created_at` the lower `id` is earlier. A rejected candidate's run,
-  an unlinked run and a `nightly` run never count (owner's decision, 2026-12-04). The run header gives
+  an unlinked run and a `nightly` run never count (owner's decision, 2026-12-04); a linked `short` run counts
+  as a full one does (planned, F05-T31). The run header gives
   its date, corpus version, the first 12 hex of `model_config_version`, its verdict and the number of cases
-  that failed to measure (`metrics.failed_to_measure`). Each metric's value, target, verdict and `n` are shown
+  that failed to measure (`metrics.failed_to_measure`); a `short` run's header also says it is a short run, with
+  its cases out of the eval set's (the keys of `fingerprints.cases`; planned, F05-T31). Each metric's value, target, verdict and `n` are shown
   as stored in `eval_runs.metrics`, never recomputed; the dashboard's own catalog gives each metric its layer,
   unit and plain sentence (it can't import the core's, ADR 0015), and a stored name outside it is shown as
   stored under "other"; a stored group of metrics (like `cross_lingual`) is shown member by member, as
@@ -2294,9 +2367,10 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   `created_at`, then `id`); a nightly run is never the current run, the previous version's run or a trend
   point (above). The header gives its date (UTC), corpus version, the first 12 hex of `model_config_version`,
   its verdict and the number of cases that failed to measure, like the current run's; one sentence says what
-  each kind of run does (the whole eval set before a version goes live; a fixed subset every night on the
-  live version and the models file visitors get, calling the paid model first so the free quota stays with
-  visitors, where one miss weighs more), so a gap between them doesn't read as
+  each kind of run does (the whole eval set, or the cases a small change can move, before a version goes live;
+  a fixed subset every night and the whole set once a week on the live version and the models file visitors
+  get, calling the paid model first so the free quota stays with visitors, where in the subset one miss weighs
+  more; planned wording, F05-T31), so a gap between them doesn't read as
   an error. Its table holds only the metrics with a stored target, per language, with value, target, verdict
   and `n` as stored (reported figures over a small subset would read as measurements they aren't); a metric
   that missed its target shows as failing, with the run's date as the date the drop was detected. A notice
@@ -2310,7 +2384,8 @@ are cached as immutable (WhiteNoise's own max-age for hashed files, ten years).
   data, never 0. With no row it says no LangSmith figures were pulled yet. No staleness rule, as with the
   uptime: the time is shown. It names no project and links nowhere, since the project is private.
 - **Evals trend** (F03-T03): one chart per gated metric (a metric with a stored target in any
-  `pre_release` run; reported metrics have none), with an English and a Portuguese line over every stored
+  `pre_release` run; reported metrics have none; a `short` run is never a trend point, since its few cases would
+  read as a measurement of the whole set, planned, F05-T31), with an English and a Portuguese line over every stored
   `pre_release` run in creation order (ties by `id`), evenly spaced, and the latest stored target as a line.
   Values are shown as stored; a run with no value in a language leaves a gap, not a zero. A run is live when
   it is the `eval_run_id` of an `active` or `retired` version, blocked when its `passed` is false, plain
@@ -2528,6 +2603,8 @@ endpoints and per-environment switches.
 | `RETENTION_SCHEDULE` | 03:30 UTC daily | Retention timer (section 7) | systemd timer |
 | `NIGHTLY_EVAL_SCHEDULE` | 04:00 UTC daily (01:00 in Brasília, after retention; F03-T05) | Nightly eval timer (section 7) | systemd timer |
 | `NIGHTLY_EVAL_PAUSE` | 30 s (F02-T13's run 2 pause, which kept most free per-minute limits; F03-T05) | `--pause` of the nightly eval run (section 6.12) | systemd unit |
+| `WEEKLY_EVAL_SCHEDULE` | Sundays 05:00 UTC (02:00 in Brasília; after the nightly run and retention; F05-T31) | Weekly full eval timer (section 7) | systemd timer |
+| `WEEKLY_EVAL_PAUSE` | 10 s (F05-T31: pre-release run 11's pause, with the paid entries first; 238 cases at 20 to 25 s on the VPS plus the pauses take about 2.0 to 2.3 h, inside `DEPLOY_LOCK_WAIT`, so a deploy or ingest waiting behind it still gets the lock; 20 s would take about 3 h) | `--pause` of the weekly full eval run (section 6.12) | systemd unit |
 | `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle on `pg/` (R2 deletes within a day of it) | Terraform (`var.backup_retention_days`) |
 | `BACKUP_SCHEDULE` | 05:00 UTC daily (after retention and the nightly eval) | Backup timer (section 7) | systemd timer |
 | `RESTORE_TEST_SCHEDULE` | 06:00 UTC on the 1st of each month (after that night's backup) | Restore test timer (section 7) | systemd timer |
@@ -2563,7 +2640,9 @@ endpoints and per-environment switches.
 | `PROBE_FORCE_ATTEMPTS` / `PROBE_COOLDOWN_WAIT_MAX_S` | 3 / 120 s | Tries of a probe call still not answered valid in a language, and the longest cooldown a try waits out (section 3 "Configuration", production chains); every forced try waits, the cap is checked before the gateway's 1 s margin (a wait runs up to 121 s) and adds to `--pause`, and any cooldown, a 401 or 404 too, is waited out on each try | Code (`rag_evals/probe.py`) |
 | `EVAL_RUN_BUDGET_USD` | US$0.50 | Paid spend of one eval run (section 6.12): the chains' paid entry, called first with `EVAL_PAID_FIRST`, and a paid eval judge (owner's decisions, 2026-12-02, when it was 0, and 2026-12-07); a full run on the paid entry alone costs about US$0.10-0.15 | `config/evals.yaml` |
 | `EVAL_PAID_FIRST` | On (owner's decision, 2026-12-07; F02-T15) | An eval run calls each stage's paid entry first (section 6.12, "Spend"), so the free quotas stay with visitors; off, it walks the chain's order | `config/evals.yaml` |
-| `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50 | `config/evals.yaml` |
+| `SHORT_RUN_MAX_DOCUMENTS` | 4 (owner's decision, 2026-12-23, F05-T31: two en/pt pairs, the FAQ review's size; no measurement yet, revisited with F05-T31's AC2 times) | Changed and new documents above which `rag_evals --version N` runs the full run instead of a short one (section 6.12, "Short run") | `config/evals.yaml` |
+| `SWEEP_MRR_DROP_MAX` | 0.05 (owner's decision, 2026-12-23, F05-T31: the rule of the local retrieval checks of F03-T08, F05-T14 and F05-T21) | Largest drop of a language's mean reciprocal rank, active version to candidate, that a short run's retrieval sweep accepts (section 6.12, "Short run") | `config/evals.yaml` |
+| `NIGHTLY_RUN_BUDGET_USD` | US$0.05 (owner's decision, F03-T05) | Paid spend of one nightly eval run (section 6.12, "Nightly run"), never against `budget_daily`; with the paid entry first (`EVAL_PAID_FIRST`) a nightly subset is estimated at about US$0.01 (F02-T15's plan), and the cap bounds the month at US$1.50; the weekly full run reserves against `EVAL_RUN_BUDGET_USD` instead (F05-T31) | `config/evals.yaml` |
 | `EVAL_RETRY_ROUNDS` | 2 | Rounds of retries of the cases that failed to measure, after a pre-release or nightly run's main pass (section 6.12, "Retry"; F02-T48): a case runs at most three times | Code (`evals/runner.py`) |
 | `EVAL_RETRY_WAIT` | 60 s (`BREAKER_COOLDOWN`'s value) | The wait before each retry round, times its number (60 s, then 120 s), so every cooldown a failed case opened without `Retry-After` has ended (section 6.12, "Retry"; F02-T48). Not checked against `BREAKER_COOLDOWN`: the tests' eval config sets 0 | `config/evals.yaml` |
 | `EVAL_UNMEASURED_MAX` | 2% (owner's suggestion; F02-T48) | Share of a run's cases that may stay unmeasured after the retries, rounded down, over the whole run, with the run still passing (section 6.12, "Pass"): 4 of a pre-release run's 238 cases, none of the nightly subset's 26 | `config/evals.yaml` |
@@ -2574,7 +2653,7 @@ endpoints and per-environment switches.
 | `API_WORKERS` | 1 | uvicorn (section 6.3) | compose |
 | `SMOKE_HEALTH_TIMEOUT` | 180 s, polled every 5 s | How long the deploy waits for `/api/healthz` through the edge after `up` (and after a rollback); the API loads its rerank and guard models and the checkpointer's schema (`CHECKPOINT_SETUP`) before it answers | Code (`infra/deploy.sh`) |
 | `SMOKE_RUN_BUDGET_USD` | US$0.01 (`REQUEST_COST_CAP_USD`, one visitor question's cap) | Paid spend of one smoke run (section 6.12, "Smoke run"); with the chains' own order it spends only when every free entry of a stage fails | `config/evals.yaml` |
-| `DEPLOY_LOCK_WAIT` | 3 h | How long `deploy.sh` and `ingest.sh` wait for the VPS lock the other holds (an ingest with its full eval run takes up to about 2 h) before failing | Code (`infra/deploy.sh`, `infra/ingest.sh`) |
+| `DEPLOY_LOCK_WAIT` | 3 h | How long `deploy.sh` and `ingest.sh` wait for the VPS lock the other holds (an ingest with a full eval run takes up to about 2 h, and so does the weekly full run, F05-T31) before failing; the nightly and weekly eval units wait for it as long (F05-T31) | Code (`infra/deploy.sh`, `infra/ingest.sh`), systemd unit |
 | `SWAP_SIZE` | 4 GiB (F05-T30) | The VPS's swap file, `/swap.img`, so an eval run fits beside the running API: measured on 2026-12-23, the eval process took about 3.3 GB, the API 2.2 GB and Ollama 1.35 GB of the 7.75 GB of RAM, and the run was killed by the kernel; 4 GiB also holds a second eval-image process (a nightly run during an ingest's run). A file of another size is replaced by `provision.sh`'s next run, which turns the old one off only when its used pages (`Used` in `/proc/swaps`) plus `SWAPOFF_HEADROOM` fit in `MemAvailable`; otherwise the run stops and the old swap stays on, since on the kernel's default overcommit (mode 0) `swapoff` seldom fails for lack of memory but takes the pages back and lets the OOM killer make room (F05-T30 review, owner's decision, 2026-12-23) | Code (`infra/swap.sh`) |
 | `SWAPOFF_HEADROOM` | 1 GiB (F05-T30; owner's decision, 2026-12-23) | The free memory a swap file's resize must leave after `swapoff` takes the old file's pages back (`SWAP_SIZE`): `MemAvailable` is the kernel's estimate, page cache included, and the running API needs room for a spike (a model load, a burst of requests). The owner's estimate, not measured | Code (`infra/swap.sh`) |
 | `VM_SWAPPINESS` | 10 (F05-T30; the kernel's default is 60) | The VPS's `vm.swappiness`, set in `/etc/sysctl.d/90-zorzo-swap.conf`: the kernel drops file cache before it swaps the processes' own memory, so the API's models and heap stay in RAM while a run overflows into swap; not 0 or 1, which hold the processes' memory out of swap until almost no file cache is left, nearer an OOM kill | Code (`infra/swap.sh`) |

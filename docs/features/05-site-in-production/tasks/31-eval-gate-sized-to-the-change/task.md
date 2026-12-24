@@ -1,6 +1,6 @@
 # 31: An activation gate sized to the change
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** activating a corpus version takes a full pre-release eval run (LLD section 6.1, "Corpus
 version"): about 238 cases, one at a time, at 20 to 25 s each on the VPS, so 1.5 to 2 hours before the RAG reads
@@ -36,11 +36,16 @@ documents and the eval set's facts) is activated on a short run.
 LLD section 6.1's activation rules, which this task changes (an LLD update, and an ADR if it passes the three
 tests).
 
-**Blocked by:** none. **Blocks:** F05-T32, and the activation of the corpus version with the owner's FAQ review.
+**Blocked by:** none. **Blocks:** F05-T32.
 
 - [ ] **AC1** · A candidate that changes one document of the active version is activated on a short run of the
-  cases whose expected sources are in that document plus the smoke set; one that also changes eval cases adds
-  those cases to the short run; one that changes the models config, a prompt or the judge needs a full run;
-  checked by tests over the activation gate.
+  cases whose expected sources are in that document plus the base set, and a retrieval sweep over every case with
+  expected sources, which blocks the activation when a case loses its expected sources or a language's reciprocal
+  rank drops by more than `SWEEP_MRR_DROP_MAX`; one that also changes eval cases adds those cases to the short run;
+  one that changes the models config, a prompt or the judge needs a full run; checked by tests over the activation
+  gate.
 - [ ] **AC2** · On the VPS, a one-document change goes from merge to an active version in under 30 minutes (the
   times recorded in this task folder).
+- [ ] **AC3** · The weekly full run asks the whole eval set on the active version under the VPS lock, reserving
+  against `EVAL_RUN_BUDGET_USD`; a regression opens `eval_regression_full`, which a passing nightly subset run does
+  not close, and it never blocks; checked by tests.
