@@ -6,6 +6,7 @@ fake keys and a database URL where nothing listens."""
 import os
 import subprocess
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -151,3 +152,36 @@ async def test_a_regression_on_a_version_that_went_live_on_a_short_run_names_tha
             " (target 0.9)",
         )
     ]
+
+
+async def test_the_alert_goes_out_when_the_short_run_cant_be_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F05-T31 code review: naming the short run is extra; a failed read of it never stops the alert."""
+
+    class BrokenStore:
+        def __init__(self, *args: Any) -> None:
+            pass
+
+        async def active_linked_run(self) -> None:
+            raise RuntimeError("the database went away")
+
+    class Alerter:
+        async def close(self) -> None:
+            pass
+
+    sent: list[dict[str, Any]] = []
+
+    async def record(report: RunReport, run_id: int | None, alerts: Any, **kwargs: Any) -> None:
+        sent.append({"run_id": run_id, **kwargs})
+
+    monkeypatch.setattr(command, "PgCorpusStore", BrokenStore)
+    monkeypatch.setattr(command, "build_alerter", lambda settings: Alerter())
+    monkeypatch.setattr(command, "PostgresAlertStore", lambda db: None)
+    monkeypatch.setattr(command, "Alerts", lambda *args: None)
+    monkeypatch.setattr(command, "nightly_alert", record)
+    config = SimpleNamespace(limits=None, domain=SimpleNamespace(languages=("en", "pt")), weekly=True)
+    started: Any = SimpleNamespace(settings=None, config=config)
+    run: Any = SimpleNamespace(db=None)
+
+    await command._nightly_alert(started, run, _nightly_report({"value": 1.0}), 9)
+
+    assert sent == [{"run_id": 9, "kind": EVAL_REGRESSION_FULL, "short_run": None}]

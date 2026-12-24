@@ -248,12 +248,22 @@ async def _nightly_alert(started: Started, run: Run, report: RunReport, run_id: 
     config = started.config
     try:
         alerts = Alerts(PostgresAlertStore(run.db), alerter, config.limits)
-        linked = await PgCorpusStore(run.db, config.domain.languages).active_linked_run()
-        short_run = linked.id if linked is not None and linked.run_kind == SHORT else None
+        short_run = await _live_short_run(run, config)
         kind: AlertKind = EVAL_REGRESSION_FULL if config.weekly else EVAL_REGRESSION
         await nightly_alert(report, run_id, alerts, kind=kind, short_run=short_run)  # never raises
     finally:
         await alerter.close()
+
+
+async def _live_short_run(run: Run, config: RunConfig) -> int | None:
+    """The short run the active version went live on, for the alert's message; None when it went live on a
+    full run, or when it can't be read: naming it never stops the alert."""
+    try:
+        linked = await PgCorpusStore(run.db, config.domain.languages).active_linked_run()
+    except Exception:
+        log.warning("short_run_unread", exc_info=True)
+        return None
+    return linked.id if linked is not None and linked.run_kind == SHORT else None
 
 
 def _emit(report: RunReport, run: Run, run_id: int | None = None, linked: bool = False) -> None:

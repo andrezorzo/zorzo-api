@@ -1031,7 +1031,8 @@ def apply_sweep(report: RunReport, result: SweepResult, mrr_drop_max: float) -> 
     if report.passed is None:  # a stopped run: no verdict to change
         return
     allowed = report.metrics["unmeasured_allowed"]
-    unmeasured = len(report.metrics["failed_to_measure"]) + len(result.unmeasured)
+    # A case can be unmeasured in the run and in the sweep: it is one case.
+    unmeasured = len(set(report.metrics["failed_to_measure"]) | set(result.unmeasured))
     report.passed = report.passed and report.metrics["sweep"]["passed"] and unmeasured <= allowed
 
 

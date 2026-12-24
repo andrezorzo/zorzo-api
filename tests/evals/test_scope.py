@@ -13,9 +13,10 @@ from rag_core.domain import load_domain
 from rag_core.evals.config import EvalConfig, load_eval_config
 from rag_core.evals.datasets import Case, Dataset, EvalSet, load_eval_set
 from rag_core.evals.nightly import load_nightly
-from rag_core.evals.optional import Pick
+from rag_core.evals.optional import NO_PICKS, Pick
+from rag_core.evals.runner import RunReport, apply_sweep
 from rag_core.evals.scope import Baseline, choose_scope, fingerprints, missing_cases
-from rag_core.evals.sweep import sweep, sweep_passed
+from rag_core.evals.sweep import SweepResult, sweep, sweep_passed
 from rag_core.limits import load_limits
 from rag_core.ports import ChunkSource, Fingerprints, LinkedRun, SearchHit
 
@@ -429,3 +430,22 @@ async def test_a_reciprocal_rank_drop_above_the_limit_fails_the_sweep() -> None:
     assert result.languages["pt"] == {"mrr_active": 1.0, "mrr_candidate": 0.5, "n": 1}
     assert not sweep_passed(result, EVALS.sweep_mrr_drop_max)
     assert sweep_passed(result, 0.5)  # a drop of exactly the limit passes
+
+
+@pytest.mark.parametrize(
+    ("failed", "swept_unmeasured", "passed"),
+    [
+        (["golden/a"], ["golden/a"], True),  # one case, unmeasured in both: counted once
+        (["golden/a"], ["golden/b"], False),  # two cases, over the one allowed
+    ],
+    ids=["same case", "two cases"],
+)
+def test_a_case_unmeasured_in_the_run_and_the_sweep_counts_once(
+    failed: list[str], swept_unmeasured: list[str], passed: bool
+) -> None:
+    report = RunReport("zorzo@abc", 2, partial=False, picks=NO_PICKS, run_kind="short", passed=True)
+    report.metrics = {"failed_to_measure": failed, "unmeasured_allowed": 1}
+
+    apply_sweep(report, SweepResult(1, {}, [], swept_unmeasured), EVALS.sweep_mrr_drop_max)
+
+    assert report.passed is passed
