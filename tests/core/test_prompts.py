@@ -37,10 +37,10 @@ ANSWER_PARTS_RULE = (
     "those and put in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null."
 )
 ANSWER_RELATED_FACT_RULE = (
-    "- A fact about the same subject that the question doesn't ask for is not part of the answer: when it"
-    " asks for a date, a number or a name, only a passage that states that date, number or name answers "
-    "it. If the passages state nothing the question asks for, return no claims and `abstained: true`, "
-    "even when they hold related facts (a judgment the question asks for is the exception above)."
+    "- A fact about the same subject that the question doesn't ask for is not part of the answer, except "
+    "under a judgment the question asks for (the first rule): when it asks for a date, a number or a "
+    "name, only a passage that states that date, number or name answers it. If the passages state nothing"
+    " the question asks for, return no claims and `abstained: true`, even when they hold related facts."
 )
 # The rule of zorzo's answer prompt that keeps a claim to what its passages state (F05-T34's plan,
 # Decision 1, reworded with the owner on 2026-12-24 after the code review).
