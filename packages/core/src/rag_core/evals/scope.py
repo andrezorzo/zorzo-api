@@ -167,13 +167,14 @@ def choose_scope(
     whose expected sources name a changed or new document, and each changed case (its fingerprint differs from
     the linked run's, or the linked run has none for it)."""
     reasons = _baseline_reasons(baseline, candidate_tag, current, model_config_version, judge_model)
-    old = {} if baseline is None else baseline.documents
+    # With no active version there is nothing to compare: no document counts as changed or new.
+    old = candidate_documents if baseline is None else baseline.documents
     changed = tuple(sorted(k for k, h in candidate_documents.items() if k in old and old[k] != h))
     new = tuple(sorted(k for k in candidate_documents if k not in old))
     removed = sorted(k for k in old if k not in candidate_documents)
-    if baseline is not None and removed:
+    if removed:
         reasons.append(f"documents removed: {', '.join(removed)}")
-    if baseline is not None and len(changed) + len(new) > max_documents:
+    if len(changed) + len(new) > max_documents:
         reasons.append(
             f"{len(changed) + len(new)} documents changed or new, more than SHORT_RUN_MAX_DOCUMENTS"
             f" ({max_documents})"

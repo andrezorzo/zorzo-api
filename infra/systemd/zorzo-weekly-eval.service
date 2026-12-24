@@ -1,0 +1,35 @@
+# The weekly full eval run (LLD "6.12 Eval run", "Nightly run", "Weekly full run"; "7. Background processes";
+# F05-T31), started by zorzo-weekly-eval.timer: the whole eval set on the active version, reserving against
+# EVAL_RUN_BUDGET_USD; a failing stored run opens eval_regression_full (Telegram). Installed by
+# infra/provision.sh like every unit of this folder.
+# Run once by hand: sudo systemctl start zorzo-weekly-eval.service; logs: journalctl -u zorzo-weekly-eval
+[Unit]
+Description=zorzo weekly full eval run: the whole eval set on the active version
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS.
+WorkingDirectory=/opt/zorzo-api
+# COMPOSE_FILE has no default: a drop-in (systemctl edit zorzo-weekly-eval.service) sets it to the production
+# compose file, e.g. Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of measuring the
+# local compose file's stack unnoticed. It names one file: the check tests it as a single path, so a
+# colon-separated list (a base plus an override) fails here. `$$` is a literal `$` for sh.
+ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# A compose error that waiting can't fix (an unset POSTGRES_PASSWORD, a missing env file) fails here, once.
+ExecStartPre=/usr/bin/docker compose config -q
+# A run missed while the VPS was off starts at boot (the timer's Persistent=true), maybe before Postgres is
+# up: wait for it, up to 5 minutes by the clock (a try every 5 s), and fail after that instead of a run that
+# stores nothing. The probe names the role, the database and a TCP host, so initdb's temporary server (socket
+# only) doesn't pass it. `%%` is a literal `%` for systemd.
+ExecStartPre=/bin/sh -c 'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" -lt "$$end" ]; do /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0; sleep 5; done; exit 1'
+# `--no-deps`: the run starts no other service (the stack is already up and migrated). The `evals` service's
+# entrypoint is the eval command; `--pause` is WEEKLY_EVAL_PAUSE (pre-release run 11's, with the paid entries
+# first). A run that stores nothing exits with an error, kept in the journal.
+# One eval process at a time beside the API: the run holds the VPS lock that deploy.sh and ingest.sh hold
+# (F05-T05), waiting up to DEPLOY_LOCK_WAIT (3 h, 10800 s) for it; past that, flock exits 1 and nothing runs.
+ExecStart=/usr/bin/flock -w 10800 /run/lock/zorzo-deploy.lock /usr/bin/docker compose run --rm --no-deps -T evals --nightly --full --pause 10
+# The lock wait (3 h), 1.5 times the run's estimate (238 cases at 25 s plus the 10 s pause, about 2.3 h: 3.5 h)
+# and the 5-minute wait above, rounded up to the hour: 7 h.
+TimeoutStartSec=7h

@@ -28,7 +28,11 @@ ExecStartPre=/bin/sh -c 'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" 
 # entrypoint is the eval command; `--pause` is NIGHTLY_EVAL_PAUSE, which keeps most free per-minute limits.
 # A run that stores nothing exits with an error, kept in the journal; a failing stored run opens
 # eval_regression (Telegram).
-ExecStart=/usr/bin/docker compose run --rm --no-deps -T evals --nightly --pause 30
-# Three runs of the estimate (26 cases, about 29 minutes each with the pause: 87 min) plus the 5-minute wait
-# above is 92 min; 100 min leaves room for the last probe and compose's start.
-TimeoutStartSec=100min
+# One eval process at a time beside the API (F05-T31, LLD "6.12 Eval run", "Nightly run"): the run holds the
+# VPS lock that deploy.sh and ingest.sh hold (F05-T05), waiting up to DEPLOY_LOCK_WAIT (3 h, 10800 s) for it;
+# past that, flock exits 1 and nothing runs.
+ExecStart=/usr/bin/flock -w 10800 /run/lock/zorzo-deploy.lock /usr/bin/docker compose run --rm --no-deps -T evals --nightly --pause 30
+# The lock wait (3 h) plus what the unit needed before it: three runs of the estimate (26 cases, about 29
+# minutes each with the pause: 87 min) plus the 5-minute wait above, 92 min, rounded to 100 min for the last
+# probe and compose's start: 4 h 40 min.
+TimeoutStartSec=280min

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from rag_core.evals.metrics import GATED, missed
-from rag_core.evals.nightly import EVAL_REGRESSION, nightly_alert
+from rag_core.evals.nightly import EVAL_REGRESSION, EVAL_REGRESSION_FULL, nightly_alert
 from rag_core.evals.optional import NO_PICKS, parse_picks
 from rag_core.evals.runner import RunReport
 from rag_evals import __main__ as command
@@ -128,3 +128,26 @@ async def test_a_met_gated_optional_pick_adds_nothing_to_the_alert() -> None:
     await nightly_alert(report, 9, alerts)  # type: ignore[arg-type]
 
     assert alerts.raised == []  # failed on cases that failed to measure only: the alert stays as it is
+
+
+@pytest.mark.parametrize(
+    ("kind", "run_name"),
+    [(EVAL_REGRESSION, "nightly run"), (EVAL_REGRESSION_FULL, "weekly full run")],
+    ids=["subset", "weekly"],
+)
+async def test_a_regression_on_a_version_that_went_live_on_a_short_run_names_that_run(
+    kind: str, run_name: str
+) -> None:
+    """F05-T31: each alert names the short run the active version went live on, when it did."""
+    report = _nightly_report({"value": 0.5, "target": 0.9, "passed": False, "n": 6})
+    alerts = RecordingAlerts()
+
+    await nightly_alert(report, 9, alerts, kind=kind, short_run=4)  # type: ignore[arg-type]
+
+    assert alerts.raised == [
+        (
+            kind,
+            f"{run_name} 9 on corpus version 3 (live on short run 4) missed: format_adherence en 0.5"
+            " (target 0.9)",
+        )
+    ]
