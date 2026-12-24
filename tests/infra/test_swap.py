@@ -25,6 +25,7 @@ SWAPPINESS = "10"  # LLD section 9, VM_SWAPPINESS
 SCRIPT_TIMEOUT_S = 30
 SEEDED_FSTAB = "# /etc/fstab: static file system information.\nUUID=abc / ext4 defaults 0 1\n"
 MEM_AVAILABLE_KIB = 4 * 1024 * 1024  # free memory on the machine: 4 GiB
+SWAPOFF_HEADROOM_KIB = 1024 * 1024  # LLD section 9, SWAPOFF_HEADROOM: left free after swapoff
 PROC_SWAPS_HEADER = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
 SWAP_CALLS = ("mkswap", "swapoff", "swapon ")  # swapon's --show queries change nothing
 
@@ -266,8 +267,10 @@ def test_the_swap_step_runs_in_phase_one() -> None:
     assert SWAP_SH.stat().st_mode & 0o777 == 0o755
 
 
-def test_a_swap_file_whose_used_pages_fit_in_free_memory_is_replaced(machine: Machine) -> None:
-    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB)
+def test_a_swap_file_whose_used_pages_fit_in_free_memory_with_the_headroom_is_replaced(
+    machine: Machine,
+) -> None:
+    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB - SWAPOFF_HEADROOM_KIB)
 
     result = machine.run()
 
@@ -276,11 +279,12 @@ def test_a_swap_file_whose_used_pages_fit_in_free_memory_is_replaced(machine: Ma
     assert machine.active() == [str(machine.swap_file)]
 
 
-def test_a_swap_file_whose_used_pages_dont_fit_in_free_memory_is_left_on_and_the_run_stops(
+def test_a_swap_file_whose_used_pages_dont_fit_with_the_headroom_is_left_on_and_the_run_stops(
     machine: Machine,
 ) -> None:
-    """swapoff would OOM-kill rather than fail on Ubuntu's overcommit mode 0 (LLD section 9, SWAP_SIZE)."""
-    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB + 1)
+    """swapoff would OOM-kill rather than fail on Ubuntu's overcommit mode 0, and MemAvailable is an estimate
+    (LLD section 9, SWAP_SIZE and SWAPOFF_HEADROOM)."""
+    machine.make_swap(OLD_SIZE_BYTES, active=True, used_kib=MEM_AVAILABLE_KIB - SWAPOFF_HEADROOM_KIB + 1)
 
     result = machine.run()
 
