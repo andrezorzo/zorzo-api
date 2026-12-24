@@ -1296,10 +1296,12 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
   (the answer language's code), `read` (the code read), `i` (the claim's place in the answer, from 0, as its
   `claim` event's) and `after` (`answer` or `repair`, the step that wrote the claim); never the claim, the kept
   text, the gap or the question. An eval run's line also carries the case ("Logs").
-- **Question words** (F05-T35): a measure, not a check: how often a published claim holds a word of the question its
-  cited passages don't state, the addition F05-T34's diagnostic run saw pass both the answer model and the judge
-  ("jailbreak" where the passages say "prompt injection", "diariamente" from the question's "todo dia"). A marked
-  claim keeps its verdict and only logs: removing it, as first planned, emptied 16 of 45 answers in F05-T35's
+- **Question words** (F05-T35): a measure, not a check: how often a claim the judge passed holds a word of the
+  question its cited passages don't state, the addition F05-T34's diagnostic run saw pass both the answer model and
+  the judge. It counts the claims as verify reads them, before the link, language and canary checks, so a claim
+  those remove later, or a first answer that goes to repair, still counts, with `after` telling a repair's lines
+  apart ("jailbreak" where the passages say "prompt injection", "diariamente" from the question's "todo dia"). A
+  marked claim keeps its verdict and only logs: removing it, as first planned, emptied 16 of 45 answers in F05-T35's
   targeted run, most of them restating the question ("já foi feita") or an inflection Snowball doesn't join
   ("pessoais", "pessoal"), while the faithfulness gate kept passing on the answers left (owner's decision,
   2026-12-24; F05-T35's `investigation.md`). Acting on it again (a repair that names the words) is a later task's,
