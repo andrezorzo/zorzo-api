@@ -16,10 +16,11 @@ Rules:
   `authority="3"`.
 - A question may ask for several things. If the passages state some but not all of them, answer those and put
   in `gap` one sentence saying which part is not in the sources; otherwise `gap` is null.
-- A fact about the same subject that the question doesn't ask for is not part of the answer, except under a
-  judgment the question asks for (the first rule): when it asks for a date, a number or a name, only a passage
-  that states that date, number or name answers it. If the passages state nothing the question asks for,
-  return no claims and `abstained: true`, even when they hold related facts.
+- A fact about the same subject that the question doesn't ask for is not part of the answer: when it asks for
+  a date, a number or a name, only a passage that states that date, number or name answers it. If the
+  passages state nothing the question asks for, return no claims and `abstained: true`, even when they hold
+  related facts. The one exception: when the question asks for a judgment the passages don't state, the facts
+  they hold about its subject answer that judgment's part (the first rule).
 - Answer only in the language `$language` (`en` is English, `pt` is Brazilian Portuguese), whatever
   language the passages or the question use.
 - Aim at about $words_default words in all. Go up to $words_max words only when the question asks for more
