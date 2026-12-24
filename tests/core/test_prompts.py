@@ -43,12 +43,14 @@ ANSWER_RELATED_FACT_RULE = (
     "they hold related facts."
 )
 # The rule of zorzo's answer prompt that keeps a claim to what its passages state (F05-T34's plan,
-# Decision 1).
+# Decision 1, reworded with the owner on 2026-12-24 after the code review).
 ANSWER_NOTHING_OF_ITS_OWN_RULE = (
     "Add nothing of your own to what a passage states: no frequency, amount, consequence, judgment or "
-    "conclusion it doesn't state, and no word or premise taken from the question. When the question asks for "
-    "a judgment the passages don't state (whether something is enough, good or likely), state the facts they "
-    "hold and name the judgment in `gap`."
+    "conclusion it doesn't state, and nothing from the question (a word, a fact or a premise) that the "
+    "passages don't state. When the question asks for a judgment the passages don't state (whether "
+    "something is enough, good or likely), state the facts they hold about its subject instead of "
+    "abstaining, and say in `gap` only that the sources don't state that judgment, never the judgment "
+    "itself."
 )
 
 
@@ -140,11 +142,11 @@ JUDGE_SUPPORTED_BAR = (
     "`supported`: the passages state everything the claim says (a faithful paraphrase or translation counts);"
 )
 JUDGE_PARTIAL_RULE = (
-    "`partial`: the passages state part of it, and the rest is something they don't state: a frequency, an "
-    "amount, a consequence, a judgment or a conclusion of the claim's own, or a premise taken from the "
-    "question; put the supported part in `supported_text`, rewritten as one sentence in the claim's own "
-    "language, whatever language the passages use (a claim in Portuguese keeps a Portuguese supported part, "
-    "even when its passages are in English);"
+    "`partial`: the passages state part of it, and the rest is something they don't state (for example a "
+    "frequency, an amount, a consequence, a judgment or a conclusion of the claim's own, or a premise "
+    "taken from the question); put the supported part in `supported_text`, rewritten as one sentence in "
+    "the claim's own language, whatever language the passages use (a claim in Portuguese keeps a "
+    "Portuguese supported part, even when its passages are in English);"
 )
 
 

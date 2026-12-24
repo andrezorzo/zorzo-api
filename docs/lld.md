@@ -1230,11 +1230,13 @@ States of the day's budget row; the day is UTC, so every visitor sees the same "
 - **Per claim:** a cited id outside this request's retrieval set removes the claim. The judge labels each
   claim `supported`, `partial` or `unsupported` against its cited chunks only (one batched call).
   `supported` needs the cited chunks to state everything the claim says (a faithful paraphrase or translation
-  counts), the eval judge's bar for faithfulness (section 6.12); a claim that adds what they don't state (a
-  frequency, an amount, a consequence, a judgment or a conclusion of its own, or a premise taken from the question)
-  is `partial`, with its stated part, or `unsupported` when they state none of it. The `answer` prompt states the
-  same limit, and a judgment the question asks for that the passages don't state ("is that enough?") is a part
-  they don't cover, named in `gap` (F05-T34: version 3's first pre-release run, `investigation.md`).
+  counts), the eval judge's bar for faithfulness (section 6.12); a claim that adds what they don't state (for
+  example a frequency, an amount, a consequence, a judgment or a conclusion of its own, or a premise taken from the
+  question) is `partial`, with its stated part, or `unsupported` when they state none of it. The `answer` prompt
+  states the same limit. A judgment the question asks for that the passages don't state ("is that enough?") is
+  not an abstention: the answer states the facts they hold about its subject, and `gap` says only that the sources
+  don't state that judgment, never the judgment itself, since a gap is published unverified (F05-T34: version 3's
+  first pre-release run, `investigation.md`).
   `unsupported` is removed; `partial` stays, softened, only if the judge marks the supported part (its text
   replaces the claim's) and that part is not in another of the domain's languages ("Partial claim language").
   If no claim is `supported` or `partial`: repair once (the answer stage again, with

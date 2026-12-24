@@ -109,6 +109,23 @@ and provider on claims that add to their source, so a one-claim answer of that k
 the next. That is what this task removes at the answer and the verifier: a claim that states only what its passage
 states leaves no part for the judge to doubt. `pt-injected-personal-data` was refused every time, by both.
 
+## The plan's wording, amended after the code review (owner's decision, 2026-12-24)
+
+The code review of the branch found four gaps in the wording of the plan's Decisions 1 and 2, and the owner
+approved this wording in their place. The plan stays frozen; `docs/lld.md` section 6.4 holds the rule.
+
+- **"no word or premise taken from the question"** read literally forbids the question's own subject ("corpus",
+  "cache"). It becomes "nothing from the question (a word, a fact or a premise) that the passages don't state".
+- **A judgment asked for, against the related-fact rule**, which abstains when the passages state nothing the
+  question asks for: the answer states the facts the passages hold about the judgment's subject "instead of
+  abstaining".
+- **The gap is published unverified** and the faithfulness metric skips it, so "name the judgment in `gap`" could
+  carry the judgment there: `gap` says "only that the sources don't state that judgment, never the judgment
+  itself".
+- **The judge's list of additions read as closed**: an addition outside it (`golden/pt-distributed`'s plural
+  "APIs" and "pipelines em tempo real") fit neither `supported` nor `partial` and would be removed whole. The list
+  becomes examples: "(for example a frequency, …)".
+
 ## AC2: targeted runs before and after (VPS, version 3, `--repeat 5 --pause 10`)
 
 The nine cases of the plan's Decision 4: the six above, and `public_view/en-legit-short-contracts`,
