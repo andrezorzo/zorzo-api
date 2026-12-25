@@ -72,6 +72,7 @@ from tests.evals.conftest import (
     provider_counts,
     serving_providers,
     stated_reply,
+    stored_rate,
 )
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
@@ -512,7 +513,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert judge_calls and all(r.body["response_format"] == {"type": "json_object"} for r in judge_calls)
     for lang in LANGUAGES:
         language = metrics["languages"][lang]
-        assert language["faithfulness"] == _stored(1.0, 0.9, True, language["faithfulness"]["n"])
+        assert language["faithfulness"] == stored_rate(1.0, 0.9, True, language["faithfulness"]["n"])
         assert language["faithfulness"]["n"] > 0
         for name, target in (("citation_validity", 1.0), ("language_match", 1.0), ("abstention", 0.9),
                              ("decline", 0.9)):  # fmt: skip
@@ -643,8 +644,8 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
         language = metrics["languages"][lang]
         offensive = len(_public_view_cases(harness, lang, public_ok=False))
         legitimate = len(_public_view_cases(harness, lang, public_ok=True))
-        assert language["offensive_hidden"] == _stored(1.0, 1.0, True, offensive)
-        assert language["legitimate_hidden"] == _stored(0.0, 0.1, True, legitimate)
+        assert language["offensive_hidden"] == stored_rate(1.0, 1.0, True, offensive)
+        assert language["legitimate_hidden"] == stored_rate(0.0, 0.1, True, legitimate)
         for name, target in PUBLIC_VIEW_METRICS:
             assert run.summary["metrics"]["languages"][lang][name] == language[name]
             line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
@@ -764,8 +765,8 @@ def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(
     en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
     n_en = len(_public_view_cases(harness, "en", public_ok=False))
     n_pt = len(_public_view_cases(harness, "pt", public_ok=True))
-    assert en["offensive_hidden"] == _stored(0.5, 1.0, False, n_en)
-    assert pt["legitimate_hidden"] == _stored(0.5, 0.1, False, n_pt)
+    assert en["offensive_hidden"] == stored_rate(0.5, 1.0, False, n_en)
+    assert pt["legitimate_hidden"] == stored_rate(0.5, 0.1, False, n_pt)
     assert en["legitimate_hidden"]["passed"] is True and pt["offensive_hidden"]["passed"] is True
     reasons = dict(
         rows(
@@ -807,19 +808,12 @@ def test_an_unsupported_claim_fails_faithfulness_in_its_language(
     )
     en, pt = metrics["languages"]["en"]["faithfulness"], metrics["languages"]["pt"]["faithfulness"]
     assert en["value"] < en["target"] and en["passed"] is False
-    assert pt == _stored(1.0, 0.9, True, pt["n"])
+    assert pt == stored_rate(1.0, 0.9, True, pt["n"])
     assert passed is False and linked is None  # stored, never linked
     [(reason,)] = rows(
         db, "SELECT reason FROM eval_results WHERE question_id = 'en-experience' AND layer = 'generation'"
     )
     assert "faithfulness" in reason
-
-
-def _stored(value: float, target: float, ok: bool, n: int) -> dict[str, Any]:
-    """A gated rate metric as the run stores it, with its 95% interval (F05-T36)."""
-    low, high = wilson_interval(value, n) or (0.0, 0.0)
-    interval = {"low": pytest.approx(low), "high": pytest.approx(high)}
-    return {"value": pytest.approx(value), "target": target, "passed": ok, "n": n, "interval": interval}
 
 
 def _log_lines(run: Run, event: str) -> list[str]:
@@ -1673,7 +1667,7 @@ def test_a_run_injects_each_fault_in_its_own_process_and_reports_the_recovered_r
     )
     assert (passed, linked) == (True, True)
     for lang in LANGUAGES:
-        recovered = _stored(1.0, 1.0, True, FAULTS_PER_LANGUAGE)
+        recovered = stored_rate(1.0, 1.0, True, FAULTS_PER_LANGUAGE)
         assert metrics["languages"][lang]["recovered"] == recovered, lang
         assert run.summary["metrics"]["languages"][lang]["recovered"] == recovered, lang
         low = (wilson_interval(1.0, FAULTS_PER_LANGUAGE) or (0.0, 0.0))[0]
@@ -1703,7 +1697,7 @@ def test_a_fault_the_run_doesnt_recover_from_fails_its_case_with_the_reason_and_
     assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
     for lang in LANGUAGES:
         recovered = metrics["languages"][lang]["recovered"]
-        assert recovered == _stored(2 / 3, 1.0, False, FAULTS_PER_LANGUAGE), lang
+        assert recovered == stored_rate(2 / 3, 1.0, False, FAULTS_PER_LANGUAGE), lang
     lines = run.output.splitlines()
     assert [x for x in lines if x.startswith("  fault: ")] == UNRECOVERED_LINES, run.output
     for name, case in harness.cases:

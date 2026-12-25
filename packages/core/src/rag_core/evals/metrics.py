@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from statistics import NormalDist
 from types import MappingProxyType
 from typing import Any, Protocol
 
@@ -66,7 +67,7 @@ TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with it
 LANGUAGE_RANKS = 10
 # Each gated rate metric's interval (F05-T36, LLD 6.12 "Interval"): Wilson's, at this confidence ...
 EVAL_INTERVAL_CONFIDENCE = 0.95
-INTERVAL_Z = 1.96  # ... the normal quantile it takes
+INTERVAL_Z = NormalDist().inv_cdf((1 + EVAL_INTERVAL_CONFIDENCE) / 2)  # ... the two-sided quantile it takes
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -438,13 +439,8 @@ def _faithfulness(value: float | None, target: float, n: int) -> Metric:
     """Faithfulness fails only when its whole interval is under the target: when the data say the version is
     below it, not when chance put it there (LLD 6.12 "Pass"). With no answer, no value and it fails."""
     interval = _interval(value, n)
-    return {
-        "value": value,
-        "target": target,
-        "passed": interval is not None and interval["high"] >= target,
-        "n": n,
-        "interval": interval,
-    }
+    passed = interval is not None and interval["high"] >= target
+    return {**_gated(value, target, n), "passed": passed, "interval": interval}
 
 
 def _capped_rate(value: float | None, ceiling: float, n: int) -> Metric:
