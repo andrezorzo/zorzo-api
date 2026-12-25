@@ -274,6 +274,12 @@ def test_the_results_file_holds_the_stages_metrics_per_language_the_per_call_lat
     for metric in results.metrics:
         gated = metric.name in GATED_ROUTE
         assert (metric.target is not None) == gated and (metric.passed is not None) == gated, metric
+    # F05-T36: each gated rate metric's interval as the run computed it, beside its verdict; none elsewhere.
+    computed = ran.line("summary")["metrics"]["languages"]
+    for metric in results.metrics:
+        interval = None if metric.interval is None else metric.interval.model_dump()
+        assert interval == computed[metric.lang][metric.name].get("interval"), metric
+    assert any(metric.interval is not None for metric in results.metrics)
     # The candidate's calls after the probe: every request to its entry, one of them the 429.
     route_requests = [r for r in fake.requests if r.model == ROUTE_MODEL]
     after_probe = len(route_requests) - len(results.probe.calls)

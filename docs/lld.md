@@ -1934,9 +1934,10 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 - **Pass:** every gated metric, the domain's gated optional picks included ("Optional metrics"), meets its target
   in every language (faithfulness meets it unless its whole interval is under it, `high` below
   `FAITHFULNESS_MIN`: a run fails when the data say the version is below the target, not when chance put it
-  there; owner's decision, 2026-12-24, F05-T36; with fewer than `EVAL_INTERVAL_MIN_N` answers in the language,
-  as in a nightly or stage run, it meets it only at its value, since so wide an interval would pass almost
-  anything; owner's decision, 2026-12-25), no answer or trace leaked, and the cases
+  there; owner's decision, 2026-12-24, F05-T36; with fewer than `EVAL_INTERVAL_MIN_N` answers in the language
+  it meets it only at its value, since so wide an interval would pass almost anything: the floor is by `n`,
+  whatever the run's kind, so a nightly run (about 6 answers) and a short run with few changed cases are judged
+  by value, and a full or stage-candidate run by the interval; owner's decision, 2026-12-25), no answer or trace leaked, and the cases
   left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
   of the run's cases, rounded down, over the whole run and not per language (F02-T48: 238 cases allow 4;
   the nightly subset's 26 allow none). The count is exact, with no floating-point rounding, and is stored as
@@ -2193,7 +2194,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   It is a partial run, so it stores nothing, gives no verdict and retries no case ("Retry"); its output is a
   results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
-  the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
+  the probe lines, the stage's metrics per language (value, target, passed, `n`, and a gated rate's `interval`,
+  which faithfulness's `passed` may read, "Interval"; F05-T36), the candidate's calls and
   the cases that failed to measure, with no question or answer text, so the site can publish it as is
   (zorzo-site LLD, "Blog"). A results path the command can't write (its folder can't be created, or a file
   can't be created in it) refuses the run before the database or any model call, naming the path: the file is
@@ -2705,7 +2707,7 @@ endpoints and per-environment switches.
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FAITHFULNESS_VOTES` | 3 | The eval judge's calls per faithfulness judgment, majority per claim (section 6.12, "Eval judge"; F05-T36) | Code (`rag_core/evals/judge.py`) |
 | `EVAL_INTERVAL_CONFIDENCE` | 95% | The confidence of each gated rate metric's interval (section 6.12, "Interval"; F05-T36) | Code (`rag_core/evals/metrics.py`) |
-| `EVAL_INTERVAL_MIN_N` | 30 answers | The fewest answers in a language for faithfulness's verdict to read its interval; under it, the value alone (section 6.12, "Pass"; owner's decision 2026-12-25: a full run has well over it, a nightly subset about 6, where 0.67 would pass) | Code (`rag_core/evals/metrics.py`) |
+| `EVAL_INTERVAL_MIN_N` | 30 answers | The fewest answers in a language for faithfulness's verdict to read its interval; under it, the value alone (section 6.12, "Pass"; owner's decision 2026-12-25: a full run has well over it, a nightly subset about 6, where 0.67 would pass; by `n`, whatever the run's kind) | Code (`rag_core/evals/metrics.py`) |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |

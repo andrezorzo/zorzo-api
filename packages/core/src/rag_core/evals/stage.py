@@ -114,9 +114,16 @@ class ProbeResult(BaseModel):
     calls: list[ProbeCall]
 
 
+class Interval(BaseModel):
+    model_config = _STRICT
+    low: float
+    high: float
+
+
 class MetricResult(BaseModel):
     """One metric in one language; `target` and `passed` are None for a reported metric, `value` when nothing
-    was measured."""
+    was measured. `interval` is a gated rate's 95% interval, which faithfulness's `passed` may read (F05-T36);
+    None elsewhere and in a file written before it."""
 
     model_config = _STRICT
     name: str
@@ -125,6 +132,7 @@ class MetricResult(BaseModel):
     target: float | None
     passed: bool | None
     n: int = Field(ge=0)
+    interval: Interval | None = None
 
 
 class Failures(BaseModel):
@@ -182,6 +190,7 @@ def _numbers(metric: Mapping[str, Any]) -> dict[str, Any]:
         "target": None if target is None else float(target),
         "passed": metric["passed"],
         "n": metric["n"],
+        "interval": metric.get("interval"),
     }
 
 

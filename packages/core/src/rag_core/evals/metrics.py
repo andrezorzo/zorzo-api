@@ -68,8 +68,9 @@ LANGUAGE_RANKS = 10
 # Each gated rate metric's interval (F05-T36, LLD 6.12 "Interval"): Wilson's, at this confidence ...
 EVAL_INTERVAL_CONFIDENCE = 0.95
 INTERVAL_Z = NormalDist().inv_cdf((1 + EVAL_INTERVAL_CONFIDENCE) / 2)  # ... the two-sided quantile it takes
-# Under this many answers in a language the interval is too wide to judge faithfulness by (a nightly or stage
-# run's few cases): it passes at its value, as before F05-T36 (owner's decision 2026-12-25, LLD 6.12 "Pass").
+# Under this many answers in a language the interval is too wide to judge faithfulness by (a nightly run's few
+# cases): it passes at its value, as before F05-T36; by `n`, whatever the run's kind (owner's decision
+# 2026-12-25, LLD 6.12 "Pass").
 EVAL_INTERVAL_MIN_N = 30
 
 # Each tool use metric, and the `ToolUse` result it rates.
