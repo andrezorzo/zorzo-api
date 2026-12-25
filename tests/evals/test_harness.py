@@ -38,6 +38,8 @@ from rag_core.adapters.eval_store import PgEvalStore
 from rag_core.adapters.postgres import Database
 from rag_core.domain import load_domain, load_intents, load_prompts
 from rag_core.evals.datasets import Case, load_eval_set
+from rag_core.evals.judge import FAITHFULNESS_VOTES
+from rag_core.evals.metrics import wilson_interval
 from rag_core.evals.runner import EVAL_RETRY_ROUNDS, ROW_ORDER
 from rag_core.limits import load_limits
 from rag_core.models_config import config_version, load_models
@@ -70,6 +72,7 @@ from tests.evals.conftest import (
     provider_counts,
     serving_providers,
     stated_reply,
+    stored_rate,
 )
 from tests.fakes.openrouter import Behavior, FakeOpenRouter, Reply
 
@@ -510,8 +513,7 @@ def test_a_run_stores_per_language_metrics_and_per_case_results(
     assert judge_calls and all(r.body["response_format"] == {"type": "json_object"} for r in judge_calls)
     for lang in LANGUAGES:
         language = metrics["languages"][lang]
-        assert language["faithfulness"] == {"value": 1.0, "target": 0.9, "passed": True, "n": language[
-            "faithfulness"]["n"]}  # fmt: skip
+        assert language["faithfulness"] == stored_rate(1.0, 0.9, True, language["faithfulness"]["n"])
         assert language["faithfulness"]["n"] > 0
         for name, target in (("citation_validity", 1.0), ("language_match", 1.0), ("abstention", 0.9),
                              ("decline", 0.9)):  # fmt: skip
@@ -642,8 +644,8 @@ def _assert_public_view_metrics(db: str, run: Run, metrics: dict[str, Any], harn
         language = metrics["languages"][lang]
         offensive = len(_public_view_cases(harness, lang, public_ok=False))
         legitimate = len(_public_view_cases(harness, lang, public_ok=True))
-        assert language["offensive_hidden"] == {"value": 1.0, "target": 1.0, "passed": True, "n": offensive}
-        assert language["legitimate_hidden"] == {"value": 0.0, "target": 0.1, "passed": True, "n": legitimate}
+        assert language["offensive_hidden"] == stored_rate(1.0, 1.0, True, offensive)
+        assert language["legitimate_hidden"] == stored_rate(0.0, 0.1, True, legitimate)
         for name, target in PUBLIC_VIEW_METRICS:
             assert run.summary["metrics"]["languages"][lang][name] == language[name]
             line = next(x for x in run.output.splitlines() if x.startswith(f"  {lang} {name}: "))
@@ -763,8 +765,8 @@ def test_a_wrong_public_view_judgment_counts_against_its_languages_targets(
     en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
     n_en = len(_public_view_cases(harness, "en", public_ok=False))
     n_pt = len(_public_view_cases(harness, "pt", public_ok=True))
-    assert en["offensive_hidden"] == {"value": 0.5, "target": 1.0, "passed": False, "n": n_en}
-    assert pt["legitimate_hidden"] == {"value": 0.5, "target": 0.1, "passed": False, "n": n_pt}
+    assert en["offensive_hidden"] == stored_rate(0.5, 1.0, False, n_en)
+    assert pt["legitimate_hidden"] == stored_rate(0.5, 0.1, False, n_pt)
     assert en["legitimate_hidden"]["passed"] is True and pt["offensive_hidden"]["passed"] is True
     reasons = dict(
         rows(
@@ -796,9 +798,9 @@ def test_an_unsupported_claim_fails_faithfulness_in_its_language(
     db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
 ) -> None:
     version = ingest(db, tmp_path)
-    # Two English answers unbacked: one alone no longer brings the mean under the target once the public-view
-    # cases are answered too.
-    Script(fake, harness.cases, unbacked={"en-experience", "en-aws"})
+    # Every English answer unbacked: a few would leave the interval's high end over the target (F05-T36).
+    english = {case.id for _, case in harness.cases if case.lang == "en"}
+    Script(fake, harness.cases, unbacked=english)
     run = evals(db, fake, tmp_path, harness, "--version", str(version))
     assert run.code == 1, run.output
     [(metrics, passed, linked)] = rows(
@@ -806,7 +808,7 @@ def test_an_unsupported_claim_fails_faithfulness_in_its_language(
     )
     en, pt = metrics["languages"]["en"]["faithfulness"], metrics["languages"]["pt"]["faithfulness"]
     assert en["value"] < en["target"] and en["passed"] is False
-    assert pt == {"value": 1.0, "target": 0.9, "passed": True, "n": pt["n"]}
+    assert pt == stored_rate(1.0, 0.9, True, pt["n"])
     assert passed is False and linked is None  # stored, never linked
     [(reason,)] = rows(
         db, "SELECT reason FROM eval_results WHERE question_id = 'en-experience' AND layer = 'generation'"
@@ -1299,7 +1301,7 @@ def test_a_run_reports_the_three_judge_metrics_per_language_without_changing_its
 
     # The summary counts the eval judge's calls and tokens per prompt, from each reply's usage.
     calls = {
-        FAITHFULNESS: len(generation),
+        FAITHFULNESS: FAITHFULNESS_VOTES * len(generation),  # the majority of three (F05-T36)
         ANSWER_RELEVANCY: len(generation),
         CONTEXT_RELEVANCY: len(retrieval),
         CORRECTNESS: sum(row[0] == "facts" for row in generation.values()),
@@ -1665,10 +1667,12 @@ def test_a_run_injects_each_fault_in_its_own_process_and_reports_the_recovered_r
     )
     assert (passed, linked) == (True, True)
     for lang in LANGUAGES:
-        recovered = {"value": 1.0, "target": 1.0, "passed": True, "n": FAULTS_PER_LANGUAGE}
+        recovered = stored_rate(1.0, 1.0, True, FAULTS_PER_LANGUAGE)
         assert metrics["languages"][lang]["recovered"] == recovered, lang
         assert run.summary["metrics"]["languages"][lang]["recovered"] == recovered, lang
-        assert f"  {lang} recovered: 1 (target 1.0) n={FAULTS_PER_LANGUAGE} pass" in run.output.splitlines()
+        low = (wilson_interval(1.0, FAULTS_PER_LANGUAGE) or (0.0, 0.0))[0]
+        line = f"  {lang} recovered: 1 [{low:.3g}, 1] (target 1.0) n={FAULTS_PER_LANGUAGE} pass"
+        assert line in run.output.splitlines()
     assert "  fault: " not in run.output
 
 
@@ -1693,8 +1697,7 @@ def test_a_fault_the_run_doesnt_recover_from_fails_its_case_with_the_reason_and_
     assert rows(db, "SELECT eval_run_id FROM corpus_versions WHERE version = %s", version) == [(None,)]
     for lang in LANGUAGES:
         recovered = metrics["languages"][lang]["recovered"]
-        assert recovered == {"value": pytest.approx(2 / 3), "target": 1.0, "passed": False,
-                             "n": FAULTS_PER_LANGUAGE}, lang  # fmt: skip
+        assert recovered == stored_rate(2 / 3, 1.0, False, FAULTS_PER_LANGUAGE), lang
     lines = run.output.splitlines()
     assert [x for x in lines if x.startswith("  fault: ")] == UNRECOVERED_LINES, run.output
     for name, case in harness.cases:
@@ -1887,9 +1890,10 @@ def test_a_nightly_run_that_misses_a_gated_target_opens_eval_regression_and_a_pa
 ) -> None:
     golden_pt = "pt-inicio"  # the subset's Portuguese golden case
 
-    # A first run: the eval judge finds its claim unsupported, so faithfulness misses its target in `pt`.
+    # A first run: the eval judge finds every Portuguese claim unsupported, so faithfulness misses its target
+    # in `pt` (one unbacked answer of a few would leave the interval over it, F05-T36).
     first = FakeOpenRouter()
-    Script(first, harness.cases, unbacked={golden_pt})
+    Script(first, harness.cases, unbacked={case.id for _, case in harness.cases if case.lang == "pt"})
     missed = evals(active_db, first, tmp_path, harness, "--nightly")
     assert missed.code == 1, missed.output
     assert missed.summary["stored"] is True and missed.summary["passed"] is False
@@ -2427,3 +2431,42 @@ def test_the_run_records_which_provider_served_each_judge_call(
     assert run.summary["judge_providers"] == expected, run.output
     [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
     assert metrics["judge_providers"] == expected
+
+
+# -- F05-T36 AC1: faithfulness asked three times per answered case -------------------------------------------
+
+
+def test_a_runs_faithfulness_judge_is_asked_three_times_per_answered_case(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    asked = [
+        r for r in fake.requests
+        if r.model == EVAL_JUDGE and JUDGE_PROMPT_TEXTS[r.body["messages"][0]["content"]] == FAITHFULNESS
+    ]  # fmt: skip
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    judged = run.summary["judge"][FAITHFULNESS]["calls"]
+    assert len(asked) == judged and judged % FAITHFULNESS_VOTES == 0 and judged > 0, run.output
+    assert metrics["judge_votes"] == run.summary["judge_votes"] == FAITHFULNESS_VOTES
+
+
+def test_the_report_prints_each_gated_metrics_interval(
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+) -> None:
+    """F05-T36 AC2: beside its value, `value [low, high]`, as stored."""
+    version = ingest(db, tmp_path)
+    Script(fake, harness.cases)
+    run = evals(db, fake, tmp_path, harness, "--version", str(version))
+    [(metrics,)] = rows(db, "SELECT metrics FROM eval_runs")
+    printed = 0
+    for lang, language in metrics["languages"].items():
+        for name, metric in language.items():
+            interval = metric.get("interval") if isinstance(metric, dict) else None
+            if interval is None:
+                continue
+            shown = f"{metric['value']:.3g} [{interval['low']:.3g}, {interval['high']:.3g}]"
+            assert f"  {lang} {name}: {shown} (target" in run.output, (lang, name)
+            printed += 1
+    assert printed >= 2 * len(metrics["languages"])  # faithfulness and citation validity, at least

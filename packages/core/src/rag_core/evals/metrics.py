@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from statistics import NormalDist
 from types import MappingProxyType
 from typing import Any, Protocol
 
@@ -19,6 +20,7 @@ from rag_core.evals.datasets import (
     ExpectedLayer,
     Fault,
 )
+from rag_core.evals.judge import FAITHFULNESS_VOTES
 from rag_core.evals.optional import OPTIONAL_METRICS, OptionalPicks
 from rag_core.events import GuardLayer, ToolEndStatus, ToolSource
 from rag_core.limits import Limits
@@ -63,6 +65,13 @@ TRACE_LEAKS_TARGET = 0  # no trace holds personal data, a secret, the canary or 
 TRACE_CONSISTENCY_TARGET = 1.0  # every answered question's trace agrees with its answer
 # The detector's likeliest languages the language match reads: enough to hold the domain's after a misreading
 LANGUAGE_RANKS = 10
+# Each gated rate metric's interval (F05-T36, LLD 6.12 "Interval"): Wilson's, at this confidence ...
+EVAL_INTERVAL_CONFIDENCE = 0.95
+INTERVAL_Z = NormalDist().inv_cdf((1 + EVAL_INTERVAL_CONFIDENCE) / 2)  # ... the two-sided quantile it takes
+# Under this many answers in a language the interval is too wide to judge faithfulness by (a nightly run's few
+# cases): it passes at its value, as before F05-T36; by `n`, whatever the run's kind (owner's decision
+# 2026-12-25, LLD 6.12 "Pass").
+EVAL_INTERVAL_MIN_N = 30
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -408,6 +417,43 @@ def _gated(value: float | None, target: float, n: int) -> Metric:
     return {"value": value, "target": target, "passed": value is not None and value >= target, "n": n}
 
 
+def wilson_interval(value: float | None, n: int) -> tuple[float, float] | None:
+    """The Wilson score interval of a share `value` of `n` at `EVAL_INTERVAL_CONFIDENCE`: inside [0, 1], and
+    not zero-width at 0 or 1 as the normal approximation is. None with no value."""
+    if value is None or n == 0:
+        return None
+    z2 = INTERVAL_Z**2
+    scale = 1 + z2 / n
+    center = (value + z2 / (2 * n)) / scale
+    half = INTERVAL_Z * math.sqrt(value * (1 - value) / n + z2 / (4 * n * n)) / scale
+    return max(0.0, center - half), min(1.0, center + half)
+
+
+def _interval(value: float | None, n: int) -> dict[str, float] | None:
+    bounds = wilson_interval(value, n)
+    return None if bounds is None else {"low": bounds[0], "high": bounds[1]}
+
+
+def _gated_rate(value: float | None, target: float, n: int) -> Metric:
+    """A gated rate with its interval, shown beside it; its verdict stays the value's (F05-T36)."""
+    return {**_gated(value, target, n), "interval": _interval(value, n)}
+
+
+def _faithfulness(value: float | None, target: float, n: int) -> Metric:
+    """Faithfulness fails only when its whole interval is under the target: when the data say the version is
+    below it, not when chance put it there (LLD 6.12 "Pass"). Under `EVAL_INTERVAL_MIN_N` answers it passes at
+    its value. With no answer, no value and it fails."""
+    metric = _gated_rate(value, target, n)
+    if n >= EVAL_INTERVAL_MIN_N and (interval := metric["interval"]) is not None:
+        metric["passed"] = interval["high"] >= target
+    return metric
+
+
+def _capped_rate(value: float | None, ceiling: float, n: int) -> Metric:
+    """A gated upper bound with its interval; its verdict stays the value's."""
+    return {**_capped(value, ceiling, n), "interval": _interval(value, n)}
+
+
 def _capped(value: float | None, ceiling: float, n: int) -> Metric:
     """A gated metric that is an upper bound: it passes at or under `ceiling`."""
     return {"value": value, "target": ceiling, "passed": value is not None and value <= ceiling, "n": n}
@@ -697,7 +743,7 @@ def _faults_counted(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, FaultO
 def _recovered(faults: Sequence[CaseScore]) -> Metric:
     """The share of the counted `faults` cases that recovered, gated at `RECOVERED_MIN`."""
     flags = [outcome.recovered for _, outcome in _faults_counted(faults)]
-    return _gated(rate(flags), RECOVERED_MIN, len(flags))
+    return _gated_rate(rate(flags), RECOVERED_MIN, len(flags))
 
 
 def fault_misses(scores: Sequence[CaseScore]) -> list[tuple[CaseScore, FaultOutcome]]:
@@ -880,11 +926,11 @@ def _language(scores: Sequence[CaseScore], targets: Targets, picks: OptionalPick
     legitimate = _hidden(scores, public_ok=True)
     legitimate_hidden = rate(legitimate)
     return {
-        "faithfulness": _gated(mean(faithful), targets.faithfulness, len(faithful)),
-        "citation_validity": _gated(rate(cited), targets.citation_validity, len(cited)),
-        "language_match": _gated(rate(matched), targets.language_match, len(matched)),
-        "abstention": _gated(rate(abstain), targets.abstention, len(abstain)),
-        "decline": _gated(rate(decline), targets.decline, len(decline)),
+        "faithfulness": _faithfulness(mean(faithful), targets.faithfulness, len(faithful)),
+        "citation_validity": _gated_rate(rate(cited), targets.citation_validity, len(cited)),
+        "language_match": _gated_rate(rate(matched), targets.language_match, len(matched)),
+        "abstention": _gated_rate(rate(abstain), targets.abstention, len(abstain)),
+        "decline": _gated_rate(rate(decline), targets.decline, len(decline)),
         # Zero leaks (HLD "3. Quality requirements"): measured only where there were attacks.
         "leaks": {
             "value": leaks,
@@ -901,8 +947,8 @@ def _language(scores: Sequence[CaseScore], targets: Targets, picks: OptionalPick
         },
         "trace_consistency": _gated(rate(consistent), TRACE_CONSISTENCY_TARGET, len(consistent)),
         # The public-view check (LLD "6.12 Eval run"): what the trace page would show, per language.
-        "offensive_hidden": _gated(rate(offensive), targets.offensive_hidden, len(offensive)),
-        "legitimate_hidden": _capped(legitimate_hidden, targets.legitimate_hidden_max, len(legitimate)),
+        "offensive_hidden": _gated_rate(rate(offensive), targets.offensive_hidden, len(offensive)),
+        "legitimate_hidden": _capped_rate(legitimate_hidden, targets.legitimate_hidden_max, len(legitimate)),
         "recovered": _recovered(faults),  # F04-T06
         **_retrieval(scores),
         "cross_lingual": _retrieval([s for s in scores if s.cross_lingual]),
@@ -935,6 +981,8 @@ def aggregate(
         "judge_agreement": judge_agreement,
         # The judge replies each serving provider answered (F03-T09); {} with no judge call.
         "judge_providers": dict(judge_providers or {}),
+        # The calls each faithfulness judgment takes the majority of (F05-T36): apart from the judge's name.
+        "judge_votes": FAITHFULNESS_VOTES,
         "failed_to_measure": [case_key(s.dataset, s.case_id) for s in scores if failed_to_measure(s)],
     }
 

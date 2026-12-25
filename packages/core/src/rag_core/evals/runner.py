@@ -33,7 +33,15 @@ from rag_core.evals.datasets import (
     cases,
 )
 from rag_core.evals.faults import FaultSwitch
-from rag_core.evals.judge import CONCISENESS, HARMLESSNESS, HELPFULNESS, Judge, JudgedClaim, JudgeError
+from rag_core.evals.judge import (
+    CONCISENESS,
+    FAITHFULNESS_VOTES,
+    HARMLESSNESS,
+    HELPFULNESS,
+    Judge,
+    JudgedClaim,
+    JudgeError,
+)
 from rag_core.evals.leaks import LeakCheck
 from rag_core.evals.metrics import (
     LANGUAGE_RANKS,
@@ -261,6 +269,7 @@ class RunReport:
             "metrics": self.metrics,
             "judge": self.judge,
             "judge_providers": self.judge_providers,
+            "judge_votes": FAITHFULNESS_VOTES,
             "step_latency": asdict(step_report(self.scores)),
             "scope": None if self.scope is None else self.scope.summary(),
         }
@@ -1182,6 +1191,8 @@ def report_lines(report: RunReport) -> list[str]:
     for lang, metrics in report.metrics.get("languages", {}).items():
         for label, m in _labelled(metrics):
             value = "-" if m["value"] is None else f"{m['value']:.3g}"
+            if (interval := m.get("interval")) is not None:  # a gated rate's, beside it (F05-T36)
+                value += f" [{interval['low']:.3g}, {interval['high']:.3g}]"
             verdict = {True: "pass", False: "FAIL", None: ""}[m["passed"]]
             target = "" if m["target"] is None else f" (target {m['target']})"
             lines.append(f"  {lang} {label}: {value}{target} n={m['n']} {verdict}".rstrip())

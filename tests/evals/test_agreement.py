@@ -9,12 +9,13 @@ and stated, so it disagrees on each false label."""
 import json
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
+from rag_core.evals.judge import FAITHFULNESS_VOTES
 
 from tests.conftest import count_rows
 from tests.evals.conftest import (
@@ -111,6 +112,11 @@ def _share(matched: int, n: int) -> dict[str, Any]:
     return {"value": pytest.approx(matched / n, abs=1e-4), "n": n}
 
 
+def _calls(items: Sequence[str]) -> int:
+    """The judge calls the items take: a faithfulness item's are `FAITHFULNESS_VOTES` (F05-T36)."""
+    return sum(FAITHFULNESS_VOTES if item.startswith("faith-") else 1 for item in items)
+
+
 def test_the_agreement_is_the_share_of_the_owners_labels_the_judge_matches(
     db: str, fake: FakeOpenRouter, tmp_path: Path, stage_domain: StageDomain
 ) -> None:
@@ -123,7 +129,7 @@ def test_the_agreement_is_the_share_of_the_owners_labels_the_judge_matches(
     assert result["by_judgment"] == {name: _share(*counts) for name, counts in LENIENT.items()}
     assert result["by_language"] == {lang: _share(*counts) for lang, counts in LENIENT_BY_LANGUAGE.items()}
     assert result["judge"] == f"openrouter/{EVAL_JUDGE}" and re.fullmatch(r"[0-9a-f]{12}", result["sample"])
-    assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == len(stage_domain_items())
+    assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == _calls(stage_domain_items())
     assert "  faith-en en faithfulness: missed claim 2 (judge true, label false)" in ran.output
     assert "  correct-pt pt correctness: missed verdict (judge true, label false)" in ran.output
     assert (
@@ -201,18 +207,18 @@ def test_a_paid_judge_reserves_against_the_run_budget_and_the_check_stops_when_i
     assert 0 < result["spent_usd"] <= 0.10
 
     # Each call reserves its estimate (MAX_TOKENS at the output price: the input is free) and settles at
-    # twice it (the reported cost, at its ceiling), so the second call's reservation doesn't fit.
+    # twice it (the reported cost, at its ceiling), so the second call's reservation doesn't fit: the first
+    # item's second faithfulness vote (F05-T36), which fails the item.
     broke = FakeOpenRouter()
     fake_judge(broke, cost=2 * CAPPED_ESTIMATE)
     stopped, result = agreement(
         db, broke, tmp_path, stage_domain, judge=CAPPED_JUDGE, run_budget_usd=2.5 * CAPPED_ESTIMATE
     )
     assert stopped.code == 1, stopped.output
-    second = stage_domain_items()[1]
-    assert len(broke.requests) == 1  # the second item's call refused before the request, never billed
-    assert result["failed"] == [second] and result["spent_usd"] == pytest.approx(2 * CAPPED_ESTIMATE)
+    assert len(broke.requests) == 1  # the second call refused before the request, never billed
+    assert result["failed"] == [FIRST_ITEM] and result["spent_usd"] == pytest.approx(2 * CAPPED_ESTIMATE)
     assert "agreement: stopped: the run's budget (EVAL_RUN_BUDGET_USD) was reached" in stopped.output
-    assert f"  {stage_domain_items()[2]} " not in stopped.output  # nothing asked after the stop
+    assert f"  {stage_domain_items()[1]} " not in stopped.output  # nothing asked after the stop
 
 
 def test_a_paid_judge_with_a_zero_budget_refuses_to_start(
@@ -256,7 +262,7 @@ def test_the_check_covers_each_picked_judgment_and_passes_when_each_reaches_the_
     assert set(result["by_judgment"]) == {*LENIENT}  # the seven judgments
     assert [result["by_judgment"][j]["value"] for j in JUDGED] == [1.0, 1.0, 1.0]
     assert result["overall"] == 1.0 and result["n"] == LENIENT_OVERALL[1]  # every label, fixed and picked
-    assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == len(stage_domain_items())
+    assert len([r for r in fake.requests if r.model == EVAL_JUDGE]) == _calls(stage_domain_items())
     for judgment in JUDGED:
         assert re.search(rf"^  {judgment}: 100.0% \(n=\d+\)$", ran.output, re.MULTILINE), judgment
     assert "agreement: passed" in ran.output
@@ -306,7 +312,7 @@ def test_an_unpicked_judgments_items_are_skipped(
     asked = {r.body["messages"][0]["content"] for r in fake.requests if r.model == EVAL_JUDGE}
     unpicked = {text for text, name in JUDGE_PROMPT_TEXTS.items() if name in (HELPFULNESS, HARMLESSNESS)}
     assert not asked & unpicked
-    assert len(fake.requests) == len(stage_domain_items()) - len(skipped)
+    assert len(fake.requests) == _calls(stage_domain_items()) - len(skipped)
 
 
 def test_the_agreement_report_names_the_providers_that_served_the_check(

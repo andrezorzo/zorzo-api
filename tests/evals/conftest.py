@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from rag_core.evals.datasets import Case, EvalSet, load_eval_set
-from rag_core.evals.metrics import CaseScore, StepTime
+from rag_core.evals.metrics import CaseScore, StepTime, wilson_interval
 from rag_core.evals.optional import NO_PICKS
 from rag_core.evals.runner import EvalWiring
 from rag_core.ports import UNREPORTED
@@ -304,3 +304,11 @@ def provider_counts(said: list[str | None]) -> dict[str, int]:
         if step != FAILED_REPLY:
             counts[step or UNREPORTED] = counts.get(step or UNREPORTED, 0) + 1
     return counts
+
+
+def stored_rate(value: float, target: float, ok: bool, n: int) -> dict[str, Any]:
+    """A gated rate metric as a run stores it, with its 95% interval (F05-T36): `n` > 0."""
+    bounds = wilson_interval(value, n)
+    assert bounds is not None
+    interval = {"low": pytest.approx(bounds[0]), "high": pytest.approx(bounds[1])}
+    return {"value": pytest.approx(value), "target": target, "passed": ok, "n": n, "interval": interval}

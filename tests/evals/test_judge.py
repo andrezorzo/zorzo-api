@@ -15,11 +15,14 @@ from rag_core.adapters.event_log import LogEventLog
 from rag_core.adapters.run_budget import RunBudget
 from rag_core.evals.judge import (
     CORRECTNESS,
+    FAITHFULNESS,
+    FAITHFULNESS_VOTES,
     JUDGE_ATTEMPTS,
     JUDGE_COOLDOWN_WAIT_MAX_S,
     JUDGED_OPTIONAL,
     JUDGMENTS,
     EvalJudge,
+    JudgedClaim,
     JudgeError,
 )
 from rag_core.models_config import load_models
@@ -292,3 +295,33 @@ async def test_a_reply_from_a_provider_that_reports_nothing_counts_as_unreported
 
 def test_a_judge_that_made_no_call_has_no_providers() -> None:
     assert _judge(ScriptedRouter([])).usage.providers == {}
+
+
+# -- F05-T36 AC1: faithfulness by the majority of three calls ------------------------------------------------
+
+
+def _checks(*backed: bool) -> Step:
+    rows = ", ".join(f'{{"i": {i}, "backed": {str(b).lower()}}}' for i, b in enumerate(backed))
+    return Step(f'{{"checks": [{rows}]}}')
+
+
+CLAIMS = [JudgedClaim("c0", ("p0",)), JudgedClaim("c1", ("p1",))]
+
+
+async def test_a_claims_faithfulness_is_the_majority_of_three_calls(waits: Waits) -> None:
+    # Claim 0: backed, not backed, backed; claim 1: not backed twice of three.
+    router = ScriptedRouter([_checks(True, False), _checks(False, True), _checks(True, False)])
+    judge = _judge(router)
+    assert FAITHFULNESS_VOTES == 3
+    assert await judge.faithfulness(CLAIMS) == [True, False]
+    assert len(router.calls) == FAITHFULNESS_VOTES
+    assert judge.usage.prompts[FAITHFULNESS].calls == FAITHFULNESS_VOTES
+
+
+async def test_a_failed_call_of_the_three_fails_the_judgment(waits: Waits) -> None:
+    router = ScriptedRouter([_checks(True, True), Step("500"), _checks(True, True)])
+    judge = _judge(router)
+    with pytest.raises(JudgeError):
+        await judge.faithfulness(CLAIMS)
+    assert len(router.calls) == 2  # the third is never asked
+    assert waits.seconds == []

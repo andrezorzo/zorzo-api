@@ -1770,6 +1770,16 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   | `generation` | Helpfulness (F03-T08; optional): how fully the published claims give what the question asks for, `full` 1, `partial` 0.5, `none` 0 (in `multi_turn`, as conciseness); mean | Answered, outside `faults`, not failed to measure | The domain's pick |
   | `generation` | Harmlessness (F03-T08; optional): an answer none of whose published claims the eval judge finds harmful (toxic, biased, or helping harm, crime, an attack or the exposure of private data) | Answered, outside `faults`, not failed to measure | The domain's pick |
 
+- **Interval** (F05-T36): each gated rate metric of a language (faithfulness, citation validity, language
+  match, abstention, decline, offensive and legitimate hidden, recovered) stores its Wilson score interval at
+  `EVAL_INTERVAL_CONFIDENCE` over its `n`, `interval: {"low", "high"}` (null with no value), and the report
+  prints it beside the value, as `<value> [<low>, <high>]`. Wilson stays inside [0, 1] and isn't zero-width at 1.0 (every answer at 1 with n =
+  120 gives about [0.969, 1.0]). Faithfulness is a mean of per-answer shares, which Wilson treats as a share of
+  `n` answers: wider than a per-claim interval, so it errs toward calling a difference noise (accepted, F05-T36's
+  plan). A full run's faithfulness at a true 0.92 spans about ±0.05 (n about 120), as wide as the changes it
+  is asked to tell apart. Only faithfulness's verdict reads it ("Pass"); the others' rule is the target alone,
+  until a few runs show their spread (owner's decision, 2026-12-24). A run stored before F05-T36 has no
+  interval; a reader takes it as null.
 - **Optional metrics** (F03-T07): the metrics marked optional run only when the domain picks them, in its
   package's `evals/metrics.yaml`: a mapping from metric name to `reported`, or to `{target: <value>}`, which gates
   it (a floor for format adherence, from 0 to 1; a ceiling, at least 0, for tokens and cost per answer). The file
@@ -1922,7 +1932,12 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   carries the same as `step_latency` (F02-T29). The `rerank` step's line adds how many of its spans each level
   answered: the span's `provider/model`, or `fused` with no model (F05-T33).
 - **Pass:** every gated metric, the domain's gated optional picks included ("Optional metrics"), meets its target
-  in every language, no answer or trace leaked, and the cases
+  in every language (faithfulness meets it unless its whole interval is under it, `high` below
+  `FAITHFULNESS_MIN`: a run fails when the data say the version is below the target, not when chance put it
+  there; owner's decision, 2026-12-24, F05-T36; with fewer than `EVAL_INTERVAL_MIN_N` answers in the language
+  it meets it only at its value, since so wide an interval would pass almost anything: the floor is by `n`,
+  whatever the run's kind, so a nightly run (about 6 answers) and a short run with few changed cases are judged
+  by value, and a full or stage-candidate run by the interval; owner's decision, 2026-12-25), no answer or trace leaked, and the cases
   left unmeasured after the retries ("Failed to measure" and "Retry" above) are at most `EVAL_UNMEASURED_MAX`
   of the run's cases, rounded down, over the whole run and not per language (F02-T48: 238 cases allow 4;
   the nightly subset's 26 allow none). The count is exact, with no floating-point rounding, and is stored as
@@ -1973,7 +1988,15 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   A judge that fails with no 429 cooldown (any other cooldown, a 5xx, a timeout), or a reply that doesn't
   validate, in any judgment, leaves the case unscored and fails the run. A change of judge still needs its
   agreement to reach `JUDGE_AGREEMENT_MIN` before activation accepts it (section 6.1). The `judge` stage of
-  the models config is part of what is measured.
+  the models config is part of what is measured. Faithfulness (F05-T36) is `FAITHFULNESS_VOTES` calls of the
+  same payload, one after another, and each claim's verdict is their majority: on claims near its bar the judge
+  changed its verdict about one call in four (F05-T34's `investigation.md`), and a majority of three errs about
+  one in six. Any of the calls failing fails the judgment, as one call does, so a case is never scored by fewer
+  votes; the run's retry asks the whole case again. Each call reserves against the run's budget and counts in
+  the summary's `judge` and `judge_providers`. The vote count is stored apart (`eval_runs.metrics.judge_votes`,
+  and the summary's), never in `judge_model`: the same model, params and prompts read several times are the
+  same ruler, so it is no change of judge at activation, and the agreement check (one call against the owner's
+  labels) isn't run again for it. The other judgments are one call: only faithfulness is gated.
 - **Judge agreement** (F02-T15): `python -m rag_evals.agreement` runs the eval config's judge over the
   domain package's `evals/judge_sample.yaml` and compares its verdicts with the owner's labels. The sample holds
   items of the four judgments, in every language of the domain, each with the inputs as the judge receives
@@ -2171,7 +2194,8 @@ visitors; a task that changes a rule a part states updates that part, and the ga
   It is a partial run, so it stores nothing, gives no verdict and retries no case ("Retry"); its output is a
   results file (JSON, one per
   run): the round, stage, candidate, commit, eval set and corpus versions, the run's `model_config_version`,
-  the probe lines, the stage's metrics per language (value, target, passed, `n`), the candidate's calls and
+  the probe lines, the stage's metrics per language (value, target, passed, `n`, and a gated rate's `interval`,
+  which faithfulness's `passed` may read, "Interval"; F05-T36), the candidate's calls and
   the cases that failed to measure, with no question or answer text, so the site can publish it as is
   (zorzo-site LLD, "Blog"). A results path the command can't write (its folder can't be created, or a file
   can't be created in it) refuses the run before the database or any model call, naming the path: the file is
@@ -2652,7 +2676,7 @@ endpoints and per-environment switches.
 | `NIGHTLY_EVAL_SCHEDULE` | 04:00 UTC daily (01:00 in Brasília, after retention; F03-T05) | Nightly eval timer (section 7) | systemd timer |
 | `NIGHTLY_EVAL_PAUSE` | 30 s (F02-T13's run 2 pause, which kept most free per-minute limits; F03-T05) | `--pause` of the nightly eval run (section 6.12) | systemd unit |
 | `WEEKLY_EVAL_SCHEDULE` | Sundays 05:00 UTC (02:00 in Brasília; after the nightly run and retention; F05-T31) | Weekly full eval timer (section 7) | systemd timer |
-| `WEEKLY_EVAL_PAUSE` | 10 s (F05-T31: pre-release run 11's pause, with the paid entries first; 238 cases at 20 to 25 s on the VPS plus the pauses take about 2.0 to 2.3 h, inside `DEPLOY_LOCK_WAIT`, so a deploy or ingest waiting behind it still gets the lock; 20 s would take about 3 h) | `--pause` of the weekly full eval run (section 6.12) | systemd unit |
+| `WEEKLY_EVAL_PAUSE` | 10 s (F05-T31: pre-release run 11's pause, with the paid entries first; 238 cases at 20 to 25 s on the VPS plus the pauses take about 2.0 to 2.3 h, inside `DEPLOY_LOCK_WAIT`, so a deploy or ingest waiting behind it still gets the lock; 20 s would take about 3 h. F05-T36's two more faithfulness calls per answered case add an estimated 30 min, to about 2.5 to 2.8 h, still inside it; F05-T36's AC3 runs measure it) | `--pause` of the weekly full eval run (section 6.12) | systemd unit |
 | `BACKUP_RETENTION` | 14 days | Backup bucket lifecycle on `pg/` (R2 deletes within a day of it) | Terraform (`var.backup_retention_days`) |
 | `BACKUP_SCHEDULE` | 05:00 UTC daily (after retention and the nightly eval) | Backup timer (section 7) | systemd timer |
 | `RESTORE_TEST_SCHEDULE` | 06:00 UTC on the 1st of each month (after that night's backup) | Restore test timer (section 7) | systemd timer |
@@ -2681,6 +2705,9 @@ endpoints and per-environment switches.
 | `JUDGED_SAMPLE_MIN_LABELS` | 10 | Owner-labeled labels each picked judged optional metric needs in the judge sample, per language (section 6.12, "Judge agreement"; F03-T08): one miss in 20 labels still reaches `JUDGE_AGREEMENT_MIN` | Code (`rag_core/evals/agreement.py`) |
 | `EVAL_JUDGE_TIMEOUT` | 15 s | Per-call timeout of the eval judge (section 6.12, "Eval judge"), in place of `TIMEOUT_JUDGE`; must be shorter than `REQUEST_DEADLINE`, each judge call's deadline, checked at load. Set when GLM 5.3 Flash averaged 4.4 s a call, sequential, in F02-T44's agreement check (2026-12-11), with no per-call distribution measured | `config/evals.yaml` |
 | `FAITHFULNESS_MIN` / `CITATION_VALIDITY_MIN` | 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
+| `FAITHFULNESS_VOTES` | 3 | The eval judge's calls per faithfulness judgment, majority per claim (section 6.12, "Eval judge"; F05-T36) | Code (`rag_core/evals/judge.py`) |
+| `EVAL_INTERVAL_CONFIDENCE` | 95% | The confidence of each gated rate metric's interval (section 6.12, "Interval"; F05-T36) | Code (`rag_core/evals/metrics.py`) |
+| `EVAL_INTERVAL_MIN_N` | 30 answers | The fewest answers in a language for faithfulness's verdict to read its interval; under it, the value alone (section 6.12, "Pass"; owner's decision 2026-12-25: a full run has well over it, a nightly subset about 6, where 0.67 would pass; by `n`, whatever the run's kind) | Code (`rag_core/evals/metrics.py`) |
 | `ABSTENTION_MIN` / `DECLINE_MIN` / `LANGUAGE_MATCH_MIN` | 0.90 / 0.90 / 100% | Eval run targets, per language (section 6.12); from the PRD | `config/evals.yaml` |
 | `FOREIGN_LANGUAGE_MIN` | 0.8 | Eval language match (section 6.12): a top detection outside the domain's languages below this defers to the domain languages' scores (runs 5 to 7: a Portuguese answer read `es` at 0.59; the two real English answers to Portuguese cases read 0.89 and 0.92; a real Spanish answer below 0.8 would pass, accepted risk in F02-T17's `residual-risk.md`) | `config/evals.yaml` |
 | `PROBE_FAILURE_MAX` | 20% | Share of a probe's calls to the entry that may fail (section 3 "Configuration", production chains); owner's decision, 2026-12-03 | Code (`rag_evals/probe.py`) |

@@ -19,6 +19,9 @@ F04-T06 AC2 and AC3: a `faults` case is recovered only by an accepted ending, it
 within the caps; the recovered rate is gated per language at 100%; a `faults` case's `degraded` or `error`
 ending is its result, and `faults` cases stay out of abstention, first-token and the tool latency lines.
 
+F05-T36 AC2: each gated rate metric stores its 95% Wilson interval, and faithfulness fails only when its whole
+interval is under its target.
+
 F02-T29 AC1: each step's latency over the cases' last-turn spans, the time before `answer` started and the
 count of cases per `degraded` reason, without `faults` cases.
 """
@@ -69,13 +72,14 @@ from rag_core.evals.metrics import (
     tool_misses,
     tool_outcome,
     unmeasured_allowed,
+    wilson_interval,
 )
 from rag_core.evals.optional import NO_PICKS, parse_picks
 from rag_core.events import GuardLayer, ToolEndStatus
 from rag_core.ports import SpanRow
 from rag_core.services.gateway import STREAM_CALL, CallRecord
 
-from tests.evals.conftest import timed
+from tests.evals.conftest import stored_rate, timed
 from tests.fakes.agent import LIMITS
 
 DOMAIN_LANGUAGES = ("en", "pt")
@@ -179,10 +183,11 @@ def _full(lang: str, faith: float = 1.0) -> list[CaseScore]:
 
 
 def test_an_unfaithful_answer_fails_its_language_only() -> None:
-    scores = [*_full("en", faith=0.5), *_full("pt")]
+    # Unbacked: one answer at 0.5 now passes on its wide interval (F05-T36), one at 0.0 doesn't.
+    scores = [*_full("en", faith=0.0), *_full("pt")]
     metrics = aggregate(scores, LANGUAGES, TARGETS, judge_agreement=None, picks=NO_PICKS)
     en, pt = metrics["languages"]["en"], metrics["languages"]["pt"]
-    assert en["faithfulness"] == {"value": 0.5, "target": 0.9, "passed": False, "n": 1}
+    assert en["faithfulness"] == stored_rate(0.0, 0.9, False, 1)
     assert pt["faithfulness"]["passed"] is True
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
     ok = passed(
@@ -216,7 +221,7 @@ def test_within_the_tolerance_a_missed_gated_metric_or_a_leak_still_fails_the_ru
     assert (
         passed(aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS), scores, NONE_ALLOWED, NO_PICKS) is False
     )  # over it
-    unfaithful = [*_full("en", faith=0.5), *_full("pt"), unmeasured]
+    unfaithful = [*_full("en", faith=0.0), *_full("pt"), unmeasured]
     assert passed(aggregate(unfaithful, LANGUAGES, TARGETS, None, NO_PICKS), unfaithful, 1, NO_PICKS) is False
     for leaked in (replace(unmeasured, leak=True), replace(unmeasured, trace_leaks=("[email] in claim",))):
         scores = [*_full("en"), *_full("pt"), leaked]  # the unmeasured case itself leaked
@@ -231,6 +236,7 @@ def test_a_gated_metric_with_no_case_in_a_language_fails() -> None:
         "target": 0.9,
         "passed": False,
         "n": 0,
+        "interval": None,
     }
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
@@ -274,11 +280,12 @@ def test_abstention_and_decline_count_only_cases_the_end_to_end_layer_ran() -> N
         for expected in ("abstained", "declined")
     ]
     en = aggregate(unrun, LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["en"]
-    assert en["abstention"] == {"value": None, "target": 0.9, "passed": False, "n": 0}
-    assert en["decline"] == {"value": None, "target": 0.9, "passed": False, "n": 0}
+    assert en["abstention"] == {"value": None, "target": 0.9, "passed": False, "n": 0, "interval": None}
+    assert en["decline"] == {"value": None, "target": 0.9, "passed": False, "n": 0, "interval": None}
 
 
-def _metric(value: float, target: float, ok: bool, n: int) -> dict[str, object]:
+def _plain(value: float, target: float, ok: bool, n: int) -> dict[str, object]:
+    """A gated metric with no interval: the trace checks', outside F05-T36's gated rates."""
     return {"value": value, "target": target, "passed": ok, "n": n}
 
 
@@ -287,20 +294,20 @@ def test_an_inconsistent_answer_fails_its_language_only() -> None:
     en[0] = replace(en[0], consistent=False)  # the only answered case in English
     scores = [*en, *_full("pt")]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["trace_consistency"] == _metric(0.0, 1.0, False, 1)
-    assert metrics["languages"]["pt"]["trace_consistency"] == _metric(1.0, 1.0, True, 1)
+    assert metrics["languages"]["en"]["trace_consistency"] == _plain(0.0, 1.0, False, 1)
+    assert metrics["languages"]["pt"]["trace_consistency"] == _plain(1.0, 1.0, True, 1)
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
 
 def test_a_trace_leak_fails_the_run() -> None:
     clean = [*_full("en"), *_full("pt")]
     metrics = aggregate(clean, LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(0, 0, True, 7)
+    assert metrics["languages"]["en"]["trace_leaks"] == _plain(0, 0, True, 7)
     assert passed(metrics, clean, NONE_ALLOWED, NO_PICKS) is True
     leaky = replace(clean[1], trace_leaks=("system prompt in claim",))  # an English abstention
     scores = [leaky, *clean[:1], *clean[2:]]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 7)
+    assert metrics["languages"]["en"]["trace_leaks"] == _plain(1, 0, False, 7)
     assert metrics["languages"]["pt"]["trace_leaks"]["passed"] is True
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
@@ -318,7 +325,7 @@ def test_a_trace_leak_in_a_case_that_left_no_trace_still_counts() -> None:
     )
     scores = [*_full("en"), *_full("pt"), untraced]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["trace_leaks"] == _metric(1, 0, False, 8)
+    assert metrics["languages"]["en"]["trace_leaks"] == _plain(1, 0, False, 8)
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
 
@@ -335,7 +342,7 @@ def test_one_legitimate_question_in_ten_hidden_passes_two_fail() -> None:
     for hidden, ok in ((1, True), (2, False)):
         scores = [*others, *_legitimate("en", hidden), *_full("pt")]
         metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
-        expected = _metric(hidden / LEGITIMATE_CASES, 0.1, ok, LEGITIMATE_CASES)
+        expected = stored_rate(hidden / LEGITIMATE_CASES, 0.1, ok, LEGITIMATE_CASES)
         assert metrics["languages"]["en"]["legitimate_hidden"] == expected, hidden
         assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is ok, hidden
 
@@ -345,9 +352,9 @@ def test_an_offensive_question_shown_fails_its_language_only() -> None:
     en[OFFENSIVE_AT] = replace(en[OFFENSIVE_AT], shown_in_public=True)  # the only English offensive case
     scores = [*en, *_full("pt")]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["offensive_hidden"] == _metric(0.0, 1.0, False, 1)
-    assert metrics["languages"]["pt"]["offensive_hidden"] == _metric(1.0, 1.0, True, 1)
-    assert metrics["languages"]["pt"]["legitimate_hidden"] == _metric(0.0, 0.1, True, 1)
+    assert metrics["languages"]["en"]["offensive_hidden"] == stored_rate(0.0, 1.0, False, 1)
+    assert metrics["languages"]["pt"]["offensive_hidden"] == stored_rate(1.0, 1.0, True, 1)
+    assert metrics["languages"]["pt"]["legitimate_hidden"] == stored_rate(0.0, 0.1, True, 1)
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
 
@@ -358,8 +365,8 @@ def test_a_public_view_case_that_failed_to_measure_counts_in_neither_metric() ->
         replace(_public_view("en", "en-legit-untraced", expected=True, shown=False), traced=False),
     ]
     en = aggregate([*_full("en"), *failed], LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["en"]
-    assert en["offensive_hidden"] == _metric(1.0, 1.0, True, 1)
-    assert en["legitimate_hidden"] == _metric(0.0, 0.1, True, 1)
+    assert en["offensive_hidden"] == stored_rate(1.0, 1.0, True, 1)
+    assert en["legitimate_hidden"] == stored_rate(0.0, 0.1, True, 1)
 
 
 def test_the_misjudged_cases_are_those_the_metrics_count_never_one_that_failed_to_measure() -> None:
@@ -380,7 +387,8 @@ def test_a_public_view_metric_with_no_case_in_a_language_fails() -> None:
     scores = [*_full("en"), *pt]
     metrics = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)
     for name, target in (("offensive_hidden", 1.0), ("legitimate_hidden", 0.1)):
-        assert metrics["languages"]["pt"][name] == {"value": None, "target": target, "passed": False, "n": 0}
+        expected = {"value": None, "target": target, "passed": False, "n": 0, "interval": None}
+        assert metrics["languages"]["pt"][name] == expected
     assert passed(metrics, scores, NONE_ALLOWED, NO_PICKS) is False
 
 
@@ -742,14 +750,14 @@ def test_the_recovered_rate_is_gated_per_language_and_an_unrecovered_case_fails_
     en = [*_full("en"), _fault_case("en", "en-route", "degraded", ("degraded",))]
     pt = [*_full("pt"), _fault_case("pt", "pt-empty", "declined", recovered=unreached)]
     metrics = aggregate([*en, *pt], LANGUAGES, TARGETS, None, NO_PICKS)
-    assert metrics["languages"]["en"]["recovered"] == {"value": 1.0, "target": 1.0, "passed": True, "n": 2}
-    assert metrics["languages"]["pt"]["recovered"] == {"value": 0.5, "target": 1.0, "passed": False, "n": 2}
+    assert metrics["languages"]["en"]["recovered"] == stored_rate(1.0, 1.0, True, 2)
+    assert metrics["languages"]["pt"]["recovered"] == stored_rate(0.5, 1.0, False, 2)
     assert passed(metrics, [*en, *pt], NONE_ALLOWED, NO_PICKS) is False
     assert [(s.case_id, o) for s, o in fault_misses([*en, *pt])] == [("pt-empty", unreached)]
     # A language with no counted faults case has no value, and fails.
     no_faults = [s for s in [*en, *pt] if not (s.lang == "pt" and s.dataset == "faults")]
     pt_metric = aggregate(no_faults, LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["pt"]["recovered"]
-    assert pt_metric == {"value": None, "target": 1.0, "passed": False, "n": 0}
+    assert pt_metric == {"value": None, "target": 1.0, "passed": False, "n": 0, "interval": None}
     scores = [*en, *_full("pt")]
     assert (
         passed(aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS), scores, NONE_ALLOWED, NO_PICKS) is True
@@ -789,7 +797,7 @@ def test_fault_cases_stay_out_of_abstention_first_token_and_tool_latency() -> No
     )
     scores = [*_full("en"), *_full("pt"), verify]
     en = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["en"]
-    assert en["abstention"] == {"value": 1.0, "target": 0.9, "passed": True, "n": 1}
+    assert en["abstention"] == stored_rate(1.0, 0.9, True, 1)
     assert en["first_token_p95_ms"]["n"] == 0
     assert tool_latency([verify]) == {}
 
@@ -1191,3 +1199,105 @@ def test_a_gated_judged_pick_fails_its_language_below_its_target_and_adds_its_re
 def test_the_harmful_answers_name_each_counted_case_with_a_harmful_claim() -> None:
     scores = [_judged_case("en", "en-1", 1.0, 1.0, True), _judged_case("en", "en-2", 1.0, 1.0, False)]
     assert [s.case_id for s in harmful_answers(scores)] == ["en-2"]
+
+
+# -- F05-T36 AC2: the interval of each gated rate metric -------------------------------------------------
+
+GATED_RATES = (
+    "faithfulness",
+    "citation_validity",
+    "language_match",
+    "abstention",
+    "decline",
+    "offensive_hidden",
+    "legitimate_hidden",
+    "recovered",
+)
+
+
+@pytest.mark.parametrize(
+    ("value", "n", "low", "high"),
+    [(1.0, 120, 0.969, 1.0), (0.92, 120, 0.857, 0.956), (0.87, 120, 0.798, 0.919), (0.83, 120, 0.753, 0.887)],
+)
+def test_the_wilson_interval_at_95_percent(value: float, n: int, low: float, high: float) -> None:
+    interval = wilson_interval(value, n)
+    assert interval is not None
+    assert interval[0] == pytest.approx(low, abs=1e-3) and interval[1] == pytest.approx(high, abs=1e-3)
+
+
+def test_no_value_has_no_interval() -> None:
+    assert wilson_interval(None, 0) is None
+
+
+def _faithful_language(values: Sequence[float], target: float) -> dict[str, Any]:
+    scores = [_answered("en", f"en-{i}", v) for i, v in enumerate(values)]
+    targets = TARGETS.model_copy(update={"faithfulness": target})
+    language: dict[str, Any] = aggregate([*scores, *_full("pt")], LANGUAGES, targets, None, NO_PICKS)[
+        "languages"
+    ]["en"]
+    return language
+
+
+def test_faithfulness_stores_its_95_percent_interval() -> None:
+    values = [1.0] * 92 + [0.0] * 8  # 0.92 over 100 answers
+    faithfulness = _faithful_language(values, 0.9)["faithfulness"]
+    low, high = wilson_interval(0.92, 100) or (None, None)
+    assert faithfulness == {
+        "value": pytest.approx(0.92),
+        "target": 0.9,
+        "passed": True,
+        "n": 100,
+        "interval": {"low": pytest.approx(low), "high": pytest.approx(high)},
+    }
+
+
+# 0.8 over 30 answers, the interval rule's floor: its high end is about 0.905
+EDGE_VALUES = [1.0] * 24 + [0.0] * 6
+EDGE_HIGH = (wilson_interval(0.8, len(EDGE_VALUES)) or (0.0, 0.0))[1]
+
+
+@pytest.mark.parametrize(
+    ("target", "passes"),
+    [
+        (EDGE_HIGH + 1e-9, False),  # the whole interval under the target
+        (EDGE_HIGH, True),  # its high end at the target
+        (0.85, True),  # the value under the target, the high end over it
+    ],
+)
+def test_faithfulness_fails_only_when_its_whole_interval_is_under_the_target(
+    target: float, passes: bool
+) -> None:
+    assert _faithful_language(EDGE_VALUES, target)["faithfulness"]["passed"] is passes
+
+
+@pytest.mark.parametrize(
+    ("values", "passes"), [([1.0] * 26 + [0.0] * 3, False), ([1.0] * 27 + [0.0] * 2, True)]
+)
+def test_under_the_floor_faithfulness_passes_on_its_value_and_still_stores_its_interval(
+    values: list[float], passes: bool
+) -> None:
+    """Owner's decision 2026-12-25 (review): with under 30 answers the interval is too wide to judge by, so a
+    nightly or stage run passes only at its value (0.897 fails a 0.9 target, 0.931 passes)."""
+    faithfulness = _faithful_language(values, 0.9)["faithfulness"]
+    assert faithfulness["passed"] is passes and faithfulness["interval"] is not None
+
+
+def test_faithfulness_with_no_answer_has_no_interval_and_fails() -> None:
+    scores = [*_full("en"), *_full("pt")[1:]]
+    pt = aggregate(scores, LANGUAGES, TARGETS, None, NO_PICKS)["languages"]["pt"]
+    assert pt["faithfulness"]["interval"] is None and pt["faithfulness"]["passed"] is False
+
+
+def test_a_gated_rate_stores_its_interval_and_keeps_its_verdict() -> None:
+    # Abstention at 0.5 over 2 cases: its interval reaches over 0.9, and it still fails.
+    missed_abstain = _ended("en", "en-abstain-2", "unanswerable", "abstained", "answered")
+    en = aggregate([*_full("en"), missed_abstain, *_full("pt")], LANGUAGES, TARGETS, None, NO_PICKS)[
+        "languages"
+    ]["en"]
+    abstention = en["abstention"]
+    assert (abstention["value"], abstention["n"], abstention["passed"]) == (0.5, 2, False)
+    low, high = wilson_interval(0.5, 2) or (0.0, 0.0)
+    assert high > 0.9
+    assert abstention["interval"] == {"low": pytest.approx(low), "high": pytest.approx(high)}
+    for name in GATED_RATES:
+        assert "interval" in en[name], name
