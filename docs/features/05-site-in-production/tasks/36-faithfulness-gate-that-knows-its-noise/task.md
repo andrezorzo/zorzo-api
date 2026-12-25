@@ -27,9 +27,14 @@ targets and eval judge; F03-T10's judge prompts (unchanged).
 
 **Blocked by:** none. **Blocks:** none (F05-T35 can activate version 3 under today's gate).
 
-- [ ] **AC1** · The eval judge's faithfulness verdict on a claim is the majority of three calls; a test with a fake
+- [x] **AC1** · The eval judge's faithfulness verdict on a claim is the majority of three calls; a test with a fake
   judge that answers 1, 0, 1 scores the claim backed, and one that fails a call follows LLD 6.12's failure rule.
-- [ ] **AC2** · A run's report and stored summary show each language's faithfulness with its 95% interval, and
+- [x] **AC2** · A run's report and stored summary show each language's faithfulness with its 95% interval, and
   the activation gate decides by the rule this task sets; checked by unit tests at the interval's edges.
 - [ ] **AC3** · On the VPS, the same version's run, made twice, gives the same activation verdict, with the
   intervals recorded in this task folder.
+  *(After the merge and the deploy, per the plan: the task stays in progress until `noise-check.md` lands.)*
+
+**Changed in review (owner's decisions, 2026-12-25):** faithfulness reads its interval only from
+`EVAL_INTERVAL_MIN_N` (30) answers in a language, by value under it (LLD 6.12 "Pass"); a stage run's results file
+keeps each gated rate's interval, and zorzo-site accepts and shows it.

@@ -1773,7 +1773,7 @@ visitors; a task that changes a rule a part states updates that part, and the ga
 - **Interval** (F05-T36): each gated rate metric of a language (faithfulness, citation validity, language
   match, abstention, decline, offensive and legitimate hidden, recovered) stores its Wilson score interval at
   `EVAL_INTERVAL_CONFIDENCE` over its `n`, `interval: {"low", "high"}` (null with no value), and the report
-  prints it beside the value. Wilson stays inside [0, 1] and isn't zero-width at 1.0 (every answer at 1 with n =
+  prints it beside the value, as `<value> [<low>, <high>]`. Wilson stays inside [0, 1] and isn't zero-width at 1.0 (every answer at 1 with n =
   120 gives about [0.969, 1.0]). Faithfulness is a mean of per-answer shares, which Wilson treats as a share of
   `n` answers: wider than a per-claim interval, so it errs toward calling a difference noise (accepted, F05-T36's
   plan). A full run's faithfulness at a true 0.92 spans about ±0.05 (n about 120), as wide as the changes it
