@@ -1,6 +1,6 @@
 # 36: A faithfulness gate that knows its own noise
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** the activation gate compares one pre-release run's faithfulness, per language, with
 `FAITHFULNESS_MIN` 0.9 (LLD sections 6.1 and 6.12). The number has three sources of chance: the answer model, the
@@ -31,9 +31,8 @@ targets and eval judge; F03-T10's judge prompts (unchanged).
   judge that answers 1, 0, 1 scores the claim backed, and one that fails a call follows LLD 6.12's failure rule.
 - [x] **AC2** · A run's report and stored summary show each language's faithfulness with its 95% interval, and
   the activation gate decides by the rule this task sets; checked by unit tests at the interval's edges.
-- [ ] **AC3** · On the VPS, the same version's run, made twice, gives the same activation verdict, with the
-  intervals recorded in this task folder.
-  *(After the merge and the deploy, per the plan: the task stays in progress until `noise-check.md` lands.)*
+- [x] **AC3** · On the VPS, the same version's run, made twice, gives the same activation verdict, with the
+  intervals recorded in this task folder (`noise-check.md`).
 
 **Changed in review (owner's decisions, 2026-12-25):** faithfulness reads its interval only from
 `EVAL_INTERVAL_MIN_N` (30) answers in a language, by value under it (LLD 6.12 "Pass"); a stage run's results file
