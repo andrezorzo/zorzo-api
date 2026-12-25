@@ -53,6 +53,7 @@ from rag_core.services.answer_cache import AnswerCacheService
 from rag_core.services.gate import Gate
 from rag_core.services.gateway import SHUTDOWN_DRAIN_S, ModelGateway
 from rag_core.services.guard import CanaryWatch, with_canary
+from rag_core.services.question_words import QuestionWords
 from rag_core.services.redact import Redactor
 from rag_core.services.status import StatusReporter
 from rag_core.services.suggestion import Suggestions
@@ -244,6 +245,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     loaded_prompts = load_prompts(settings.domain, app.state.intents)
     app.state.prompts = with_canary(loaded_prompts, canary)
     app.state.canary_watch = CanaryWatch(canary)
+    app.state.question_words = QuestionWords.for_domain(domain)  # stemmers built once
     app.state.clock = time.time  # wall clock for the conversation's idle limit; the tests move it
     app.state.db = db
     app.state.limits = limits

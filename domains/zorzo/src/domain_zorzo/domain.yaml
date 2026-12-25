@@ -26,3 +26,26 @@ contact:
     url: https://www.instagram.com/zorzo.dev.br/
 # The hosts an answer's claim may link to (a subdomain counts); a claim with any other link is sent `unsupported`.
 link_hosts: [zorzo.dev.br, github.com, linkedin.com]
+# The domain's own names and terms, which the question word check never marks (LLD "6.4", "Question words"): a
+# claim may repeat them from the question even where a passage says "he" or "the site".
+own_terms:
+  # A term is exempt only whole, so each short form a visitor types is listed too
+  - André de Castro Zorzo
+  - André
+  - Zorzo
+  - zorzo.dev.br
+  - Alert Logic
+  - Aleo Network Foundation
+  - Aleo
+  - Titan Shark Technology Group
+  - Titan Shark
+  # The site's own terms (GLOSSARY.md), with the plurals: a Portuguese answer's stemmer leaves an English plural
+  - corpus
+  - cached answer
+  - cached answers
+  - degraded mode
+  - budget cap
+  - budget caps
+  - eval set
+  - eval sets
+  - faithfulness

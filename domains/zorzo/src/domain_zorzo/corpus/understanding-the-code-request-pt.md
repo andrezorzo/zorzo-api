@@ -25,16 +25,16 @@ núcleo nunca importa o app da API, do ingest ou das evals, nem um domínio, o d
 dashboard nunca importa o núcleo: contratos de import em `zorzo-api/pyproject.toml` garantem isso na CI.
 
 A configuração `DOMAIN` escolhe o pacote de domínio, carregado na inicialização por `load_domain` em
-`zorzo-api/packages/core/src/rag_core/domain.py:84`, então outro domínio é outra pasta, não uma mudança no núcleo
+`zorzo-api/packages/core/src/rag_core/domain.py:87`, então outro domínio é outra pasta, não uma mudança no núcleo
 (ADR 0011).
 
 # O app da API
 
-A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:204`
+A API é um app FastAPI em `zorzo-api/apps/api/`. `create_app` em `zorzo-api/apps/api/src/rag_api/main.py:205`
 valida as configurações, carrega o domínio e liga os adapters aos serviços do núcleo, então uma configuração errada
 para tudo antes de servir.
 
-`POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:133`. Ele roda o gate primeiro, então uma
+`POST /api/v1/ask` é `ask` em `zorzo-api/apps/api/src/rag_api/ask.py:134`. Ele roda o gate primeiro, então uma
 recusa é um erro HTTP simples, e só depois abre o stream: Server-Sent Events pelo sse-starlette, que traz o
 heartbeat, a desconexão e o enquadramento (ADR 0005).
 

@@ -129,10 +129,10 @@ REFS = [
     # Part 1: zorzo-api and the path of a question.
     Ref(REQUEST, "zorzo-api/pyproject.toml:22", "members = ["),
     Ref(REQUEST, "zorzo-api/pyproject.toml"),
-    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/domain.py:84", "def load_domain"),
+    Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/domain.py:87", "def load_domain"),
     Ref(REQUEST, "zorzo-api/apps/api/"),
-    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/main.py:204", "def create_app"),
-    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/ask.py:133", "async def ask"),
+    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/main.py:205", "def create_app"),
+    Ref(REQUEST, "zorzo-api/apps/api/src/rag_api/ask.py:134", "async def ask"),
     Ref(REQUEST, "zorzo-api/contracts/"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/events.py:267", "def sse_schema"),
     Ref(REQUEST, "zorzo-api/packages/core/src/rag_core/agent/"),

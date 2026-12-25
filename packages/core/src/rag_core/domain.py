@@ -45,6 +45,9 @@ class DomainConfig(BaseModel):
     contact: tuple[ContactOption, ...] = ()
     # Hosts (and their subdomains) a claim may link to; a claim with any other link is removed (LLD "6.4").
     link_hosts: tuple[str, ...] = ()
+    # The domain's own names and terms, which the question word check never marks (LLD "6.4 Answer contract
+    # and verification", "Question words").
+    own_terms: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _names_every_language(self) -> "DomainConfig":

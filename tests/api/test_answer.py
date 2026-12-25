@@ -749,3 +749,32 @@ def test_falls_to_the_local_reranker_when_the_remote_one_fails(corpus_database: 
     [event] = [e.data for e in stream.only("model") if e.data["stage"] == "rerank"]
     assert (event["provider"], event["model"], event["cost_usd"]) == ("local", "fake", 0.0)
     assert event["fallback_reason"] == ("timeout" if failure == "hang" else "failed")
+
+
+# -- F05-T35 AC1: a claim with a word of the question its passages don't state is logged, never changed -----
+
+DAILY_QUESTION = "Which AWS services has André used daily?"  # "daily": in no passage of the corpus
+
+
+def test_a_claim_with_a_question_word_its_passages_dont_state_is_logged_and_published_as_judged(
+    client: TestClient, fake: FakeOpenRouter
+) -> None:
+    daily = "André works with AWS daily."
+    script(fake, route=routed(standalone=DAILY_QUESTION), draft=answer([(daily, [1]), CLAIMS[1]]))
+    with capture_logs() as logs:
+        stream = ask(client)
+    assert [(c["text"], c["verdict"]) for c in claims(stream)] == [
+        (daily, "supported"),  # as the judge said: the check only measures (owner's decision, 2026-12-24)
+        (CLAIMS[1][0], "supported"),
+    ]
+    assert outcome(stream) == "answered"
+    # One line, codes and numbers only: never the word, the claim or the question.
+    line = {
+        "event": "question_word",
+        "log_level": "info",
+        "language": "en",
+        "i": 0,
+        "words": 1,
+        "after": "answer",
+    }
+    assert [entry for entry in logs if entry["event"] == "question_word"] == [line]

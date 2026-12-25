@@ -26,6 +26,7 @@ from rag_core.ports import (
 from rag_core.services.answer_cache import AnswerCaching
 from rag_core.services.gateway import Completion, ModelGateway, ModelsUnavailableError, RequestSpend
 from rag_core.services.guard import CanaryWatch
+from rag_core.services.question_words import QuestionWords
 from rag_core.services.redact import Redactor
 from rag_core.services.retrieval import RemoteRerank
 from rag_core.services.route import RouteResult, route_schema
@@ -60,6 +61,9 @@ class AgentContext:
     # The local language detector: the question's language over `route`'s, and the answer's check (LLD "6.3
     # Agent run", "Routing"; "6.4 Answer contract and verification", "Language check").
     detector: LanguageDetector
+    # The question word check verify applies (LLD "6.4", "Question words"). Required: a default would turn it
+    # off silently.
+    question_words: QuestionWords
     tools: ToolRegistry  # the domain's tools, which an intent's tool step calls (LLD "6.5 Tools")
     contact: Sequence[ContactOption] = ()  # the domain's contact options, sent on every `done`
     link_hosts: Sequence[str] = ()  # the hosts a claim may link to; with none, no link is allowed
@@ -183,6 +187,7 @@ class AgentServices:
     tools: ToolRegistry
     contact: Sequence[ContactOption]
     link_hosts: Sequence[str]
+    question_words: QuestionWords
 
     def context(
         self, sink: TraceSink, corpus_version: int, deadline_at: float, trace_id: UUID, now: float
@@ -214,5 +219,6 @@ class AgentServices:
             tools=self.tools,
             contact=self.contact,
             link_hosts=self.link_hosts,
+            question_words=self.question_words,
             now=now,
         )
