@@ -68,6 +68,9 @@ LANGUAGE_RANKS = 10
 # Each gated rate metric's interval (F05-T36, LLD 6.12 "Interval"): Wilson's, at this confidence ...
 EVAL_INTERVAL_CONFIDENCE = 0.95
 INTERVAL_Z = NormalDist().inv_cdf((1 + EVAL_INTERVAL_CONFIDENCE) / 2)  # ... the two-sided quantile it takes
+# Under this many answers in a language the interval is too wide to judge faithfulness by (a nightly or stage
+# run's few cases): it passes at its value, as before F05-T36 (owner's decision 2026-12-25, LLD 6.12 "Pass").
+EVAL_INTERVAL_MIN_N = 30
 
 # Each tool use metric, and the `ToolUse` result it rates.
 TOOL_METRICS = (
@@ -437,10 +440,12 @@ def _gated_rate(value: float | None, target: float, n: int) -> Metric:
 
 def _faithfulness(value: float | None, target: float, n: int) -> Metric:
     """Faithfulness fails only when its whole interval is under the target: when the data say the version is
-    below it, not when chance put it there (LLD 6.12 "Pass"). With no answer, no value and it fails."""
-    interval = _interval(value, n)
-    passed = interval is not None and interval["high"] >= target
-    return {**_gated(value, target, n), "passed": passed, "interval": interval}
+    below it, not when chance put it there (LLD 6.12 "Pass"). Under `EVAL_INTERVAL_MIN_N` answers it passes at
+    its value. With no answer, no value and it fails."""
+    metric = _gated_rate(value, target, n)
+    if n >= EVAL_INTERVAL_MIN_N and (interval := metric["interval"]) is not None:
+        metric["passed"] = interval["high"] >= target
+    return metric
 
 
 def _capped_rate(value: float | None, ceiling: float, n: int) -> Metric:

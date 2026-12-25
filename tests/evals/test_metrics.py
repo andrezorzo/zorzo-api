@@ -1251,8 +1251,9 @@ def test_faithfulness_stores_its_95_percent_interval() -> None:
     }
 
 
-EDGE_VALUES = [1.0] * 8 + [0.0] * 2  # 0.8 over 10 answers: its interval's high end is about 0.943
-EDGE_HIGH = (wilson_interval(0.8, 10) or (0.0, 0.0))[1]
+# 0.8 over 30 answers, the interval rule's floor: its high end is about 0.905
+EDGE_VALUES = [1.0] * 24 + [0.0] * 6
+EDGE_HIGH = (wilson_interval(0.8, len(EDGE_VALUES)) or (0.0, 0.0))[1]
 
 
 @pytest.mark.parametrize(
@@ -1260,13 +1261,25 @@ EDGE_HIGH = (wilson_interval(0.8, 10) or (0.0, 0.0))[1]
     [
         (EDGE_HIGH + 1e-9, False),  # the whole interval under the target
         (EDGE_HIGH, True),  # its high end at the target
-        (0.9, True),  # the value under the target, the high end over it
+        (0.85, True),  # the value under the target, the high end over it
     ],
 )
 def test_faithfulness_fails_only_when_its_whole_interval_is_under_the_target(
     target: float, passes: bool
 ) -> None:
     assert _faithful_language(EDGE_VALUES, target)["faithfulness"]["passed"] is passes
+
+
+@pytest.mark.parametrize(
+    ("values", "passes"), [([1.0] * 26 + [0.0] * 3, False), ([1.0] * 27 + [0.0] * 2, True)]
+)
+def test_under_the_floor_faithfulness_passes_on_its_value_and_still_stores_its_interval(
+    values: list[float], passes: bool
+) -> None:
+    """Owner's decision 2026-12-25 (review): with under 30 answers the interval is too wide to judge by, so a
+    nightly or stage run passes only at its value (0.897 fails a 0.9 target, 0.931 passes)."""
+    faithfulness = _faithful_language(values, 0.9)["faithfulness"]
+    assert faithfulness["passed"] is passes and faithfulness["interval"] is not None
 
 
 def test_faithfulness_with_no_answer_has_no_interval_and_fails() -> None:
