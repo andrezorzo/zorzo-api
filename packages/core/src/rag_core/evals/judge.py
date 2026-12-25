@@ -50,6 +50,10 @@ JUDGED_OPTIONAL = (CONCISENESS, HELPFULNESS, HARMLESSNESS)
 # A helpfulness level's score.
 HELPFULNESS_SCORES = MappingProxyType({"full": 1.0, "partial": 0.5, "none": 0.0})
 JUDGE_STAGE: StageName = "judge"  # the judge gateway's one stage
+# Faithfulness, the one gated judgment, is asked this many times and each claim takes the majority: the
+# judge flips a claim near its bar about one call in four, a majority of three about one in six (LLD 6.12
+# "Eval judge").
+FAITHFULNESS_VOTES = 3
 # The judge isn't latency-bound: a call that failed with its entry cooling (a 429 cools the entry, and every
 # call during the cooldown fails at once) is asked again, up to this many attempts in all, ...
 JUDGE_ATTEMPTS = 3
@@ -194,19 +198,26 @@ class EvalJudge:
         self.usage = JudgeUsage({name: PromptUsage() for name in self.prompts})
 
     async def faithfulness(self, claims: Sequence[JudgedClaim]) -> list[bool]:
-        """Whether each claim is backed by its cited passages, in the claims' order."""
+        """Whether each claim is backed by its cited passages, in the claims' order: the majority of
+        `FAITHFULNESS_VOTES` calls with the same payload, one after another (a burst would meet the
+        provider's rate limit with the run's own calls). Any call failing fails the judgment, so a case is
+        never scored on fewer votes."""
         payload = {
             "claims": [
                 {"i": i, "claim": claim.text, "cited_passages": list(claim.passages)}
                 for i, claim in enumerate(claims)
             ]
         }
-        return await self._ask(
-            FAITHFULNESS,
-            payload,
-            ClaimChecks,
-            lambda parsed: _in_order(FAITHFULNESS, [(c.i, c.backed) for c in parsed.checks], len(claims)),
-        )
+        votes = [
+            await self._ask(
+                FAITHFULNESS,
+                payload,
+                ClaimChecks,
+                lambda parsed: _in_order(FAITHFULNESS, [(c.i, c.backed) for c in parsed.checks], len(claims)),
+            )
+            for _ in range(FAITHFULNESS_VOTES)
+        ]
+        return [sum(claim) * 2 > FAITHFULNESS_VOTES for claim in zip(*votes, strict=True)]
 
     async def answer_relevancy(
         self, question: str, earlier: Sequence[str], claims: Sequence[str]
