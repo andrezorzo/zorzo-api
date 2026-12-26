@@ -6,19 +6,22 @@
     python -m rag_backup restore [--key KEY]                       restore a dump into the empty database at
                                                                    RESTORE_TARGET_URL
 
-Exits 0 on success, 1 on any failure, and 143 on SIGTERM (the step it stopped is recorded as failed). The
-contract is in apps/backup/AGENTS.md ("Commands").
+Exits 0 on success, 1 on any failure, 143 on SIGTERM (the step it stopped is recorded as failed) and 130 on
+Ctrl-C, never waiting for a transfer's worker thread. The contract is in apps/backup/AGENTS.md ("Commands").
 """
 
 import argparse
 import asyncio
 import contextlib
+import functools
 import logging
 import os
 import signal
 import sys
-from collections.abc import Awaitable, Callable
+import traceback
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import structlog
 import yaml
@@ -49,6 +52,9 @@ log = structlog.get_logger()
 PROG = "rag-backup"
 DRAIN_TIMEOUT_S = 10.0  # the job's own log_events rows and alert messages, before exit
 EXIT_SIGTERM = 128 + signal.SIGTERM
+EXIT_SIGINT = 128 + signal.SIGINT
+EXIT_FAILURE = 1
+REDACTED = "[redacted]"
 
 
 def _store(settings: BackupSettings) -> R2BackupStore:
@@ -146,8 +152,30 @@ def _exit_now(code: int) -> None:
     os._exit(code)
 
 
-async def _run(command: Callable[[], Awaitable[int]]) -> None:
-    _exit_now(await _stoppable(command))
+def _redact(text: str, urls: Iterable[str]) -> str:
+    """`text` with each database URL, and its password on its own, taken out."""
+    for url in urls:
+        password = urlsplit(url).password
+        for secret in (url, password):
+            if secret:
+                text = text.replace(secret, REDACTED)
+    return text
+
+
+async def _run(command: Callable[[], Awaitable[int]], urls: Iterable[str]) -> None:
+    """Every way out ends in `_exit_now`: the command's code; 130 for Ctrl-C (asyncio.run turns the first
+    SIGINT into the cancellation of this task) or another cancellation; 1 for an error the command let out,
+    its traceback written first without the database URLs (`urls`)."""
+    code = EXIT_FAILURE
+    try:
+        code = await _stoppable(command)
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        code = EXIT_SIGINT
+    except Exception as exc:
+        log.error("backup_command_crashed", error=type(exc).__name__)
+        print(_redact("".join(traceback.format_exception(exc)), urls), file=sys.stderr)
+    finally:
+        _exit_now(code)
 
 
 def main() -> None:
@@ -175,8 +203,15 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        asyncio.run(_run(lambda: _restore(args, settings, target)))
-    asyncio.run(_run(lambda: _job(args.command, settings, limits)))
+        command: Callable[[], Awaitable[int]] = functools.partial(_restore, args, settings, target)
+        urls = [settings.database_url, target]
+    else:
+        command = functools.partial(_job, args.command, settings, limits)
+        urls = [settings.database_url]
+    try:
+        asyncio.run(_run(command, urls))
+    except KeyboardInterrupt:  # a second Ctrl-C, outside the task: asyncio.run raises it as it is
+        _exit_now(EXIT_SIGINT)
 
 
 if __name__ == "__main__":

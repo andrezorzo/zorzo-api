@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 import psycopg
 import pytest
+import rag_backup.__main__ as entry
 from pydantic import SecretStr
 from rag_backup.__main__ import _store
 from rag_backup.settings import BackupSettings
@@ -25,7 +26,7 @@ from rag_core.services import backup as service
 from rag_core.services.alerts import Alerts
 from rag_core.services.backup import TERMINATED, Job, dump_key, restore, run_backup, run_restore_test
 
-from tests.conftest import ROOT, create_migrated_database, drop_database
+from tests.conftest import ROOT, create_empty_database, create_migrated_database, drop_database
 from tests.fakes.agent import LIMITS
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.s3 import S3Server
@@ -403,3 +404,92 @@ def test_the_backup_stores_own_bound_on_a_stalled_request_ends_before_the_steps_
     worst_s = attempts * (config.connect_timeout + config.read_timeout)
 
     assert worst_s < min(service.STEP_DEADLINES_S["upload"], service.STEP_DEADLINES_S["download"])
+
+
+EXIT_SIGINT = 128 + signal.SIGINT
+# Well under the backup client's own bound on a stalled request, so only an exit that skips the worker passes.
+INTERRUPTED_EXIT_S = 20
+CONNECTED_WAIT_S = 30
+
+
+@pytest.fixture
+def empty_db() -> Iterator[str]:
+    url = create_empty_database()
+    yield url
+    drop_database(url)
+
+
+def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empty_db: str) -> None:
+    # The recovery restore has no deadline: Ctrl-C is the owner's only stop, and it must not wait for the
+    # transfer's worker thread.
+    with socket.socket() as black_hole:
+        black_hole.bind(("127.0.0.1", 0))
+        black_hole.listen()
+        black_hole.settimeout(CONNECTED_WAIT_S)
+        process = subprocess.Popen(
+            [sys.executable, "-m", "rag_backup", "restore"],
+            cwd=ROOT,
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": os.environ.get("HOME", "/tmp"),
+                "APP_ENV": "local",
+                "DATABASE_URL": db,
+                "BACKUP_BUCKET": BACKUP_BUCKET,
+                "R2_ENDPOINT": f"http://127.0.0.1:{black_hole.getsockname()[1]}",
+                "R2_BACKUP_WRITER_ACCESS_KEY_ID": "test",
+                "R2_BACKUP_WRITER_SECRET_ACCESS_KEY": "test",
+                "RESTORE_TARGET_URL": empty_db,
+            },
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        try:
+            connection, _ = black_hole.accept()  # the listing of the dumps is now waiting for an answer
+            with connection:
+                started = time.monotonic()
+                process.send_signal(signal.SIGINT)
+                out, _ = process.communicate(timeout=INTERRUPTED_EXIT_S * 3)
+                elapsed = time.monotonic() - started
+        finally:
+            process.kill()
+
+    assert process.returncode == EXIT_SIGINT, out
+    assert elapsed < INTERRUPTED_EXIT_S
+    assert empty_db not in out
+
+
+SECRET_URL = "postgresql://zorzo:s3cret-pw@postgres:5432/zorzo"
+
+
+async def test_an_error_out_of_the_command_still_ends_the_process_with_1_and_no_url(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A cleanup that raises (a close, a drain): the process still ends at once, through the same exit.
+    codes: list[int] = []
+    monkeypatch.setattr(entry, "_exit_now", codes.append)
+
+    async def cleanup_fails() -> int:
+        raise RuntimeError(f"could not close {SECRET_URL}")
+
+    await entry._run(cleanup_fails, [SECRET_URL])
+
+    assert codes == [1]
+    err = capsys.readouterr().err
+    assert "RuntimeError" in err
+    assert SECRET_URL not in err
+    assert "s3cret-pw" not in err
+
+
+async def test_a_cancellation_out_of_the_command_ends_the_process_with_130(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    codes: list[int] = []
+    monkeypatch.setattr(entry, "_exit_now", codes.append)
+
+    async def cancelled() -> int:
+        raise asyncio.CancelledError
+
+    await entry._run(cancelled, [])
+
+    assert codes == [EXIT_SIGINT]
