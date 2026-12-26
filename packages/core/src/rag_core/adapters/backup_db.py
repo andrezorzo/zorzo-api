@@ -29,13 +29,18 @@ SELECT v.version,
 FROM corpus_versions v WHERE v.status = 'active' ORDER BY v.version
 """
 # One chunk of the version, then its nearest neighbour by the search's own operator (cosine distance, the
-# HNSW index's), within the version: the vectors and their index came back. A tie goes to the lower id: the
-# probe.
+# HNSW index's), within the version: the vectors and their index came back. A chunk of the version with the
+# same vector (a repeated text) is as near: it counts as the probe.
+# pgvector 0.8's iterative index scan, in strict order: the nearest row in the version, by exact distance. The
+# setting stays on the restored database's own connection.
+ITERATIVE_SCAN = "SET hnsw.iterative_scan = strict_order"
 NEAREST_IS_ITSELF = """
 WITH probe AS (SELECT id, embedding FROM chunks WHERE corpus_version = %(v)s ORDER BY id LIMIT 1)
-SELECT probe.id, (SELECT c.id FROM chunks c WHERE c.corpus_version = %(v)s
-                  ORDER BY c.embedding <=> probe.embedding, c.id LIMIT 1)
-FROM probe
+SELECT probe.id, nearest.id, nearest.embedding = probe.embedding
+FROM probe CROSS JOIN LATERAL (
+    SELECT c.id, c.embedding FROM chunks c WHERE c.corpus_version = %(v)s
+    ORDER BY c.embedding <=> probe.embedding LIMIT 1
+) AS nearest
 """
 
 
@@ -53,8 +58,11 @@ class RestoredDatabase:
     async def nearest_is_itself(self, version: int) -> bool:
         """Whether the nearest neighbour of the version's first chunk, searched in the version, is that
         chunk."""
+        # As the search does (PgCorpusStore.search): the HNSW scan goes on until a row passes the version
+        # filter, so the other versions' chunks (a reused embedding among them) can't fill the candidates.
+        await self.conn.execute(ITERATIVE_SCAN)
         row = await (await self.conn.execute(NEAREST_IS_ITSELF, {"v": version})).fetchone()
-        return row is not None and row[0] == row[1]
+        return row is not None and (row[0] == row[1] or bool(row[2]))
 
     async def row_counts(self, tables: set[str]) -> dict[str, int]:
         """Each `public` table's row count."""

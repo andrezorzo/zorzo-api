@@ -47,9 +47,9 @@ def today_key() -> str:
 
 
 def backup(
-    db: str, s3: S3Server, *args: str, bucket: str = BACKUP_BUCKET
+    db: str, s3: S3Server, *args: str, bucket: str = BACKUP_BUCKET, env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """The backup command with only the variables it reads."""
+    """The backup command with only the variables it reads (plus `env`)."""
     return subprocess.run(
         [sys.executable, "-m", "rag_backup", *args],
         cwd=ROOT,
@@ -60,6 +60,7 @@ def backup(
             "DATABASE_URL": db,
             "BACKUP_BUCKET": bucket,
             **s3.env("R2_BACKUP_WRITER"),
+            **(env or {}),
         },
         capture_output=True,
         text=True,
@@ -175,6 +176,44 @@ def test_the_restore_test_restores_the_latest_dump_passes_and_drops_the_scratch_
     assert set(counts) >= {"documents", "log_events", "alert_states"}
     assert not database_exists(corpus_db, scratch(corpus_db))
     assert alert(corpus_db, "restore_failed") is None  # nothing was open, so nothing to close
+
+
+# More copies than the HNSW search's candidate list (pgvector's `hnsw.ef_search`, 40 by default).
+REUSED_COPIES = 50
+# The fixture corpus is too small for the planner to pick the HNSW index on its own: libpq's PGOPTIONS steers
+# the job's own connections onto it (pg_dump and pg_restore get no PG* variable).
+HNSW_PATH = {"PGOPTIONS": "-c enable_seqscan=off -c enable_bitmapscan=off -c enable_sort=off"}
+
+
+def test_the_restore_test_passes_when_another_version_reuses_the_probes_embedding(corpus_db: str) -> None:
+    # A retired version holding the probe chunk's vector many times over (an unchanged text keeps its
+    # embedding across versions), searched through the HNSW index: the version filter drops those candidates,
+    # and the iterative scan keeps the search going until the version's own chunk comes back.
+    retired = seed_version(corpus_db, status="retired")
+    execute(
+        corpus_db,
+        f"""
+        WITH probe AS (SELECT * FROM chunks ORDER BY id LIMIT 1),
+        document AS (
+            INSERT INTO documents (doc_key, title, kind, lang, authority, source_url, updated, hash,
+                                   corpus_version, status)
+            SELECT d.doc_key, d.title, d.kind, d.lang, d.authority, d.source_url, d.updated, d.hash,
+                   {retired}, d.status
+            FROM documents d JOIN probe ON probe.document_id = d.id
+            RETURNING id
+        )
+        INSERT INTO chunks (heading_path, content, tokens, hash, corpus_version, document_id, embedding, tsv)
+        SELECT probe.heading_path, probe.content, probe.tokens, probe.hash || copy, {retired}, document.id,
+               probe.embedding, probe.tsv
+        FROM probe, document, generate_series(1, {REUSED_COPIES}) AS copy
+        """,
+    )
+    with S3Server([BACKUP_BUCKET]) as s3:
+        assert backup(corpus_db, s3, "dump").returncode == 0
+        done = backup(corpus_db, s3, "restore-test", env=HNSW_PATH)
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    assert len(events(corpus_db, "restore_passed")) == 1
 
 
 def stale(s3: S3Server) -> None:
