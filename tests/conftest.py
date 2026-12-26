@@ -40,6 +40,7 @@ from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import FakeOpenRouter, default_tool_step
+from tests.fakes.s3 import S3Server
 from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
@@ -112,6 +113,18 @@ Toda pergunta passa pelo portão antes de chegar a um modelo: a verificação de
 A resposta cita os trechos de onde foi redigida, e um juiz confere cada afirmação.
 """,
 }
+# The data bucket a production-mode ingest publishes to (moto), and the R2 values a sourced env file may hold.
+DATA_BUCKET = "zorzo-data"
+R2_VARIABLES = frozenset(
+    {
+        "DATA_PUBLISHER",
+        "R2_ENDPOINT",
+        "DATA_BUCKET",
+        "R2_DATA_WRITER_ACCESS_KEY_ID",
+        "R2_DATA_WRITER_SECRET_ACCESS_KEY",
+        "AWS_CA_BUNDLE",
+    }
+)
 # Names more services than the twin does, so `faq-en` has the better fused hit: only the question's language
 # keeps `faq-pt`.
 QUESTION_PT = "Ele usou quais serviços da AWS: Lambda, API Gateway, DynamoDB, Kinesis, SQS ou S3?"
@@ -223,14 +236,32 @@ def run_ingest(
     env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
-    folder of test domain packages on the path; `env` is laid over the command's environment last."""
+    folder of test domain packages on the path; `env` is laid over the command's environment last.
+
+    Production publishes only to R2 over `https` (F05-T04): unless `env` names a publisher, a production run
+    publishes to moto's S3 server over TLS, its certificate beside `data_dir` (owner's decision,
+    2026-12-26)."""
+    if app_env == "production" and "DATA_PUBLISHER" not in (env or {}):
+        with S3Server([DATA_BUCKET], tls_dir=data_dir.parent / "s3-tls") as s3:
+            r2 = {"DATA_PUBLISHER": "r2", "DATA_BUCKET": DATA_BUCKET, **s3.env("R2_DATA_WRITER")}
+            return run_ingest(
+                url,
+                data_dir,
+                *args,
+                app_env=app_env,
+                embedder=embedder,
+                domain=domain,
+                domains_dir=domains_dir,
+                env={**r2, **(env or {})},
+            )
     path = with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
         cwd=ROOT,
         env={
-            # A sourced infra/.env's MODELS_FILE would point the gated activation at the paid chains.
-            **{k: v for k, v in os.environ.items() if k != "MODELS_FILE"},
+            # A sourced infra/.env's MODELS_FILE would point the gated activation at the paid chains, and its
+            # R2 values at the real buckets.
+            **{k: v for k, v in os.environ.items() if k != "MODELS_FILE" and k not in R2_VARIABLES},
             "DATABASE_URL": url,
             "APP_ENV": app_env,
             "DOMAIN": domain,
