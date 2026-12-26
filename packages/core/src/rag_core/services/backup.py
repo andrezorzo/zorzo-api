@@ -5,10 +5,11 @@ The tools, the bucket and the databases come in through the protocols below; not
 Every outcome writes one `log_events` row with counts and names, never an error's text.
 """
 
+import asyncio
 import re
 import tempfile
 from collections.abc import AsyncIterator, Iterable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -35,6 +36,9 @@ RESTORE_FAILED: Final = "restore_failed"
 BACKUP_WRITTEN: Final = "backup_written"
 RESTORE_PASSED: Final = "restore_passed"
 DUMP_FILE: Final = "zorzo.dump"
+# The field of a failure's `log_events` row that names what failed.
+STEP_FIELD: Final = "step"
+CHECK_FIELD: Final = "check"
 
 
 class DumpTools(Protocol):
@@ -49,8 +53,18 @@ class DumpTools(Protocol):
     async def restore(self, path: Path, database_url: str) -> None: ...
 
 
+class RestoredReads(Protocol):
+    """What the restore test reads of a restored database, over one connection."""
+
+    async def active_versions(self) -> list[tuple[int, int, int]]: ...
+
+    async def nearest_is_itself(self, version: int) -> bool: ...
+
+    async def row_counts(self, tables: set[str]) -> dict[str, int]: ...
+
+
 class BackupDatabase(Protocol):
-    """The live server: its version, the scratch database, and what the restore test reads of a database."""
+    """The live server: its version, its tables, the scratch database, and the reads of a restored one."""
 
     @property
     def name(self) -> str:
@@ -61,17 +75,13 @@ class BackupDatabase(Protocol):
 
     async def server_major(self) -> int: ...
 
-    async def create(self, name: str) -> None: ...
+    async def recreate(self, name: str) -> None: ...
 
     async def drop(self, name: str) -> None: ...
 
     async def tables(self, url: str) -> set[tuple[str, str]]: ...
 
-    async def row_counts(self, url: str, tables: set[str]) -> dict[str, int]: ...
-
-    async def active_versions(self, url: str) -> list[tuple[int, int, int]]: ...
-
-    async def nearest_is_itself(self, url: str, version: int) -> bool: ...
+    def restored(self, url: str) -> AbstractAsyncContextManager[RestoredReads]: ...
 
 
 class BackupFailedError(Exception):
@@ -103,10 +113,10 @@ def key_day(key: str) -> date | None:
         return None
 
 
-def latest(keys: Iterable[str]) -> str | None:
-    """The newest dump's key; keys that aren't a dump's are ignored."""
+def latest(keys: Iterable[str]) -> tuple[date, str] | None:
+    """The newest dump's date and key; keys that aren't a dump's are ignored."""
     dated = [(day, key) for key in keys if (day := key_day(key)) is not None]
-    return max(dated)[1] if dated else None
+    return max(dated) if dated else None
 
 
 def scratch_name(live: str) -> str:
@@ -124,14 +134,13 @@ class Job:
     alerts: Alerts
 
 
-async def _fail(job: Job, kind: AlertKind, step: str, error: str | None, message: str) -> None:
-    """The failure's `log_events` row (event named as its alert kind) and the alert."""
-    fields: dict[str, str] = {"step": step} if kind == BACKUP_FAILED else {"check": step}
-    if error is not None:
-        fields["error"] = error
+async def _fail(job: Job, kind: AlertKind, field: str, failed: "BackupFailedError") -> None:
+    """The failure's `log_events` row (event named as its alert kind, `field` naming what failed) and the
+    alert."""
+    fields = {field: failed.step, **({"error": failed.error} if failed.error is not None else {})}
     log.error(kind, **fields)
     job.events.write("error", COMPONENT, kind, fields)
-    await job.alerts.raise_(kind, message)
+    await job.alerts.raise_(kind, f"the {field} {failed.step} failed")
 
 
 async def run_backup(job: Job, today: date) -> bool:
@@ -150,7 +159,7 @@ async def run_backup(job: Job, today: date) -> bool:
                 await job.store.put(key, path)
             size = path.stat().st_size
     except BackupFailedError as exc:
-        await _fail(job, BACKUP_FAILED, exc.step, exc.error, f"the backup failed at {exc.step}")
+        await _fail(job, BACKUP_FAILED, STEP_FIELD, exc)
         return False
     log.info(BACKUP_WRITTEN, key=key, size=size)
     job.events.write("info", COMPONENT, BACKUP_WRITTEN, {"key": key, "size": size})
@@ -161,7 +170,7 @@ async def run_backup(job: Job, today: date) -> bool:
 async def _same_major(job: Job) -> None:
     """A `pg_dump` of another major version than the server's is refused: an older one can't dump a newer
     server, and a newer one writes a dump the server's own `pg_restore` may not read."""
-    client, server = await job.tools.client_major(), await job.database.server_major()
+    client, server = await asyncio.gather(job.tools.client_major(), job.database.server_major())
     if client != server:
         raise BackupFailedError("version", f"pg_dump {client}, server {server}")
 
@@ -185,7 +194,7 @@ async def run_restore_test(job: Job, today: date) -> bool:
     try:
         key, counts = await _restore_and_check(job, today, live, scratch)
     except BackupFailedError as exc:
-        await _fail(job, RESTORE_FAILED, exc.step, exc.error, f"the restore test failed: {exc.step}")
+        await _fail(job, RESTORE_FAILED, CHECK_FIELD, exc)
         return False
     finally:
         try:
@@ -201,37 +210,43 @@ async def run_restore_test(job: Job, today: date) -> bool:
 async def _restore_and_check(job: Job, today: date, live: str, scratch: str) -> tuple[str, dict[str, int]]:
     """The restore test's checks, in order; returns the dump's key and each restored table's row count."""
     async with _step("list"):
-        key = latest(await job.store.keys(DUMP_PREFIX))
-    if key is None:
+        found = latest(await job.store.keys(DUMP_PREFIX))
+    if found is None:
         raise BackupFailedError("no_dump")
-    day = key_day(key)
-    assert day is not None  # `latest` returns only dump keys
+    day, key = found
     if today - day > RESTORE_DUMP_MAX_AGE:
         raise BackupFailedError("stale_dump")
     scratch_url = job.database.url_for(scratch)
-    with tempfile.TemporaryDirectory(prefix="zorzo-restore-") as folder:
-        path = Path(folder) / DUMP_FILE
-        async with _step("download"):
-            await job.store.get(key, path)
-        async with _step("scratch"):
-            await job.database.drop(scratch)  # a crashed run may have left it
-            await job.database.create(scratch)
-        async with _step("restore"):
-            await job.tools.restore(path, scratch_url)
+    async with _step("scratch"):
+        await job.database.recreate(scratch)  # a crashed run may have left it
+    await _download_and_restore(job.tools, job.store, key, scratch_url)
     async with _step("tables"):
         live_tables = _public(await job.database.tables(job.database.url_for(live)))
         restored = _public(await job.database.tables(scratch_url))
         if live_tables - restored:
             raise BackupFailedError("tables")
-    async with _step("active_version"):
-        versions = await job.database.active_versions(scratch_url)
-        if len(versions) != 1 or not all(versions[0][1:]):
-            raise BackupFailedError("active_version")
-    async with _step("search"):
-        if not await job.database.nearest_is_itself(scratch_url, versions[0][0]):
-            raise BackupFailedError("search")
-    async with _step("counts"):
-        return key, await job.database.row_counts(scratch_url, restored)
+    # One connection for the three reads; failing to open it is the `connect` step's failure.
+    async with _step("connect"), job.database.restored(scratch_url) as reads:
+        async with _step("active_version"):
+            versions = await reads.active_versions()
+            if len(versions) != 1 or not all(versions[0][1:]):
+                raise BackupFailedError("active_version")
+        async with _step("search"):
+            if not await reads.nearest_is_itself(versions[0][0]):
+                raise BackupFailedError("search")
+        async with _step("counts"):
+            return key, await reads.row_counts(restored)
+
+
+async def _download_and_restore(tools: DumpTools, store: BackupStore, key: str, target_url: str) -> None:
+    """Downloads the dump at `key` to a temporary folder and restores it into the database at `target_url`;
+    a failure is the `download` or `restore` step's `BackupFailedError`."""
+    with tempfile.TemporaryDirectory(prefix="zorzo-restore-") as folder:
+        path = Path(folder) / DUMP_FILE
+        async with _step("download"):
+            await store.get(key, path)
+        async with _step("restore"):
+            await tools.restore(path, target_url)
 
 
 def _public(tables: set[tuple[str, str]]) -> set[str]:
@@ -242,15 +257,14 @@ async def restore(
     tools: DumpTools, database: BackupDatabase, store: BackupStore, target_url: str, key: str | None
 ) -> str:
     """Restore `key` (default: the latest dump) into the empty database at `target_url`, the recovery path;
-    returns the key. Refuses a target with tables and a bucket with no dump; a failed restore raises."""
+    returns the key. Refuses a target with tables and a bucket with no dump; a failed download or restore
+    raises `BackupFailedError`."""
     if await database.tables(target_url):
         raise RestoreRefusedError("the target database has tables: restore only into an empty database")
     if key is None:
-        key = latest(await store.keys(DUMP_PREFIX))
-        if key is None:
+        found = latest(await store.keys(DUMP_PREFIX))
+        if found is None:
             raise RestoreRefusedError("the bucket holds no dump")
-    with tempfile.TemporaryDirectory(prefix="zorzo-restore-") as folder:
-        path = Path(folder) / DUMP_FILE
-        await store.get(key, path)
-        await tools.restore(path, target_url)
+        _, key = found
+    await _download_and_restore(tools, store, key, target_url)
     return key

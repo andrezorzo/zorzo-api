@@ -2,12 +2,9 @@
 
 from pathlib import Path
 from typing import Literal, Self
-from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator, model_validator
-from rag_core.settings import ModelsFileSettings, blank_is_unset
-
-HTTPS = "https"
+from rag_core.settings import ModelsFileSettings, blank_is_unset, require_https_r2_in_production
 
 
 class IngestSettings(ModelsFileSettings):
@@ -53,6 +50,5 @@ class IngestSettings(ModelsFileSettings):
             ]
             if missing:
                 raise ValueError(f"DATA_PUBLISHER=r2 needs {', '.join(missing)}")
-        if self.app_env == "production" and self.r2_endpoint and urlsplit(self.r2_endpoint).scheme != HTTPS:
-            raise ValueError("R2_ENDPOINT must be an https URL in production")
+        require_https_r2_in_production(self.app_env, self.r2_endpoint)
         return self

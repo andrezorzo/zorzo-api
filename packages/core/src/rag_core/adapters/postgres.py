@@ -33,7 +33,7 @@ KEEPALIVE_PROBES = 2
 POOL_WAIT_S = 5
 # libpq's dead-socket bounds, shared by the engine and the checkpointer's connections: a connection that stops
 # answering (a half-open socket, a partition) fails in seconds instead of hanging a statement for good.
-DEAD_SOCKET_ARGS = {
+DEAD_SOCKET_ARGS: dict[str, Any] = {
     "connect_timeout": CONNECT_TIMEOUT_S,
     "keepalives": 1,
     "keepalives_idle": KEEPALIVE_IDLE_S,
@@ -105,8 +105,8 @@ class Database:
             await conn.execute(text("SELECT 1"))
 
 
-def _checkpoint_conninfo(url: str) -> str:
-    """The libpq form of the database URL (SQLAlchemy's may name a driver)."""
+def conninfo(url: str) -> str:
+    """The libpq form of the database URL (SQLAlchemy's may name a driver), for a psycopg connection."""
     return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
@@ -130,7 +130,7 @@ async def open_checkpoint_pool(url: str) -> AsyncConnectionPool[psycopg.AsyncCon
         f" -c lock_timeout={SHORT_STATEMENT_MS}"
     )
     pool: AsyncConnectionPool[psycopg.AsyncConnection[DictRow]] = AsyncConnectionPool(
-        _checkpoint_conninfo(url),
+        conninfo(url),
         connection_class=psycopg.AsyncConnection[DictRow],
         kwargs=_checkpoint_kwargs(options),
         min_size=CHECKPOINT_POOL_MIN,
@@ -148,104 +148,9 @@ async def checkpoint_setup_connection(url: str) -> AsyncIterator[psycopg.AsyncCo
     """One connection for the checkpointer's migrations, with its schema created when missing. No statement
     timeout: a migration (`CREATE INDEX CONCURRENTLY`) may take longer than a request's statement."""
     async with await psycopg.AsyncConnection.connect(
-        _checkpoint_conninfo(url), **_checkpoint_kwargs(f"-c search_path={CHECKPOINT_SCHEMA}")
+        conninfo(url), **_checkpoint_kwargs(f"-c search_path={CHECKPOINT_SCHEMA}")
     ) as conn:
         await conn.execute(
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(CHECKPOINT_SCHEMA))
         )
         yield conn
-
-
-# What the backup job reads of a database (LLD "7. Background processes", Backup and Restore test; F05-T04).
-SERVER_VERSION_NUM_PER_MAJOR = 10_000  # `server_version_num` is major * 10000 + minor since Postgres 10
-SYSTEM_SCHEMAS = ("pg_catalog", "information_schema", "pg_toast")
-PUBLIC_SCHEMA = "public"
-TABLES = """
-SELECT table_schema, table_name FROM information_schema.tables
-WHERE table_type = 'BASE TABLE' AND table_schema <> ALL(%s) AND table_schema NOT LIKE 'pg_temp%%'
-"""
-ACTIVE_VERSIONS = """
-SELECT v.version,
-       (SELECT count(*) FROM documents d WHERE d.corpus_version = v.version),
-       (SELECT count(*) FROM chunks c WHERE c.corpus_version = v.version)
-FROM corpus_versions v WHERE v.status = 'active' ORDER BY v.version
-"""
-# One chunk of the version, then its nearest neighbour by the search's own operator (cosine distance, the
-# HNSW index's), within the version: the vectors and their index came back. A tie goes to the lower id: the
-# probe.
-NEAREST_IS_ITSELF = """
-WITH probe AS (SELECT id, embedding FROM chunks WHERE corpus_version = %(v)s ORDER BY id LIMIT 1)
-SELECT probe.id, (SELECT c.id FROM chunks c WHERE c.corpus_version = %(v)s
-                  ORDER BY c.embedding <=> probe.embedding, c.id LIMIT 1)
-FROM probe
-"""
-
-
-class PostgresBackupDatabase:
-    """The server the backup job dumps: its version, its tables, and the scratch database of the restore test,
-    created and dropped beside the live one."""
-
-    def __init__(self, database_url: str) -> None:
-        self.database_url = database_url
-
-    @property
-    def name(self) -> str:
-        return make_url(self.database_url).database or ""
-
-    def url_for(self, name: str) -> str:
-        """The live URL with another database name."""
-        return make_url(self.database_url).set(database=name).render_as_string(hide_password=False)
-
-    @asynccontextmanager
-    async def _connect(self, url: str) -> AsyncIterator[psycopg.AsyncConnection[Any]]:
-        bounds: dict[str, Any] = dict(DEAD_SOCKET_ARGS)
-        async with await psycopg.AsyncConnection.connect(
-            _checkpoint_conninfo(url), autocommit=True, **bounds
-        ) as conn:
-            yield conn
-
-    async def server_major(self) -> int:
-        async with self._connect(self.database_url) as conn:
-            row = await (await conn.execute("SHOW server_version_num")).fetchone()
-        assert row is not None
-        return int(row[0]) // SERVER_VERSION_NUM_PER_MAJOR
-
-    async def create(self, name: str) -> None:
-        async with self._connect(self.database_url) as conn:
-            await conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-
-    async def drop(self, name: str) -> None:
-        """Drops the database if it exists, ending any session still on it."""
-        async with self._connect(self.database_url) as conn:
-            drop = sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
-            await conn.execute(drop)
-
-    async def tables(self, url: str) -> set[tuple[str, str]]:
-        """Every user table, as (schema, name)."""
-        async with self._connect(url) as conn:
-            rows = await (await conn.execute(TABLES, (list(SYSTEM_SCHEMAS),))).fetchall()
-        return {(str(schema), str(name)) for schema, name in rows}
-
-    async def row_counts(self, url: str, tables: set[str]) -> dict[str, int]:
-        """Each `public` table's row count."""
-        counts = {}
-        async with self._connect(url) as conn:
-            for name in sorted(tables):
-                query = sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(PUBLIC_SCHEMA, name))
-                row = await (await conn.execute(query)).fetchone()
-                assert row is not None
-                counts[name] = int(row[0])
-        return counts
-
-    async def active_versions(self, url: str) -> list[tuple[int, int, int]]:
-        """Each active corpus version with its documents and chunks."""
-        async with self._connect(url) as conn:
-            rows = await (await conn.execute(ACTIVE_VERSIONS)).fetchall()
-        return [(int(v), int(documents), int(chunks)) for v, documents, chunks in rows]
-
-    async def nearest_is_itself(self, url: str, version: int) -> bool:
-        """Whether the nearest neighbour of the version's first chunk, searched in the version, is that
-        chunk."""
-        async with self._connect(url) as conn:
-            row = await (await conn.execute(NEAREST_IS_ITSELF, {"v": version})).fetchone()
-        return row is not None and row[0] == row[1]

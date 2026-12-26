@@ -3,12 +3,9 @@
 Only the backup writer's token: the ingest never holds it, and this job never holds the data writer's."""
 
 from typing import Self
-from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
-from rag_core.settings import AlertSettings
-
-HTTPS = "https"
+from rag_core.settings import AlertSettings, require_https_r2_in_production
 
 
 class BackupSettings(AlertSettings):
@@ -23,6 +20,5 @@ class BackupSettings(AlertSettings):
     def _production(self) -> Self:
         # backup_failed and restore_failed must reach the owner, and the token never travels in clear.
         self.require_telegram_in_production("the backup's alerts")
-        if self.app_env == "production" and urlsplit(self.r2_endpoint).scheme != HTTPS:
-            raise ValueError("R2_ENDPOINT must be an https URL in production")
+        require_https_r2_in_production(self.app_env, self.r2_endpoint)
         return self

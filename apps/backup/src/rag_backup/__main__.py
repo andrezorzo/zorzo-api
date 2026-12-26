@@ -17,13 +17,21 @@ import structlog
 import yaml
 from pydantic import ValidationError
 from rag_core.adapters.alerts import PostgresAlertStore, build_alerter
+from rag_core.adapters.backup_db import PostgresBackupDatabase
 from rag_core.adapters.event_log import PostgresEventLog
 from rag_core.adapters.pg_tools import PgTools
-from rag_core.adapters.postgres import Database, PostgresBackupDatabase
+from rag_core.adapters.postgres import Database
 from rag_core.adapters.r2 import R2BackupStore, s3_client
 from rag_core.limits import Limits, load_limits
 from rag_core.services.alerts import Alerts
-from rag_core.services.backup import Job, RestoreRefusedError, restore, run_backup, run_restore_test
+from rag_core.services.backup import (
+    BackupFailedError,
+    Job,
+    RestoreRefusedError,
+    restore,
+    run_backup,
+    run_restore_test,
+)
 from rag_core.telemetry import configure_logging
 
 from rag_backup.settings import BackupSettings
@@ -79,6 +87,9 @@ async def _restore(args: argparse.Namespace, settings: BackupSettings) -> int:
         )
     except RestoreRefusedError as exc:
         print(f"{PROG}: refusing to restore: {exc}", file=sys.stderr)
+        return 1
+    except BackupFailedError as exc:
+        log.error("restore_failed", step=exc.step, error=exc.error)
         return 1
     except Exception as exc:
         log.error("restore_failed", error=type(exc).__name__)
