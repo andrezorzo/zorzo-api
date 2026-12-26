@@ -1,7 +1,8 @@
 """The systemd units of the background jobs (LLD "7. Background processes"): the retention job nightly
 (F01-T15 AC6), the snapshot pull every SNAPSHOT_INTERVAL (F02-T03 AC4) and the nightly eval run at
 NIGHTLY_EVAL_SCHEDULE (F03-T05 AC3), the weekly full eval run at WEEKLY_EVAL_SCHEDULE and both eval runs
-under the VPS lock (F05-T31 AC3)."""
+under the VPS lock (F05-T31 AC3), and the nightly backup at BACKUP_SCHEDULE and the monthly restore test at
+RESTORE_TEST_SCHEDULE (F05-T04)."""
 
 import configparser
 import re
@@ -23,6 +24,12 @@ POSTGRES_WAIT = (
 # The VPS lock of deploy.sh and ingest.sh (F05-T05), waited for up to DEPLOY_LOCK_WAIT (3 h) (F05-T31).
 VPS_LOCK = ["/usr/bin/flock", "-w", "10800", "/run/lock/zorzo-deploy.lock"]
 EVALS_RUN = ["/usr/bin/docker", "compose", "run", "--rm", "--no-deps", "-T", "evals"]
+BACKUP_RUN = ["/usr/bin/docker", "compose", "run", "--rm", "--no-deps", "-T", "backup"]
+# Each backup job's unit, its command, and its timer's OnCalendar (LLD section 9).
+BACKUP_JOBS = {
+    "zorzo-backup": ("dump", "*-*-* 05:00:00 UTC"),  # BACKUP_SCHEDULE, after retention and the nightly eval
+    "zorzo-restore-test": ("restore-test", "*-*-01 06:00:00 UTC"),  # RESTORE_TEST_SCHEDULE, the 1st
+}
 
 
 def parse(path: Path) -> configparser.ConfigParser:
@@ -179,3 +186,27 @@ def test_the_provisioning_holds_back_every_eval_timer_until_launch() -> None:
     }
     assert eval_timers == {"zorzo-nightly-eval.timer", "zorzo-weekly-eval.timer"}
     assert held == eval_timers
+
+
+def test_the_backup_timers_run_the_dump_nightly_and_the_restore_test_monthly() -> None:
+    for name, (command, schedule) in BACKUP_JOBS.items():
+        unit = UNITS / f"{name}.service"
+        service = parse(unit)["Service"]
+        timer = parse(UNITS / f"{name}.timer")["Timer"]
+
+        assert service["Type"] == "oneshot", name
+        # The `backup` service's entrypoint is the backup command: the subcommand follows the service name.
+        assert shlex.split(service["ExecStart"]) == [*BACKUP_RUN, command], name
+        assert service["TimeoutStartSec"] == "30min", name
+        # The nightly eval's checks: the compose file (no default), the compose setup, then the wait for
+        # Postgres, since a run missed while the VPS was off starts at boot.
+        assert "COMPOSE_FILE" not in service.get("Environment", ""), name
+        assert exec_start_pre(unit) == [
+            ["/bin/sh", "-c", COMPOSE_FILE_CHECK],
+            COMPOSE_CONFIG_CHECK,
+            ["/bin/sh", "-c", POSTGRES_WAIT],
+        ], name
+        assert timer["OnCalendar"] == schedule, name
+        assert timer["Persistent"] == "true", name
+        assert timer["Unit"] == f"{name}.service", name
+        assert parse(UNITS / f"{name}.timer")["Install"]["WantedBy"] == "timers.target", name

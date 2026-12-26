@@ -50,3 +50,16 @@ variable "access_team_name" {
     error_message = "access_team_name must be the account's Zero Trust team name."
   }
 }
+
+# The owner of BACKUP_RETENTION (docs/lld.md section 9): the backup bucket's lifecycle deletes pg/ dumps
+# after this many days.
+variable "backup_retention_days" {
+  description = "Days a nightly dump stays in the backup bucket (BACKUP_RETENTION)."
+  type        = number
+  default     = 14
+
+  validation {
+    condition     = var.backup_retention_days >= 1 && floor(var.backup_retention_days) == var.backup_retention_days
+    error_message = "backup_retention_days must be a positive whole number."
+  }
+}

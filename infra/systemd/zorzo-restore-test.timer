@@ -1,0 +1,14 @@
+# Starts zorzo-restore-test.service on the 1st of each month at RESTORE_TEST_SCHEDULE (LLD "9. Values and
+# configuration"); a run missed while the VPS was off runs at boot. Install with the service (see
+# zorzo-restore-test.service).
+[Unit]
+Description=Monthly zorzo restore test
+
+[Timer]
+# An hour after that night's backup (05:00 UTC).
+OnCalendar=*-*-01 06:00:00 UTC
+Persistent=true
+Unit=zorzo-restore-test.service
+
+[Install]
+WantedBy=timers.target

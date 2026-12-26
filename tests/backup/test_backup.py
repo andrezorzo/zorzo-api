@@ -30,8 +30,9 @@ from tests.fakes.s3 import S3Server
 BACKUP_BUCKET = "zorzo-backups"
 COMMAND_TIMEOUT_S = 120
 
+# Skipped locally without the client tools; in CI (`CI` set), which installs them, a missing one fails.
 pytestmark = pytest.mark.skipif(
-    shutil.which("pg_dump") is None or shutil.which("pg_restore") is None,
+    not os.environ.get("CI") and (shutil.which("pg_dump") is None or shutil.which("pg_restore") is None),
     reason="needs pg_dump and pg_restore 17 (apps/backup/AGENTS.md)",
 )
 

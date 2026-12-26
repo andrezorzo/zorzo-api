@@ -28,7 +28,7 @@ FASTTEXT_CREDITS = (
     "https://fasttext.cc/docs/en/language-identification.html",
 )
 INGEST_STAGE = "ingest"
-REQUIRED_STAGES = {API_STAGE, "dashboard", INGEST_STAGE}
+REQUIRED_STAGES = {API_STAGE, "dashboard", INGEST_STAGE, "backup"}
 NOTICE_COPY = "COPY NOTICE /app/models/guard/NOTICE"
 GUARD_ENV = "GUARD_CACHE_DIR=/app/models/guard"
 CHMOD = "chmod -R a-w,a+rX /app/models"
