@@ -419,6 +419,10 @@ def empty_db() -> Iterator[str]:
     drop_database(url)
 
 
+def default_sigint() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empty_db: str) -> None:
     # The recovery restore has no deadline: Ctrl-C is the owner's only stop, and it must not wait for the
     # transfer's worker thread.
@@ -443,6 +447,9 @@ def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empt
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            # A pytest started with SIGINT ignored (in the background, under nohup, on some CI runners) would
+            # hand the ignore to the child, and Ctrl-C would never reach it: the child gets the default back.
+            preexec_fn=default_sigint,
         )
         try:
             connection, _ = black_hole.accept()  # the listing of the dumps is now waiting for an answer
