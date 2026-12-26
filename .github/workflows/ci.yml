@@ -67,13 +67,23 @@ jobs:
           sudo mv gitleaks /usr/local/bin/
       - name: Install postgresql-client-17 (backup job)
         # The backup tests run pg_dump and pg_restore of the server's major version; the runner's client is
-        # older, so it comes from the PostgreSQL apt repository, whose signing key is checked against its
-        # fingerprint, fixed here (https://www.postgresql.org/download/linux/ubuntu/).
+        # older, so it comes from the PostgreSQL apt repository. Its signing key is the one with the fingerprint
+        # fixed here (https://www.postgresql.org/download/linux/ubuntu/): only that key, exported from a
+        # throwaway keyring, becomes `signed-by`, so any other key in the downloaded file is never trusted.
         run: |
-          KEY=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSLo "$KEY" https://www.postgresql.org/media/keys/ACCC4CF8.asc
-          gpg --show-keys --with-colons "$KEY" | grep -qx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:'
+          FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          KEY=/usr/share/keyrings/pgdg.gpg
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          curl -fsSLo "$GNUPGHOME/download.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          gpg --batch --quiet --import "$GNUPGHOME/download.asc"
+          gpg --batch --export "$FPR" > "$GNUPGHOME/pgdg.gpg"
+          # Exactly one primary key, the pinned one (with its subkeys): an empty export fails here too.
+          gpg --show-keys --with-colons "$GNUPGHOME/pgdg.gpg" \
+            | awk -F: -v fpr="$FPR" '$1 == "pub" { keys++; primary = 1; next }
+                primary && $1 == "fpr" { if ($10 != fpr) bad = 1; primary = 0 }
+                END { exit !(keys == 1 && !bad) }'
+          sudo install -m 0644 "$GNUPGHOME/pgdg.gpg" "$KEY"
           . /etc/os-release
           echo "deb [signed-by=$KEY] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
             | sudo tee /etc/apt/sources.list.d/pgdg.list
