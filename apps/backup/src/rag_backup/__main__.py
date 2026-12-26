@@ -5,12 +5,16 @@
                                                                    database and check it
     python -m rag_backup restore --target-url URL [--key KEY]      restore a dump into an empty database
 
-Exits 0 on success and 1 on any failure. The contract is in apps/backup/AGENTS.md ("Commands").
+Exits 0 on success, 1 on any failure, and 143 on SIGTERM (the step it stopped is recorded as failed). The
+contract is in apps/backup/AGENTS.md ("Commands").
 """
 
 import argparse
 import asyncio
+import contextlib
+import signal
 import sys
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 import structlog
@@ -25,6 +29,7 @@ from rag_core.adapters.r2 import R2BackupStore, s3_client
 from rag_core.limits import Limits, load_limits
 from rag_core.services.alerts import Alerts
 from rag_core.services.backup import (
+    TERMINATED,
     BackupFailedError,
     Job,
     RestoreRefusedError,
@@ -40,6 +45,7 @@ log = structlog.get_logger()
 
 PROG = "rag-backup"
 DRAIN_TIMEOUT_S = 10.0  # the job's own log_events rows and alert messages, before exit
+EXIT_SIGTERM = 128 + signal.SIGTERM
 
 
 def _store(settings: BackupSettings) -> R2BackupStore:
@@ -98,6 +104,33 @@ async def _restore(args: argparse.Namespace, settings: BackupSettings) -> int:
     return 0
 
 
+async def _stoppable(command: Callable[[], Awaitable[int]]) -> int:
+    """Runs the command; SIGTERM (systemd's TimeoutStartSec or a stop, `docker stop`) cancels it with
+    TERMINATED as the message, so the running step fails as `terminated` with its row and alert, and the
+    cleanup still runs. Exits as stopped."""
+    loop = asyncio.get_running_loop()
+    task = asyncio.current_task()
+    terminated = False
+
+    def on_sigterm() -> None:
+        nonlocal terminated
+        terminated = True
+        # Handled once: a second SIGTERM gets the default action and kills the process, cleanup or not.
+        loop.remove_signal_handler(signal.SIGTERM)
+        if task is not None:
+            task.cancel(TERMINATED)
+
+    with contextlib.suppress(NotImplementedError):  # no signal handlers on Windows event loops
+        loop.add_signal_handler(signal.SIGTERM, on_sigterm)
+    try:
+        code = await command()
+    except asyncio.CancelledError:  # stopped outside any step: nothing to record
+        if terminated:
+            return EXIT_SIGTERM
+        raise
+    return EXIT_SIGTERM if terminated else code
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -115,8 +148,8 @@ def main() -> None:
         print(f"{PROG}: refusing to start: {exc}", file=sys.stderr)
         sys.exit(1)
     if args.command == "restore":
-        sys.exit(asyncio.run(_restore(args, settings)))
-    sys.exit(asyncio.run(_job(args.command, settings, limits)))
+        sys.exit(asyncio.run(_stoppable(lambda: _restore(args, settings))))
+    sys.exit(asyncio.run(_stoppable(lambda: _job(args.command, settings, limits))))
 
 
 if __name__ == "__main__":

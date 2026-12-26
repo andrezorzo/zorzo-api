@@ -18,6 +18,9 @@ PG_RESTORE = "pg_restore"
 # The checkpointer's conversations (LLD "4. Data"): they expire in SESSION_TTL, so a dump leaves them out.
 EXCLUDED_SCHEMA = "langgraph"
 VERSION_LINE = re.compile(r"\(PostgreSQL\) (\d+)")
+# How long `pg_dump` waits for a table's shared lock (a migration's or a VACUUM FULL's exclusive lock holds
+# it) before it fails, instead of waiting out the step's deadline.
+LOCK_WAIT_TIMEOUT_MS = 60_000
 
 
 class PgToolError(Exception):
@@ -58,7 +61,13 @@ class PgTools:
             )
         except OSError as exc:
             raise PgToolError(f"{tool} could not start ({type(exc).__name__})") from exc
-        out, _ = await process.communicate()
+        try:
+            out, _ = await process.communicate()
+        except asyncio.CancelledError:
+            # A deadline or a stop: the tool doesn't outlive the step.
+            process.kill()
+            await process.wait()
+            raise
         if process.returncode != 0:
             raise PgToolError(f"{tool} exited with {process.returncode}")
         return out.decode(errors="replace")
@@ -72,7 +81,13 @@ class PgTools:
 
     async def dump(self, path: Path) -> None:
         """The database in the custom format, without the checkpointer's schema."""
-        await self._run(PG_DUMP, "--format=custom", f"--exclude-schema={EXCLUDED_SCHEMA}", f"--file={path}")
+        await self._run(
+            PG_DUMP,
+            "--format=custom",
+            f"--exclude-schema={EXCLUDED_SCHEMA}",
+            f"--lock-wait-timeout={LOCK_WAIT_TIMEOUT_MS}",
+            f"--file={path}",
+        )
 
     async def check(self, path: Path) -> None:
         """Raises unless `pg_restore` can read the dump's table of contents."""

@@ -39,6 +39,32 @@ DUMP_FILE: Final = "zorzo.dump"
 # The field of a failure's `log_events` row that names what failed.
 STEP_FIELD: Final = "step"
 CHECK_FIELD: Final = "check"
+# A step's error when it ran past its deadline, or when a stop (SIGTERM: systemd's TimeoutStartSec, a `docker
+# stop`) cancelled it; TERMINATED is also the stop's cancellation message.
+TIMEOUT: Final = "timeout"
+TERMINATED: Final = "terminated"
+# Each step's deadline, in seconds. The longest run's steps add up well under the units' TimeoutStartSec
+# (30 min), with the units' wait for Postgres (5 min) on top: a hung step fails as itself, with its row and
+# alert, before systemd stops the run. The dump and the restore are sized for a database of a few GB.
+SECONDS_PER_MINUTE: Final = 60
+STEP_DEADLINES_S: Final[dict[str, float]] = {
+    "version": 1 * SECONDS_PER_MINUTE,
+    "dump": 8 * SECONDS_PER_MINUTE,
+    "check": 1 * SECONDS_PER_MINUTE,
+    "upload": 4 * SECONDS_PER_MINUTE,
+    "list": 1 * SECONDS_PER_MINUTE,
+    "scratch": 1 * SECONDS_PER_MINUTE,
+    "download": 4 * SECONDS_PER_MINUTE,
+    "restore": 8 * SECONDS_PER_MINUTE,
+    "tables": 1 * SECONDS_PER_MINUTE,
+    # The three reads of the restored database, under the connection's own step, each bounded too.
+    "connect": 2 * SECONDS_PER_MINUTE,
+    "active_version": 1 * SECONDS_PER_MINUTE,
+    "search": 1 * SECONDS_PER_MINUTE,
+    "counts": 1 * SECONDS_PER_MINUTE,
+}
+# The scratch database's drop, after the checks, whatever their outcome.
+DROP_DEADLINE_S: Final = 1 * SECONDS_PER_MINUTE
 
 
 class DumpTools(Protocol):
@@ -177,11 +203,26 @@ async def _same_major(job: Job) -> None:
 
 @asynccontextmanager
 async def _step(step: str) -> AsyncIterator[None]:
-    """Turns any failure inside into the step's `BackupFailedError`, named by the error's class."""
+    """Runs the step under its deadline (`STEP_DEADLINES_S`) and turns any failure inside into the step's
+    `BackupFailedError`, named by the error's class: `timeout` past the deadline, `terminated` when a stop
+    cancelled the run, so either is recorded like any failure."""
     try:
-        yield
+        async with asyncio.timeout(STEP_DEADLINES_S[step]):
+            yield
     except BackupFailedError:
         raise
+    except TimeoutError as exc:
+        raise BackupFailedError(step, TIMEOUT) from exc
+    except asyncio.CancelledError as exc:
+        # A stop cancels the run with TERMINATED as the message (rag_backup's SIGTERM handler): the run ends
+        # with the failure's row and alert instead of the cancellation, and the entry point exits as stopped.
+        # Any other cancellation, an enclosing step's deadline among them, goes on as it is.
+        if exc.args != (TERMINATED,):
+            raise
+        task = asyncio.current_task()
+        if task is not None:
+            task.uncancel()
+        raise BackupFailedError(step, TERMINATED) from exc
     except Exception as exc:
         raise BackupFailedError(step, type(exc).__name__) from exc
 
@@ -198,7 +239,8 @@ async def run_restore_test(job: Job, today: date) -> bool:
         return False
     finally:
         try:
-            await job.database.drop(scratch)
+            async with asyncio.timeout(DROP_DEADLINE_S):
+                await job.database.drop(scratch)
         except Exception as exc:  # the next run drops it first
             log.error("restore_scratch_not_dropped", error=type(exc).__name__)
     log.info(RESTORE_PASSED, key=key, counts=counts)
