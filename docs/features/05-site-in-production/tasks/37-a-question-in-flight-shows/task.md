@@ -1,6 +1,6 @@
 # 37: A question in flight shows, and holds the box
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** Two visible fixes on the home page's question box and answer panel in zorzo-site, from the
 owner's use of the live site (2026-12-25):
@@ -28,9 +28,9 @@ zorzo-site LLD's `ask()` errors; F05-T18's answer panel layout.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · While a question runs, the box takes no second question and shows it is working (`aria-busy`,
+- [x] **AC1** · While a question runs, the box takes no second question and shows it is working (`aria-busy`,
   the sign this task sets); every way the question ends frees it, checked in the browser tests with a fake stream
   for each ending.
-- [ ] **AC2** · On desktop and at 390 px wide, a visitor sees the working sign where they typed as soon as the
+- [x] **AC2** · On desktop and at 390 px wide, a visitor sees the working sign where they typed as soon as the
   question is sent, checked in the owner's visual check (screenshots in this folder).
-- [ ] **AC3** · zorzo-api LLD "Front against the API" ("Asking") and zorzo-site LLD match what was built.
+- [x] **AC3** · zorzo-api LLD "Front against the API" ("Asking") and zorzo-site LLD match what was built.
