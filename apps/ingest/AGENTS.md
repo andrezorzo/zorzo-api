@@ -25,6 +25,13 @@ own: the gate, chunking, writes, activation and publishing live in `rag_core.ing
   `docker compose -f infra/compose.yaml exec ollama ollama pull bge-m3:567m`. Without it, `EMBEDDER=fake`
   (local only) embeds deterministically.
 
+- **Where the data goes** (LLD section 2, DataPublisher): `DATA_PUBLISHER=local`, the default, writes
+  `DATA_DIR`; `DATA_PUBLISHER=r2` writes the data bucket and needs `R2_ENDPOINT`, `DATA_BUCKET`,
+  `R2_DATA_WRITER_ACCESS_KEY_ID` and `R2_DATA_WRITER_SECRET_ACCESS_KEY` (the data writer's R2 token, Object Read &
+  Write on that bucket only; never the backup writer's). Production refuses `local` and an `R2_ENDPOINT` that
+  isn't `https`, so the production compose sets `r2`. The tests publish to moto's S3 server
+  (`tests/fakes/s3.py`): a production-mode run over TLS with a certificate made in the test's folder.
+
 ## Commands
 
 Run from the repository root, with Postgres up and migrated.

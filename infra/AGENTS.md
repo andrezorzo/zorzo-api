@@ -40,6 +40,40 @@ when the token is made.
   - Zero Trust's Free plan turned on in the account first, and its team name in `infra/terraform/.env` as
     `TF_VAR_access_team_name`.
 
+- **F05-T04** (R2 buckets, their lifecycle and `r2.dev` setting, `r2.tf`), added to the same token:
+  - Account: Workers R2 Storage Edit.
+  - Two R2 API tokens made by hand in the dashboard (R2 → Manage API tokens), never by Terraform, which would
+    need the right to mint tokens and keep both secrets in the state; each limited to the VPS's address if the
+    form offers it, and kept only in the VPS's `infra/.env`:
+    - `zorzo-data-writer`: Object Read & Write on `zorzo-data` only (`R2_DATA_WRITER_ACCESS_KEY_ID`,
+      `R2_DATA_WRITER_SECRET_ACCESS_KEY`), for the ingest;
+    - `zorzo-backup-writer`: Object Read & Write on `zorzo-backups` only (`R2_BACKUP_WRITER_ACCESS_KEY_ID`,
+      `R2_BACKUP_WRITER_SECRET_ACCESS_KEY`), for the backup job, whose restore test reads with it. R2 has no
+      write-only token.
+  - With them in `infra/.env`: `R2_ENDPOINT` (`terraform output r2_endpoint`), `DATA_BUCKET` and
+    `BACKUP_BUCKET` (`output data_bucket`, `output backup_bucket`). The production compose requires all seven.
+
+## R2 access check
+
+`infra/check_r2_access.py` (F05-T04 AC3) has each writer token write, read and delete a probe key in
+`zorzo-data`, `zorzo-backups` and `zorzo-tfstate`, and prints `allowed`, `denied` or the error's code per token,
+bucket and operation, never a key; it exits 0 only when the data writer is allowed only in `zorzo-data` and the
+backup writer only in `zorzo-backups`. On the VPS from `/opt/zorzo-api`, in the backup image, with the env file's
+values passed by name:
+
+```
+set -a; . infra/.env; set +a
+docker compose -f infra/compose.production.yaml run --rm --no-deps -T \
+    -v "$PWD/infra/check_r2_access.py:/app/check_r2_access.py:ro" \
+    -e R2_DATA_WRITER_ACCESS_KEY_ID -e R2_DATA_WRITER_SECRET_ACCESS_KEY -e DATA_BUCKET \
+    --entrypoint python backup check_r2_access.py
+```
+
+The rest of AC3's record is read by hand: an anonymous `GET` of each bucket's S3 URL refused, `npx wrangler r2
+bucket dev-url get <bucket>` disabled on both, the Pages project's Functions bindings showing only `DATA` →
+`zorzo-data`, and `curl -sSI https://zorzo.dev.br/data/manifest.json` answering `200` with
+`Cache-Control: no-cache`.
+
 ## Edge secrets
 
 The Tunnel's and the edge function's credentials go from Terraform's outputs to where they are used without
