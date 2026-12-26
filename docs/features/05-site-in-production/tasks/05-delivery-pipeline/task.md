@@ -15,6 +15,9 @@
 - Both eval timers held back until launch, `zorzo-nightly-eval.timer` and `zorzo-weekly-eval.timer` (F05-T31; LLD
   section 7, "Nightly eval" and "Weekly full eval"): where this task's plan names only the nightly timer (lines 17,
   418 and 489), launch removes the held-back list, enables both and checks both (owner's decision, 2026-12-24).
+- The `backup` image sits in the `backup` profile, so a plain `docker compose build` or `pull` skips it: the deploy
+  pulls (or builds) the `backup` target by `IMAGE_TAG` too, so the timers' runs use the deployed code (F05-T04;
+  owner's decision, 2026-12-26).
 
 **Blocked by:** 03 Backend live behind the Tunnel; 04 Data and backups on R2; 24 The API image ships the Llama license and notice; 25 The images ship their models' licenses; 26 The images ship their tools' licenses.
 
