@@ -6,8 +6,8 @@ The R2 adapter is boto3, so the tests run it against a real S3 API in the pytest
 per request, in order, which is how a test sees the order of the writes.
 
 Production refuses an R2 endpoint that isn't `https`, so a production-mode command gets the server over TLS
-(owner's decision, 2026-12-26): a self-signed certificate made in the test's temporary folder, which the
-command trusts through `AWS_CA_BUNDLE`.
+(owner's decision, 2026-12-26): a self-signed certificate made once per test session in pytest's temporary
+folder (`make_tls`, the `s3_tls` fixture), which the command trusts through `AWS_CA_BUNDLE`.
 
 moto's backends and its recorder are process-wide: one server runs at a time in a test process, and each start
 empties both.
@@ -61,8 +61,16 @@ def _recording_path() -> None:
     os.environ[RECORDER_ENV] = str(folder / "recording.jsonl")
 
 
-def _self_signed(folder: Path) -> tuple[Path, Path]:
-    """A certificate for 127.0.0.1 and its key, written to `folder`."""
+@dataclass(frozen=True)
+class S3Tls:
+    """The TLS server's certificate (what a client trusts) and its context."""
+
+    cert: Path
+    context: ssl.SSLContext
+
+
+def make_tls(folder: Path) -> S3Tls:
+    """A self-signed certificate for 127.0.0.1 and its key, written to `folder`, and the server's context."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, LOOPBACK)])
     now = datetime.datetime.now(datetime.UTC)
@@ -86,7 +94,9 @@ def _self_signed(folder: Path) -> tuple[Path, Path]:
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         )
     )
-    return cert_path, key_path
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert_path, key_path)
+    return S3Tls(cert_path, context)
 
 
 @dataclass(frozen=True)
@@ -96,13 +106,15 @@ class Recorded:
 
 
 class S3Server:
-    """moto's S3 API with `buckets` created, started by `with`; `endpoint` is its URL. With `tls_dir`, it
-    serves `https` with a certificate written there (`ca_bundle`)."""
+    """moto's S3 API with `buckets` created, started by `with`; `endpoint` is its URL. With `tls`, it serves
+    `https` (`ca_bundle` is the certificate to trust). With `record`, moto's recorder keeps every request the
+    code under test sends, for `requests()`."""
 
-    def __init__(self, buckets: Iterable[str], tls_dir: Path | None = None) -> None:
+    def __init__(self, buckets: Iterable[str], tls: S3Tls | None = None, record: bool = False) -> None:
         self.buckets = list(buckets)
-        self.tls_dir = tls_dir
-        self.ca_bundle: Path | None = None
+        self.ca_bundle = tls.cert if tls else None
+        self._context = tls.context if tls else None
+        self.record = record
         self._server: Any = None
         self.endpoint = ""
 
@@ -118,11 +130,7 @@ class S3Server:
         from moto.server import ThreadedMotoServer
         from werkzeug.serving import make_server
 
-        context: ssl.SSLContext | None = None
-        if self.tls_dir is not None:
-            self.ca_bundle, key = _self_signed(self.tls_dir)
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(self.ca_bundle, key)
+        context = self._context
 
         class Server(ThreadedMotoServer):
             """`ThreadedMotoServer` with an optional TLS context, which it doesn't take."""
@@ -148,14 +156,16 @@ class S3Server:
         creator = self.client(region=BUCKET_REGION)
         for bucket in self.buckets:
             creator.create_bucket(Bucket=bucket)
-        self._moto_api("recorder/reset-recording")
-        self._moto_api("recorder/start-recording")  # only what the code under test sends
+        if self.record:
+            self._moto_api("recorder/reset-recording")
+            self._moto_api("recorder/start-recording")  # only what the code under test sends
         return self
 
     def __exit__(
         self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None
     ) -> None:
-        self._moto_api("recorder/stop-recording")
+        if self.record:
+            self._moto_api("recorder/stop-recording")
         self._server.stop()
 
     def _verify(self) -> str | bool:
@@ -181,7 +191,8 @@ class S3Server:
         )
 
     def requests(self) -> list[Recorded]:
-        """Every request since the start, in order."""
+        """Every request since the start, in order (with `record`)."""
+        assert self.record, "start the server with record=True to read its requests"
         text = self._moto_api("recorder/download-recording", method="GET")
         entries = [json.loads(line) for line in text.splitlines() if line.strip()]
         return [Recorded(e["method"], urlsplit(e["url"]).path) for e in entries]

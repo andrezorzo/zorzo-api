@@ -6,7 +6,6 @@ import os
 import shutil
 import subprocess
 import sys
-import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,13 +13,12 @@ from typing import Any
 
 import psycopg
 import pytest
-from psycopg import sql
 from sqlalchemy import make_url
 
 from tests.conftest import (
-    ADMIN_URL,
     ROOT,
     create_corpus_database,
+    create_empty_database,
     create_migrated_database,
     drop_database,
     seed_version,
@@ -105,7 +103,7 @@ def test_a_dump_goes_to_the_bucket_under_its_date(db: str, tmp_path: Path) -> No
 
 
 def test_a_second_dump_the_same_day_replaces_it(db: str) -> None:
-    with S3Server([BACKUP_BUCKET]) as s3:
+    with S3Server([BACKUP_BUCKET], record=True) as s3:
         assert backup(db, s3, "dump").returncode == 0
         seed_version(db, status="candidate")  # the second dump differs
         second = backup(db, s3, "dump")
@@ -220,10 +218,7 @@ def test_the_restore_test_fails_and_opens_restore_failed_with_no_dump_a_stale_du
 @pytest.fixture
 def empty_db() -> Iterator[str]:
     """A database with no table, as a rebuild's new server has."""
-    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
-    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
-        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    url = make_url(ADMIN_URL).set(database=name).render_as_string(hide_password=False)
+    url = create_empty_database()
     yield url
     drop_database(url)
 

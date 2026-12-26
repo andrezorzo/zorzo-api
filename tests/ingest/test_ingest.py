@@ -37,7 +37,9 @@ from tests.conftest import (
     gitleaks_fingerprints,
     json_line,
     run_ingest,
+    run_ingest_in_production,
 )
+from tests.fakes.s3 import S3Tls
 
 FIXTURE_CORPUS = ROOT / "tests" / "fixtures" / "corpus"
 EXAMPLES = ROOT / "domains" / "zorzo" / "src" / "domain_zorzo" / "examples.yaml"
@@ -66,8 +68,14 @@ def source(tmp_path: Path) -> Path:
     return folder
 
 
-def ingest(db: str, data_dir: Path, *args: str, app_env: str = "local", embedder: str = "fake") -> Run:
-    result = run_ingest(db, data_dir, *args, app_env=app_env, embedder=embedder)
+def ingest(
+    db: str, data_dir: Path, *args: str, embedder: str = "fake", production: S3Tls | None = None
+) -> Run:
+    """The ingest command, locally, or in production (publishing to moto over TLS) with `production`."""
+    if production is not None:
+        result = run_ingest_in_production(production, db, data_dir, *args, embedder=embedder)
+    else:
+        result = run_ingest(db, data_dir, *args, embedder=embedder)
     return Run(result.returncode, result.stdout + result.stderr, json_line(result.stdout, "summary"))
 
 
@@ -408,8 +416,8 @@ def candidate(db: str, source: Path, tmp_path: Path) -> int:
     return int(ingest(db, tmp_path / "data", "--source", str(source)).summary["version"])
 
 
-def activate_in_production(db: str, version: int, tmp_path: Path) -> Run:
-    return ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
+def activate_in_production(db: str, version: int, tmp_path: Path, tls: S3Tls) -> Run:
+    return ingest(db, tmp_path / "data", "--activate-version", str(version), production=tls)
 
 
 def active_with_run(db: str, source: Path, tmp_path: Path, judge: str, config: str) -> int:
@@ -421,47 +429,49 @@ def active_with_run(db: str, source: Path, tmp_path: Path, judge: str, config: s
 
 
 def test_refuses_a_candidate_without_a_passing_run_of_its_own_version(
-    db: str, source: Path, tmp_path: Path
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
 ) -> None:
     other = candidate(db, source, tmp_path)
     version = candidate(db, source, tmp_path)
-    no_run = activate_in_production(db, version, tmp_path)
+    no_run = activate_in_production(db, version, tmp_path, s3_tls)
     assert no_run.code == 1 and "no linked eval run" in no_run.output
     seed_run(db, version, passed=False)
-    failed = activate_in_production(db, version, tmp_path)
+    failed = activate_in_production(db, version, tmp_path, s3_tls)
     assert failed.code == 1 and "did not pass" in failed.output
     seed_run(db, version, of_version=other)
-    foreign = activate_in_production(db, version, tmp_path)
+    foreign = activate_in_production(db, version, tmp_path, s3_tls)
     assert foreign.code == 1 and f"of corpus version {other}" in foreign.output
     assert status(db, version) == "candidate"
 
 
-def test_refuses_a_pass_a_newer_run_of_the_version_overrides(db: str, source: Path, tmp_path: Path) -> None:
+def test_refuses_a_pass_a_newer_run_of_the_version_overrides(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     version = candidate(db, source, tmp_path)
     seed_run(db, version)
     seed_run(db, version, passed=False, link=False)  # a later full run failed: the old pass no longer holds
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1 and "newer eval run" in run.output
     assert status(db, version) == "candidate"
 
 
 def test_refuses_a_run_of_another_models_config_than_the_live_one(
-    db: str, source: Path, tmp_path: Path
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
 ) -> None:
     version = candidate(db, source, tmp_path)
     seed_run(db, version, config=OLD_CONFIG)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1 and "live models config" in run.output
     assert status(db, version) == "candidate"
 
 
 def test_refuses_a_run_of_another_eval_set_than_the_repositorys(
-    db: str, source: Path, tmp_path: Path
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
 ) -> None:
     # F01-T17 AC1: a changed dataset or judge prompt needs a new run before activation.
     version = candidate(db, source, tmp_path)
     run_id = seed_run(db, version, eval_set=OLD_EVAL_SET)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1, run.output
     assert "activation_refused" in run.output
     assert f"run {run_id}" in run.output
@@ -469,72 +479,84 @@ def test_refuses_a_run_of_another_eval_set_than_the_repositorys(
     assert status(db, version) == "candidate"
 
 
-def test_refuses_a_run_made_locally(db: str, source: Path, tmp_path: Path) -> None:
+def test_refuses_a_run_made_locally(db: str, source: Path, tmp_path: Path, s3_tls: S3Tls) -> None:
     version = candidate(db, source, tmp_path)
     seed_run(db, version, app_env="local")
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1 and "APP_ENV=local" in run.output
     assert status(db, version) == "candidate"
 
 
-def test_activates_a_candidate_with_its_passing_run(db: str, source: Path, tmp_path: Path) -> None:
+def test_activates_a_candidate_with_its_passing_run(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     version = candidate(db, source, tmp_path)
     seed_run(db, version)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 0, run.output
     assert status(db, version) == "active"
 
 
-def test_refuses_a_judge_change_together_with_a_models_change(db: str, source: Path, tmp_path: Path) -> None:
+def test_refuses_a_judge_change_together_with_a_models_change(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     active = active_with_run(db, source, tmp_path, JUDGE_1, OLD_CONFIG)
     version = candidate(db, source, tmp_path)
     seed_run(db, version, judge=JUDGE_2, agreement=1.0)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1 and "judge and the models config" in run.output
     assert (status(db, version), status(db, active)) == ("candidate", "active")
 
 
-def test_refuses_a_judge_change_without_its_agreement(db: str, source: Path, tmp_path: Path) -> None:
+def test_refuses_a_judge_change_without_its_agreement(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     active_with_run(db, source, tmp_path, JUDGE_1, LIVE_CONFIG)
     version = candidate(db, source, tmp_path)
     seed_run(db, version, judge=JUDGE_2, agreement=AGREEMENT_MIN - 0.01)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1 and "agreement" in run.output
     assert status(db, version) == "candidate"
     seed_run(db, version, judge=JUDGE_2, agreement=AGREEMENT_MIN)
-    assert activate_in_production(db, version, tmp_path).code == 0
+    assert activate_in_production(db, version, tmp_path, s3_tls).code == 0
     assert status(db, version) == "active"
 
 
-def test_accepts_a_models_change_with_the_same_judge(db: str, source: Path, tmp_path: Path) -> None:
+def test_accepts_a_models_change_with_the_same_judge(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     active_with_run(db, source, tmp_path, JUDGE_1, OLD_CONFIG)
     version = candidate(db, source, tmp_path)
     seed_run(db, version, judge=JUDGE_1)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 0, run.output
     assert status(db, version) == "active"
 
 
-def test_accepts_any_judge_on_the_first_gated_activation(db: str, source: Path, tmp_path: Path) -> None:
+def test_accepts_any_judge_on_the_first_gated_activation(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     first = ingest(db, tmp_path / "data", "--source", str(source), "--activate")  # local: no linked run
     version = candidate(db, source, tmp_path)
     seed_run(db, version, judge=JUDGE_2)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 0, run.output
     assert (status(db, first.summary["version"]), status(db, version)) == ("retired", "active")
 
 
-def test_activates_without_an_eval_run_only_when_local(db: str, source: Path, tmp_path: Path) -> None:
+def test_activates_without_an_eval_run_only_when_local(
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     candidate = ingest(db, tmp_path / "data", "--source", str(source))
     version = candidate.summary["version"]
 
-    refused = ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
+    refused = ingest(db, tmp_path / "data", "--activate-version", str(version), production=s3_tls)
     assert refused.code == 1
     assert "eval run" in refused.output
     assert status(db, version) == "candidate"
     # In production the linked run must be a passing run of that version (F01-T11).
     seed_run(db, version, passed=False)
-    assert activate_in_production(db, version, tmp_path).code == 1
+    assert activate_in_production(db, version, tmp_path, s3_tls).code == 1
     assert status(db, version) == "candidate"
 
     accepted = ingest(db, tmp_path / "data", "--activate-version", str(version))
@@ -543,17 +565,24 @@ def test_activates_without_an_eval_run_only_when_local(db: str, source: Path, tm
 
 
 def sample_ingest(
-    db: str, data_dir: Path, *args: str, app_env: str = "local"
+    db: str, data_dir: Path, *args: str, production: S3Tls | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """The ingest command on the `sample` test domain, whose package has no `evals/` folder."""
-    return run_ingest(db, data_dir, *args, app_env=app_env, domain="sample", domains_dir=FIXTURE_DOMAINS)
+    """The ingest command on the `sample` test domain, whose package has no `evals/` folder; in production
+    with `production`."""
+    if production is not None:
+        return run_ingest_in_production(
+            production, db, data_dir, *args, domain="sample", domains_dir=FIXTURE_DOMAINS
+        )
+    return run_ingest(db, data_dir, *args, domain="sample", domains_dir=FIXTURE_DOMAINS)
 
 
-def test_a_gated_activation_stops_when_the_eval_set_cant_be_loaded(db: str, tmp_path: Path) -> None:
+def test_a_gated_activation_stops_when_the_eval_set_cant_be_loaded(
+    db: str, tmp_path: Path, s3_tls: S3Tls
+) -> None:
     # F01-T17 AC2: the eval set is loaded at startup, before the database.
     assert sample_ingest(db, tmp_path / "data").returncode == 0
     version = int(rows(db, "SELECT max(version) FROM corpus_versions")[0][0])
-    result = sample_ingest(db, tmp_path / "data", "--activate-version", str(version), app_env="production")
+    result = sample_ingest(db, tmp_path / "data", "--activate-version", str(version), production=s3_tls)
     assert result.returncode == 1, result.stdout + result.stderr
     assert "refusing to start" in result.stderr
     assert "domain_sample/evals/golden.yaml" in result.stderr
@@ -711,17 +740,17 @@ def _active_and_short(
 
 
 def test_activates_a_candidate_with_a_short_run_that_asked_every_chosen_case(
-    db: str, source: Path, tmp_path: Path
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
 ) -> None:
     assert len(_chosen()) > len(yaml.safe_load((ZORZO_EVALS / "nightly.yaml").read_text()))
     active, version, _ = _active_and_short(db, source, tmp_path)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 0, run.output
     assert (status(db, active), status(db, version)) == ("retired", "active")
 
 
 def test_refuses_a_short_run_that_misses_a_chosen_case_naming_it(
-    db: str, source: Path, tmp_path: Path
+    db: str, source: Path, tmp_path: Path, s3_tls: S3Tls
 ) -> None:
     chosen = _chosen()
     missed = [case for case in chosen if case.endswith(tuple(f"/{c}" for c in _expecting_changed()))][:1]
@@ -729,7 +758,7 @@ def test_refuses_a_short_run_that_misses_a_chosen_case_naming_it(
     _, version, run_id = _active_and_short(
         db, source, tmp_path, asked=[case for case in chosen if case not in missed]
     )
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1, run.output
     assert f"the linked short run {run_id} didn't ask {missed[0]}" in run.output
     assert status(db, version) == "candidate"
@@ -774,10 +803,10 @@ def _add_documents(source: Path) -> None:
     ids=["models", "judge", "removed", "too many", "no fingerprints", "ruler", "another active version"],
 )
 def test_refuses_a_short_run_when_the_change_needs_a_full_run_naming_the_reason(
-    db: str, source: Path, tmp_path: Path, change: dict[str, Any], reason: str
+    db: str, source: Path, tmp_path: Path, change: dict[str, Any], reason: str, s3_tls: S3Tls
 ) -> None:
     active, version, run_id = _active_and_short(db, source, tmp_path, **change)
-    run = activate_in_production(db, version, tmp_path)
+    run = activate_in_production(db, version, tmp_path, s3_tls)
     assert run.code == 1, run.output
     assert "activation_refused" in run.output and f"short run {run_id}" in run.output
     assert reason in run.output

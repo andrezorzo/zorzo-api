@@ -30,7 +30,8 @@ own: the gate, chunking, writes, activation and publishing live in `rag_core.ing
   `R2_DATA_WRITER_ACCESS_KEY_ID` and `R2_DATA_WRITER_SECRET_ACCESS_KEY` (the data writer's R2 token, Object Read &
   Write on that bucket only; never the backup writer's). Production refuses `local` and an `R2_ENDPOINT` that
   isn't `https`, so the production compose sets `r2`. The tests publish to moto's S3 server
-  (`tests/fakes/s3.py`): a production-mode run over TLS with a certificate made in the test's folder.
+  (`tests/fakes/s3.py`): a production-mode run over TLS, with a certificate made once per test session in
+  pytest's temporary folder.
 
 ## Commands
 

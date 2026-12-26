@@ -2808,8 +2808,8 @@ What replaces each production service is in the HLD ("Deployment and environment
 - **DataPublisher:** the local adapter writes the brain data to a folder the site's dev proxy serves. The R2
   adapter and the backup run in tests against moto's S3 server on `127.0.0.1` (section 1, "R2 client"), which
   records the order of the writes; a production-mode ingest publishes to it over TLS, with a certificate made
-  in the test's folder and trusted through `AWS_CA_BUNDLE`, since production refuses an `http` endpoint
-  (owner's decision, 2026-12-26); the `/data/*` route runs in `zorzo-site`'s edge tests against a local
+  once per test session in pytest's temporary folder and trusted through `AWS_CA_BUNDLE`, since production
+  refuses an `http` endpoint (owner's decision, 2026-12-26); the `/data/*` route runs in `zorzo-site`'s edge tests against a local
   bucket in `wrangler pages dev` (F05-T04).
 - **Dashboard:** the compose `migrate` service applies the migrations once; the `dashboard-admin` service
   serves the owner's admin on `127.0.0.1:8002`; the `dashboard` service serves

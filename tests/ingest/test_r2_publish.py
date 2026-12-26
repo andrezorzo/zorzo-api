@@ -53,7 +53,7 @@ def puts(s3: S3Server) -> list[str]:
 
 
 def test_writes_the_folder_and_then_the_manifest_to_the_bucket(db: str, tmp_path: Path) -> None:
-    with S3Server([DATA_BUCKET]) as s3:
+    with S3Server([DATA_BUCKET], record=True) as s3:
         code, output, summary = ingest_to(db, tmp_path, r2_env(s3.env("R2_DATA_WRITER")))
         assert code == 0, output
 
@@ -89,7 +89,7 @@ def test_publishing_the_same_data_again_writes_the_same_keys(db: str, tmp_path: 
     version = ingest_candidate(db, tmp_path / "data", FIXTURE_CORPUS)
     twin = copy_database(db)
     try:
-        with S3Server([DATA_BUCKET]) as s3:
+        with S3Server([DATA_BUCKET], record=True) as s3:
             env = r2_env(s3.env("R2_DATA_WRITER"))
             first = run_ingest(db, tmp_path / "data", "--activate-version", str(version), env=env)
             assert first.returncode == 0, first.stdout + first.stderr
@@ -109,7 +109,7 @@ def test_publishing_the_same_data_again_writes_the_same_keys(db: str, tmp_path: 
 def test_an_unreachable_bucket_fails_the_publish_and_leaves_the_version_active(
     db: str, tmp_path: Path
 ) -> None:
-    with S3Server([DATA_BUCKET]) as s3:
+    with S3Server([DATA_BUCKET], record=True) as s3:
         env = {**r2_env(s3.env("R2_DATA_WRITER")), "R2_ENDPOINT": UNREACHABLE}
         code, output, summary = ingest_to(db, tmp_path, env)
         assert s3.requests() == []  # the server that exists got nothing: no manifest anywhere

@@ -26,6 +26,7 @@ from tests.conftest import (
     drop_database,
     ingest_candidate,
     run_ingest,
+    run_ingest_in_production,
 )
 from tests.evals.conftest import EVAL_JUDGE, Harness
 from tests.evals.test_harness import (
@@ -37,6 +38,7 @@ from tests.evals.test_harness import (
     rows,
 )
 from tests.fakes.openrouter import FakeOpenRouter
+from tests.fakes.s3 import S3Tls
 
 MODELS_TEST = ROOT / "tests/fixtures/models.test.yaml"
 CHANGED_DOCUMENT = "faq-en"
@@ -159,17 +161,19 @@ def _linked(db: str, version: int) -> int | None:
     return None if linked is None else int(linked)
 
 
-def _activate_in_production(db: str, tmp_path: Path, version: int, domain: Harness) -> tuple[int, str]:
+def _activate_in_production(
+    db: str, tmp_path: Path, version: int, domain: Harness, tls: S3Tls
+) -> tuple[int, str]:
     """`rag_ingest --activate-version` with `APP_ENV=production`, on the runs' domain, models file and eval
     config; the stored runs are marked as made in production first."""
     rows(db, "UPDATE eval_runs SET app_env = 'production' RETURNING id")
     config = tmp_path / "config"
-    done = run_ingest(
+    done = run_ingest_in_production(
+        tls,
         db,
         tmp_path / "data",
         "--activate-version",
         str(version),
-        app_env="production",
         domain=domain.name,
         domains_dir=domain.domains_dir,
         env={"MODELS_FILE": str(config / "models.yaml"), "EVALS_FILE": str(config / "evals.yaml")},
@@ -182,7 +186,7 @@ def _status(db: str, version: int) -> str:
 
 
 def test_a_one_document_change_runs_the_base_set_and_that_documents_cases_and_links_the_short_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness
+    db: str, fake: FakeOpenRouter, tmp_path: Path, harness: Harness, s3_tls: S3Tls
 ) -> None:
     candidate = _candidate(db, tmp_path)
     Script(fake, harness.cases)
@@ -215,14 +219,14 @@ def test_a_one_document_change_runs_the_base_set_and_that_documents_cases_and_li
     for lang, m in sweep["languages"].items():
         assert f"sweep {lang}: reciprocal rank {m['mrr_active']:.3g} on version 1" in run.output
 
-    code, output = _activate_in_production(db, tmp_path, candidate, harness)
+    code, output = _activate_in_production(db, tmp_path, candidate, harness, s3_tls)
 
     assert code == 0, output
     assert (_status(db, 1), _status(db, candidate)) == ("retired", "active")
 
 
 def test_a_changed_eval_case_joins_the_short_run(
-    db: str, fake: FakeOpenRouter, tmp_path: Path, changed_case_domain: Harness
+    db: str, fake: FakeOpenRouter, tmp_path: Path, changed_case_domain: Harness, s3_tls: S3Tls
 ) -> None:
     candidate = _candidate(db, tmp_path)
     Script(fake, changed_case_domain.cases)
@@ -237,7 +241,7 @@ def test_a_changed_eval_case_joins_the_short_run(
     assert kind == "short"
     assert _asked(db, run_id) == _base_set() | _expecting(CHANGED_DOCUMENT) | {changed}
 
-    code, output = _activate_in_production(db, tmp_path, candidate, changed_case_domain)
+    code, output = _activate_in_production(db, tmp_path, candidate, changed_case_domain, s3_tls)
 
     assert code == 0, output
     assert _status(db, candidate) == "active"
