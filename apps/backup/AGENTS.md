@@ -27,7 +27,7 @@ writer's token. `DOMAIN` isn't read.
 | --- | --- |
 | Dump the database to `pg/<UTC date>.dump` (a second run the same day replaces it) | `APP_ENV=local DATABASE_URL=… R2_ENDPOINT=… BACKUP_BUCKET=… R2_BACKUP_WRITER_ACCESS_KEY_ID=… R2_BACKUP_WRITER_SECRET_ACCESS_KEY=… uv run python -m rag_backup dump`, or `docker compose -f infra/compose.yaml run --rm backup dump` with the values in `infra/.env` |
 | Restore the latest dump into the scratch database `<database>_restore_test` beside the live one, check it and drop it | the same with `restore-test` |
-| Restore a dump into an empty database (the recovery path) | the same with `restore --target-url postgresql://… [--key pg/<date>.dump]` |
+| Restore a dump into an empty database (the recovery path) | the same with `restore [--key pg/<date>.dump]` and the target's `postgresql://` URL in `RESTORE_TARGET_URL` (Recovery below) |
 | Tests of this app | `uv run pytest tests/backup -q` |
 
 `dump` and `restore-test` write one `log_events` row per run (component `backup`: `backup_written` with the key
@@ -42,19 +42,23 @@ nightly and `zorzo-restore-test.timer` runs `restore-test` on the 1st of each mo
 
 ## Recovery
 
-`restore` refuses a target database that has any table, and a bucket with no dump; it writes no `log_events`
+`restore` takes its target only from `RESTORE_TARGET_URL`, never from an argument, and refuses to start when it is
+unset or blank. It refuses a target database that has any table, and a bucket with no dump; it writes no `log_events`
 row and sends no alert. It restores in one transaction: a failed restore leaves the target empty, so the same
 command can run again. On a rebuilt VPS (F05-T05's rebuild record), with only Postgres started, so its
 database is still empty (`docker compose -f infra/compose.production.yaml up -d postgres`, before anything runs
 `migrate`):
 
 ```
-docker compose -f infra/compose.production.yaml run --rm --no-deps -T backup \
-    restore --target-url "postgresql://zorzo:<password>@postgres:5432/zorzo"
+read -rs RESTORE_TARGET_URL    # type postgresql://zorzo:<password>@postgres:5432/zorzo, not echoed
+export RESTORE_TARGET_URL
+docker compose -f infra/compose.production.yaml run --rm --no-deps -T -e RESTORE_TARGET_URL backup restore
+unset RESTORE_TARGET_URL
 ```
 
-then the rest of the stack (`migrate` finds every migration applied). The target URL holds the password:
-type it, never save it to a file or the shell history (a leading space with `HISTCONTROL=ignorespace`). The
+then the rest of the stack (`migrate` finds every migration applied). The target URL holds the password: it
+goes in by the environment (`-e` with no value passes the shell's), so it is never in the process list or the
+shell history, and never saved to a file such as `infra/.env`. The
 conversations (`langgraph` schema) aren't in the dump: they expire in `SESSION_TTL` anyway, and the API
 recreates the schema at start.
 

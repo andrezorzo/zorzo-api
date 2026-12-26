@@ -3,7 +3,8 @@
     python -m rag_backup dump                                      the nightly dump to the backup bucket
     python -m rag_backup restore-test                              restore the latest dump into a scratch
                                                                    database and check it
-    python -m rag_backup restore --target-url URL [--key KEY]      restore a dump into an empty database
+    python -m rag_backup restore [--key KEY]                       restore a dump into the empty database at
+                                                                   RESTORE_TARGET_URL
 
 Exits 0 on success, 1 on any failure, and 143 on SIGTERM (the step it stopped is recorded as failed). The
 contract is in apps/backup/AGENTS.md ("Commands").
@@ -82,13 +83,13 @@ async def _job(command: str, settings: BackupSettings, limits: Limits) -> int:
         await db.close()
 
 
-async def _restore(args: argparse.Namespace, settings: BackupSettings) -> int:
+async def _restore(args: argparse.Namespace, settings: BackupSettings, target_url: str) -> int:
     try:
         key = await restore(
             PgTools(settings.database_url),
             PostgresBackupDatabase(settings.database_url),
             _store(settings),
-            args.target_url,
+            target_url,
             args.key,
         )
     except RestoreRefusedError as exc:
@@ -136,8 +137,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("dump", help="dump the database to the backup bucket under today's UTC date")
     commands.add_parser("restore-test", help="restore the latest dump into a scratch database and check it")
-    recover = commands.add_parser("restore", help="restore a dump into an empty database")
-    recover.add_argument("--target-url", required=True, help="the empty database, as a postgresql:// URL")
+    recover = commands.add_parser(
+        "restore", help="restore a dump into the empty database at RESTORE_TARGET_URL (a postgresql:// URL)"
+    )
     recover.add_argument("--key", help="the dump's key, pg/<date>.dump (default: the latest)")
     args = parser.parse_args()
     try:
@@ -148,7 +150,14 @@ def main() -> None:
         print(f"{PROG}: refusing to start: {exc}", file=sys.stderr)
         sys.exit(1)
     if args.command == "restore":
-        sys.exit(asyncio.run(_stoppable(lambda: _restore(args, settings))))
+        target = settings.restore_target_url.get_secret_value().strip() if settings.restore_target_url else ""
+        if not target:
+            print(
+                f"{PROG}: refusing to restore: set RESTORE_TARGET_URL to the empty database's URL",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        sys.exit(asyncio.run(_stoppable(lambda: _restore(args, settings, target))))
     sys.exit(asyncio.run(_stoppable(lambda: _job(args.command, settings, limits))))
 
 
