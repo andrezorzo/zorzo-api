@@ -419,8 +419,17 @@ def empty_db() -> Iterator[str]:
     drop_database(url)
 
 
-def default_sigint() -> None:
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
+# A pytest started with SIGINT ignored (in the background, under nohup, on some CI runners) hands the ignore
+# to the child, and Ctrl-C would never reach it: the child puts Python's own handler back first (asyncio.run
+# turns Ctrl-C into a cancellation only over that handler), then runs the command. No `preexec_fn`: Python
+# between fork and exec isn't safe with the test process's threads.
+CTRL_C_RESTORE = [
+    sys.executable,
+    "-c",
+    "import runpy, signal; signal.signal(signal.SIGINT, signal.default_int_handler); "
+    "runpy.run_module('rag_backup', run_name='__main__', alter_sys=True)",
+    "restore",
+]
 
 
 def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empty_db: str) -> None:
@@ -431,7 +440,7 @@ def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empt
         black_hole.listen()
         black_hole.settimeout(CONNECTED_WAIT_S)
         process = subprocess.Popen(
-            [sys.executable, "-m", "rag_backup", "restore"],
+            CTRL_C_RESTORE,
             cwd=ROOT,
             env={
                 "PATH": os.environ["PATH"],
@@ -447,9 +456,6 @@ def test_ctrl_c_on_a_restore_stuck_in_a_transfer_exits_130_at_once(db: str, empt
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-            # A pytest started with SIGINT ignored (in the background, under nohup, on some CI runners) would
-            # hand the ignore to the child, and Ctrl-C would never reach it: the child gets the default back.
-            preexec_fn=default_sigint,
         )
         try:
             connection, _ = black_hole.accept()  # the listing of the dumps is now waiting for an answer
