@@ -13,6 +13,8 @@ contract is in apps/backup/AGENTS.md ("Commands").
 import argparse
 import asyncio
 import contextlib
+import logging
+import os
 import signal
 import sys
 from collections.abc import Awaitable, Callable
@@ -26,7 +28,7 @@ from rag_core.adapters.backup_db import PostgresBackupDatabase
 from rag_core.adapters.event_log import PostgresEventLog
 from rag_core.adapters.pg_tools import PgTools
 from rag_core.adapters.postgres import Database
-from rag_core.adapters.r2 import R2BackupStore, s3_client
+from rag_core.adapters.r2 import BACKUP_MAX_ATTEMPTS, BACKUP_READ_TIMEOUT_S, R2BackupStore, s3_client
 from rag_core.limits import Limits, load_limits
 from rag_core.services.alerts import Alerts
 from rag_core.services.backup import (
@@ -54,6 +56,8 @@ def _store(settings: BackupSettings) -> R2BackupStore:
         settings.r2_endpoint,
         settings.r2_backup_writer_access_key_id.get_secret_value(),
         settings.r2_backup_writer_secret_access_key.get_secret_value(),
+        read_timeout_s=BACKUP_READ_TIMEOUT_S,
+        max_attempts=BACKUP_MAX_ATTEMPTS,
     )
     return R2BackupStore(client, settings.backup_bucket)
 
@@ -132,6 +136,20 @@ async def _stoppable(command: Callable[[], Awaitable[int]]) -> int:
     return EXIT_SIGTERM if terminated else code
 
 
+def _exit_now(code: int) -> None:
+    """Ends the process at once, once the outcome is recorded and the connections closed: a transfer its
+    deadline or a stop cut short may still hold an `asyncio.to_thread` worker, which `asyncio.run` and the
+    interpreter's exit would wait for (as PID 1 in the container, past systemd's SIGTERM too)."""
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
+
+
+async def _run(command: Callable[[], Awaitable[int]]) -> None:
+    _exit_now(await _stoppable(command))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -157,8 +175,8 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        sys.exit(asyncio.run(_stoppable(lambda: _restore(args, settings, target))))
-    sys.exit(asyncio.run(_stoppable(lambda: _job(args.command, settings, limits))))
+        asyncio.run(_run(lambda: _restore(args, settings, target)))
+    asyncio.run(_run(lambda: _job(args.command, settings, limits)))
 
 
 if __name__ == "__main__":

@@ -21,6 +21,10 @@ CONNECT_TIMEOUT_S = 10
 # A single PutObject of a dump can take a while on the VPS's uplink; a stalled read still ends.
 READ_TIMEOUT_S = 120
 MAX_ATTEMPTS = 3  # botocore's `standard` retry mode: the first try and two retries
+# The backup store's bound on a stalled request: its attempts times (connect + read timeout) end well inside
+# the backup's upload and download deadlines, so a hung transfer's worker thread ends soon after its step.
+BACKUP_READ_TIMEOUT_S = 60
+BACKUP_MAX_ATTEMPTS = 2
 CHECKSUM_WHEN_REQUIRED = "when_required"
 JSON_CONTENT_TYPE = "application/json"
 MANIFEST_KEY = "manifest.json"
@@ -28,7 +32,13 @@ DATA_PREFIX = "data/"  # the publisher's folders are URL paths; the bucket's key
 DUMP_CONTENT_TYPE = "application/octet-stream"
 
 
-def s3_client(endpoint: str, access_key_id: str, secret_access_key: str) -> S3Client:
+def s3_client(
+    endpoint: str,
+    access_key_id: str,
+    secret_access_key: str,
+    read_timeout_s: int = READ_TIMEOUT_S,
+    max_attempts: int = MAX_ATTEMPTS,
+) -> S3Client:
     """A client on R2's S3 endpoint with one access key (a token scoped to one bucket)."""
     return boto3.client(
         "s3",
@@ -38,8 +48,8 @@ def s3_client(endpoint: str, access_key_id: str, secret_access_key: str) -> S3Cl
         aws_secret_access_key=secret_access_key,
         config=Config(
             connect_timeout=CONNECT_TIMEOUT_S,
-            read_timeout=READ_TIMEOUT_S,
-            retries={"mode": "standard", "max_attempts": MAX_ATTEMPTS},
+            read_timeout=read_timeout_s,
+            retries={"mode": "standard", "max_attempts": max_attempts},
             request_checksum_calculation=CHECKSUM_WHEN_REQUIRED,
             response_checksum_validation=CHECKSUM_WHEN_REQUIRED,
         ),

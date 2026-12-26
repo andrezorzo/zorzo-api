@@ -5,6 +5,7 @@ in-memory fakes; the entry point's SIGTERM against a test database with a `pg_du
 import asyncio
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -16,6 +17,9 @@ from typing import Any, Literal
 
 import psycopg
 import pytest
+from pydantic import SecretStr
+from rag_backup.__main__ import _store
+from rag_backup.settings import BackupSettings
 from rag_core.ports import AlertKind
 from rag_core.services import backup as service
 from rag_core.services.alerts import Alerts
@@ -319,3 +323,83 @@ def test_sigterm_records_the_running_step_as_failed_kills_the_tool_and_exits_143
         ).fetchall()
     assert found == [({"step": "dump", "error": TERMINATED},)]
     assert alert == [(True,)]
+
+
+# The command with the upload's deadline cut short, through the module's own seam.
+SHORT_UPLOAD = f"""
+import sys
+from rag_core.services import backup
+backup.STEP_DEADLINES_S["upload"] = {SHORT_DEADLINE_S}
+from rag_backup.__main__ import main
+sys.argv = ["rag_backup", "dump"]
+main()
+"""
+# Well under the backup client's own bound on a stalled request (its read timeout, times its attempts).
+HUNG_UPLOAD_EXIT_S = 20
+FAKE_PG_DUMP = """#!/bin/sh
+if [ "$1" = "--version" ]; then echo "pg_dump (PostgreSQL) 17.12"; exit 0; fi
+for arg; do case "$arg" in --file=*) echo dump > "${arg#--file=}";; esac; done
+"""
+FAKE_PG_RESTORE = "#!/bin/sh\nexit 0\n"
+
+
+def test_a_hung_upload_is_recorded_and_the_command_exits_without_waiting_for_the_transfer(
+    db: str, tmp_path: Path
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in (("pg_dump", FAKE_PG_DUMP), ("pg_restore", FAKE_PG_RESTORE)):
+        (bin_dir / name).write_text(script)
+        (bin_dir / name).chmod(0o755)
+    # An endpoint that accepts the connection and never answers: the PutObject hangs in its worker thread.
+    with socket.socket() as black_hole:
+        black_hole.bind(("127.0.0.1", 0))
+        black_hole.listen()
+        endpoint = f"http://127.0.0.1:{black_hole.getsockname()[1]}"
+        started = time.monotonic()
+        done = subprocess.run(
+            [sys.executable, "-c", SHORT_UPLOAD],
+            cwd=ROOT,
+            env={
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "HOME": os.environ.get("HOME", "/tmp"),
+                "APP_ENV": "local",
+                "DATABASE_URL": db,
+                "BACKUP_BUCKET": BACKUP_BUCKET,
+                "R2_ENDPOINT": endpoint,
+                "R2_BACKUP_WRITER_ACCESS_KEY_ID": "test",
+                "R2_BACKUP_WRITER_SECRET_ACCESS_KEY": "test",
+            },
+            capture_output=True,
+            text=True,
+            timeout=HUNG_UPLOAD_EXIT_S * 3,
+        )
+        elapsed = time.monotonic() - started
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert elapsed < HUNG_UPLOAD_EXIT_S
+    with psycopg.connect(db) as conn:
+        found = conn.execute("SELECT fields FROM log_events WHERE event = 'backup_failed'").fetchall()
+        alert = conn.execute(
+            "SELECT closed_at IS NULL FROM alert_states WHERE kind = 'backup_failed'"
+        ).fetchall()
+    assert found == [({"step": "upload", "error": "timeout"},)]
+    assert alert == [(True,)]
+
+
+def test_the_backup_stores_own_bound_on_a_stalled_request_ends_before_the_steps_deadline() -> None:
+    client = _store(
+        BackupSettings(
+            app_env="local",
+            database_url="postgresql://zorzo@localhost/zorzo",
+            r2_endpoint="http://127.0.0.1:9",
+            backup_bucket=BACKUP_BUCKET,
+            r2_backup_writer_access_key_id=SecretStr("test"),
+            r2_backup_writer_secret_access_key=SecretStr("test"),
+        )
+    ).client
+    config = client.meta.config
+    attempts = config.retries["total_max_attempts"]
+    worst_s = attempts * (config.connect_timeout + config.read_timeout)
+
+    assert worst_s < min(service.STEP_DEADLINES_S["upload"], service.STEP_DEADLINES_S["download"])
