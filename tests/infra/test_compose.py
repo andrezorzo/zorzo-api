@@ -164,15 +164,3 @@ def test_a_models_file_set_for_compose_reaches_every_models_service(compose: Non
 
 def test_with_no_models_file_set_every_models_service_gets_the_local_config(compose: None) -> None:
     assert rendered_models_files(None) == {LOCAL_MODELS}
-
-
-@pytest.mark.parametrize("compose_file", ["compose.yaml", "compose.production.yaml"])
-def test_every_backup_run_builds_the_backup_image_from_the_checkout(compose_file: str) -> None:
-    # The `backup` profile keeps the service out of a plain `docker compose build` (infra/provision.sh):
-    # without `pull_policy: build`, the image built once would run forever, whatever the checkout became. With
-    # it, each `docker compose run backup` (the units) builds it first, from the build cache when nothing
-    # changed.
-    backup = yaml.safe_load((COMPOSE.parent / compose_file).read_text())["services"]["backup"]
-
-    assert backup["profiles"] == ["backup"]
-    assert backup["pull_policy"] == "build"

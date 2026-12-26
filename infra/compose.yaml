@@ -149,9 +149,6 @@ services:
       dockerfile: infra/Dockerfile
       target: backup  # the base image plus postgresql-client-17
     profiles: ["backup"]
-    # Built by every `run`, from the build cache when nothing changed: the profile keeps the service out of a
-    # plain `docker compose build`, so the image would otherwise stay the first one built.
-    pull_policy: build
     # The entrypoint, not the command: `run backup <command>` appends it to the backup command.
     entrypoint: ["python", "-m", "rag_backup"]
     environment:
