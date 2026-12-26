@@ -1,6 +1,6 @@
 # 38: Browser tests that don't flake
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** zorzo-site's browser tests fail now and then on `main` after a pull request passed with the same
 code, and in a local full run under load, while each passes when run alone (found during F05-T37, 2026-12-25). A
@@ -29,10 +29,10 @@ series pages, the clock helper `freezeClock`.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · Each named test passes in 20 runs in a row under the full suite's load
+- [x] **AC1** · Each named test passes in 20 runs in a row under the full suite's load
   (`npx playwright test <spec> --repeat-each=20` alongside a full run, or CI's four shards), with its cause written
   in a record in this folder.
-- [ ] **AC2** · No Playwright retry, longer timeout or `waitForTimeout` is added to make a named test pass; each
+- [x] **AC2** · No Playwright retry, longer timeout or `waitForTimeout` is added to make a named test pass; each
   waits on the state it needs.
 - [ ] **AC3** · Two CI runs in a row on `main` after the merge pass with none of these tests failing.
 
