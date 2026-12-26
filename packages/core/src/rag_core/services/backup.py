@@ -202,12 +202,12 @@ async def _same_major(job: Job) -> None:
 
 
 @asynccontextmanager
-async def _step(step: str) -> AsyncIterator[None]:
-    """Runs the step under its deadline (`STEP_DEADLINES_S`) and turns any failure inside into the step's
-    `BackupFailedError`, named by the error's class: `timeout` past the deadline, `terminated` when a stop
-    cancelled the run, so either is recorded like any failure."""
+async def _step(step: str, bounded: bool = True) -> AsyncIterator[None]:
+    """Runs the step under its deadline (`STEP_DEADLINES_S`; none when not `bounded`) and turns any failure
+    inside into the step's `BackupFailedError`, named by the error's class: `timeout` past the deadline,
+    `terminated` when a stop cancelled the run, so either is recorded like any failure."""
     try:
-        async with asyncio.timeout(STEP_DEADLINES_S[step]):
+        async with asyncio.timeout(STEP_DEADLINES_S[step] if bounded else None):
             yield
     except BackupFailedError:
         raise
@@ -280,14 +280,17 @@ async def _restore_and_check(job: Job, today: date, live: str, scratch: str) -> 
             return key, await reads.row_counts(restored)
 
 
-async def _download_and_restore(tools: DumpTools, store: BackupStore, key: str, target_url: str) -> None:
+async def _download_and_restore(
+    tools: DumpTools, store: BackupStore, key: str, target_url: str, bounded: bool = True
+) -> None:
     """Downloads the dump at `key` to a temporary folder and restores it into the database at `target_url`;
-    a failure is the `download` or `restore` step's `BackupFailedError`."""
+    a failure is the `download` or `restore` step's `BackupFailedError`. Not `bounded`, the steps have no
+    deadline."""
     with tempfile.TemporaryDirectory(prefix="zorzo-restore-") as folder:
         path = Path(folder) / DUMP_FILE
-        async with _step("download"):
+        async with _step("download", bounded):
             await store.get(key, path)
-        async with _step("restore"):
+        async with _step("restore", bounded):
             await tools.restore(path, target_url)
 
 
@@ -308,5 +311,7 @@ async def restore(
         if found is None:
             raise RestoreRefusedError("the bucket holds no dump")
         _, key = found
-    await _download_and_restore(tools, store, key, target_url)
+    # No step deadline: the owner runs it by hand, under no unit's timeout, and a restore cut short is rolled
+    # back (one transaction), so a deadline smaller than the database would make every retry fail.
+    await _download_and_restore(tools, store, key, target_url, bounded=False)
     return key

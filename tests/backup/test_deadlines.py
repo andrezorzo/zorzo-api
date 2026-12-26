@@ -19,7 +19,7 @@ import pytest
 from rag_core.ports import AlertKind
 from rag_core.services import backup as service
 from rag_core.services.alerts import Alerts
-from rag_core.services.backup import TERMINATED, Job, dump_key, run_backup, run_restore_test
+from rag_core.services.backup import TERMINATED, Job, dump_key, restore, run_backup, run_restore_test
 
 from tests.conftest import ROOT, create_migrated_database, drop_database
 from tests.fakes.agent import LIMITS
@@ -29,6 +29,7 @@ from tests.fakes.s3 import S3Server
 TODAY = date(2026, 12, 26)
 SHORT_DEADLINE_S = 0.05
 HANG_S = 3600.0  # a step that never ends on its own
+SLOW_S = 0.3  # a step that ends, past SHORT_DEADLINE_S
 SERVER_MAJOR = 17
 LIVE = "zorzo"
 BACKUP_BUCKET = "zorzo-backups"
@@ -39,16 +40,20 @@ EXIT_SIGTERM = 128 + signal.SIGTERM
 
 
 class Tools:
-    """`pg_dump` and `pg_restore`; `hang` names the call that never ends."""
+    """`pg_dump` and `pg_restore`; `hang` names the call that never ends, `slow` one that takes `SLOW_S`."""
 
-    def __init__(self, hang: str | None = None) -> None:
+    def __init__(self, hang: str | None = None, slow: str | None = None) -> None:
         self.hang = hang
+        self.slow = slow
         self.started = asyncio.Event()
+        self.restored = False
 
     async def _call(self, name: str) -> None:
         if self.hang == name:
             self.started.set()
             await asyncio.sleep(HANG_S)
+        if self.slow == name:
+            await asyncio.sleep(SLOW_S)
 
     async def client_major(self) -> int:
         return SERVER_MAJOR
@@ -62,6 +67,7 @@ class Tools:
 
     async def restore(self, path: Path, database_url: str) -> None:
         await self._call("restore")
+        self.restored = True
 
 
 class Reads:
@@ -81,8 +87,9 @@ class Reads:
 
 
 class Database:
-    def __init__(self, hang: str | None = None) -> None:
+    def __init__(self, hang: str | None = None, empty: str | None = None) -> None:
         self.hang = hang
+        self.empty = empty  # the URL of a database with no table (the recovery's target)
         self.dropped: list[str] = []
 
     @property
@@ -102,7 +109,7 @@ class Database:
         self.dropped.append(name)
 
     async def tables(self, url: str) -> set[tuple[str, str]]:
-        return {("public", "chunks")}
+        return set() if url == self.empty else {("public", "chunks")}
 
     @asynccontextmanager
     async def restored(self, url: str) -> AsyncIterator[Reads]:
@@ -185,6 +192,22 @@ async def test_a_hung_restore_fails_the_restore_test_and_still_drops_the_scratch
     assert events.rows == [("error", "restore_failed", {"check": "restore", "error": "timeout"})]
     assert alerter.sent == [("restore_failed", "the check restore failed")]
     assert database.dropped == [f"{LIVE}_restore_test"]
+
+
+@pytest.mark.usefixtures("short")
+async def test_the_recovery_restore_has_no_step_deadline_while_the_restore_test_has() -> None:
+    # A large database's restore outlasts the restore test's deadline; the recovery must still finish, or each
+    # retry would be cut and rolled back.
+    tools = Tools(slow="restore")
+    target = "postgresql://zorzo@localhost/rebuilt"
+
+    key = await restore(tools, Database(empty=target), Store(), target, None)
+
+    assert key == dump_key(TODAY)
+    assert tools.restored
+    run, events, _ = job(Tools(slow="restore"), Database())
+    assert await run_restore_test(run, TODAY) is False
+    assert events.rows == [("error", "restore_failed", {"check": "restore", "error": "timeout"})]
 
 
 async def test_an_enclosing_steps_deadline_fails_as_the_enclosing_step(

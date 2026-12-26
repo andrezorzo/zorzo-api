@@ -34,7 +34,7 @@ writer's token. `DOMAIN` isn't read.
 and size, `backup_failed` with the failed step and the error's class, `restore_passed` with the key and each
 table's row count, `restore_failed` with the failed check), log the same line, and open the alert of their kind
 on a failure (`backup_failed`, `restore_failed`; Telegram in production, a log line locally), closed by the next
-success. They exit 0 on success and 1 on a failure. Each step has a deadline (LLD section 9, `BACKUP_STEP_DEADLINE`);
+success. They exit 0 on success and 1 on a failure. Each step of `dump` and `restore-test` has a deadline (LLD section 9, `BACKUP_STEP_DEADLINE`; `restore` has none);
 SIGTERM (a stop, systemd's timeout) fails the running step as `terminated`, kills its tool and exits 143. On the VPS, `infra/systemd/zorzo-backup.timer` runs `dump`
 nightly and `zorzo-restore-test.timer` runs `restore-test` on the 1st of each month (LLD section 9,
 `BACKUP_SCHEDULE` and `RESTORE_TEST_SCHEDULE`); a run by hand is `sudo systemctl start zorzo-backup.service` (or
