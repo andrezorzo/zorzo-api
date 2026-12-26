@@ -6,6 +6,8 @@ loop. The client sends only what R2's S3 API documents: no checksum trailer (`wh
 """
 
 import asyncio
+import shutil
+from pathlib import Path
 from typing import Any
 
 import boto3
@@ -23,6 +25,7 @@ CHECKSUM_WHEN_REQUIRED = "when_required"
 JSON_CONTENT_TYPE = "application/json"
 MANIFEST_KEY = "manifest.json"
 DATA_PREFIX = "data/"  # the publisher's folders are URL paths; the bucket's keys are the path under /data/
+DUMP_CONTENT_TYPE = "application/octet-stream"
 
 
 def s3_client(endpoint: str, access_key_id: str, secret_access_key: str) -> S3Client:
@@ -63,3 +66,34 @@ class R2DataPublisher:
         await asyncio.to_thread(
             self.client.put_object, Bucket=self.bucket, Key=key, Body=body, ContentType=JSON_CONTENT_TYPE
         )
+
+
+class R2BackupStore:
+    """The BackupStore on the backup bucket. A dump is one PutObject, never a multipart upload: one request
+    the backup token's scope covers, and a dump past R2's single-upload limit fails the backup."""
+
+    def __init__(self, client: S3Client, bucket: str) -> None:
+        self.client = client
+        self.bucket = bucket
+
+    async def put(self, key: str, path: Path) -> None:
+        await asyncio.to_thread(self._put, key, path)
+
+    def _put(self, key: str, path: Path) -> None:
+        with path.open("rb") as body:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=DUMP_CONTENT_TYPE)
+
+    async def keys(self, prefix: str) -> list[str]:
+        return await asyncio.to_thread(self._keys, prefix)
+
+    def _keys(self, prefix: str) -> list[str]:
+        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+        return [item["Key"] for page in pages for item in page.get("Contents", [])]
+
+    async def get(self, key: str, path: Path) -> None:
+        await asyncio.to_thread(self._get, key, path)
+
+    def _get(self, key: str, path: Path) -> None:
+        found = self.client.get_object(Bucket=self.bucket, Key=key)
+        with path.open("wb") as out:
+            shutil.copyfileobj(found["Body"], out)
