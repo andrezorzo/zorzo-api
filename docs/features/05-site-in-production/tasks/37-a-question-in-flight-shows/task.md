@@ -1,6 +1,6 @@
 # 37: A question in flight shows, and holds the box
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** Two visible fixes on the home page's question box and answer panel in zorzo-site, from the
 owner's use of the live site (2026-12-25):

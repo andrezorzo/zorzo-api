@@ -2252,8 +2252,10 @@ Behavior only; rendering and the 3D brain are in `zorzo-site`'s LLD.
 - **Asking:** the invisible Turnstile widget produces a token for each question; after a token is used the
   widget is reset and the next one is fetched in the background, so a question rarely waits. The widget's
   script loads on the first interaction with the question box, not on page load. The front sends `POST /api/v1/ask` with `fetch`
-  and reads the SSE stream from the body (`EventSource` can't send a POST). A new question cancels the current
-  stream (`AbortController`).
+  and reads the SSE stream from the body (`EventSource` can't send a POST). One question at a time (F05-T37):
+  while a question runs, the box takes no other (the field, the send button, the example questions and the
+  suggestion) and shows a working sign on the box (zorzo-site's LLD); the steps panel's close, the answer panel's
+  close and "new conversation" stop it, aborting the stream (`AbortController`), and free the box.
 - **Reactions:**
 
   | Case | Reaction |
