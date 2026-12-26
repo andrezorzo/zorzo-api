@@ -43,7 +43,8 @@ nightly and `zorzo-restore-test.timer` runs `restore-test` on the 1st of each mo
 ## Recovery
 
 `restore` refuses a target database that has any table, and a bucket with no dump; it writes no `log_events`
-row and sends no alert. On a rebuilt VPS (F05-T05's rebuild record), with only Postgres started, so its
+row and sends no alert. It restores in one transaction: a failed restore leaves the target empty, so the same
+command can run again. On a rebuilt VPS (F05-T05's rebuild record), with only Postgres started, so its
 database is still empty (`docker compose -f infra/compose.production.yaml up -d postgres`, before anything runs
 `migrate`):
 

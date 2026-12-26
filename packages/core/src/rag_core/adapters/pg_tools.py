@@ -94,10 +94,12 @@ class PgTools:
         await self._run(PG_RESTORE, "--list", str(path))
 
     async def restore(self, path: Path, database_url: str) -> None:
-        """Restores the dump into the database at `database_url`, stopping at the first error. Objects are
-        owned by the restoring role, so a rebuild with another role name restores too."""
+        """Restores the dump into the database at `database_url` in one transaction, stopping at the first
+        error: a failed restore leaves the database as it was, so it can be retried. Objects are owned by the
+        restoring role, so a rebuild with another role name restores too."""
         await self._run(
             PG_RESTORE,
+            "--single-transaction",
             "--exit-on-error",
             "--no-owner",
             f"--dbname={make_url(database_url).database}",

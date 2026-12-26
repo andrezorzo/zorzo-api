@@ -277,3 +277,20 @@ def test_restore_refuses_a_database_with_tables(corpus_db: str, db: str, empty_d
         assert done.returncode == 0, done.stdout + done.stderr
     assert rows(empty_db, "SELECT status FROM corpus_versions") == [("active",)]
     assert rows(empty_db, "SELECT count(*) FROM chunks") == rows(corpus_db, "SELECT count(*) FROM chunks")
+
+
+def test_a_failed_restore_leaves_the_target_empty_so_it_can_be_retried(corpus_db: str, empty_db: str) -> None:
+    # A type named like a table of the dump: the target has no table, so the restore starts, and fails at that
+    # table, after others were created. One transaction rolls them back.
+    execute(empty_db, "CREATE TYPE chunks AS (x integer)")
+    with S3Server([BACKUP_BUCKET]) as s3:
+        assert backup(corpus_db, s3, "dump").returncode == 0
+
+        failed = backup(corpus_db, s3, "restore", "--target-url", empty_db)
+        assert failed.returncode == 1
+        assert rows(empty_db, "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'") == [(0,)]
+
+        execute(empty_db, "DROP TYPE chunks")
+        done = backup(corpus_db, s3, "restore", "--target-url", empty_db)
+        assert done.returncode == 0, done.stdout + done.stderr
+    assert rows(empty_db, "SELECT count(*) FROM chunks") == rows(corpus_db, "SELECT count(*) FROM chunks")
