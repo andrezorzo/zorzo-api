@@ -210,3 +210,10 @@ def test_the_backup_timers_run_the_dump_nightly_and_the_restore_test_monthly() -
         assert timer["Persistent"] == "true", name
         assert timer["Unit"] == f"{name}.service", name
         assert parse(UNITS / f"{name}.timer")["Install"]["WantedBy"] == "timers.target", name
+
+
+def test_the_restore_test_waits_for_a_dump_started_with_it_but_never_starts_one() -> None:
+    unit = parse(UNITS / "zorzo-restore-test.service")["Unit"]
+
+    assert unit["After"].split() == ["docker.service", "zorzo-backup.service"]
+    assert "zorzo-backup.service" not in unit.get("Wants", "") + unit.get("Requires", "")
