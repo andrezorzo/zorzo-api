@@ -1,6 +1,6 @@
 # 40: The busy-box close test that doesn't flake
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** `busy.spec.ts`, "the steps panel's close stops the question and frees the box", fails now and
 then under the full suite's load: the click on `#teleClose` times out with "element is not stable" (F05-T04's full
@@ -16,9 +16,9 @@ F05-T38 did.
 
 **Blocked by:** none.
 
-- [ ] **AC1** · The test passes in 20 runs in a row under the full suite's load, with its cause written in a record
+- [x] **AC1** · The test passes in 20 runs in a row under the full suite's load, with its cause written in a record
   in this folder.
-- [ ] **AC2** · No Playwright retry, longer timeout or `waitForTimeout` is added to make it pass; it waits on the
+- [x] **AC2** · No Playwright retry, longer timeout or `waitForTimeout` is added to make it pass; it waits on the
   state it needs.
 
 ## Plan
