@@ -15,6 +15,6 @@
 
 - [x] **AC1** · An ingest with the R2 adapter writes `data/<hash>/` and then the manifest, in that order (tested against a local S3-compatible server).
 - [x] **AC2** · The edge function serves `/data/*` from the data bucket: the manifest with no cache, the hashed files as immutable (tested in the local Pages runtime with a local bucket).
-- [ ] **AC3** · The ingest and backup tokens can each write only their own bucket; the data bucket is read only by the edge function (recorded in this task folder).
+- [x] **AC3** · The ingest and backup tokens can each write only their own bucket; the data bucket is read only by the edge function (recorded in this task folder).
 - [ ] **AC4** · The nightly backup writes one dump per date to the backup bucket, whose lifecycle expires dumps after `BACKUP_RETENTION`; a restore of the latest dump into a scratch database passes the health check (recorded in this task folder).
 - [x] **AC5** · zorzo-api LLD "Components and dependencies" (DataPublisher) and "Background processes" (backup) match what was built.
