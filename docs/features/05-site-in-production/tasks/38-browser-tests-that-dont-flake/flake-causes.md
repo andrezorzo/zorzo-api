@@ -144,4 +144,10 @@ in round 4 (15 s at most in round 5), and every run of both AC1 commands passed 
 
 ## AC3: main CI runs after merge
 
-pending
+The two CI runs on zorzo-site `main` right after the merge, every job passing (Playwright's four shards, build tests,
+edge/browser tests):
+
+| Run | Commit | When (UTC) | Result |
+| --- | --- | --- | --- |
+| 51976080745 | `6d42c0d`, merge of #61 (this task) | 2026-12-26 16:34 | success |
+| 52033181897 | `1470386`, merge of #62 (F05-T04) | 2026-12-27 00:43 | success |
