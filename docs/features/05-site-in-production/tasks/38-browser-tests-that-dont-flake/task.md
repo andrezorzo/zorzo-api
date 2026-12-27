@@ -34,7 +34,7 @@ series pages, the clock helper `freezeClock`.
   in a record in this folder.
 - [x] **AC2** · No Playwright retry, longer timeout or `waitForTimeout` is added to make a named test pass; each
   waits on the state it needs.
-- [ ] **AC3** · Two CI runs in a row on `main` after the merge pass with none of these tests failing.
+- [x] **AC3** · Two CI runs in a row on `main` after the merge pass with none of these tests failing.
 
 ## Plan
 
