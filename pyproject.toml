@@ -9,6 +9,7 @@ dependencies = [
     "rag-dashboard",
     "rag-ingest",
     "rag-evals",
+    "rag-backup",
     "domain-zorzo",
 ]
 
@@ -19,7 +20,7 @@ package = false
 constraint-dependencies = ["langgraph-checkpoint==4.3.1", "langgraph-prebuilt==1.1.1"]
 
 [tool.uv.workspace]
-members = ["packages/core", "apps/api", "apps/dashboard", "apps/ingest", "apps/evals", "domains/zorzo"]
+members = ["packages/core", "apps/api", "apps/dashboard", "apps/ingest", "apps/evals", "apps/backup", "domains/zorzo"]
 
 [tool.uv.sources]
 rag-core = { workspace = true }
@@ -27,6 +28,7 @@ rag-api = { workspace = true }
 rag-dashboard = { workspace = true }
 rag-ingest = { workspace = true }
 rag-evals = { workspace = true }
+rag-backup = { workspace = true }
 domain-zorzo = { workspace = true }
 
 [dependency-groups]
@@ -45,6 +47,11 @@ dev = [
     "jsonschema>=4.26.0",
     "types-jsonschema>=4.26.0.20261006",
     "markdown-it-py>=4.3.0",
+    # Exact pins, releases at least two weeks old (F05-T04): moto's S3 server for the R2 adapter's tests, and
+    # the two packages its ThreadedMotoServer needs (its `server` extra would also pull docker and cfn-lint).
+    "moto[s3]==5.2.6",
+    "flask==3.1.3",
+    "flask-cors==6.0.5",
 ]
 
 [tool.ruff]
@@ -62,12 +69,12 @@ select = ["E", "W", "F", "I", "N", "B", "UP", "SIM", "RUF"]
 python_version = "3.13"
 strict = true
 plugins = ["mypy_django_plugin.main"]
-mypy_path = "packages/core/src:apps/api/src:apps/ingest/src:apps/evals/src:domains/zorzo/src:apps/dashboard"
+mypy_path = "packages/core/src:apps/api/src:apps/ingest/src:apps/evals/src:apps/backup/src:domains/zorzo/src:apps/dashboard"
 explicit_package_bases = true
 exclude = ["apps/dashboard/data/migrations/"]
 
 [[tool.mypy.overrides]]
-module = ["dj_database_url.*", "onnxruntime.*", "py_rust_stemmers.*"]
+module = ["dj_database_url.*", "onnxruntime.*", "py_rust_stemmers.*", "boto3.*", "botocore.*"]
 ignore_missing_imports = true
 
 [tool.django-stubs]
@@ -91,14 +98,14 @@ filterwarnings = [
 ]
 
 [tool.importlinter]
-root_packages = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "rag_dashboard", "data", "pages", "domain_zorzo"]
+root_packages = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "rag_backup", "rag_dashboard", "data", "pages", "domain_zorzo"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core never imports apps or domains"
 type = "forbidden"
 source_modules = ["rag_core"]
-forbidden_modules = ["rag_api", "rag_ingest", "rag_evals", "domain_zorzo"]
+forbidden_modules = ["rag_api", "rag_ingest", "rag_evals", "rag_backup", "domain_zorzo"]
 
 [[tool.importlinter.contracts]]
 name = "the domain never imports core adapters"
@@ -115,10 +122,10 @@ forbidden_modules = ["rag_core"]
 [[tool.importlinter.contracts]]
 name = "only core adapters use network clients"
 type = "forbidden"
-source_modules = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "domain_zorzo"]
+source_modules = ["rag_core", "rag_api", "rag_ingest", "rag_evals", "rag_backup", "domain_zorzo"]
 forbidden_modules = [
     "sqlalchemy", "psycopg", "httpx", "langchain_ollama", "fastembed", "pgvector", "huggingface_hub", "litellm", "openai", "langsmith", "fast_langdetect",
-    "psycopg_pool",
+    "psycopg_pool", "boto3", "botocore",
 ]
 ignore_imports = [
     "rag_core.adapters.** -> sqlalchemy",
@@ -133,6 +140,8 @@ ignore_imports = [
     "rag_core.adapters.** -> langsmith",
     "rag_core.adapters.** -> psycopg_pool",
     "rag_core.adapters.** -> fast_langdetect",
+    "rag_core.adapters.** -> boto3",
+    "rag_core.adapters.** -> botocore",
     "rag_api.main -> langsmith",  # turns LangChain's own tracing off at startup
 ]
 # Apps wire adapters at startup, so an app reaching a client through an adapter is allowed.

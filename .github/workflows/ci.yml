@@ -65,6 +65,31 @@ jobs:
           echo "${SHA}  gitleaks_${V}_linux_x64.tar.gz" | sha256sum -c -
           tar -xzf "gitleaks_${V}_linux_x64.tar.gz" gitleaks
           sudo mv gitleaks /usr/local/bin/
+      - name: Install postgresql-client-17 (backup job)
+        # The backup tests run pg_dump and pg_restore of the server's major version; the runner's client is
+        # older, so it comes from the PostgreSQL apt repository. Its signing key is the one with the fingerprint
+        # fixed here (https://www.postgresql.org/download/linux/ubuntu/): only that key, exported from a
+        # throwaway keyring, becomes `signed-by`, so any other key in the downloaded file is never trusted.
+        run: |
+          FPR=B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          KEY=/usr/share/keyrings/pgdg.gpg
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          curl -fsSLo "$GNUPGHOME/download.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          gpg --batch --quiet --import "$GNUPGHOME/download.asc"
+          gpg --batch --export "$FPR" > "$GNUPGHOME/pgdg.gpg"
+          # Exactly one primary key, the pinned one (with its subkeys): an empty export fails here too.
+          gpg --show-keys --with-colons "$GNUPGHOME/pgdg.gpg" \
+            | awk -F: -v fpr="$FPR" '$1 == "pub" { keys++; primary = 1; next }
+                primary && $1 == "fpr" { if ($10 != fpr) bad = 1; primary = 0 }
+                END { exit !(keys == 1 && !bad) }'
+          sudo install -m 0644 "$GNUPGHOME/pgdg.gpg" "$KEY"
+          . /etc/os-release
+          echo "deb [signed-by=$KEY] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
       - name: Cache the rerank model
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

@@ -20,7 +20,7 @@ from tests.infra.test_compose import COMPOSE, COMPOSE_TIMEOUT_S, _compose_availa
 PRODUCTION = ROOT / "infra/compose.production.yaml"
 ENV_EXAMPLE = ROOT / "infra/.env.production.example"
 LONG_RUNNING = ("postgres", "ollama", "api", "dashboard", "dashboard-admin", "cloudflared")
-APPS = ("migrate", "api", "dashboard", "dashboard-admin", "ingest", "evals")
+APPS = ("migrate", "api", "dashboard", "dashboard-admin", "ingest", "evals", "backup")
 ADMIN_PORT = "127.0.0.1:8002:8002"
 TUNNEL_TOKEN = "TUNNEL_TOKEN"
 CLOUDFLARED_IMAGE = (
@@ -35,19 +35,35 @@ SECRETS = {
     "GROQ_API_KEY": {"api", "evals"},
     "OPENROUTER_API_KEY": {"api", "evals"},
     "GOOGLE_AI_API_KEY": {"api", "evals"},
-    "TELEGRAM_BOT_TOKEN": {"api", "evals"},
-    "TELEGRAM_CHAT_ID": {"api", "evals"},
+    "TELEGRAM_BOT_TOKEN": {"api", "evals", "backup"},
+    "TELEGRAM_CHAT_ID": {"api", "evals", "backup"},
+    # Each R2 token only in the job that writes its bucket (F05-T04).
+    "R2_DATA_WRITER_ACCESS_KEY_ID": {"ingest"},
+    "R2_DATA_WRITER_SECRET_ACCESS_KEY": {"ingest"},
+    "R2_BACKUP_WRITER_ACCESS_KEY_ID": {"backup"},
+    "R2_BACKUP_WRITER_SECRET_ACCESS_KEY": {"backup"},
     "DJANGO_SECRET_KEY": {"migrate", "dashboard", "dashboard-admin"},
     TUNNEL_TOKEN: {"cloudflared"},
 }
 DATABASE_URL = (
     "postgresql://zorzo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}@postgres:5432/zorzo"
 )
+# The R2 values that aren't secrets, required by the jobs that use them (F05-T04).
+R2_VALUES = {"R2_ENDPOINT": {"ingest", "backup"}, "DATA_BUCKET": {"ingest"}, "BACKUP_BUCKET": {"backup"}}
 # Throwaway values for every required variable, so compose renders with no env file read.
-REQUIRED_ENV = dict.fromkeys(SECRETS, "x")
+REQUIRED_ENV = dict.fromkeys([*SECRETS, *R2_VALUES], "x")
 EVAL_OOM_SCORE_ADJ = 500  # LLD section 9
 MEMORY_LIMITS = ("mem_limit", "memswap_limit")
-ALL_PROFILES = ["--profile", "ingest", "--profile", "evals", "--profile", "streamcheck"]
+ALL_PROFILES = [
+    "--profile",
+    "ingest",
+    "--profile",
+    "evals",
+    "--profile",
+    "backup",
+    "--profile",
+    "streamcheck",
+]
 VARIABLE = re.compile(r"\$\{([A-Z0-9_]+)")
 
 
@@ -81,7 +97,7 @@ def test_long_running_services_restart_and_migrate_runs_once() -> None:
     for name in LONG_RUNNING:
         assert all_services[name]["restart"] == "unless-stopped", name
     assert all_services["migrate"]["restart"] == "no"
-    for name in ("ingest", "evals", "slow-stream"):  # under profiles, run by hand: never restarted
+    for name in ("ingest", "evals", "backup", "slow-stream"):  # under profiles, run by hand: never restarted
         assert "restart" not in all_services[name], name
 
 
@@ -107,6 +123,26 @@ def test_each_secret_reaches_only_its_services_and_is_required() -> None:
                     assert str(value).startswith(f"${{{secret}:?"), f"{name}.{key} must require {secret}"
         assert holders == owners, secret
     assert all("env_file" not in service for service in services().values())  # never every secret at once
+
+
+def test_the_ingest_publishes_to_r2_and_the_backup_runs_the_backup_command() -> None:
+    """F05-T04: production publishes only to the data bucket (LLD section 2, DataPublisher), and the backup
+    job is the one-shot `backup` service the units run."""
+    all_services = services()
+    ingest, backup = all_services["ingest"], all_services["backup"]
+
+    assert ingest["environment"]["DATA_PUBLISHER"] == "r2"
+    assert backup["profiles"] == ["backup"]
+    assert backup["build"]["target"] == "backup"
+    assert backup["entrypoint"] == ["python", "-m", "rag_backup"]
+    assert backup["image"] == "${IMAGE_REPO:-zorzo-api}/backup:${IMAGE_TAG:-local}"
+    assert backup["depends_on"] == {"migrate": {"condition": "service_completed_successfully"}}
+    for value, owners in R2_VALUES.items():
+        holders = {name for name, service in all_services.items() if value in service.get("environment", {})}
+        assert holders == owners, value
+        for name in owners:
+            written = all_services[name]["environment"][value]
+            assert written.startswith(f"${{{value}:?"), f"{name}.{value} must be required"
 
 
 def test_the_tunnel_token_reaches_only_cloudflared() -> None:

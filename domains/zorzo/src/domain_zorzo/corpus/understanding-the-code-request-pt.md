@@ -17,7 +17,7 @@ backend, a infraestrutura e os documentos de projeto, e o zorzo-site o front est
 pergunta pelo zorzo-api; a parte 2 cobre as ferramentas, o ingest, as evals, o dashboard e o resto, e a parte 3
 cobre o zorzo-site.
 
-O zorzo-api é um workspace uv, com os membros listados em `zorzo-api/pyproject.toml:22`: o núcleo genérico (o
+O zorzo-api é um workspace uv, com os membros listados em `zorzo-api/pyproject.toml:23`: o núcleo genérico (o
 pacote `rag_core`), quatro apps construídos em três imagens e o pacote de domínio (ADR 0012).
 
 No núcleo, os serviços guardam as regras e só falam com o mundo por portas, e só os adapters abrem conexões. O

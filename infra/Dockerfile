@@ -68,3 +68,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && mkdir /data && chown app /data
 USER app
 CMD ["python", "-m", "rag_ingest"]
+
+FROM base AS backup
+# pg_dump and pg_restore of the server's major version (pgvector/pgvector:pg17), from Debian trixie's own
+# postgresql-client-17; the job refuses a pg_dump of another major version (F05-T04).
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-17 \
+ && rm -rf /var/lib/apt/lists/*
+USER app
+CMD ["python", "-m", "rag_backup", "dump"]

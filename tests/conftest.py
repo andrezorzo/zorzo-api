@@ -40,6 +40,7 @@ from sqlalchemy import make_url
 
 from tests.fakes.alerter import RecordingAlerter
 from tests.fakes.openrouter import FakeOpenRouter, default_tool_step
+from tests.fakes.s3 import S3Server, S3Tls, make_tls
 from tests.fakes.server import stop_all
 from tests.fakes.turnstile import PASS_SECRET, FakeSiteverify
 
@@ -112,6 +113,18 @@ Toda pergunta passa pelo portão antes de chegar a um modelo: a verificação de
 A resposta cita os trechos de onde foi redigida, e um juiz confere cada afirmação.
 """,
 }
+# The data bucket a production-mode ingest publishes to (moto), and the R2 values a sourced env file may hold.
+DATA_BUCKET = "zorzo-data"
+R2_VARIABLES = frozenset(
+    {
+        "DATA_PUBLISHER",
+        "R2_ENDPOINT",
+        "DATA_BUCKET",
+        "R2_DATA_WRITER_ACCESS_KEY_ID",
+        "R2_DATA_WRITER_SECRET_ACCESS_KEY",
+        "AWS_CA_BUNDLE",
+    }
+)
 # Names more services than the twin does, so `faq-en` has the better fused hit: only the question's language
 # keeps `faq-pt`.
 QUESTION_PT = "Ele usou quais serviços da AWS: Lambda, API Gateway, DynamoDB, Kinesis, SQS ou S3?"
@@ -183,6 +196,14 @@ def create_corpus_database() -> str:
     return _url_for(name)
 
 
+def create_empty_database() -> str:
+    """A database with no table, as a rebuilt server's; returns its URL."""
+    name = f"zorzo_test_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}"')
+    return _url_for(name)
+
+
 def copy_database(template_url: str) -> str:
     """A new database copied from the one at `template_url` (no session may be connected to it); returns its
     URL."""
@@ -223,14 +244,16 @@ def run_ingest(
     env: Mapping[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """The real ingest command (fake embedder by default) against the given database; `domains_dir` puts a
-    folder of test domain packages on the path; `env` is laid over the command's environment last."""
+    folder of test domain packages on the path; `env` is laid over the command's environment last. A
+    production run needs an R2 publisher in `env`: `run_ingest_in_production`."""
     path = with_domains(domains_dir)
     return subprocess.run(
         [sys.executable, "-m", "rag_ingest", *args],
         cwd=ROOT,
         env={
-            # A sourced infra/.env's MODELS_FILE would point the gated activation at the paid chains.
-            **{k: v for k, v in os.environ.items() if k != "MODELS_FILE"},
+            # A sourced infra/.env's MODELS_FILE would point the gated activation at the paid chains, and its
+            # R2 values at the real buckets.
+            **{k: v for k, v in os.environ.items() if k != "MODELS_FILE" and k not in R2_VARIABLES},
             "DATABASE_URL": url,
             "APP_ENV": app_env,
             "DOMAIN": domain,
@@ -245,6 +268,22 @@ def run_ingest(
         text=True,
         timeout=120,
     )
+
+
+@pytest.fixture(scope="session")
+def s3_tls(tmp_path_factory: pytest.TempPathFactory) -> S3Tls:
+    """The TLS certificate of moto's S3 server, made once per session in pytest's temporary folder."""
+    return make_tls(tmp_path_factory.mktemp("s3-tls"))
+
+
+def run_ingest_in_production(
+    tls: S3Tls, url: str, data_dir: Path, *args: str, env: Mapping[str, str] | None = None, **options: Any
+) -> subprocess.CompletedProcess[str]:
+    """`run_ingest` with `APP_ENV=production`, which publishes only to R2 over `https` (F05-T04): to moto's S3
+    server over TLS, started for the run (owner's decision, 2026-12-26)."""
+    with S3Server([DATA_BUCKET], tls=tls) as s3:
+        r2 = {"DATA_PUBLISHER": "r2", "DATA_BUCKET": DATA_BUCKET, **s3.env("R2_DATA_WRITER")}
+        return run_ingest(url, data_dir, *args, app_env="production", env={**r2, **(env or {})}, **options)
 
 
 def run_evals(

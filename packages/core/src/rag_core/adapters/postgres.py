@@ -33,7 +33,7 @@ KEEPALIVE_PROBES = 2
 POOL_WAIT_S = 5
 # libpq's dead-socket bounds, shared by the engine and the checkpointer's connections: a connection that stops
 # answering (a half-open socket, a partition) fails in seconds instead of hanging a statement for good.
-DEAD_SOCKET_ARGS = {
+DEAD_SOCKET_ARGS: dict[str, Any] = {
     "connect_timeout": CONNECT_TIMEOUT_S,
     "keepalives": 1,
     "keepalives_idle": KEEPALIVE_IDLE_S,
@@ -105,8 +105,8 @@ class Database:
             await conn.execute(text("SELECT 1"))
 
 
-def _checkpoint_conninfo(url: str) -> str:
-    """The libpq form of the database URL (SQLAlchemy's may name a driver)."""
+def conninfo(url: str) -> str:
+    """The libpq form of the database URL (SQLAlchemy's may name a driver), for a psycopg connection."""
     return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
@@ -130,7 +130,7 @@ async def open_checkpoint_pool(url: str) -> AsyncConnectionPool[psycopg.AsyncCon
         f" -c lock_timeout={SHORT_STATEMENT_MS}"
     )
     pool: AsyncConnectionPool[psycopg.AsyncConnection[DictRow]] = AsyncConnectionPool(
-        _checkpoint_conninfo(url),
+        conninfo(url),
         connection_class=psycopg.AsyncConnection[DictRow],
         kwargs=_checkpoint_kwargs(options),
         min_size=CHECKPOINT_POOL_MIN,
@@ -148,7 +148,7 @@ async def checkpoint_setup_connection(url: str) -> AsyncIterator[psycopg.AsyncCo
     """One connection for the checkpointer's migrations, with its schema created when missing. No statement
     timeout: a migration (`CREATE INDEX CONCURRENTLY`) may take longer than a request's statement."""
     async with await psycopg.AsyncConnection.connect(
-        _checkpoint_conninfo(url), **_checkpoint_kwargs(f"-c search_path={CHECKPOINT_SCHEMA}")
+        conninfo(url), **_checkpoint_kwargs(f"-c search_path={CHECKPOINT_SCHEMA}")
     ) as conn:
         await conn.execute(
             sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(CHECKPOINT_SCHEMA))

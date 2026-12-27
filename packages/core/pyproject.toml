@@ -38,6 +38,9 @@ dependencies = [
     # Exact pin, the version fastembed already brought (released 2026-05-22); upgrades in a reviewed PR. Snowball
     # stemmers for the question word check (F05-T35).
     "py-rust-stemmers==0.1.8",
+    # Exact pin, the release uv.lock already held through LiteLLM (2026-11-25); upgrades in a reviewed PR. The R2
+    # client of the DataPublisher and the BackupStore (F05-T04).
+    "boto3==1.44.12",
 ]
 
 [build-system]

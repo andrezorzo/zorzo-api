@@ -1,6 +1,6 @@
 # HLD — zorzo.dev.br
 
-2026-12-23 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
+2026-12-26 · André de Castro Zorzo · Status: draft · LLD: [lld.md](lld.md) · Brief: [product-brief.md](product-brief.md)
 
 ## 1. Context and goals
 
@@ -193,7 +193,7 @@ flowchart TB
     evaljob -- "question embeddings (HTTP)" --> ollama
     evaljob -- "prompts, eval judge (HTTPS)" --> providers
     evaljob -- "eval runs and results, the nightly alert state (SQL)" --> db
-    backupjob -- "nightly dump, monthly restore into a scratch database (SQL)" --> db
+    backupjob -- "nightly dump, monthly restore into a scratch database, its log rows and alert states (SQL)" --> db
     backupjob -- "dumps (S3-compatible API, token scoped to the bucket)" --> backups
 ```
 

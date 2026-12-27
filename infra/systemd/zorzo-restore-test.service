@@ -1,0 +1,34 @@
+# The monthly restore test (LLD "7. Background processes", Restore test; F05-T04): the latest dump restored
+# into a scratch database and checked, started by zorzo-restore-test.timer. infra/provision.sh installs it
+# with its COMPOSE_FILE drop-in and enables the timer. By hand on the VPS:
+#   sudo cp infra/systemd/zorzo-restore-test.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zorzo-restore-test.timer
+# Run once by hand: sudo systemctl start zorzo-restore-test.service; logs: journalctl -u zorzo-restore-test
+[Unit]
+Description=zorzo restore test: the latest dump restored into a scratch database and checked
+Requires=docker.service
+# When both start together (both runs missed while the VPS was off, started at boot), the restore test waits
+# for that dump to finish and checks it. Only ordering: no Wants=, which would start a dump with every restore
+# test, the 1st of the month's included.
+After=docker.service zorzo-backup.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS.
+WorkingDirectory=/opt/zorzo-api
+# COMPOSE_FILE has no default: a drop-in sets it to the production compose file, e.g.
+# Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of running against the local
+# compose file's stack unnoticed. It names one file: the check tests it as a single path. `$$` is a literal
+# `$` for sh.
+ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# A compose error that waiting can't fix (an unset variable, a missing env file) fails here, once.
+ExecStartPre=/usr/bin/docker compose config -q
+# A run missed while the VPS was off starts at boot (the timer's Persistent=true), maybe before Postgres is
+# up: wait for it, up to 5 minutes by the clock (a try every 5 s), then fail. `%%` is a literal `%` for
+# systemd.
+ExecStartPre=/bin/sh -c 'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" -lt "$$end" ]; do /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0; sleep 5; done; exit 1'
+# `--no-deps`: the run starts no other service (the stack is already up and migrated). The `backup` service's
+# entrypoint is the backup command. A failed check exits with an error, kept in the journal, writes a
+# restore_failed row in log_events and opens the restore_failed alert (Telegram).
+ExecStart=/usr/bin/docker compose run --rm --no-deps -T backup restore-test
+TimeoutStartSec=30min

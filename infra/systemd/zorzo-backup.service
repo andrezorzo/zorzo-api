@@ -1,0 +1,31 @@
+# The nightly backup (LLD "7. Background processes", Backup; F05-T04): the database dumped to the backup
+# bucket as pg/<UTC date>.dump, started by zorzo-backup.timer. infra/provision.sh installs it with its
+# COMPOSE_FILE drop-in and enables the timer. By hand on the VPS:
+#   sudo cp infra/systemd/zorzo-backup.* /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zorzo-backup.timer
+# Run once by hand: sudo systemctl start zorzo-backup.service; logs: journalctl -u zorzo-backup
+[Unit]
+Description=zorzo backup: the nightly database dump to the backup bucket
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+# The repository checkout on the VPS.
+WorkingDirectory=/opt/zorzo-api
+# COMPOSE_FILE has no default: a drop-in sets it to the production compose file, e.g.
+# Environment=COMPOSE_FILE=<path>. Without one the unit fails here, instead of dumping the local compose
+# file's empty database unnoticed. It names one file: the check tests it as a single path. `$$` is a literal
+# `$` for sh.
+ExecStartPre=/bin/sh -c 'test -n "$$COMPOSE_FILE" && test -f "$$COMPOSE_FILE"'
+# A compose error that waiting can't fix (an unset variable, a missing env file) fails here, once.
+ExecStartPre=/usr/bin/docker compose config -q
+# A run missed while the VPS was off starts at boot (the timer's Persistent=true), maybe before Postgres is
+# up: wait for it, up to 5 minutes by the clock (a try every 5 s), then fail. `%%` is a literal `%` for
+# systemd.
+ExecStartPre=/bin/sh -c 'end=$$(($$(date +%%s) + 300)); while [ "$$(date +%%s)" -lt "$$end" ]; do /usr/bin/docker compose exec -T postgres pg_isready -q -U zorzo -d zorzo -h localhost && exit 0; sleep 5; done; exit 1'
+# `--no-deps`: the run starts no other service (the stack is already up and migrated). The `backup` service's
+# entrypoint is the backup command. A failure exits with an error, kept in the journal, writes a
+# backup_failed row in log_events and opens the backup_failed alert (Telegram).
+ExecStart=/usr/bin/docker compose run --rm --no-deps -T backup dump
+TimeoutStartSec=30min

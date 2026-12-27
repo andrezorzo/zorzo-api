@@ -143,6 +143,30 @@ services:
       ollama:
         condition: service_started
 
+  backup:  # one-shot: docker compose -f infra/compose.yaml run --rm backup dump (or restore-test)
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: backup  # the base image plus postgresql-client-17
+    profiles: ["backup"]
+    # The entrypoint, not the command: `run backup <command>` appends it to the backup command.
+    entrypoint: ["python", "-m", "rag_backup"]
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql://zorzo:${POSTGRES_PASSWORD}@postgres:5432/zorzo
+      # The backup bucket and the backup writer's token only (apps/backup/AGENTS.md); every value comes from
+      # the env file. Locally a bucket of one's own, or moto: the tests never use this service.
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-}
+      R2_BACKUP_WRITER_ACCESS_KEY_ID: ${R2_BACKUP_WRITER_ACCESS_KEY_ID:-}
+      R2_BACKUP_WRITER_SECRET_ACCESS_KEY: ${R2_BACKUP_WRITER_SECRET_ACCESS_KEY:-}
+      # backup_failed and restore_failed: required in production; locally a log line.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   api:
     build:
       context: ..

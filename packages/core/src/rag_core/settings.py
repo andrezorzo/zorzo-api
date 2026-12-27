@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+HTTPS = "https"  # the only scheme an R2 endpoint may have in production
+
 
 class AppSettings(BaseSettings):
     # hide_input_in_errors: a startup error must never print DATABASE_URL or another secret.
@@ -43,6 +45,13 @@ class AppSettings(BaseSettings):
     @classmethod
     def _upper(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+
+def require_https_r2_in_production(app_env: str, r2_endpoint: str | None) -> None:
+    """Raises ValueError when production names an R2 endpoint that isn't `https`: an R2 token never travels in
+    clear (F05-T04; the ingest and the backup job)."""
+    if app_env == "production" and r2_endpoint and urlsplit(r2_endpoint).scheme != HTTPS:
+        raise ValueError("R2_ENDPOINT must be an https URL in production")
 
 
 def blank_is_unset(value: object) -> object:

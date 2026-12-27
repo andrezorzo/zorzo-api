@@ -16,7 +16,7 @@ The site's code lives in two public GitHub repositories under the MIT license (A
 backend, the infrastructure and the design documents, and zorzo-site the static front. This part follows a question
 through zorzo-api; part 2 covers its tools, ingest, evals, dashboard and the rest, and part 3 covers zorzo-site.
 
-zorzo-api is one uv workspace, its members listed at `zorzo-api/pyproject.toml:22`: the generic core (the
+zorzo-api is one uv workspace, its members listed at `zorzo-api/pyproject.toml:23`: the generic core (the
 `rag_core` package), four apps built into three images, and the domain package (ADR 0012).
 
 Inside the core, the services hold the rules and reach the outside only through ports, and only the adapters open

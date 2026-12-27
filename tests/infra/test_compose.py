@@ -3,7 +3,8 @@
 F02-T03 AC4: the UptimeRobot key reaches the dashboard only from the env file. F02-T07: the api, the dashboard
 and ingest read one models file, set from the env file. F02-T10: the owner's admin is its own service, bound
 to localhost. F03-T05 AC3: the one-shot `evals` service runs the eval command with the api's image and
-models file, and its keys only from the env file.
+models file, and its keys only from the env file. F05-T04: the one-shot `backup` service runs the backup
+command with the backup writer's token only.
 """
 
 import functools
@@ -33,7 +34,17 @@ LOCAL_MODELS = "config/models.local.yaml"  # the default: the local config, no p
 # The variables compose requires to render the file, set to throwaway values (no env file is read).
 REQUIRED_ENV = {"POSTGRES_PASSWORD": "x", "SALT_SEED": "x", "CANARY": "x"}
 COMPOSE_TIMEOUT_S = 30
-PROFILES = ["--profile", "ingest", "--profile", "evals"]  # the one-shot services
+PROFILES = ["--profile", "ingest", "--profile", "evals", "--profile", "backup"]  # the one-shot services
+# What the backup command reads from the env file, each optional locally (F05-T04).
+BACKUP_VARIABLES = (
+    "R2_ENDPOINT",
+    "BACKUP_BUCKET",
+    "R2_BACKUP_WRITER_ACCESS_KEY_ID",
+    "R2_BACKUP_WRITER_SECRET_ACCESS_KEY",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_CHAT_ID",
+)
+DATA_WRITER = ("R2_DATA_WRITER_ACCESS_KEY_ID", "R2_DATA_WRITER_SECRET_ACCESS_KEY")
 RENDER = ["docker", "compose", "-f", str(COMPOSE), "--env-file", os.devnull, *PROFILES, "config"]
 
 
@@ -101,6 +112,24 @@ def test_api_dashboard_and_ingest_use_one_models_file_value() -> None:
     assert values == {f"${{MODELS_FILE:-{LOCAL_MODELS}}}"}  # unset, the local config: no paid call by default
     lines = ENV_EXAMPLE.read_text().splitlines()
     assert "# MODELS_FILE=" in lines  # named in the example, commented out like the other optional values
+
+
+def test_the_backup_service_runs_the_backup_command_with_only_the_backup_token() -> None:
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    backup = services["backup"]
+
+    assert backup["profiles"] == ["backup"]  # one-shot: never started by `up`
+    assert backup["build"]["target"] == "backup"  # the base image plus postgresql-client-17
+    assert backup["entrypoint"] == ["python", "-m", "rag_backup"]  # `run backup dump` appends the command
+    environment = backup["environment"]
+    assert environment["APP_ENV"] == "local"
+    for name in BACKUP_VARIABLES:
+        assert environment[name] == f"${{{name}:-}}", name
+    assert not set(DATA_WRITER) & set(environment)  # the data writer's token stays with the ingest
+    assert set(backup["depends_on"]) == {"migrate"}
+    lines = ENV_EXAMPLE.read_text().splitlines()
+    for name in BACKUP_VARIABLES[:4]:
+        assert f"# {name}=" in lines, name  # named in the example, commented out like the other optional keys
 
 
 @pytest.fixture

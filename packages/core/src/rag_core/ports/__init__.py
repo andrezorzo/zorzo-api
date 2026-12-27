@@ -705,6 +705,19 @@ class DataPublisher(Protocol):
         """Write `files` under `folder`, then replace the manifest; idempotent."""
 
 
+class BackupStore(Protocol):
+    """The backup bucket (LLD "7. Background processes", Backup and Restore test); a failure raises."""
+
+    async def put(self, key: str, path: Path) -> None:
+        """Upload the file at `path` as `key`, replacing any object there."""
+
+    async def keys(self, prefix: str) -> list[str]:
+        """Every key under `prefix`."""
+
+    async def get(self, key: str, path: Path) -> None:
+        """Download `key` into the file at `path`."""
+
+
 @dataclass(frozen=True)
 class Finding:
     file: str
@@ -723,6 +736,7 @@ __all__ = [
     "AlertKind",
     "AlertStore",
     "Alerter",
+    "BackupStore",
     "BotCheck",
     "Bucket",
     "Budget",

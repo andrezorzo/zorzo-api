@@ -167,6 +167,13 @@ services:
       <<: [*app_env, *ollama_env]
       DOMAIN: zorzo
       DATA_DIR: /data
+      # Production publishes only to the data bucket, with the data writer's token (F05-T04; LLD section 2,
+      # DataPublisher): the ingest refuses `local` there.
+      DATA_PUBLISHER: r2
+      R2_ENDPOINT: ${R2_ENDPOINT:?set R2_ENDPOINT in infra/.env (terraform output r2_endpoint)}
+      DATA_BUCKET: ${DATA_BUCKET:?set DATA_BUCKET in infra/.env}
+      R2_DATA_WRITER_ACCESS_KEY_ID: ${R2_DATA_WRITER_ACCESS_KEY_ID:?set R2_DATA_WRITER_ACCESS_KEY_ID in infra/.env}
+      R2_DATA_WRITER_SECRET_ACCESS_KEY: ${R2_DATA_WRITER_SECRET_ACCESS_KEY:?set R2_DATA_WRITER_SECRET_ACCESS_KEY in infra/.env}
     volumes:
       - sitedata:/data
     depends_on:
@@ -201,6 +208,28 @@ services:
         condition: service_completed_successfully
       ollama:
         condition: service_started
+
+  backup:  # one-shot, run by zorzo-backup.service (dump) and zorzo-restore-test.service (restore-test)
+    build:
+      <<: *build
+      target: backup  # the base image plus postgresql-client-17
+    image: ${IMAGE_REPO:-zorzo-api}/backup:${IMAGE_TAG:-local}
+    profiles: ["backup"]
+    # The entrypoint, not the command: `run backup <command>` appends it to the backup command.
+    entrypoint: ["python", "-m", "rag_backup"]
+    environment:
+      <<: *app_env
+      # The backup bucket and the backup writer's token only: the data writer's stays with the ingest (F05-T04).
+      R2_ENDPOINT: ${R2_ENDPOINT:?set R2_ENDPOINT in infra/.env (terraform output r2_endpoint)}
+      BACKUP_BUCKET: ${BACKUP_BUCKET:?set BACKUP_BUCKET in infra/.env}
+      R2_BACKUP_WRITER_ACCESS_KEY_ID: ${R2_BACKUP_WRITER_ACCESS_KEY_ID:?set R2_BACKUP_WRITER_ACCESS_KEY_ID in infra/.env}
+      R2_BACKUP_WRITER_SECRET_ACCESS_KEY: ${R2_BACKUP_WRITER_SECRET_ACCESS_KEY:?set R2_BACKUP_WRITER_SECRET_ACCESS_KEY in infra/.env}
+      # backup_failed and restore_failed: the commands refuse to start without them in production.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in infra/.env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?set TELEGRAM_CHAT_ID in infra/.env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   # F05-T03's stream check (AC6), never started by `up`: the slow fake stream stands in for the API under its
   # name, so cloudflared's http://api:8000 reaches it with no Tunnel change. Stop the api first:

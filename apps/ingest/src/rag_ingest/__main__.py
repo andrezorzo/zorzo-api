@@ -24,6 +24,7 @@ from rag_core.adapters.gitleaks import GitleaksScanner
 from rag_core.adapters.local_publisher import LocalDataPublisher
 from rag_core.adapters.pgvector_store import PgCorpusStore, check_text_search
 from rag_core.adapters.postgres import Database
+from rag_core.adapters.r2 import R2DataPublisher, s3_client
 from rag_core.domain import (
     DomainConfig,
     DomainError,
@@ -50,6 +51,7 @@ from rag_core.ingest.pipeline import (
 )
 from rag_core.limits import Limits, load_limits
 from rag_core.models_config import config_version, load_models
+from rag_core.ports import DataPublisher
 from rag_core.telemetry import configure_logging
 
 from rag_ingest.settings import IngestSettings
@@ -75,10 +77,24 @@ class _Config:
     gate: ActivationGate | None  # read only for a gated activation (production)
 
 
+def _publisher(settings: IngestSettings) -> DataPublisher:
+    """The data bucket with `DATA_PUBLISHER=r2` (the settings checked its four values), else `DATA_DIR`."""
+    if settings.data_publisher == "local":
+        return LocalDataPublisher(settings.data_dir)
+    assert settings.r2_endpoint and settings.data_bucket  # checked by the settings
+    assert settings.r2_data_writer_access_key_id and settings.r2_data_writer_secret_access_key
+    client = s3_client(
+        settings.r2_endpoint,
+        settings.r2_data_writer_access_key_id.get_secret_value(),
+        settings.r2_data_writer_secret_access_key.get_secret_value(),
+    )
+    return R2DataPublisher(client, settings.data_bucket)
+
+
 async def _main(args: argparse.Namespace, settings: IngestSettings, config: _Config) -> int:
     db = Database(settings.database_url)
     store = PgCorpusStore(db, config.domain.languages)
-    publisher = LocalDataPublisher(settings.data_dir)
+    publisher = _publisher(settings)
 
     async def go_live(version: int) -> None:
         # Local may activate without an eval run; production never does (LLD "6.1 Corpus version").

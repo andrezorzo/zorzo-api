@@ -1,0 +1,14 @@
+# Starts zorzo-backup.service daily at BACKUP_SCHEDULE (LLD "9. Values and configuration"); a run missed while
+# the VPS was off runs at boot. Install with the service (see zorzo-backup.service).
+[Unit]
+Description=Nightly zorzo database backup
+
+[Timer]
+# 02:00 in Brasilia: after retention (03:30 UTC), so the rows it deleted leave the backups sooner, and after
+# the nightly eval (04:00 UTC).
+OnCalendar=*-*-* 05:00:00 UTC
+Persistent=true
+Unit=zorzo-backup.service
+
+[Install]
+WantedBy=timers.target
