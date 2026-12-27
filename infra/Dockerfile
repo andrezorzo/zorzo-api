@@ -1,7 +1,7 @@
 # One image definition, one target per app (ADR 0012).
 # Every image is pinned by tag and index digest, so a build takes the same bytes until the pin moves. Dependabot
 # proposes the updates (.github/dependabot.yml), except uv, bumped by hand with ci.yml's setup-uv version (F05-T27).
-FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.13-slim-trixie@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
