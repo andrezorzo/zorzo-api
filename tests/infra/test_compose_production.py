@@ -53,7 +53,13 @@ R2_VALUES = {"R2_ENDPOINT": {"ingest", "backup"}, "DATA_BUCKET": {"ingest"}, "BA
 # Throwaway values for every required variable, so compose renders with no env file read.
 REQUIRED_ENV = dict.fromkeys([*SECRETS, *R2_VALUES], "x")
 EVAL_OOM_SCORE_ADJ = 500  # LLD section 9
-MEMORY_LIMITS = ("mem_limit", "memswap_limit")
+OLLAMA_MEMORY_LIMIT = "3g"  # LLD section 9, OLLAMA_MEMORY_LIMIT
+OLLAMA_MODEL_BOUNDS = {  # LLD section 9, "Environment variables": what OLLAMA_MEMORY_LIMIT is sized for
+    "OLLAMA_CONTEXT_LENGTH": "4096",
+    "OLLAMA_NUM_PARALLEL": "1",
+    "OLLAMA_MAX_LOADED_MODELS": "1",
+}
+MEMORY_LIMITS = ("mem_limit", "memswap_limit", "mem_reservation")
 ALL_PROFILES = [
     "--profile",
     "ingest",
@@ -174,17 +180,35 @@ def test_every_app_runs_in_production_with_the_production_models() -> None:
     assert "DASH_ADMIN" not in all_services["dashboard"]["environment"]
 
 
-def test_the_eval_run_is_the_process_the_kernel_kills_first_and_no_service_has_a_memory_limit() -> None:
-    """F05-T30: when RAM and swap are both full, the OOM killer picks the run, never the API or Postgres;
-    and no service has a memory limit, which on the API would turn a peak into an outage."""
+def test_the_eval_run_is_the_process_the_kernel_kills_first() -> None:
+    """F05-T30: when RAM and swap are both full, the OOM killer picks the run, never the API or Postgres."""
     all_services = services()
 
     assert all_services["evals"]["oom_score_adj"] == EVAL_OOM_SCORE_ADJ
     assert {name for name, service in all_services.items() if "oom_score_adj" in service} == {"evals"}
+
+
+def test_only_ollama_has_a_memory_limit_and_it_allows_no_swap() -> None:
+    """F05-T43: equal memory and swap limits give the container no swap, so the model's weights stay in RAM;
+    any other service's limit would turn a peak (the API's, the eval run's) into an outage."""
+    all_services = services()
+
+    assert (
+        all_services["ollama"]["mem_limit"] == all_services["ollama"]["memswap_limit"] == OLLAMA_MEMORY_LIMIT
+    )
     for name, service in all_services.items():
+        if name == "ollama":
+            continue
         for key in MEMORY_LIMITS:
             assert key not in service, f"{name}.{key}"
         assert "memory" not in service.get("deploy", {}).get("resources", {}).get("limits", {}), name
+
+
+def test_ollama_pins_the_context_slots_and_models_its_memory_limit_is_sized_for() -> None:
+    """The 3g limit assumes one model, one slot and a 4096-token context; pinning keeps an image bump off."""
+    environment = services()["ollama"]["environment"]
+
+    assert {key: environment.get(key) for key in OLLAMA_MODEL_BOUNDS} == OLLAMA_MODEL_BOUNDS
 
 
 def test_registry_images_are_the_local_stacks() -> None:
