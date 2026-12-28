@@ -65,6 +65,10 @@ services:
   ollama:
     image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     restart: unless-stopped
+    # Equal values give the container no swap, so the model's weights (anonymous memory) stay in RAM
+    # (LLD section 9, OLLAMA_MEMORY_LIMIT; F05-T43).
+    mem_limit: 3g
+    memswap_limit: 3g
     environment:
       OLLAMA_KEEP_ALIVE: "-1"  # the model stays loaded (LLD "Environment variables")
       EMBED_MODEL_TAG: *embed_model_tag  # read only by provision.sh's `ollama pull`
@@ -190,7 +194,7 @@ services:
     profiles: ["evals"]
     entrypoint: ["python", "-m", "rag_evals"]
     # When RAM and swap are both full, the kernel's OOM killer picks the eval run first, never the API or
-    # Postgres (LLD section 9, EVAL_OOM_SCORE_ADJ; F05-T30). No service has a memory limit, on purpose.
+    # Postgres (LLD section 9, EVAL_OOM_SCORE_ADJ; F05-T30). No service but Ollama has a memory limit, on purpose.
     oom_score_adj: 500
     environment:
       <<: [*app_env, *ollama_env]
