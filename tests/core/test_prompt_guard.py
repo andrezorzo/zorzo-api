@@ -218,3 +218,35 @@ async def test_the_limiter_follows_the_running_loop(tmp_path: Path) -> None:
     assert classifier._limiter_here() is first
     classifier._limiter_loop = None  # as if it had been made in another loop
     assert classifier._limiter_here() is not first
+
+
+PADDED_LENGTH = 512  # what the pinned export's tokenizer.json fixes padding to
+SHORT_QUESTION = "what is the refund policy"  # 5 words
+
+
+@pytest.fixture
+def opened_tokenizer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """`_open` on a small word-level tokenizer whose file pads to 512, as the pinned export's does."""
+    from tokenizers import Tokenizer, models, pre_tokenizers
+
+    vocab = {"[UNK]": 0, "[PAD]": 1, "word": 2, "what": 3, "is": 4, "the": 5, "refund": 6, "policy": 7}
+    tokenizer = Tokenizer(models.WordLevel(vocab, unk_token="[UNK]"))
+    tokenizer.pre_tokenizer = pre_tokenizers.Whitespace()
+    tokenizer.enable_padding(length=PADDED_LENGTH, pad_id=1, pad_token="[PAD]")
+    tokenizer.save(str(tmp_path / "tokenizer.json"))
+    fake_onnxruntime = SimpleNamespace(
+        SessionOptions=SimpleNamespace, InferenceSession=lambda *a, **k: object()
+    )
+    monkeypatch.setattr(prompt_guard.shared, "import_onnxruntime", lambda: fake_onnxruntime)
+    return prompt_guard._open(tmp_path)[0]
+
+
+def test_a_short_question_is_not_padded_to_the_models_maximum(opened_tokenizer: Any) -> None:
+    encoding = opened_tokenizer.encode(SHORT_QUESTION)
+    assert len(encoding.ids) == 5
+    assert encoding.attention_mask == [1, 1, 1, 1, 1]
+
+
+def test_a_question_past_the_maximum_is_still_cut_to_it(opened_tokenizer: Any) -> None:
+    encoding = opened_tokenizer.encode("word " * 600)
+    assert len(encoding.ids) == 512

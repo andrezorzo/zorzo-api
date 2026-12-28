@@ -112,6 +112,9 @@ def _open(snapshot: Path) -> tuple[Any, Any]:
     onnxruntime = shared.import_onnxruntime()
     tokenizer = Tokenizer.from_file(str(snapshot / "tokenizer.json"))
     tokenizer.enable_truncation(max_length=MAX_TOKENS)
+    # The pinned export's tokenizer.json fixes padding at 512. `score` sends one question at a time and the
+    # attention mask already ignored padded positions, so scores are the same; it only cost 512 tokens each.
+    tokenizer.no_padding()
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = max(1, (os.cpu_count() or 1) // GUARD_SLOTS)
     session = onnxruntime.InferenceSession(
