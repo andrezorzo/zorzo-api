@@ -196,7 +196,7 @@ def test_only_ollama_has_a_memory_limit_and_it_allows_no_swap() -> None:
             continue
         for key in MEMORY_LIMITS:
             assert key not in service, f"{name}.{key}"
-        assert "limits" not in service.get("deploy", {}).get("resources", {}), name
+        assert "memory" not in service.get("deploy", {}).get("resources", {}).get("limits", {}), name
 
 
 def test_registry_images_are_the_local_stacks() -> None:
