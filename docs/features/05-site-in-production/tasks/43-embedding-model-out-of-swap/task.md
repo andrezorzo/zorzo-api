@@ -1,6 +1,6 @@
 # 43: The embedding model stays out of swap
 
-**Status:** to do
+**Status:** in progress
 
 **What to build:** The cache step, one embedding call to Ollama's `bge-m3`, took 0.1 to 3.6 s in production
 (questions 1 to 6 of `questions_log`, 2026-12-27), while a warm call on the VPS takes about 0.2 s (p50 192 ms;
