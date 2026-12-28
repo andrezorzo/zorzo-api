@@ -1,6 +1,6 @@
 # 42: The guard reads the question, not 512 tokens
 
-**Status:** in progress
+**Status:** done
 
 **What to build:** On the VPS the guard step takes 1.4 to 8.3 s per question (questions 1 to 6 of the production
 `questions_log`, 2026-12-27), most of a 10 s answer. The cause, measured on the VPS on 2026-12-27: the Prompt Guard
@@ -18,7 +18,7 @@ benign, two attacks) were identical (difference 0.0) and the guard took 60 to 27
 
 - [x] **AC1** · A short question reaches the model at its own length, not padded to `MAX_TOKENS`, and a question
   longer than `MAX_TOKENS` is still cut to it (unit test).
-- [ ] **AC2** · On the VPS, the guard's p50 over the same set of short questions drops below 300 ms, with the
+- [x] **AC2** · On the VPS, the guard's p50 over the same set of short questions drops below 300 ms, with the
   numbers in a record in this folder.
 
 ## Plan
