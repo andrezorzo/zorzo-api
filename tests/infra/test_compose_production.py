@@ -54,6 +54,11 @@ R2_VALUES = {"R2_ENDPOINT": {"ingest", "backup"}, "DATA_BUCKET": {"ingest"}, "BA
 REQUIRED_ENV = dict.fromkeys([*SECRETS, *R2_VALUES], "x")
 EVAL_OOM_SCORE_ADJ = 500  # LLD section 9
 OLLAMA_MEMORY_LIMIT = "3g"  # LLD section 9, OLLAMA_MEMORY_LIMIT
+OLLAMA_MODEL_BOUNDS = {  # LLD section 9, "Environment variables": what OLLAMA_MEMORY_LIMIT is sized for
+    "OLLAMA_CONTEXT_LENGTH": "4096",
+    "OLLAMA_NUM_PARALLEL": "1",
+    "OLLAMA_MAX_LOADED_MODELS": "1",
+}
 MEMORY_LIMITS = ("mem_limit", "memswap_limit", "mem_reservation")
 ALL_PROFILES = [
     "--profile",
@@ -197,6 +202,13 @@ def test_only_ollama_has_a_memory_limit_and_it_allows_no_swap() -> None:
         for key in MEMORY_LIMITS:
             assert key not in service, f"{name}.{key}"
         assert "memory" not in service.get("deploy", {}).get("resources", {}).get("limits", {}), name
+
+
+def test_ollama_pins_the_context_slots_and_models_its_memory_limit_is_sized_for() -> None:
+    """The 3g limit assumes one model, one slot and a 4096-token context; pinning keeps an image bump off."""
+    environment = services()["ollama"]["environment"]
+
+    assert {key: environment.get(key) for key in OLLAMA_MODEL_BOUNDS} == OLLAMA_MODEL_BOUNDS
 
 
 def test_registry_images_are_the_local_stacks() -> None:
