@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pytest
 from rag_api.settings import ApiSettings
-from rag_core.adapters import prompt_guard
+from rag_core.adapters import onnx_model, prompt_guard
 from rag_core.adapters.factory import ConfigError, build_classifier
 from rag_core.adapters.fake_guard import FAKE_ATTACK_MARKER, FAKE_FAILURE_MARKER, FakeClassifier
 from rag_core.adapters.onnx_model import ModelIntegrityError, verify_model_files
@@ -237,7 +237,7 @@ def opened_tokenizer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     fake_onnxruntime = SimpleNamespace(
         SessionOptions=SimpleNamespace, InferenceSession=lambda *a, **k: object()
     )
-    monkeypatch.setattr(prompt_guard.shared, "import_onnxruntime", lambda: fake_onnxruntime)
+    monkeypatch.setattr(onnx_model, "import_onnxruntime", lambda: fake_onnxruntime)
     return prompt_guard._open(tmp_path)[0]
 
 
