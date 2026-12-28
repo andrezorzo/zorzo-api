@@ -34,7 +34,7 @@ x-ollama-env: &ollama_env
 # postgres and ollama kept equal by a test.
 services:
   postgres:
-    image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    image: pgvector/pgvector:1.0.0-pg17-bookworm@sha256:0a878d7e36210c23fc5a08d526a399a0c27726ac33e739e3dbfc78f5dea106ba
     restart: unless-stopped
     environment:
       POSTGRES_USER: zorzo
@@ -63,7 +63,7 @@ services:
     command: ["python", "apps/dashboard/manage.py", "migrate", "--noinput"]
 
   ollama:
-    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
     restart: unless-stopped
     # Equal values give the container no swap, so the model's weights (anonymous memory) stay in RAM
     # (LLD section 9, OLLAMA_MEMORY_LIMIT; F05-T43).
@@ -150,7 +150,7 @@ services:
       - "127.0.0.1:8002:8002"
 
   cloudflared:  # the Tunnel's connector, remotely managed: its ingress lives in infra/terraform/tunnel.tf
-    image: cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6
+    image: cloudflare/cloudflared:2026.12.0@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
