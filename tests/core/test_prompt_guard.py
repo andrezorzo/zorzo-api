@@ -249,4 +249,4 @@ def test_a_short_question_is_not_padded_to_the_models_maximum(opened_tokenizer: 
 
 def test_a_question_past_the_maximum_is_still_cut_to_it(opened_tokenizer: Any) -> None:
     encoding = opened_tokenizer.encode("word " * 600)
-    assert len(encoding.ids) == 512
+    assert len(encoding.ids) == prompt_guard.MAX_TOKENS
